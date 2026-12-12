@@ -216,3 +216,5 @@ Open Xcode, edit `DEVELOPMENT_TEAM[config=Debug]` in `xcconfigs/Global.xcconfig`
 - @claration for original Security.framework signer implementation
 
 <!-- 内嵌 SideStore 0.7.0.116 -->
+
+<!-- 内嵌 SideStore 0.7.0.119 -->
