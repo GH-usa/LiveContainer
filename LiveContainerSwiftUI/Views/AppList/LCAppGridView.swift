@@ -194,6 +194,14 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
     private var onLaunch: ((CGRect?) -> Void)?
     private var onClose: (() -> Void)?
     private var menuProvider: (() -> UIMenu)?
+    private var tapRecognizer: UITapGestureRecognizer?
+    private var menuInteraction: UIContextMenuInteraction?
+    /// False when embedded in the two-column card
+    /// (Ann 2026-12-13): the card owns tap, menu and
+    /// press dim as one view, like the list banner, so
+    /// the icon's own tap/menu must not also fire. The
+    /// badge button stays live either way.
+    private var interactive = true
 
     private var badgeSize: CGFloat { min(max(iconSize * 0.4, 18), 34) }
     private var overhang: CGFloat { badgeSize * 0.25 }
@@ -245,8 +253,11 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
         singleTap.numberOfTapsRequired = 1
         singleTap.delegate = self
         addGestureRecognizer(singleTap)
+        tapRecognizer = singleTap
 
-        addInteraction(UIContextMenuInteraction(delegate: self))
+        let menu = UIContextMenuInteraction(delegate: self)
+        addInteraction(menu)
+        menuInteraction = menu
     }
 
     @available(*, unavailable)
@@ -256,7 +267,11 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
                    isLaunching: Bool, app: LCAppModel,
                    onLaunch: @escaping (CGRect?) -> Void,
                    onClose: @escaping () -> Void,
-                   menuProvider: @escaping () -> UIMenu) {
+                   menuProvider: @escaping () -> UIMenu,
+                   interactive: Bool = true) {
+        self.interactive = interactive
+        tapRecognizer?.isEnabled = interactive
+        menuInteraction?.isEnabled = interactive
         self.onLaunch = onLaunch
         self.onClose = onClose
         self.menuProvider = menuProvider
@@ -395,6 +410,7 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
     // dimmed for the whole launch).
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard interactive else { super.touchesBegan(touches, with: event); return }
         clearWorkItem?.cancel()
         clearWorkItem = nil
         setPressed(true)
@@ -402,6 +418,7 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard interactive else { super.touchesEnded(touches, with: event); return }
         // The tap fires as the touch ends and the launch
         // latch takes over the dimming (see handleSingleTap);
         // hold the press dim a beat past the lift so the two
@@ -413,6 +430,7 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard interactive else { super.touchesCancelled(touches, with: event); return }
         // A scroll or the context menu taking over cancels the
         // touch: clear immediately, no linger.
         clearWorkItem?.cancel()
@@ -494,6 +512,26 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
 
     @objc private func handleBadgeTap() {
         onClose?()
+    }
+
+    /// Card mode: the card's tap launches, the icon
+    /// still latches its launch dim.
+    func noteLaunchTap() {
+        latchLaunchDim()
+    }
+
+    /// Card mode: the card's menu lifts undimmed.
+    func setInMenu(_ inMenu: Bool) {
+        self.inMenu = inMenu
+        applyDim()
+    }
+
+    var badgeFrameInSuperview: CGRect {
+        showBadge ? badgeButton.frame.offsetBy(dx: frame.minX, dy: frame.minY) : .zero
+    }
+
+    var iconRectInWindow: CGRect {
+        iconContainer.convert(iconContainer.bounds, to: nil)
     }
 
     // MARK: Context menu
@@ -583,7 +621,7 @@ private struct LCGridIconHost: UIViewRepresentable {
         )
     }
 
-    private static func buildMenu(app: LCAppModel, actions: LCAppGridActions, onUninstall: @escaping () -> Void) -> UIMenu {
+    static func buildMenu(app: LCAppModel, actions: LCAppGridActions, onUninstall: @escaping () -> Void) -> UIMenu {
         var rest: [UIMenuElement] = []
         if !app.uiIsShared, app.uiSelectedContainer != nil {
             rest.append(UIAction(title: "lc.appBanner.openDataFolder".loc,
@@ -696,10 +734,12 @@ private struct LCAppGridCell: View {
 /// fixed 48pt icon on the left (the icon-size setting
 /// only governs the 3/4/5-column grid), name over
 /// version, and a pastel wash of the icon's own average
-/// color. The icon itself is the same LCGridIconHost as
-/// the icon grid, so the long-press menu, running badge,
-/// ribbon and launch rectangle behave identically; taps
-/// on the rest of the card launch too.
+/// color. The whole card is ONE UIKit view, like the
+/// list banner (Ann 2026-12-13, on device: long-press
+/// only worked on the icon when the card was SwiftUI
+/// pieces): tap, long-press menu, preview lift and
+/// press dim all belong to the card; the icon host
+/// inside only draws the icon, ribbon and close badge.
 private struct LCAppGridCardCell: View {
     @ObservedObject var app: LCAppModel
     let darkModeIcon: Bool
@@ -707,109 +747,64 @@ private struct LCAppGridCardCell: View {
     let onUninstall: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
+    var body: some View {
+        LCGridCardHost(app: app,
+                       darkModeIcon: darkModeIcon,
+                       dark: colorScheme == .dark,
+                       actions: actions,
+                       onUninstall: onUninstall)
+            .frame(height: 76)
+    }
+}
+
+private struct LCGridCardHost: UIViewRepresentable {
+    let app: LCAppModel
+    let darkModeIcon: Bool
+    let dark: Bool
+    let actions: LCAppGridActions
+    let onUninstall: () -> Void
+
+    func makeUIView(context: Context) -> LCGridCardHostView {
+        let view = LCGridCardHostView()
+        configure(view)
+        return view
+    }
+
+    func updateUIView(_ uiView: LCGridCardHostView, context: Context) {
+        configure(uiView)
+    }
+
+    private func configure(_ view: LCGridCardHostView) {
+        view.configure(app: app,
+                       darkModeIcon: darkModeIcon,
+                       dark: dark,
+                       isRunning: actions.isRunning(app),
+                       actions: actions,
+                       onUninstall: onUninstall)
+    }
+}
+
+/// The two-column card as one UIKit view: gradient
+/// wash, icon host, name and version are all subviews;
+/// one tap recognizer and one context-menu interaction
+/// on the card itself, exactly like the list banner.
+private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate, UIGestureRecognizerDelegate {
+    private let gradientLayer = CAGradientLayer()
+    private let iconHost = LCGridIconHostView()
+    private let nameLabel = UILabel()
+    private let versionLabel = UILabel()
+    private let dimView = UIView()
+
     private let iconSize: CGFloat = 48
     private var badgeSize: CGFloat { min(max(iconSize * 0.4, 18), 34) }
     private var hostSize: CGFloat { iconSize + badgeSize * 0.25 }
 
-    var body: some View {
-        let base = LCGridCardColor.baseColor(app: app, darkModeIcon: darkModeIcon)
-        let dark = colorScheme == .dark
-        ZStack {
-            // UIKit background: gradient, hairline, press
-            // dim and the card-body tap in one place. A
-            // press held past 0.35s does not launch on
-            // release (Ann 2026-12-13 review): long-press
-            // belongs to the icon's menu, and a whole-card
-            // menu cannot snapshot this SwiftUI card
-            // cleanly without duplicating that menu.
-            LCGridCardBackground(
-                top: LCGridCardColor.wash(base, dark: dark, top: true),
-                bottom: LCGridCardColor.wash(base, dark: dark, top: false),
-                border: UIColor.white.withAlphaComponent(dark ? 0.12 : 0.7),
-                onTap: { actions.onLaunch(app, nil) }
-            )
-            HStack(spacing: 4) {
-                LCGridIconHost(app: app,
-                               iconSize: iconSize,
-                               darkModeIcon: darkModeIcon,
-                               isRunning: actions.isRunning(app),
-                               actions: actions,
-                               onUninstall: onUninstall)
-                    .frame(width: hostSize, height: hostSize)
-                    // The host is a quarter-badge taller than
-                    // the icon (badge overhang on top); nudge
-                    // it up so the icon itself centers in
-                    // the card. No x nudge: the icon's left
-                    // edge is the host's left edge.
-                    .offset(y: -badgeSize * 0.125)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(app.displayName)
-                        .font(.body.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(app.version)
-                        // Near-black like the reference, not
-                        // secondary gray (Ann 2026-12-13).
-                        .font(.subheadline)
-                        .foregroundStyle(Color.primary.opacity(0.85))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                // Touches fall through to the card
-                // background; the icon host keeps its own.
-                .allowsHitTesting(false)
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 10)
-        }
-        .frame(height: 76)
-        // Follow Dynamic Type, clamped so the fixed
-        // 76pt card never bursts (Ann 2026-12-13).
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(app.displayName), \(app.version)")
-        .accessibilityHint("lc.appBanner.run".loc)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { actions.onLaunch(app, nil) }
-        // The running badge is merged into the card
-        // element above, so closing stays reachable as
-        // a custom action. (AccessibilityCustomAction
-        // is not available at the 15.0 deployment
-        // target; accessibilityAction(named:) is.)
-        .modifier(LCGridCardCloseAction(enabled: actions.isRunning(app)) {
-            actions.onCloseRunning(app)
-        })
-    }
-}
-
-private struct LCGridCardCloseAction: ViewModifier {
-    let enabled: Bool
-    let close: () -> Void
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.accessibilityAction(named: Text("lc.common.close".loc)) { close() }
-        } else {
-            content
-        }
-    }
-}
-
-/// Card background with press feedback and a
-/// duration-capped tap (Ann 2026-12-13 review): a quick
-/// press dims the card and launches on release; holding
-/// past 0.35s, sliding off, or a scroll taking the touch
-/// (touchesCancelled) launches nothing and leaves no dim
-/// behind. Taps on the icon never reach here — the icon
-/// host sits on top and takes its own touches, badge
-/// included.
-private final class LCGridCardBackgroundView: UIView {
-    private let gradientLayer = CAGradientLayer()
-    private let dimView = UIView()
-    private var onTap: (() -> Void)?
-    private var touchStart: Date?
-    private var touchPoint: CGPoint = .zero
-    private var touchValid = false
+    private var onLaunch: ((CGRect?) -> Void)?
+    private var onClose: (() -> Void)?
+    private var menuProvider: (() -> UIMenu)?
+    private var isRunning = false
+    private var bottomColor: UIColor = .systemBackground
+    private var clearWorkItem: DispatchWorkItem?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -818,25 +813,141 @@ private final class LCGridCardBackgroundView: UIView {
         layer.borderWidth = 0.5
         clipsToBounds = true
         layer.addSublayer(gradientLayer)
+        addSubview(iconHost)
+
+        // Dynamic Type, capped at the xLarge sizes so
+        // the fixed 76pt card never bursts
+        // (Ann 2026-12-13): name body semibold capped
+        // at 20, version subheadline capped at 18.
+        nameLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(
+            for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 20)
+        nameLabel.adjustsFontForContentSizeCategory = true
+        nameLabel.textColor = .label
+        nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.numberOfLines = 1
+        addSubview(nameLabel)
+
+        versionLabel.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
+            for: .systemFont(ofSize: 15), maximumPointSize: 18)
+        versionLabel.adjustsFontForContentSizeCategory = true
+        // Near-black like the reference, not secondary
+        // gray; label color keeps it near-white in
+        // dark mode (Ann 2026-12-13).
+        versionLabel.textColor = UIColor.label.withAlphaComponent(0.85)
+        versionLabel.lineBreakMode = .byTruncatingTail
+        versionLabel.numberOfLines = 1
+        addSubview(versionLabel)
+
         dimView.backgroundColor = .black
         dimView.alpha = 0
         dimView.isUserInteractionEnabled = false
         addSubview(dimView)
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        tap.delegate = self
+        addGestureRecognizer(tap)
+        addInteraction(UIContextMenuInteraction(delegate: self))
+
+        // One VoiceOver button for the whole card.
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityHint = "lc.appBanner.run".loc
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(top: UIColor, bottom: UIColor, border: UIColor, onTap: @escaping () -> Void) {
-        gradientLayer.colors = [top.cgColor, bottom.cgColor]
-        layer.borderColor = border.cgColor
-        self.onTap = onTap
+    func configure(app: LCAppModel, darkModeIcon: Bool, dark: Bool,
+                   isRunning: Bool, actions: LCAppGridActions,
+                   onUninstall: @escaping () -> Void) {
+        self.isRunning = isRunning
+        onLaunch = { rect in actions.onLaunch(app, rect) }
+        onClose = { actions.onCloseRunning(app) }
+        menuProvider = { LCGridIconHost.buildMenu(app: app, actions: actions, onUninstall: onUninstall) }
+
+        let base = LCGridCardColor.baseColor(app: app, darkModeIcon: darkModeIcon)
+        let top = LCGridCardColor.wash(base, dark: dark, top: true)
+        bottomColor = LCGridCardColor.wash(base, dark: dark, top: false)
+        gradientLayer.colors = [top.cgColor, bottomColor.cgColor]
+        layer.borderColor = UIColor.white.withAlphaComponent(dark ? 0.12 : 0.7).cgColor
+
+        // Embedded: the card owns tap/menu/dim; the
+        // icon host draws icon, ribbon and badge, and
+        // its badge button stays live.
+        iconHost.configure(
+            icon: app.appInfo.iconIsDarkIcon(darkModeIcon),
+            iconSize: iconSize,
+            showBadge: isRunning,
+            ribbon: .init(shared: app.uiIsShared,
+                          jit: app.uiIsJITNeeded && !app.uiIs32bit,
+                          is32: app.uiIs32bit,
+                          locked: app.uiIsLocked && !app.uiIsHidden),
+            isLaunching: app.isAppRunning,
+            app: app,
+            onLaunch: { rect in actions.onLaunch(app, rect) },
+            onClose: { actions.onCloseRunning(app) },
+            menuProvider: { LCGridIconHost.buildMenu(app: app, actions: actions, onUninstall: onUninstall) },
+            interactive: false
+        )
+
+        nameLabel.text = app.displayName
+        versionLabel.text = app.version
+        accessibilityLabel = "\(app.displayName), \(app.version)"
+        // The badge is merged into the card element,
+        // so closing stays reachable as a custom
+        // action (UIKit's, available at 15.0).
+        accessibilityCustomActions = isRunning
+            ? [UIAccessibilityCustomAction(name: "lc.common.close".loc,
+                                           target: self,
+                                           selector: #selector(handleAccessibilityClose))]
+            : nil
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         gradientLayer.frame = bounds
         dimView.frame = bounds
+        // Icon left edge at 12; the host is a
+        // quarter-badge taller than the icon, nudged
+        // up so the icon itself centers in the card.
+        iconHost.frame = CGRect(x: 12,
+                                y: (bounds.height - hostSize) / 2 - badgeSize * 0.125,
+                                width: hostSize, height: hostSize)
+        let textX = 12 + hostSize + 4
+        let textWidth = max(bounds.width - textX - 10, 0)
+        let nameHeight = nameLabel.sizeThatFits(CGSize(width: textWidth, height: .greatestFiniteMagnitude)).height
+        let versionHeight = versionLabel.sizeThatFits(CGSize(width: textWidth, height: .greatestFiniteMagnitude)).height
+        let textY = (bounds.height - nameHeight - 3 - versionHeight) / 2
+        nameLabel.frame = CGRect(x: textX, y: textY, width: textWidth, height: nameHeight)
+        versionLabel.frame = CGRect(x: textX, y: textY + nameHeight + 3, width: textWidth, height: versionHeight)
+    }
+
+    // MARK: Press dim (whole card, like the banner)
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        clearWorkItem?.cancel()
+        clearWorkItem = nil
+        setDimmed(true)
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // Hold the dim a beat past the lift so it meets
+        // the icon's launch dim with no gap.
+        let work = DispatchWorkItem { [weak self] in self?.setDimmed(false) }
+        clearWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        super.touchesEnded(touches, with: event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // Scroll or the context menu taking over: clear
+        // immediately, no linger, no launch.
+        clearWorkItem?.cancel()
+        clearWorkItem = nil
+        setDimmed(false)
+        super.touchesCancelled(touches, with: event)
     }
 
     private func setDimmed(_ dimmed: Bool) {
@@ -845,60 +956,91 @@ private final class LCGridCardBackgroundView: UIView {
         }
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first else { return }
-        touchStart = Date()
-        touchPoint = touch.location(in: self)
-        touchValid = true
-        setDimmed(true)
-        super.touchesBegan(touches, with: event)
-    }
+    // MARK: Tap
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if let touch = touches.first {
-            let point = touch.location(in: self)
-            if hypot(point.x - touchPoint.x, point.y - touchPoint.y) > 12 {
-                touchValid = false
-                setDimmed(false)
-            }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // Taps on the close badge belong to the badge
+        // alone: close, never launch.
+        if isRunning, iconHost.badgeFrameInSuperview.contains(touch.location(in: self)) {
+            return false
         }
-        super.touchesMoved(touches, with: event)
+        return true
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        let quick = touchStart.map { Date().timeIntervalSince($0) < 0.35 } ?? false
-        let inside = touches.first.map { bounds.contains($0.location(in: self)) } ?? false
-        setDimmed(false)
-        touchStart = nil
-        if touchValid && quick && inside {
-            onTap?()
+    @objc private func handleTap() {
+        iconHost.noteLaunchTap()
+        onLaunch?(iconHost.iconRectInWindow)
+    }
+
+    @objc private func handleAccessibilityClose() -> Bool {
+        onClose?()
+        return true
+    }
+
+    override func accessibilityActivate() -> Bool {
+        iconHost.noteLaunchTap()
+        onLaunch?(iconHost.iconRectInWindow)
+        return true
+    }
+
+    // MARK: Context menu (whole card, like the banner)
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            self?.menuProvider?()
         }
-        touchValid = false
-        super.touchesEnded(touches, with: event)
     }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        // The card may already be off screen (removed
+        // in the same instant the hold began); the
+        // targeted preview's container must be in a
+        // window or UIKit throws (Ann 2026-12-13).
+        guard (superview ?? self).window != nil else { return nil }
+        // Lift undimmed, whole card in one snapshot,
+        // same writing as the list banner: opaque
+        // snapshot, 5pt added on each side.
+        clearWorkItem?.cancel()
+        clearWorkItem = nil
         setDimmed(false)
-        touchStart = nil
-        touchValid = false
-        super.touchesCancelled(touches, with: event)
+        iconHost.setInMenu(true)
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = bottomColor
+            .lcCompositedOverSystemBackground(traitCollection: traitCollection)
+        parameters.visiblePath = UIBezierPath(
+            roundedRect: CGRect(x: 0, y: 0, width: bounds.width + 10, height: bounds.height),
+            cornerRadius: 24)
+        let renderer = UIGraphicsImageRenderer(bounds: bounds)
+        let snapshot = renderer.image { _ in
+            UIColor.systemBackground.setFill()
+            UIRectFill(bounds)
+            drawHierarchy(in: bounds, afterScreenUpdates: false)
+        }
+        let snapshotView = UIImageView(image: snapshot)
+        snapshotView.frame = CGRect(x: 0, y: 0, width: bounds.width + 10, height: bounds.height)
+        let target = UIPreviewTarget(container: superview ?? self, center: center)
+        return UITargetedPreview(view: snapshotView, parameters: parameters, target: target)
     }
-}
 
-private struct LCGridCardBackground: UIViewRepresentable {
-    let top: UIColor
-    let bottom: UIColor
-    let border: UIColor
-    let onTap: () -> Void
-
-    func makeUIView(context: Context) -> LCGridCardBackgroundView {
-        let view = LCGridCardBackgroundView()
-        view.configure(top: top, bottom: bottom, border: border, onTap: onTap)
-        return view
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        // The card may already be off screen (removed
+        // while the menu was open);
+        // UITargetedPreview(view:) throws then
+        // (Ann 2026-12-13).
+        guard window != nil else { return nil }
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = .clear
+        parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: 24)
+        return UITargetedPreview(view: self, parameters: parameters)
     }
 
-    func updateUIView(_ uiView: LCGridCardBackgroundView, context: Context) {
-        uiView.configure(top: top, bottom: bottom, border: border, onTap: onTap)
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                willEndFor configuration: UIContextMenuConfiguration,
+                                animator: UIContextMenuInteractionAnimating?) {
+        iconHost.setInMenu(false)
     }
 }
 
