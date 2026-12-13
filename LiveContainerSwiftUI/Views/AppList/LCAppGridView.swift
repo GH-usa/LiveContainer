@@ -195,7 +195,6 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
     private var onClose: (() -> Void)?
     private var menuProvider: (() -> UIMenu)?
     private var tapRecognizer: UITapGestureRecognizer?
-    private var menuInteraction: UIContextMenuInteraction?
     /// False when embedded in the two-column card
     /// (Ann 2026-12-13): the card owns tap, menu and
     /// press dim as one view, like the list banner, so
@@ -257,7 +256,6 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
 
         let menu = UIContextMenuInteraction(delegate: self)
         addInteraction(menu)
-        menuInteraction = menu
     }
 
     @available(*, unavailable)
@@ -271,7 +269,6 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
                    interactive: Bool = true) {
         self.interactive = interactive
         tapRecognizer?.isEnabled = interactive
-        menuInteraction?.isEnabled = interactive
         self.onLaunch = onLaunch
         self.onClose = onClose
         self.menuProvider = menuProvider
@@ -538,7 +535,10 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                 configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+        // In the two-column card the card owns the menu;
+        // the icon must not also present its own.
+        guard interactive else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             self?.menuProvider?()
         }
     }
