@@ -196,9 +196,11 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
     private var menuProvider: (() -> UIMenu)?
     private var tapRecognizer: UITapGestureRecognizer?
     /// False when embedded in the two-column card
-    /// (Ann 2026-12-13): the card owns tap, menu and
-    /// press dim as one view, like the list banner, so
-    /// the icon's own tap/menu must not also fire. The
+    /// (Ann 2026-12-13): the card owns tap and menu as
+    /// one view, like the list banner, so the icon's
+    /// own tap/menu must not also fire. Press feedback
+    /// still lands on the icon (alpha fade, like the
+    /// banner), driven by the card's touches. The
     /// badge button stays live either way.
     private var interactive = true
 
@@ -460,9 +462,40 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
     }
 
     private func applyDim() {
-        let dimmed = (isPressed || isLaunching || optimisticLaunch) && !inMenu
-        dimOverlay.alpha = dimmed ? 0.3 : 0
-        badgeButton.alpha = dimmed ? 0.7 : 1
+        let active = (isPressed || isLaunching || optimisticLaunch) && !inMenu
+        if interactive {
+            // 3/4/5-column grid: black veil over the
+            // icon, badge faded with it, as before.
+            // Reset the card-mode icon fade so a host
+            // recycled out of a card never stays faded.
+            iconImageView.alpha = 1
+            dimOverlay.alpha = active ? 0.3 : 0
+            badgeButton.alpha = active ? 0.7 : 1
+        } else {
+            // Two-column card, exactly like the list
+            // banner (Ann 2026-12-13): the card itself
+            // does not dim and the icon wears no black
+            // veil — the icon alone fades to 0.7 while
+            // pressed or running, with the banner's
+            // spring. The close badge stays at full
+            // alpha: it is a button and must stay
+            // readable (the banner has no counterpart
+            // on the icon). The latch state tracks
+            // underneath either way, so a host recycled
+            // between modes mid-launch re-derives
+            // correctly; configure re-runs this on
+            // every mode switch.
+            dimOverlay.alpha = 0
+            badgeButton.alpha = 1
+            let alpha: CGFloat = active ? 0.7 : 1
+            guard iconImageView.alpha != alpha else { return }
+            UIView.animate(withDuration: 0.35, delay: 0,
+                           usingSpringWithDamping: 0.62,
+                           initialSpringVelocity: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.iconImageView.alpha = alpha
+            }
+        }
     }
 
     // MARK: Taps
@@ -511,8 +544,17 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
         onClose?()
     }
 
-    /// Card mode: the card's tap launches, the icon
-    /// still latches its launch dim.
+    /// Card mode: the card's touches drive the icon's
+    /// press fade (the icon host itself receives no
+    /// touches there — see applyDim).
+    func setCardPressed(_ pressed: Bool) {
+        setPressed(pressed)
+    }
+
+    /// Card mode: the card's tap launches; the icon
+    /// still latches the launch state so the fade
+    /// holds through the launch, like the banner's
+    /// running state.
     func noteLaunchTap() {
         latchLaunchDim()
     }
@@ -738,7 +780,7 @@ private struct LCAppGridCell: View {
 /// list banner (Ann 2026-12-13, on device: long-press
 /// only worked on the icon when the card was SwiftUI
 /// pieces): tap, long-press menu, preview lift and
-/// press dim all belong to the card; the icon host
+/// press feedback all belong to the card; the icon host
 /// inside only draws the icon, ribbon and close badge.
 private struct LCAppGridCardCell: View {
     @ObservedObject var app: LCAppModel
@@ -793,7 +835,6 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
     private let iconHost = LCGridIconHostView()
     private let nameLabel = UILabel()
     private let versionLabel = UILabel()
-    private let dimView = UIView()
 
     private let iconSize: CGFloat = 48
     private var badgeSize: CGFloat { min(max(iconSize * 0.4, 18), 34) }
@@ -838,11 +879,6 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
         versionLabel.numberOfLines = 1
         addSubview(versionLabel)
 
-        dimView.backgroundColor = .black
-        dimView.alpha = 0
-        dimView.isUserInteractionEnabled = false
-        addSubview(dimView)
-
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
         tap.delegate = self
         addGestureRecognizer(tap)
@@ -871,7 +907,7 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
         gradientLayer.colors = [top.cgColor, bottomColor.cgColor]
         layer.borderColor = UIColor.white.withAlphaComponent(dark ? 0.12 : 0.7).cgColor
 
-        // Embedded: the card owns tap/menu/dim; the
+        // Embedded: the card owns tap/menu; the
         // icon host draws icon, ribbon and badge, and
         // its badge button stays live.
         iconHost.configure(
@@ -907,7 +943,6 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
     override func layoutSubviews() {
         super.layoutSubviews()
         gradientLayer.frame = bounds
-        dimView.frame = bounds
         // Icon left edge at 12; the host is a
         // quarter-badge taller than the icon, nudged
         // up so the icon itself centers in the card.
@@ -923,19 +958,26 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
         versionLabel.frame = CGRect(x: textX, y: textY + nameHeight + 3, width: textWidth, height: versionHeight)
     }
 
-    // MARK: Press dim (whole card, like the banner)
+    // MARK: Press feedback (icon fade, like the banner)
+    //
+    // The card itself never dims — exactly like the
+    // list banner, only the icon fades to 0.7 while
+    // pressed or running (Ann 2026-12-13). The card's
+    // touches drive the icon host's pressed state;
+    // the launch latch takes over on tap.
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         clearWorkItem?.cancel()
         clearWorkItem = nil
-        setDimmed(true)
+        iconHost.setCardPressed(true)
         super.touchesBegan(touches, with: event)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        // Hold the dim a beat past the lift so it meets
-        // the icon's launch dim with no gap.
-        let work = DispatchWorkItem { [weak self] in self?.setDimmed(false) }
+        // Hold the press fade a beat past the lift so
+        // it meets the launch latch with no gap (the
+        // grid icon's own linger, same reason).
+        let work = DispatchWorkItem { [weak self] in self?.iconHost.setCardPressed(false) }
         clearWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
         super.touchesEnded(touches, with: event)
@@ -946,14 +988,8 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
         // immediately, no linger, no launch.
         clearWorkItem?.cancel()
         clearWorkItem = nil
-        setDimmed(false)
+        iconHost.setCardPressed(false)
         super.touchesCancelled(touches, with: event)
-    }
-
-    private func setDimmed(_ dimmed: Bool) {
-        UIView.animate(withDuration: 0.08) {
-            self.dimView.alpha = dimmed ? 0.10 : 0
-        }
     }
 
     // MARK: Tap
@@ -999,19 +1035,21 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
         // targeted preview's container must be in a
         // window or UIKit throws (Ann 2026-12-13).
         guard (superview ?? self).window != nil else { return nil }
-        // Lift undimmed, whole card in one snapshot,
-        // same writing as the list banner: opaque
-        // snapshot, 5pt added on each side.
+        // Lift undimmed, whole card in one snapshot.
+        // Unlike the list banner, no width is added:
+        // the banner is a full row wide, so its +10pt
+        // stretch is ~2.5% and invisible, but on a
+        // half-row card (~193pt) the same +10pt is
+        // ~5% and visibly squashes the icon
+        // (Ann 2026-12-13, device screenshot).
         clearWorkItem?.cancel()
         clearWorkItem = nil
-        setDimmed(false)
+        iconHost.setCardPressed(false)
         iconHost.setInMenu(true)
         let parameters = UIPreviewParameters()
         parameters.backgroundColor = bottomColor
             .lcCompositedOverSystemBackground(traitCollection: traitCollection)
-        parameters.visiblePath = UIBezierPath(
-            roundedRect: CGRect(x: 0, y: 0, width: bounds.width + 10, height: bounds.height),
-            cornerRadius: 24)
+        parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: 24)
         let renderer = UIGraphicsImageRenderer(bounds: bounds)
         let snapshot = renderer.image { _ in
             UIColor.systemBackground.setFill()
@@ -1019,8 +1057,24 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
             drawHierarchy(in: bounds, afterScreenUpdates: false)
         }
         let snapshotView = UIImageView(image: snapshot)
-        snapshotView.frame = CGRect(x: 0, y: 0, width: bounds.width + 10, height: bounds.height)
-        let target = UIPreviewTarget(container: superview ?? self, center: center)
+        snapshotView.frame = bounds
+        // UIKit scales a half-row preview up toward the
+        // menu width: on Ann's 430pt phone the 193x76
+        // card lifted at ~230x88, about 1.14x (measured
+        // from her 2026-12-13 screenshot; the snapshot
+        // then was 203 wide, 230/203 ~= 1.13, height
+        // 88/76 ~= 1.16). Counter-scale by the inverse
+        // so the lifted card matches the card in place.
+        // Expressed against the ~220pt width UIKit
+        // seems to aim for (193 * 1.14) so narrower
+        // cards on smaller phones counter-scale more;
+        // the 220 is an estimate from one screenshot
+        // and may need calibration on device.
+        let counterScale = min(1, bounds.width / 220)
+        let target = UIPreviewTarget(
+            container: superview ?? self,
+            center: center,
+            transform: CGAffineTransform(scaleX: counterScale, y: counterScale))
         return UITargetedPreview(view: snapshotView, parameters: parameters, target: target)
     }
 
@@ -1031,6 +1085,10 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
         // UITargetedPreview(view:) throws then
         // (Ann 2026-12-13).
         guard window != nil else { return nil }
+        // No counter-scale here: this preview is the
+        // card itself, so UIKit animates the platter
+        // back onto the card's real frame; a transform
+        // would land it at the wrong size.
         let parameters = UIPreviewParameters()
         parameters.backgroundColor = .clear
         parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: 24)
@@ -1202,18 +1260,46 @@ struct LCAppGridSkeletonCell: View {
     }
 }
 
-// MARK: - Grid settings
+// MARK: - App layout settings
 
-struct LCAppGridSettingsView: View {
+/// Unified app layout (Ann 2026-12-13): one column
+/// count for every layout — 1 is the list, 2 the
+/// two-column cards, 3-5 the grid. Existing installs
+/// derive their count from the old list/grid switch
+/// until they pick one here; picking writes the new
+/// count, marks the migration done, and keeps the old
+/// switch in sync for downgrades. See LCAppListView.
+struct LCAppLayoutSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("LCAppListGridMode", store: LCUtils.appGroupUserDefault) private var gridMode = false
     @AppStorage("LCAppGridColumns", store: LCUtils.appGroupUserDefault) private var gridColumns = 5
+    @AppStorage("LCAppLayoutMigrated", store: LCUtils.appGroupUserDefault) private var layoutMigrated = false
     @AppStorage("LCAppGridIconSize", store: LCUtils.appGroupUserDefault) private var gridIconSize = 0
+
+    private var layoutColumns: Int {
+        if layoutMigrated {
+            return min(max(gridColumns, 1), 5)
+        }
+        return gridMode ? min(max(gridColumns, 2), 5) : 1
+    }
+
+    private var layoutColumnsBinding: Binding<Int> {
+        Binding(
+            get: { layoutColumns },
+            set: { newValue in
+                gridColumns = min(max(newValue, 1), 5)
+                gridMode = newValue > 1
+                layoutMigrated = true
+            }
+        )
+    }
 
     var body: some View {
         NavigationView {
             Form {
                 Section {
-                    Picker("lc.appGrid.columns".loc, selection: $gridColumns) {
+                    Picker("lc.appGrid.columns".loc, selection: layoutColumnsBinding) {
+                        Text("1").tag(1)
                         Text("2").tag(2)
                         Text("3").tag(3)
                         Text("4").tag(4)
@@ -1234,12 +1320,14 @@ struct LCAppGridSettingsView: View {
                 } header: {
                     Text("lc.appGrid.iconSize".loc)
                 }
-                // Two-column cards fix the icon at 48pt
-                // (Ann 2026-12-13); gray the size picker
-                // out instead of letting it look broken.
-                .disabled(gridColumns == 2)
+                // The list and the two-column cards fix
+                // their icon size (Ann 2026-12-13); gray
+                // the size picker out instead of letting
+                // it look broken. The chosen size is kept
+                // and applies again at 3-5 columns.
+                .disabled(layoutColumns <= 2)
             }
-            .navigationTitle("lc.appList.gridSettings".loc)
+            .navigationTitle("lc.appList.appLayout".loc)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

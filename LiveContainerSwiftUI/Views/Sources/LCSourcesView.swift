@@ -56,6 +56,12 @@ struct LCSourcesView: View {
     @State private var isManagingSources = false
     @State private var selectedSegment = 0
     @State private var ignoreTick = 0
+    /// Bundle ids with a launch in flight from a row's
+    /// Open button: runApp's own isAppRunning guard only
+    /// arms deep inside, after the lock check and the
+    /// bring-to-front awaits, so a double tap in that gap
+    /// would start twice without this.
+    @State private var launchingBundleIDs: Set<String> = []
 
     @EnvironmentObject private var sharedModel : SharedModel
     @EnvironmentObject private var downloadHelper: DownloadHelper
@@ -849,15 +855,42 @@ struct LCSourcesView: View {
 
     // MARK: - Row actions
 
+    /// Open launches right here, no tab switch (Ann
+    /// 2026-12-13). The old writing stuffed a launch URL
+    /// into sharedModel.deepLink and then switched to
+    /// the apps tab — but this view's own
+    /// onChange(deepLink) fired while the tab was still
+    /// .sources, consumed and cleared the link it could
+    /// not handle, and the apps tab arrived to an empty
+    /// mailbox: jump, no launch. runApp lives on the
+    /// model and is tab-agnostic (multitask
+    /// bring-to-front included), so call it directly,
+    /// with the same lock check the apps tab wraps
+    /// around it.
     private func launchInstalledApp(_ app: AltStoreSourceApp) {
-        guard let model = installedModel(for: app.bundleIdentifier),
-              let relativePath = model.appInfo.relativeBundlePath,
-              let url = URL(string: "livecontainer://livecontainer-launch?bundle-name=\(relativePath)") else {
+        // The button only reads Open when a model exists,
+        // so a miss here is a race with an uninstall —
+        // stay silent rather than toast about an app the
+        // row is about to stop offering.
+        guard let model = installedModel(for: app.bundleIdentifier) else {
             return
         }
-        sharedModel.deepLink = url
-        withAnimation {
-            sharedModel.selectedTab = .apps
+        guard !launchingBundleIDs.contains(app.bundleIdentifier) else {
+            return
+        }
+        launchingBundleIDs.insert(app.bundleIdentifier)
+        Task { @MainActor in
+            defer { launchingBundleIDs.remove(app.bundleIdentifier) }
+            do {
+                if model.appInfo.isLocked && !sharedModel.isHiddenAppUnlocked {
+                    guard try await LCUtils.authenticateUser() else {
+                        return
+                    }
+                }
+                try await model.runApp()
+            } catch {
+                showToast(.error, error.localizedDescription)
+            }
         }
     }
 
