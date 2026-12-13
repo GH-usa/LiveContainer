@@ -41,6 +41,10 @@ import Intents
         // 独立版自动跳过）。
         LCBundledSideStoreTranslator.sync()
 
+        // 二合一：SS 自更新留下的关回环标记，LC 启动时也查
+        // （Ann 2026-12-13）。独立版自动跳过。
+        LCSelfReinstallLoopback.checkOnLaunch()
+
         return true
     }
     
@@ -105,5 +109,137 @@ public class ViewAppIntentHandler: NSObject, ViewAppIntentHandling
     public func provideAppOptionsCollection(for intent: ViewAppIntent, with completion: @escaping (INObjectCollection<App>?, Error?) -> Void)
     {
         completion(INObjectCollection(items:[]), nil)
+    }
+}
+
+/// Combined build only (Ann 2026-12-13): when the
+/// bundled SideStore updates the combined app itself,
+/// the reinstall kills the process before its pipeline
+/// can run the 关回环 shortcut, so it stages a marker
+/// (StagedSelfReinstall.json in the shared app-group
+/// container — in the combined build SideStore's
+/// altstoreAppGroup is hooked to LC's own appGroupID,
+/// so both sides see the same file). SideStore checks
+/// the marker on its next launch, but the combined
+/// build always opens into LC first and the user may
+/// never open the SideStore page, leaving the loopback
+/// (and the Surge restart in her 关回环 branch) hanging.
+/// So LC checks the same marker once per launch, after
+/// the app becomes active, under exactly SideStore's
+/// conditions, and shouts 关回环 for it. On success it
+/// clears only the loopback flag in the marker and
+/// leaves the file for SideStore's own reconciliation
+/// (the file also carries database-restore data).
+/// Whichever side shouts first clears the flag; the
+/// other then sees it cleared and stays quiet.
+/// Standalone LC has no bundled SideStore and never
+/// looks at the marker.
+enum LCSelfReinstallLoopback {
+    private static var didCheck = false
+
+    static func checkOnLaunch() {
+        guard UserDefaults.sideStoreExist(), !UserDefaults.isSideStore() else { return }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            guard !didCheck else { return }
+            didCheck = true
+            // Let the interface settle first; shouting
+            // jumps into Shortcuts, which must never
+            // happen from a background launch or before
+            // the user sees the app.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                Task { await runIfNeeded() }
+            }
+        }
+    }
+
+    private static var markerURL: URL? {
+        LCSharedUtils.appGroupPath()?.appendingPathComponent("StagedSelfReinstall.json")
+    }
+
+    private static func readMarker() -> [String: Any]? {
+        guard let markerURL,
+              let data = try? Data(contentsOf: markerURL),
+              let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return nil }
+        return dict
+    }
+
+    /// SideStore's loopback settings live in its guest
+    /// container's preferences plist (standard defaults,
+    /// keys isLocalDevVPNLoopbackEnabled /
+    /// cellularLoopbackShortcutName); the app-group suite
+    /// and LC's own defaults are checked as fallbacks.
+    /// Returns nil when no source carries the switch at
+    /// all — then we stay quiet and leave the marker
+    /// for SideStore, exactly like its setting-off path.
+    private static func sideStoreLoopbackSettings() -> (enabled: Bool, shortcutName: String)? {
+        var sources: [[String: Any]] = []
+        let preferencesFolder = LCPath.docPath
+            .appendingPathComponent("SideStore/Library/Preferences", isDirectory: true)
+        if let files = try? FileManager.default.contentsOfDirectory(
+            at: preferencesFolder, includingPropertiesForKeys: nil) {
+            for file in files where file.pathExtension == "plist" {
+                if let dict = NSDictionary(contentsOf: file) as? [String: Any] {
+                    sources.append(dict)
+                }
+            }
+        }
+        sources.append(LCUtils.appGroupUserDefault.dictionaryRepresentation())
+        sources.append(UserDefaults.standard.dictionaryRepresentation())
+
+        for source in sources {
+            guard let enabled = source["isLocalDevVPNLoopbackEnabled"] as? Bool else { continue }
+            // Same default SideStore's own getter uses
+            // when the name was never customized.
+            let rawName = source["cellularLoopbackShortcutName"] as? String ?? "蜂窝回环控制"
+            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (enabled, name.isEmpty ? "蜂窝回环控制" : name)
+        }
+        return nil
+    }
+
+    @MainActor
+    private static func runIfNeeded() async {
+        guard UIApplication.shared.applicationState == .active,
+              let markerURL,
+              let marker = readMarker(),
+              marker["loopbackStartedByPipeline"] as? Bool == true,
+              let lastBundlePath = marker["lastBundlePath"] as? String,
+              lastBundlePath != Bundle.main.bundlePath,
+              let stagedAt = marker["loopbackStagedAt"] as? TimeInterval
+        else { return }
+        let age = Date().timeIntervalSince1970 - stagedAt
+        guard age >= 0, age < 3600 else { return }
+        guard let settings = sideStoreLoopbackSettings(), settings.enabled else { return }
+
+        // Re-read right before shouting: SideStore may
+        // have opened in the meantime and already
+        // shouted and cleared the flag.
+        guard readMarker()?["loopbackStartedByPipeline"] as? Bool == true else { return }
+
+        var components = URLComponents()
+        components.scheme = "shortcuts"
+        components.host = "run-shortcut"
+        components.queryItems = [
+            URLQueryItem(name: "name", value: settings.shortcutName),
+            URLQueryItem(name: "input", value: "text"),
+            URLQueryItem(name: "text", value: "关回环"),
+        ]
+        guard let url = components.url else { return }
+        let opened = await UIApplication.shared.open(url)
+        guard opened else { return }
+
+        // Clear only the loopback flag; the file stays
+        // for SideStore's reconciliation to delete.
+        guard var updated = readMarker() else { return }
+        updated["loopbackStartedByPipeline"] = false
+        if let data = try? JSONSerialization.data(
+            withJSONObject: updated, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: markerURL, options: .atomic)
+        }
     }
 }
