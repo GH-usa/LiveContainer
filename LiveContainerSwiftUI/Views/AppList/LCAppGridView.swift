@@ -773,10 +773,25 @@ private struct LCAppGridCardCell: View {
         .accessibilityAction { actions.onLaunch(app, nil) }
         // The running badge is merged into the card
         // element above, so closing stays reachable as
-        // a custom action.
-        .accessibilityCustomActions(actions.isRunning(app)
-            ? [AccessibilityCustomAction("lc.common.close".loc) { actions.onCloseRunning(app) }]
-            : [])
+        // a custom action. (AccessibilityCustomAction
+        // is not available at the 15.0 deployment
+        // target; accessibilityAction(named:) is.)
+        .modifier(LCGridCardCloseAction(enabled: actions.isRunning(app)) {
+            actions.onCloseRunning(app)
+        })
+    }
+}
+
+private struct LCGridCardCloseAction: ViewModifier {
+    let enabled: Bool
+    let close: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.accessibilityAction(named: Text("lc.common.close".loc)) { close() }
+        } else {
+            content
+        }
     }
 }
 
