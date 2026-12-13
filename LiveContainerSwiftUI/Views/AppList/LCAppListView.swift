@@ -172,6 +172,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     @State private var gridSettingsPresent = false
     @State private var runningAppsTick = 0
+    // Last grid tap outcome per app, for double-fire
+    // dedupe (Ann 2026-12-13 review).
+    @State private var lastGridTapEvent: (key: String, close: Bool, time: Date)?
 
     @AppStorage("LCAppListGridMode", store: LCUtils.appGroupUserDefault) private var gridMode = false
     @AppStorage("LCAppGridColumns", store: LCUtils.appGroupUserDefault) private var gridColumns = 5
@@ -274,7 +277,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                             } else if gridMode {
                                 LazyVGrid(columns: gridLayoutColumns, spacing: 12) {
                                     ForEach(filteredHiddenApps, id: \.self) { _ in
-                                        LCAppGridSkeletonCell()
+                                        LCAppGridSkeletonCell(cardStyle: effectiveGridColumns == 2)
                                     }
                                 }
                                 .onTapGesture {
@@ -698,12 +701,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     // The 6-column option was removed from the grid settings
     // (Ann 2026-11-24); a stored 6 from before clamps to 5.
+    // 2 is the two-column card layout (Ann 2026-12-13).
     var effectiveGridColumns: Int {
-        min(max(gridColumns, 3), 5)
+        min(max(gridColumns, 2), 5)
     }
 
     var gridLayoutColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 16), count: effectiveGridColumns)
+        Array(repeating: GridItem(.flexible(), spacing: effectiveGridColumns == 2 ? 12 : 16),
+              count: effectiveGridColumns)
     }
 
     @ViewBuilder
@@ -748,6 +753,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     func closeRunningApp(_ app: LCAppModel) {
+        // A badge tap that also reaches the card as a
+        // launch (or the reverse) must not do both: the
+        // second outcome for the same app inside 0.5s is
+        // dropped (Ann 2026-12-13 review).
+        let key = app.bundleIdentifier + "|" + (app.uiSelectedContainer?.folderName ?? "")
+        if let last = lastGridTapEvent, last.key == key, !last.close,
+           Date().timeIntervalSince(last.time) < 0.5 {
+            return
+        }
+        lastGridTapEvent = (key, true, Date())
         guard let container = app.uiSelectedContainer?.folderName else {
             return
         }
@@ -777,6 +792,22 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     func gridLaunchApp(_ app: LCAppModel, multitask: Bool? = nil, smallWindow: Bool = false, from iconRect: CGRect? = nil) {
+        // Plain tap launches dedupe within 0.5s per app
+        // (Ann 2026-12-13 review): the two-column card
+        // body and the icon host are separate touch
+        // paths, and a badge close must not be followed
+        // by a stray launch of the same app. Menu
+        // launches (multitask / small window) are
+        // deliberate single actions and pass through;
+        // tapping a different app is never blocked.
+        if multitask == nil, !smallWindow {
+            let key = app.bundleIdentifier + "|" + (app.uiSelectedContainer?.folderName ?? "")
+            if let last = lastGridTapEvent, last.key == key,
+               Date().timeIntervalSince(last.time) < 0.5 {
+                return
+            }
+            lastGridTapEvent = (key, false, Date())
+        }
         // Already running: bring it to the front, exactly like the banner's run button.
         if multitask == nil, #available(iOS 16.0, *),
            let folderName = app.uiSelectedContainer?.folderName,

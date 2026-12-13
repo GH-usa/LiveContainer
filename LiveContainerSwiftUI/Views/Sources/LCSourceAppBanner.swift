@@ -372,6 +372,11 @@ final class LCSourceBannerViewController: UIViewController, UIContextMenuInterac
         _ interaction: UIContextMenuInteraction,
         previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration
     ) -> UITargetedPreview? {
+        // The card may already be off screen (removed
+        // in the same instant the hold began); the
+        // targeted preview's container must be in a
+        // window or UIKit throws (Ann 2026-12-13).
+        guard (view.superview ?? view).window != nil else { return nil }
         // Opaque snapshot preview, same writing as the
         // app-list card (b5d5856 with 5pt added on each
         // side, Ann 2026-12-11): the translucent card lets
@@ -405,6 +410,10 @@ final class LCSourceBannerViewController: UIViewController, UIContextMenuInterac
         _ interaction: UIContextMenuInteraction,
         previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration
     ) -> UITargetedPreview? {
+        // The card may already be off screen (download
+        // finished and the row was removed while the menu
+        // was open); UITargetedPreview(view:) throws then.
+        guard bannerView.window != nil else { return nil }
         let parameters = UIPreviewParameters()
         parameters.backgroundColor = .clear
         parameters.visiblePath = UIBezierPath(roundedRect: bannerView.bounds, cornerRadius: 22)

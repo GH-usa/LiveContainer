@@ -500,6 +500,11 @@ private final class LCDownloadCardViewController<Content: View>: UIViewControlle
         _ interaction: UIContextMenuInteraction,
         previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration
     ) -> UITargetedPreview? {
+        // The card may already be off screen (removed
+        // in the same instant the hold began); the
+        // targeted preview's container must be in a
+        // window or UIKit throws (Ann 2026-12-13).
+        guard (view.superview ?? view).window != nil else { return nil }
         // Opaque snapshot preview, same writing as the
         // source / app-list cards (b5d5856 with 5pt added
         // on each side, Ann 2026-12-11): the translucent
@@ -531,6 +536,10 @@ private final class LCDownloadCardViewController<Content: View>: UIViewControlle
         _ interaction: UIContextMenuInteraction,
         previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration
     ) -> UITargetedPreview? {
+        // The card may already be off screen (record
+        // removed while the menu was open);
+        // UITargetedPreview(view:) throws then.
+        guard view.window != nil else { return nil }
         let parameters = UIPreviewParameters()
         parameters.backgroundColor = .clear
         parameters.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: 22)

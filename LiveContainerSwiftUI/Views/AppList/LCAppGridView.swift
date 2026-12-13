@@ -42,7 +42,10 @@ struct LCAppGridView: View {
 
 
     private var gridColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 16), count: columns)
+        // Two-column cards sit 12pt apart, like the
+        // reference layout (Ann 2026-12-13); the icon
+        // grid keeps its 16pt.
+        Array(repeating: GridItem(.flexible(), spacing: columns == 2 ? 12 : 16), count: columns)
     }
 
     private var iconScale: CGFloat {
@@ -65,13 +68,22 @@ struct LCAppGridView: View {
     var body: some View {
         LazyVGrid(columns: gridColumns, spacing: 12) {
             ForEach(apps, id: \.self) { app in
-                LCAppGridCell(
-                    app: app,
-                    iconSize: cellIconSize,
-                    darkModeIcon: darkModeIcon,
-                    actions: actions,
-                    onUninstall: { runUninstallFlow(app) }
-                )
+                if columns == 2 {
+                    LCAppGridCardCell(
+                        app: app,
+                        darkModeIcon: darkModeIcon,
+                        actions: actions,
+                        onUninstall: { runUninstallFlow(app) }
+                    )
+                } else {
+                    LCAppGridCell(
+                        app: app,
+                        iconSize: cellIconSize,
+                        darkModeIcon: darkModeIcon,
+                        actions: actions,
+                        onUninstall: { runUninstallFlow(app) }
+                    )
+                }
             }
         }
     }
@@ -514,7 +526,11 @@ private final class LCGridIconHostView: UIView, UIContextMenuInteractionDelegate
         applyDim()
     }
 
-    private func targetedPreview() -> UITargetedPreview {
+    private func targetedPreview() -> UITargetedPreview? {
+        // The icon may already be off screen (app removed
+        // while the menu was open); UITargetedPreview(view:)
+        // throws then.
+        guard window != nil else { return nil }
         // The visible shape is the icon's rounded rect plus the
         // badge's circle — exactly what is on screen, so the
         // platter has nothing extra to show or clip.
@@ -675,16 +691,356 @@ private struct LCAppGridCell: View {
     }
 }
 
-struct LCAppGridSkeletonCell: View {
+/// Two-column card cell (Ann 2026-12-13), matching the
+/// reference two-column layout: 76pt card, 24pt corners,
+/// fixed 48pt icon on the left (the icon-size setting
+/// only governs the 3/4/5-column grid), name over
+/// version, and a pastel wash of the icon's own average
+/// color. The icon itself is the same LCGridIconHost as
+/// the icon grid, so the long-press menu, running badge,
+/// ribbon and launch rectangle behave identically; taps
+/// on the rest of the card launch too.
+private struct LCAppGridCardCell: View {
+    @ObservedObject var app: LCAppModel
+    let darkModeIcon: Bool
+    let actions: LCAppGridActions
+    let onUninstall: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let iconSize: CGFloat = 48
+    private var badgeSize: CGFloat { min(max(iconSize * 0.4, 18), 34) }
+    private var hostSize: CGFloat { iconSize + badgeSize * 0.25 }
+
     var body: some View {
-        VStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 14)
-                .fill(Color.gray.opacity(0.3))
-                .aspectRatio(1, contentMode: .fit)
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Color.gray.opacity(0.3))
-                .frame(height: 12)
-                .padding(.horizontal, 8)
+        let base = LCGridCardColor.baseColor(app: app, darkModeIcon: darkModeIcon)
+        let dark = colorScheme == .dark
+        ZStack {
+            // UIKit background: gradient, hairline, press
+            // dim and the card-body tap in one place. A
+            // press held past 0.35s does not launch on
+            // release (Ann 2026-12-13 review): long-press
+            // belongs to the icon's menu, and a whole-card
+            // menu cannot snapshot this SwiftUI card
+            // cleanly without duplicating that menu.
+            LCGridCardBackground(
+                top: LCGridCardColor.wash(base, dark: dark, top: true),
+                bottom: LCGridCardColor.wash(base, dark: dark, top: false),
+                border: UIColor.white.withAlphaComponent(dark ? 0.12 : 0.7),
+                onTap: { actions.onLaunch(app, nil) }
+            )
+            HStack(spacing: 4) {
+                LCGridIconHost(app: app,
+                               iconSize: iconSize,
+                               darkModeIcon: darkModeIcon,
+                               isRunning: actions.isRunning(app),
+                               actions: actions,
+                               onUninstall: onUninstall)
+                    .frame(width: hostSize, height: hostSize)
+                    // The host is a quarter-badge taller than
+                    // the icon (badge overhang on top); nudge
+                    // it up so the icon itself centers in
+                    // the card. No x nudge: the icon's left
+                    // edge is the host's left edge.
+                    .offset(y: -badgeSize * 0.125)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(app.displayName)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(app.version)
+                        // Near-black like the reference, not
+                        // secondary gray (Ann 2026-12-13).
+                        .font(.subheadline)
+                        .foregroundStyle(Color.primary.opacity(0.85))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                // Touches fall through to the card
+                // background; the icon host keeps its own.
+                .allowsHitTesting(false)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+        }
+        .frame(height: 76)
+        // Follow Dynamic Type, clamped so the fixed
+        // 76pt card never bursts (Ann 2026-12-13).
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(app.displayName), \(app.version)")
+        .accessibilityHint("lc.appBanner.run".loc)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { actions.onLaunch(app, nil) }
+        // The running badge is merged into the card
+        // element above, so closing stays reachable as
+        // a custom action.
+        .accessibilityCustomActions(actions.isRunning(app)
+            ? [AccessibilityCustomAction("lc.common.close".loc) { actions.onCloseRunning(app) }]
+            : [])
+    }
+}
+
+/// Card background with press feedback and a
+/// duration-capped tap (Ann 2026-12-13 review): a quick
+/// press dims the card and launches on release; holding
+/// past 0.35s, sliding off, or a scroll taking the touch
+/// (touchesCancelled) launches nothing and leaves no dim
+/// behind. Taps on the icon never reach here — the icon
+/// host sits on top and takes its own touches, badge
+/// included.
+private final class LCGridCardBackgroundView: UIView {
+    private let gradientLayer = CAGradientLayer()
+    private let dimView = UIView()
+    private var onTap: (() -> Void)?
+    private var touchStart: Date?
+    private var touchPoint: CGPoint = .zero
+    private var touchValid = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.cornerRadius = 24
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 0.5
+        clipsToBounds = true
+        layer.addSublayer(gradientLayer)
+        dimView.backgroundColor = .black
+        dimView.alpha = 0
+        dimView.isUserInteractionEnabled = false
+        addSubview(dimView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(top: UIColor, bottom: UIColor, border: UIColor, onTap: @escaping () -> Void) {
+        gradientLayer.colors = [top.cgColor, bottom.cgColor]
+        layer.borderColor = border.cgColor
+        self.onTap = onTap
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradientLayer.frame = bounds
+        dimView.frame = bounds
+    }
+
+    private func setDimmed(_ dimmed: Bool) {
+        UIView.animate(withDuration: 0.08) {
+            self.dimView.alpha = dimmed ? 0.10 : 0
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first else { return }
+        touchStart = Date()
+        touchPoint = touch.location(in: self)
+        touchValid = true
+        setDimmed(true)
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = touches.first {
+            let point = touch.location(in: self)
+            if hypot(point.x - touchPoint.x, point.y - touchPoint.y) > 12 {
+                touchValid = false
+                setDimmed(false)
+            }
+        }
+        super.touchesMoved(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let quick = touchStart.map { Date().timeIntervalSince($0) < 0.35 } ?? false
+        let inside = touches.first.map { bounds.contains($0.location(in: self)) } ?? false
+        setDimmed(false)
+        touchStart = nil
+        if touchValid && quick && inside {
+            onTap?()
+        }
+        touchValid = false
+        super.touchesEnded(touches, with: event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        setDimmed(false)
+        touchStart = nil
+        touchValid = false
+        super.touchesCancelled(touches, with: event)
+    }
+}
+
+private struct LCGridCardBackground: UIViewRepresentable {
+    let top: UIColor
+    let bottom: UIColor
+    let border: UIColor
+    let onTap: () -> Void
+
+    func makeUIView(context: Context) -> LCGridCardBackgroundView {
+        let view = LCGridCardBackgroundView()
+        view.configure(top: top, bottom: bottom, border: border, onTap: onTap)
+        return view
+    }
+
+    func updateUIView(_ uiView: LCGridCardBackgroundView, context: Context) {
+        uiView.configure(top: top, bottom: bottom, border: border, onTap: onTap)
+    }
+}
+
+/// Card background color for the two-column grid
+/// (Ann 2026-12-13): the icon's average color washed
+/// out to a pastel, top a touch lighter than the
+/// bottom, like the reference. Icons that average out
+/// near-white, near-black or gray (white artwork with
+/// a dark glyph and friends) fall back to the shared
+/// bundle-id card color, washed the same way, so those
+/// cards still tell apart. Results are cached per app
+/// and icon variant; scrolling never re-samples.
+private enum LCGridCardColor {
+    private static var cache: [String: UIColor] = [:]
+
+    static func baseColor(app: LCAppModel, darkModeIcon: Bool) -> UIColor {
+        // Same image the cell displays; appInfo memory-
+        // caches it, so this is the same cheap lookup
+        // the icon host already makes. The cache key
+        // carries the icon object's identity and the app
+        // version (Ann 2026-12-13 review): a replaced
+        // icon or an updated app recolors the card
+        // instead of keeping the old tint until restart.
+        // A missing icon caches the fallback under a
+        // "none" key, so redraws do not retry sampling;
+        // once an icon exists its identity key misses
+        // and the real color takes over.
+        let icon = app.appInfo.iconIsDarkIcon(darkModeIcon)
+        let prefix = app.bundleIdentifier + (darkModeIcon ? "|dark|" : "|light|")
+        let iconKey: String
+        if let icon, icon.size.width > 0, icon.size.height > 0 {
+            iconKey = "\(ObjectIdentifier(icon))|\(app.version)"
+        } else {
+            iconKey = "none|\(app.version)"
+        }
+        let key = prefix + iconKey
+        if let cached = cache[key] { return cached }
+        let base: UIColor
+        if let icon, icon.size.width > 0, icon.size.height > 0,
+           let average = averageColor(of: icon), isUsable(average) {
+            base = average
+        } else {
+            base = UIColor(lcCardColor(forKey: app.bundleIdentifier))
+        }
+        // Drop this app's stale entries so replaced
+        // icons do not accumulate.
+        for stale in cache.keys where stale.hasPrefix(prefix) && stale != key {
+            cache.removeValue(forKey: stale)
+        }
+        cache[key] = base
+        return base
+    }
+
+    /// Pastel wash for light mode (about two-thirds
+    /// white, the top edge a little more); in dark mode
+    /// the same base is pressed down with black instead,
+    /// so the card stays a dark tint under light text.
+    static func wash(_ base: UIColor, dark: Bool, top: Bool) -> UIColor {
+        if dark {
+            return mix(base, with: .black, amount: top ? 0.62 : 0.72)
+        }
+        return mix(base, with: .white, amount: top ? 0.76 : 0.68)
+    }
+
+    private static func mix(_ color: UIColor, with other: UIColor, amount: CGFloat) -> UIColor {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        color.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(red: r1 + (r2 - r1) * amount,
+                       green: g1 + (g2 - g1) * amount,
+                       blue: b1 + (b2 - b1) * amount,
+                       alpha: 1)
+    }
+
+    /// Too white, too black or too gray to tint a card.
+    /// White means every channel is high: HSB brightness
+    /// is the max channel, so a saturated blue or orange
+    /// (one channel at 1.0) used to read as "too white"
+    /// and fall back (Ann 2026-12-13 review). The min
+    /// channel separates white artwork from vivid color;
+    /// low saturation still catches gray.
+    private static func isUsable(_ color: UIColor) -> Bool {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
+        color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        return min(red, green, blue) < 0.92
+            && brightness > 0.10
+            && saturation > 0.10
+    }
+
+    /// Plain average over a 16x16 downscale, skipping
+    /// (near-)transparent pixels.
+    private static func averageColor(of image: UIImage) -> UIColor? {
+        guard let cgImage = image.cgImage else { return nil }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let context = CGContext(data: &pixels, width: side, height: side,
+                                      bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var red = 0.0, green = 0.0, blue = 0.0, count = 0.0
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let alpha = Double(pixels[index + 3]) / 255
+            guard alpha > 0.1 else { continue }
+            // Undo premultiplication.
+            red += Double(pixels[index]) / 255 / alpha
+            green += Double(pixels[index + 1]) / 255 / alpha
+            blue += Double(pixels[index + 2]) / 255 / alpha
+            count += 1
+        }
+        guard count > 0 else { return nil }
+        return UIColor(red: min(red / count, 1),
+                       green: min(green / count, 1),
+                       blue: min(blue / count, 1),
+                       alpha: 1)
+    }
+}
+
+struct LCAppGridSkeletonCell: View {
+    // Two-column mode gets a card-shaped placeholder
+    // (Ann 2026-12-13).
+    var cardStyle = false
+
+    var body: some View {
+        if cardStyle {
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.gray.opacity(0.3))
+                    .frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.gray.opacity(0.3))
+                        .frame(width: 72, height: 14)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.gray.opacity(0.3))
+                        .frame(width: 44, height: 12)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 76)
+            .background(Color.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        } else {
+            VStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Color.gray.opacity(0.3))
+                    .aspectRatio(1, contentMode: .fit)
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.gray.opacity(0.3))
+                    .frame(height: 12)
+                    .padding(.horizontal, 8)
+            }
         }
     }
 }
@@ -701,6 +1057,7 @@ struct LCAppGridSettingsView: View {
             Form {
                 Section {
                     Picker("lc.appGrid.columns".loc, selection: $gridColumns) {
+                        Text("2").tag(2)
                         Text("3").tag(3)
                         Text("4").tag(4)
                         Text("5").tag(5)
@@ -720,6 +1077,10 @@ struct LCAppGridSettingsView: View {
                 } header: {
                     Text("lc.appGrid.iconSize".loc)
                 }
+                // Two-column cards fix the icon at 48pt
+                // (Ann 2026-12-13); gray the size picker
+                // out instead of letting it look broken.
+                .disabled(gridColumns == 2)
             }
             .navigationTitle("lc.appList.gridSettings".loc)
             .navigationBarTitleDisplayMode(.inline)
