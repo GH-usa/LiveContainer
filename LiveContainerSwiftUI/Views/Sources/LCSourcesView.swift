@@ -904,17 +904,32 @@ struct LCSourcesView: View {
         }
     }
 
-    /// Long-press "SideStore 签名安装" (Ann 2026-12-12):
-    /// copy the latest version's link, then open
-    /// SideStore — its clipboard check on the apps page
-    /// pops the install prompt by itself. Combined
+    /// Long-press "SideStore 签名安装" (Ann 2026-12-12,
+    /// identity handoff 2026-12-14): hand SideStore the
+    /// download link together with the app's bundle ID,
+    /// name and version over its install deep link, so
+    /// an already-installed app's own row carries the
+    /// download/install progress (overwrite style)
+    /// instead of a brand-new temporary card. The bare
+    /// link is still copied as a fallback. Combined
     /// build goes through the same deep-link path an
     /// external sidestore:// URL takes (apps tab, then
-    /// the built-in SideStore launches); standalone
-    /// opens the standalone SideStore by its scheme.
+    /// the built-in SideStore launches with the URL);
+    /// standalone opens the standalone SideStore.
     private func sideStoreSignInstall(_ app: AltStoreSourceApp) {
-        guard let url = app.latestVersion?.downloadURL,
-              let sideStoreURL = URL(string: "sidestore://") else { return }
+        guard let url = app.latestVersion?.downloadURL else { return }
+        // Strict encoding: URLComponents leaves & and
+        // = inside query values alone, which would
+        // shred a download URL carrying its own query.
+        let strictQuery = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?"))
+        func encoded(_ value: String) -> String {
+            value.addingPercentEncoding(withAllowedCharacters: strictQuery) ?? value
+        }
+        var query = "url=\(encoded(url.absoluteString))&bundleID=\(encoded(app.bundleIdentifier))&name=\(encoded(app.name))"
+        if let version = app.latestVersion?.version {
+            query += "&version=\(encoded(version))"
+        }
+        guard let sideStoreURL = URL(string: "sidestore://install?\(query)") else { return }
         UIPasteboard.general.string = url.absoluteString
         if UserDefaults.sideStoreExist() {
             withAnimation {

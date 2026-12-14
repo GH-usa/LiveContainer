@@ -541,14 +541,12 @@ func lcConfirmCancelDownload(_ action: @escaping () -> Void) {
 // the install phase (no buttons, bar stretches), which read
 // as a jump. Now the capsule's own background fills from
 // the left by the progress fraction — same fill, same
-// width, both phases. A nil progress is the indeterminate
-// state (total size unknown): a soft segment slides across
-// instead. The caller clips to the capsule's corner radius.
+// width, both phases. A nil progress (total size still
+// unknown, preparing) leaves the capsule plain — the
+// waiting dots on the status line carry that state
+// (Ann 2026-12-14). The caller clips to the corner radius.
 private struct CapsuleFillBackground: View {
     var progress: Double?
-    var indeterminate: Bool
-
-    @State private var indeterminatePhase: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
@@ -562,20 +560,30 @@ private struct CapsuleFillBackground: View {
                         .fill(Color.accentColor.opacity(0.35))
                         .frame(width: width * CGFloat(min(max(progress, 0), 1)))
                         .animation(.easeOut(duration: 0.3), value: progress)
-                } else if indeterminate {
-                    Rectangle()
-                        .fill(Color.accentColor.opacity(0.35))
-                        .frame(width: width * 0.3)
-                        .offset(x: width * indeterminatePhase)
-                        .onAppear {
-                            indeterminatePhase = -0.3
-                            withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) {
-                                indeterminatePhase = 1
-                            }
-                        }
                 }
             }
         }
+    }
+}
+
+// Three bouncing dots for the preparing state (Ann
+// 2026-12-14, option 丙): total size not known yet, so
+// no percentage and no fill — just the dots.
+private struct WaitingDots: View {
+    @State private var bouncing = false
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<3, id: \.self) { index in
+                Circle()
+                    .fill(Color.secondary)
+                    .frame(width: 4, height: 4)
+                    .offset(y: bouncing ? -3 : 0)
+                    .animation(.easeInOut(duration: 0.45)
+                        .repeatForever(autoreverses: true)
+                        .delay(Double(index) * 0.15), value: bouncing)
+            }
+        }
+        .onAppear { bouncing = true }
     }
 }
 
@@ -621,11 +629,37 @@ struct DownloadCapsule : View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                    } else {
-                        Text("\(helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) · \(sizeText)\(remainingSuffix)")
+                    } else if helper.isPaused {
+                        Text("\("lc.download.paused".loc) · \(sizeText)\(remainingSuffix)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                    } else if helper.downloadedSize > 0 {
+                        // Downloading with unknown total
+                        // (server sent no Content-Length, or
+                        // a resume record without one): bytes
+                        // are flowing, so this is not the
+                        // preparing state — show how much
+                        // has arrived instead of the dots
+                        // for the whole transfer.
+                        Text("\("lc.download.downloading".loc) · \(sizeText)\(remainingSuffix)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        // Preparing (Ann 2026-12-14): not
+                        // downloading yet, total size unknown
+                        // and nothing received.
+                        HStack(spacing: 5) {
+                            Text("lc.download.preparing".loc)
+                            WaitingDots()
+                            if !remainingSuffix.isEmpty {
+                                Text(remainingSuffix)
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     }
                 } else {
                     // Install phase of the current job: the capsule
@@ -669,8 +703,7 @@ struct DownloadCapsule : View {
                 .buttonStyle(.plain)
             }
         }
-        .downloadCapsuleChrome(fillProgress: fillProgress,
-                               indeterminate: helper.isDownloading && helper.totalSize == 0)
+        .downloadCapsuleChrome(fillProgress: fillProgress)
     }
 
     private var clampedProgress: Float {
@@ -682,8 +715,8 @@ struct DownloadCapsule : View {
     }
 
     /// Background fill fraction: download progress while
-    /// downloading (nil when the total is unknown — the
-    /// indeterminate slide takes over), install progress
+    /// downloading (nil while preparing, total unknown),
+    /// install progress
     /// after that. One fill across both phases (Ann
     /// 2026-12-14).
     private var fillProgress: Double? {
@@ -750,31 +783,37 @@ struct InstallCompletion: Equatable {
     var persistent: Bool = false
     var hasFailures: Bool = false
 
+    // One line, vertically centered (Ann 2026-12-14):
+    // "下载完成" over "xxx 已安装" said the same thing
+    // twice. The single line is the title; an empty
+    // subtitle collapses the card to that one line.
+    // Batch cards keep two lines — counts are a second
+    // layer of information.
     static func single(name: String, isUpdate: Bool, version: String?, bundleID: String?) -> InstallCompletion {
         if isUpdate {
             return InstallCompletion(
                 kind: .updated,
-                title: "lc.download.updatedTitle".loc,
-                subtitle: version != nil
+                title: version != nil
                     ? "lc.download.updatedTo %@ %@".localizeWithFormat(name, version!)
                     : "lc.download.updated %@".localizeWithFormat(name),
+                subtitle: "",
                 bundleID: bundleID)
         }
         return InstallCompletion(
             kind: .installed,
-            title: "lc.download.completedTitle".loc,
-            subtitle: "lc.download.installed %@".localizeWithFormat(name),
+            title: "lc.download.installed %@".localizeWithFormat(name),
+            subtitle: "",
             bundleID: bundleID)
     }
 
-    /// A picked IPA file was not downloaded from anywhere, so it
-    /// gets its own title (Ann 2026-11-24) over the same green
-    /// check and "installed" line.
+    /// A picked IPA file was not downloaded from anywhere;
+    /// the one installed line covers it the same way
+    /// (Ann 2026-12-14).
     static func localFile(name: String) -> InstallCompletion {
         return InstallCompletion(
             kind: .installed,
-            title: "lc.download.installCompleteTitle".loc,
-            subtitle: "lc.download.installed %@".localizeWithFormat(name))
+            title: "lc.download.installed %@".localizeWithFormat(name),
+            subtitle: "")
     }
 
     static func batch(done: Int, failed: Int, updates: Int, installs: Int) -> InstallCompletion {
@@ -826,13 +865,11 @@ struct CompletionCapsule: View {
                     .onTapGesture { dismiss() }
             }
         }
-        // Full fill, same accent as the download/install
-        // phases (Ann 2026-12-14): the fill runs the whole
-        // job and closes at 100% instead of vanishing into
-        // a plain card. A batch with failures stays plain —
-        // a full fill reads as "all done", and that card
-        // still needs a tap and attention.
-        .downloadCapsuleChrome(fillProgress: completion.hasFailures ? nil : 1)
+        // No fill once installed (Ann 2026-12-14, after
+        // trying the full-fill completion card): the fill
+        // belongs to the download/install progress only,
+        // the completion card stays plain.
+        .downloadCapsuleChrome(fillProgress: nil)
     }
 
     private var cardContent: some View {
@@ -1011,14 +1048,13 @@ extension View {
 
     /// The shared material-card look of the progress capsule and
     /// its success card. The progress capsule passes its fill
-    /// fraction (Ann 2026-12-14); the success card passes a
-    /// full fill, except a batch with failures, which stays
-    /// plain material.
-    func downloadCapsuleChrome(fillProgress: Double? = nil, indeterminate: Bool = false) -> some View {
+    /// fraction (Ann 2026-12-14); the success card passes
+    /// nil and stays plain material.
+    func downloadCapsuleChrome(fillProgress: Double? = nil) -> some View {
         self
             .padding(12)
             .background {
-                CapsuleFillBackground(progress: fillProgress, indeterminate: indeterminate)
+                CapsuleFillBackground(progress: fillProgress)
             }
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .overlay {

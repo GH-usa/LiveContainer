@@ -1071,31 +1071,9 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
         // the 220 is an estimate from one screenshot
         // and may need calibration on device.
         let counterScale = min(1, bounds.width / 220)
-        // UIKit also pulls the lifted preview toward
-        // the screen center: with the size fixed, Ann's
-        // 2026-12-14 screenshots (430pt wide) measure
-        // the left column ~4pt too far right and the
-        // right column ~6pt too far left, icon still
-        // 48pt. Counter with a horizontal offset
-        // proportional to the card center's distance
-        // from the window center (about -5pt for the
-        // left column, +5pt for the right at 0.05);
-        // the coefficient is calibrated from that one
-        // pair of screenshots and may need tuning.
-        // `center` is in superview coordinates, so the
-        // window center is converted into the same
-        // space before comparing. No window, no offset;
-        // vertical position is left alone.
-        var targetCenter = center
-        if let superview, let window = superview.window {
-            let windowCenter = superview.convert(
-                CGPoint(x: window.bounds.midX, y: window.bounds.midY),
-                from: window)
-            targetCenter.x += (center.x - windowCenter.x) * 0.05
-        }
         let target = UIPreviewTarget(
             container: superview ?? self,
-            center: targetCenter,
+            center: center,
             transform: CGAffineTransform(scaleX: counterScale, y: counterScale))
         return UITargetedPreview(view: snapshotView, parameters: parameters, target: target)
     }

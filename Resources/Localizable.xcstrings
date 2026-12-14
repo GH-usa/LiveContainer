@@ -15913,6 +15913,29 @@
         }
       }
     },
+    "lc.download.preparing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing download"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "准备下载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "準備下載"
+          }
+        }
+      }
+    },
     "lc.download.paused" : {
       "extractionState" : "manual",
       "localizations" : {
