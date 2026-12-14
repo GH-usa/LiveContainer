@@ -1071,9 +1071,31 @@ private final class LCGridCardHostView: UIView, UIContextMenuInteractionDelegate
         // the 220 is an estimate from one screenshot
         // and may need calibration on device.
         let counterScale = min(1, bounds.width / 220)
+        // UIKit also pulls the lifted preview toward
+        // the screen center: with the size fixed, Ann's
+        // 2026-12-14 screenshots (430pt wide) measure
+        // the left column ~4pt too far right and the
+        // right column ~6pt too far left, icon still
+        // 48pt. Counter with a horizontal offset
+        // proportional to the card center's distance
+        // from the window center (about -5pt for the
+        // left column, +5pt for the right at 0.05);
+        // the coefficient is calibrated from that one
+        // pair of screenshots and may need tuning.
+        // `center` is in superview coordinates, so the
+        // window center is converted into the same
+        // space before comparing. No window, no offset;
+        // vertical position is left alone.
+        var targetCenter = center
+        if let superview, let window = superview.window {
+            let windowCenter = superview.convert(
+                CGPoint(x: window.bounds.midX, y: window.bounds.midY),
+                from: window)
+            targetCenter.x += (center.x - windowCenter.x) * 0.05
+        }
         let target = UIPreviewTarget(
             container: superview ?? self,
-            center: center,
+            center: targetCenter,
             transform: CGAffineTransform(scaleX: counterScale, y: counterScale))
         return UITargetedPreview(view: snapshotView, parameters: parameters, target: target)
     }
@@ -1270,7 +1292,6 @@ struct LCAppGridSkeletonCell: View {
 /// count, marks the migration done, and keeps the old
 /// switch in sync for downgrades. See LCAppListView.
 struct LCAppLayoutSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("LCAppListGridMode", store: LCUtils.appGroupUserDefault) private var gridMode = false
     @AppStorage("LCAppGridColumns", store: LCUtils.appGroupUserDefault) private var gridColumns = 5
     @AppStorage("LCAppLayoutMigrated", store: LCUtils.appGroupUserDefault) private var layoutMigrated = false
@@ -1294,49 +1315,54 @@ struct LCAppLayoutSettingsView: View {
         )
     }
 
+    // Centered card content (Ann 2026-12-14); the
+    // dimmed backdrop and tap-outside-to-close live in
+    // LCAppListView, same as the breathing-light color
+    // picker. No Done button: picks apply on the tap.
     var body: some View {
-        NavigationView {
-            Form {
-                Section {
-                    Picker("lc.appGrid.columns".loc, selection: layoutColumnsBinding) {
-                        Text("1").tag(1)
-                        Text("2").tag(2)
-                        Text("3").tag(3)
-                        Text("4").tag(4)
-                        Text("5").tag(5)
-                    }
-                    .pickerStyle(.segmented)
-                } header: {
-                    Text("lc.appGrid.columns".loc)
-                }
+        VStack(spacing: 16) {
+            Text("lc.appList.appLayout".loc)
+                .font(.headline)
 
-                Section {
-                    Picker("lc.appGrid.iconSize".loc, selection: $gridIconSize) {
-                        Text("lc.appGrid.iconSize.large".loc).tag(0)
-                        Text("lc.appGrid.iconSize.medium".loc).tag(1)
-                        Text("lc.appGrid.iconSize.small".loc).tag(2)
-                    }
-                    .pickerStyle(.segmented)
-                } header: {
-                    Text("lc.appGrid.iconSize".loc)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("lc.appGrid.columns".loc)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Picker("lc.appGrid.columns".loc, selection: layoutColumnsBinding) {
+                    Text("1").tag(1)
+                    Text("2").tag(2)
+                    Text("3").tag(3)
+                    Text("4").tag(4)
+                    Text("5").tag(5)
                 }
-                // The list and the two-column cards fix
-                // their icon size (Ann 2026-12-13); gray
-                // the size picker out instead of letting
-                // it look broken. The chosen size is kept
-                // and applies again at 3-5 columns.
-                .disabled(layoutColumns <= 2)
+                .pickerStyle(.segmented)
             }
-            .navigationTitle("lc.appList.appLayout".loc)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("lc.common.done".loc) {
-                        dismiss()
-                    }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("lc.appGrid.iconSize".loc)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Picker("lc.appGrid.iconSize".loc, selection: $gridIconSize) {
+                    Text("lc.appGrid.iconSize.large".loc).tag(0)
+                    Text("lc.appGrid.iconSize.medium".loc).tag(1)
+                    Text("lc.appGrid.iconSize.small".loc).tag(2)
                 }
+                .pickerStyle(.segmented)
             }
+            // The list and the two-column cards fix
+            // their icon size (Ann 2026-12-13); gray
+            // the size picker out instead of letting
+            // it look broken. The chosen size is kept
+            // and applies again at 3-5 columns.
+            .disabled(layoutColumns <= 2)
+            .opacity(layoutColumns <= 2 ? 0.5 : 1)
         }
+        .padding(20)
+        .background(
+            RoundedRectangle(cornerRadius: 24)
+                .fill(Color(uiColor: .systemBackground))
+        )
+        .shadow(color: Color.black.opacity(0.25), radius: 24, y: 8)
     }
 }
 

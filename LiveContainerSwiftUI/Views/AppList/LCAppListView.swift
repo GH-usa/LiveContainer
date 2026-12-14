@@ -543,9 +543,28 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .sheet(isPresented: $customSortViewPresent) {
             LCCustomSortView()
         }
-        .sheet(isPresented: $layoutSettingsPresent) {
-            LCAppLayoutSettingsView()
+        // The layout settings are a CENTERED popup, not
+        // a sheet (Ann 2026-12-14: two segmented rows in
+        // a full-height form felt empty) — same idiom as
+        // the breathing-light color picker: dimmed page,
+        // tap outside to close, no Done button, picks
+        // apply on the tap.
+        .overlay {
+            if layoutSettingsPresent {
+                ZStack {
+                    Color.black.opacity(0.35)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            layoutSettingsPresent = false
+                        }
+                        .transition(.opacity)
+                    LCAppLayoutSettingsView()
+                        .padding(.horizontal, 35)
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                }
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: layoutSettingsPresent)
         .onAppear() {
             if !isViewAppeared {
                 if let webpageUrlStr = UserDefaults.standard.string(forKey: "webPageToOpen") {

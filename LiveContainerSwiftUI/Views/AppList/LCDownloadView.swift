@@ -535,37 +535,38 @@ func lcConfirmCancelDownload(_ action: @escaping () -> Void) {
     }
 }
 
-// Self-drawn progress bar for the download capsule (Ann
-// 2026-12-11): the system linear ProgressView paints its fill
-// past the end of its own track at/near 100%, and animating
-// its value did not smooth the steps. Here the fill is a
-// capsule whose width is exactly progress * track width,
-// clipped to the track, so it can never overflow; the width
-// change animates with easeOut for a smooth glide between
-// progress updates. A nil progress is the indeterminate
-// state (total size unknown): a short segment slides across
-// the track instead.
-private struct CapsuleProgressBar: View {
+// Background fill progress for the download capsule (Ann
+// 2026-12-14): the old in-line bar changed length between
+// the download phase (pause/cancel buttons squeeze it) and
+// the install phase (no buttons, bar stretches), which read
+// as a jump. Now the capsule's own background fills from
+// the left by the progress fraction — same fill, same
+// width, both phases. A nil progress is the indeterminate
+// state (total size unknown): a soft segment slides across
+// instead. The caller clips to the capsule's corner radius.
+private struct CapsuleFillBackground: View {
     var progress: Double?
+    var indeterminate: Bool
 
     @State private var indeterminatePhase: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
-            let trackWidth = geometry.size.width
+            let width = geometry.size.width
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color(UIColor.tertiarySystemFill))
+                RoundedRectangle(cornerRadius: 22)
+                    .fill(.regularMaterial)
+                    .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
                 if let progress {
-                    Capsule()
-                        .fill(Color.accentColor)
-                        .frame(width: trackWidth * CGFloat(min(max(progress, 0), 1)))
+                    Rectangle()
+                        .fill(Color.accentColor.opacity(0.35))
+                        .frame(width: width * CGFloat(min(max(progress, 0), 1)))
                         .animation(.easeOut(duration: 0.3), value: progress)
-                } else {
-                    Capsule()
-                        .fill(Color.accentColor)
-                        .frame(width: trackWidth * 0.3)
-                        .offset(x: trackWidth * indeterminatePhase)
+                } else if indeterminate {
+                    Rectangle()
+                        .fill(Color.accentColor.opacity(0.35))
+                        .frame(width: width * 0.3)
+                        .offset(x: width * indeterminatePhase)
                         .onAppear {
                             indeterminatePhase = -0.3
                             withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) {
@@ -574,9 +575,7 @@ private struct CapsuleProgressBar: View {
                         }
                 }
             }
-            .clipShape(Capsule())
         }
-        .frame(height: 4)
     }
 }
 
@@ -607,43 +606,44 @@ struct DownloadCapsule : View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(helper.downloadName ?? "")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    if helper.isDownloading {
-                        Text(sizeText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                Text(helper.downloadName ?? "")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
                 if helper.isDownloading {
                     if helper.totalSize > 0 {
-                        CapsuleProgressBar(progress: Double(clampedProgress)).id("download")
-                        Text("\(helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) \(Int(clampedProgress * 100))%\(remainingSuffix)")
+                        // Size rides on the status line (Ann
+                        // 2026-12-14): in the name row's corner
+                        // it crowded the buttons.
+                        Text("\(helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) \(Int(clampedProgress * 100))% · \(sizeText)\(remainingSuffix)")
                             .numericTextTransition()
                             .animation(.easeOut(duration: 0.3), value: Int(clampedProgress * 100))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     } else {
-                        CapsuleProgressBar(progress: nil)
-                        Text((helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) + remainingSuffix)
+                        Text("\(helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) · \(sizeText)\(remainingSuffix)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 } else {
                     // Install phase of the current job: the capsule
                     // stays up with the real decompress/sign
                     // progress instead of disappearing until the
                     // next download starts.
-                    CapsuleProgressBar(progress: Double(min(max(helper.installProgressPercentage, 0), 1))).id("install")
-                    Text("lc.download.installing".loc + remainingSuffix)
+                    Text("\("lc.download.installing".loc) \(Int(clampedInstallProgress * 100))%\(remainingSuffix)")
+                        .numericTextTransition()
+                        .animation(.easeOut(duration: 0.3), value: Int(clampedInstallProgress * 100))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
+            // Full width in both phases: without the old bar
+            // forcing the stretch, the capsule would shrink
+            // to its text and change width between phases.
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if helper.isDownloading {
                 // Pause / resume (Ann 2026-11-24): pauses the
@@ -658,7 +658,7 @@ struct DownloadCapsule : View {
                 }
                 .buttonStyle(.plain)
             }
-            if helper.isDownloading || helper.queuedInstallCount > 0 {
+            if helper.isDownloading {
                 Button(action: cancelDownload) {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .bold))
@@ -669,11 +669,28 @@ struct DownloadCapsule : View {
                 .buttonStyle(.plain)
             }
         }
-        .downloadCapsuleChrome()
+        .downloadCapsuleChrome(fillProgress: fillProgress,
+                               indeterminate: helper.isDownloading && helper.totalSize == 0)
     }
 
     private var clampedProgress: Float {
         min(max(helper.downloadProgress, 0), 1)
+    }
+
+    private var clampedInstallProgress: Float {
+        min(max(helper.installProgressPercentage, 0), 1)
+    }
+
+    /// Background fill fraction: download progress while
+    /// downloading (nil when the total is unknown — the
+    /// indeterminate slide takes over), install progress
+    /// after that. One fill across both phases (Ann
+    /// 2026-12-14).
+    private var fillProgress: Double? {
+        if helper.isDownloading {
+            return helper.totalSize > 0 ? Double(clampedProgress) : nil
+        }
+        return Double(clampedInstallProgress)
     }
 
     /// " · 还剩 N 个" while more jobs are waiting behind this one.
@@ -809,7 +826,13 @@ struct CompletionCapsule: View {
                     .onTapGesture { dismiss() }
             }
         }
-        .downloadCapsuleChrome()
+        // Full fill, same accent as the download/install
+        // phases (Ann 2026-12-14): the fill runs the whole
+        // job and closes at 100% instead of vanishing into
+        // a plain card. A batch with failures stays plain —
+        // a full fill reads as "all done", and that card
+        // still needs a tap and attention.
+        .downloadCapsuleChrome(fillProgress: completion.hasFailures ? nil : 1)
     }
 
     private var cardContent: some View {
@@ -987,14 +1010,15 @@ extension View {
     }
 
     /// The shared material-card look of the progress capsule and
-    /// its success card.
-    func downloadCapsuleChrome() -> some View {
+    /// its success card. The progress capsule passes its fill
+    /// fraction (Ann 2026-12-14); the success card passes a
+    /// full fill, except a batch with failures, which stays
+    /// plain material.
+    func downloadCapsuleChrome(fillProgress: Double? = nil, indeterminate: Bool = false) -> some View {
         self
             .padding(12)
             .background {
-                RoundedRectangle(cornerRadius: 22)
-                    .fill(.regularMaterial)
-                    .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+                CapsuleFillBackground(progress: fillProgress, indeterminate: indeterminate)
             }
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .overlay {
