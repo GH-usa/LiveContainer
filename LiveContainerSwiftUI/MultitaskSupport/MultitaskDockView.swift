@@ -811,6 +811,15 @@ class AppInfoProvider {
     /// now goes home instead of switching.
     private var quickSwitchHomeArmed = false
     private var quickSwitchSelectionFrozen = false
+    /// Selection unlocks only once the ribbon is
+    /// fully out (Ann 2026-12-15): while it is still
+    /// sliding in, vertical travel neither selects
+    /// nor drags the handle. Unlock at the full 48,
+    /// tolerance split 5/5 (Ann 2026-12-15): unlock
+    /// 5 short of full, re-lock 5 further back. The finger's vertical
+    /// position at unlock becomes the zero point.
+    private var quickSwitchSelectionUnlocked = false
+    private var quickSwitchSelectionBaseY: CGFloat = 0
     private var quickSwitchPastInward = false
     /// The slide's haptics (Ann 2026-12-07): a
     /// selection tick when - and only when - the
@@ -1111,7 +1120,15 @@ class AppInfoProvider {
         // must grow the way the finger moves — up is
         // up, and the stop under the glass is the stop
         // the finger is physically over.
-        let raw = Double(quickSwitchStartIndex) + Double(travel.y) / Double(strip.slotPitch)
+        let inwardTravel = strip.isOnRightSide ? -travel.x : travel.x
+        if !quickSwitchSelectionUnlocked, inwardTravel >= quickSwitchPullTravel - 5 {
+            quickSwitchSelectionUnlocked = true
+            quickSwitchSelectionBaseY = travel.y
+        } else if quickSwitchSelectionUnlocked, inwardTravel < quickSwitchPullTravel - 10 {
+            quickSwitchSelectionUnlocked = false
+        }
+        guard quickSwitchSelectionUnlocked else { return }
+        let raw = Double(quickSwitchStartIndex) + Double(travel.y - quickSwitchSelectionBaseY) / Double(strip.slotPitch)
         let clamped = min(max(raw, 0), Double(quickSwitchStops.count - 1))
         // The home routes' arming (Ann 2026-12-06;
         // distances and timing reworked the same day
@@ -1285,6 +1302,8 @@ class AppInfoProvider {
         quickSwitchPastEnd = false
         quickSwitchHomeArmed = false
         quickSwitchSelectionFrozen = false
+        quickSwitchSelectionUnlocked = false
+        quickSwitchSelectionBaseY = 0
         quickSwitchPastInward = false
 
         // The whole stage veils over under the ribbon
@@ -4134,29 +4153,14 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
                 }
             }
             if dragMode == 3, sideSwipeEnabled {
-                // A pull that turns into a big vertical
-                // slide becomes a move after all (Weizhu
-                // converts the same way) — but only while
-                // the pull is still shallow. Past that the
-                // same drag goes on to slide through the
-                // ribbon's stops, where long vertical
-                // travel is the norm: the drag belongs to
-                // the switcher until it ends (Ann's first
-                // device test of the first life:
-                // conversions kept cutting her slides off
-                // mid-way). In the shallow window the
-                // session is cancelled and this same drag
-                // takes the handle over from where it
-                // stands — the spent travel becomes the
-                // move's base, so the handle does not jump.
-                if inward < 24, vertical > 38, vertical > inward * 1.4 {
-                    onQuickSwitch?(.cancelled, translation, .zero)
-                    dragBase = translation
-                    dragStartCenter = center
-                    beginMoveDrag()
-                } else {
-                    onQuickSwitch?(.changed, translation, .zero)
-                }
+                // No conversion to a move once the
+                // switcher has begun (Ann 2026-12-15):
+                // while the ribbon is still sliding
+                // out, vertical travel neither selects
+                // nor drags the handle away. Moving
+                // the handle starts with a clean
+                // vertical drag, before any pull locks.
+                onQuickSwitch?(.changed, translation, .zero)
             }
             if dragMode == 3, !sideSwipeEnabled {
                 // A pull that turns into a big vertical

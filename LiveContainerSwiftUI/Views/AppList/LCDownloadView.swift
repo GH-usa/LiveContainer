@@ -547,6 +547,9 @@ func lcConfirmCancelDownload(_ action: @escaping () -> Void) {
 // (Ann 2026-12-14). The caller clips to the corner radius.
 private struct CapsuleFillBackground: View {
     var progress: Double?
+    @State private var displayedProgress: Double = 0
+    @State private var fillOpacity: Double = 1
+    @State private var isCrossfading = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -555,11 +558,41 @@ private struct CapsuleFillBackground: View {
                 RoundedRectangle(cornerRadius: 22)
                     .fill(.regularMaterial)
                     .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
-                if let progress {
+                if progress != nil {
                     Rectangle()
                         .fill(Color.accentColor.opacity(0.35))
-                        .frame(width: width * CGFloat(min(max(progress, 0), 1)))
-                        .animation(.easeOut(duration: 0.3), value: progress)
+                        .frame(width: width * CGFloat(min(max(displayedProgress, 0), 1)))
+                        .opacity(fillOpacity)
+                }
+            }
+        }
+        .onAppear { displayedProgress = progress ?? 0 }
+        .onChange(of: progress) { newValue in
+            let target = newValue ?? 0
+            // Only increases glide (Ann 2026-12-15): the
+            // download→install handoff crossfades — the
+            // full fill fades out, resets to zero unseen,
+            // and the install fill fades back in growing.
+            // No backward sweep, no hard jump.
+            if target > displayedProgress {
+                withAnimation(.easeOut(duration: 0.3)) {
+                    displayedProgress = target
+                }
+            } else if target < displayedProgress, !isCrossfading {
+                // Guard: install ticks keep arriving
+                // during the fade; only one crossfade
+                // runs, the rest just update the target
+                // it lands on.
+                isCrossfading = true
+                withAnimation(.easeOut(duration: 0.25)) {
+                    fillOpacity = 0
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    displayedProgress = progress ?? 0
+                    withAnimation(.easeIn(duration: 0.25)) {
+                        fillOpacity = 1
+                    }
+                    isCrossfading = false
                 }
             }
         }
@@ -618,6 +651,9 @@ struct DownloadCapsule : View {
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .lineLimit(1)
+                    // Long filenames keep head and tail
+                    // (Ann 2026-12-15).
+                    .truncationMode(.middle)
                 if helper.isDownloading {
                     if helper.totalSize > 0 {
                         // Size rides on the status line (Ann
@@ -666,9 +702,10 @@ struct DownloadCapsule : View {
                     // stays up with the real decompress/sign
                     // progress instead of disappearing until the
                     // next download starts.
+                    // No numeric roll on the install line
+                    // (Ann 2026-12-15): the percentage just
+                    // changes in place.
                     Text("\("lc.download.installing".loc) \(Int(clampedInstallProgress * 100))%\(remainingSuffix)")
-                        .numericTextTransition()
-                        .animation(.easeOut(duration: 0.3), value: Int(clampedInstallProgress * 100))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -719,6 +756,11 @@ struct DownloadCapsule : View {
     /// install progress
     /// after that. One fill across both phases (Ann
     /// 2026-12-14).
+    /// Per-phase fill (Ann 2026-12-15 reverted the unified
+    /// 12/88 total): download fills on download progress,
+    /// install on install progress. The handoff jump back
+    /// to zero is instant — CapsuleFillBackground only
+    /// animates increases, so there is no backward sweep.
     private var fillProgress: Double? {
         if helper.isDownloading {
             return helper.totalSize > 0 ? Double(clampedProgress) : nil

@@ -1167,6 +1167,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         lastInstalledVersion = nil
         lastInstalledName = nil
         lastInstallAborted = false
+        // Name the capsule with the app's real name from
+        // the start (Ann 2026-12-15): peek Info.plist
+        // inside the IPA instead of showing a possibly
+        // very long filename through the whole unpack.
+        if let peekedName = peekAppDisplayName(url.path) {
+            downloadHelper.downloadName = peekedName
+        }
 
         let installProgress = Progress.discreteProgress(totalUnitCount: 100)
         self.downloadHelper.installProgressPercentage = 0.0
@@ -1455,15 +1462,18 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             } else if !jobFailed && !jobAborted && !jobCancelled {
                 switch job {
                 case .url(_, _, _, let autoReplace, let bundleID, let version):
+                    // The completion card names the app actually
+                    // installed (parsed display name), not the
+                    // job's filename/source label (Ann 2026-12-15).
                     // The card's Open button must name the app that
                     // was ACTUALLY installed (parsed from the IPA by
                     // installIpaFile), not the source's declared
                     // bundle ID — the two differ for tweaked IPAs
                     // whose real ID was changed, and the declared
                     // one then opens nothing (Ann 2026-11-24).
-                    sessionSuccesses.append((name: job.displayName, isUpdate: autoReplace, version: lastInstalledVersion ?? version, bundleID: lastInstalledBundleID ?? bundleID, isLocalFile: false))
+                    sessionSuccesses.append((name: lastInstalledName ?? job.displayName, isUpdate: autoReplace, version: lastInstalledVersion ?? version, bundleID: lastInstalledBundleID ?? bundleID, isLocalFile: false))
                 case .file:
-                    sessionSuccesses.append((name: job.displayName, isUpdate: false, version: nil, bundleID: nil, isLocalFile: true))
+                    sessionSuccesses.append((name: lastInstalledName ?? job.displayName, isUpdate: false, version: nil, bundleID: lastInstalledBundleID, isLocalFile: true))
                 }
             }
             // The job's source row goes back to its plain button
