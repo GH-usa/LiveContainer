@@ -599,27 +599,6 @@ private struct CapsuleFillBackground: View {
     }
 }
 
-// Three bouncing dots for the preparing state (Ann
-// 2026-12-14, option 丙): total size not known yet, so
-// no percentage and no fill — just the dots.
-private struct WaitingDots: View {
-    @State private var bouncing = false
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<3, id: \.self) { index in
-                Circle()
-                    .fill(Color.secondary)
-                    .frame(width: 4, height: 4)
-                    .offset(y: bouncing ? -3 : 0)
-                    .animation(.easeInOut(duration: 0.45)
-                        .repeatForever(autoreverses: true)
-                        .delay(Double(index) * 0.15), value: bouncing)
-            }
-        }
-        .onAppear { bouncing = true }
-    }
-}
-
 // Floating download progress capsule (Ann 2026-11-24, plan A):
 // replaces the old full-screen DownloadAlert, whose dim layer
 // swallowed every touch and froze the whole app for the length of
@@ -660,8 +639,6 @@ struct DownloadCapsule : View {
                         // 2026-12-14): in the name row's corner
                         // it crowded the buttons.
                         Text("\(helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) \(Int(clampedProgress * 100))% · \(sizeText)\(remainingSuffix)")
-                            .numericTextTransition()
-                            .animation(.easeOut(duration: 0.3), value: Int(clampedProgress * 100))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -688,10 +665,16 @@ struct DownloadCapsule : View {
                         // and nothing received.
                         HStack(spacing: 5) {
                             Text("lc.download.preparing".loc)
-                            WaitingDots()
                             if !remainingSuffix.isEmpty {
                                 Text(remainingSuffix)
                             }
+                            // System spinner, same as the
+                            // rest of the app (Ann
+                            // 2026-12-15, replacing the
+                            // three bouncing dots).
+                            ProgressView()
+                                .progressViewStyle(.circular)
+                                .controlSize(.mini)
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1077,15 +1060,6 @@ extension View {
     // 2026-11-25). The only caller is in this module anyway.
     func downloadCapsule(helper: DownloadHelper, sharedModel: SharedModel) -> some View {
         self.modifier(DownloadCapsuleModifier(helper: helper, sharedModel: sharedModel))
-    }
-
-    @ViewBuilder
-    func numericTextTransition() -> some View {
-        if #available(iOS 16.0, *) {
-            self.contentTransition(.numericText())
-        } else {
-            self
-        }
     }
 
     /// The shared material-card look of the progress capsule and

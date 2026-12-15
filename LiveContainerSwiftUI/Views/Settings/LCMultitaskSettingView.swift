@@ -35,6 +35,17 @@ struct LCMultitaskSettingView: View {
     // time a veil is made, so the slider takes effect
     // on the next pull.
     @AppStorage("LCQuickSwitchBlurStrength", store: LCUtils.appGroupUserDefault) var quickSwitchBlurStrength: Double = 0.7
+    // Expand distance (Ann 2026-12-15): how far the
+    // pull travels before the ribbon is fully out,
+    // 36–60, default 48 — today's feel.
+    @AppStorage("LCQuickSwitchPullTravel", store: LCUtils.appGroupUserDefault) var quickSwitchPullTravel: Double = 48
+    // Tolerance distance (Ann 2026-12-15): one value
+    // for unlock-early, retreat-lock and the inward
+    // home line, 0–10, default 5 — today's feel.
+    @AppStorage("LCQuickSwitchTolerance", store: LCUtils.appGroupUserDefault) var quickSwitchTolerance: Double = 5
+    // Haptics (Ann 2026-12-15): on by default; off
+    // silences every quick-switch tick.
+    @AppStorage("LCQuickSwitchHaptics", store: LCUtils.appGroupUserDefault) var quickSwitchHaptics = true
     @State private var showBreathingColorPicker = false
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     
@@ -172,6 +183,39 @@ struct LCMultitaskSettingView: View {
                         .tint(.accentColor)
                     }
                     .padding(.vertical, 4)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("lc.settings.quickSwitchPullTravel".loc)
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Text("\(Int(quickSwitchPullTravel))")
+                                .foregroundColor(.secondary)
+                                .font(.caption)
+                        }
+                        Slider(value: $quickSwitchPullTravel, in: 36...60, step: 1) {
+                            Text("lc.settings.quickSwitchPullTravel".loc)
+                        }
+                        .tint(.accentColor)
+                    }
+                    .padding(.vertical, 4)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("lc.settings.quickSwitchTolerance".loc)
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Text("\(Int(quickSwitchTolerance))")
+                                .foregroundColor(.secondary)
+                                .font(.caption)
+                        }
+                        Slider(value: $quickSwitchTolerance, in: 0...10, step: 1) {
+                            Text("lc.settings.quickSwitchTolerance".loc)
+                        }
+                        .tint(.accentColor)
+                    }
+                    .padding(.vertical, 4)
+                    Toggle(isOn: $quickSwitchHaptics) {
+                        Text("lc.settings.quickSwitchHaptics".loc)
+                    }
                 }
                 Toggle(isOn: $shakeToHideHandle) {
                     Text("lc.settings.shakeToHideHandle".loc)

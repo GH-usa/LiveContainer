@@ -800,6 +800,10 @@ class AppInfoProvider {
     /// The fractional highlight position, kept for
     /// the release's flick projection.
     private var quickSwitchPosition: Double = 0
+    /// Unclamped position, overshoot past either end
+    /// included, so re-unlocking after a retreat
+    /// keeps a home-bound overshoot too.
+    private var quickSwitchRawPosition: Double = 0
     /// Once-per-arrival flags for the wall ticks at
     /// either end of the column (see updateQuickSwitch).
     private var quickSwitchPastStart = false
@@ -814,9 +818,12 @@ class AppInfoProvider {
     /// Selection unlocks only once the ribbon is
     /// fully out (Ann 2026-12-15): while it is still
     /// sliding in, vertical travel neither selects
-    /// nor drags the handle. Unlock at the full 48,
-    /// tolerance split 5/5 (Ann 2026-12-15): unlock
-    /// 5 short of full, re-lock 5 further back. The finger's vertical
+    /// nor drags the handle. Unlock one tolerance
+    /// short of the expand distance, re-lock one
+    /// tolerance further back (Ann 2026-12-15).
+    /// Re-unlock keeps the selected stop (Ann:
+    /// while the finger stays down, expanding and
+    /// retreating never changes the selection). The finger's vertical
     /// position at unlock becomes the zero point.
     private var quickSwitchSelectionUnlocked = false
     private var quickSwitchSelectionBaseY: CGFloat = 0
@@ -994,8 +1001,40 @@ class AppInfoProvider {
 
     /// How far in (pt) a pull must reach to count as
     /// fully summoned: the release gate, and the travel
-    /// the reveal progress is measured over.
-    private var quickSwitchPullTravel: CGFloat { 48 }
+    /// the reveal progress is measured over. Her slider
+    /// (Ann 2026-12-15): 36–60, default 48 — today's
+    /// feel; read live, clamped on read.
+    private var quickSwitchPullTravel: CGFloat {
+        let defaults = LCUtils.appGroupUserDefault
+        let stored = defaults.object(forKey: "LCQuickSwitchPullTravel") as? Double
+        return CGFloat(min(max(stored ?? 48, 36), 60))
+    }
+
+    /// One tolerance for three places (Ann 2026-12-15):
+    /// selection unlocks this far short of full, locks
+    /// again this far further back, and the inward
+    /// fade starts this far past its fixed stretch.
+    /// Her slider: 0–10, default 5 — today's feel.
+    private var quickSwitchTolerance: CGFloat {
+        let defaults = LCUtils.appGroupUserDefault
+        let stored = defaults.object(forKey: "LCQuickSwitchTolerance") as? Double
+        return CGFloat(min(max(stored ?? 5, 0), 10))
+    }
+
+    /// The haptics switch (Ann 2026-12-15): on by
+    /// default; off silences every quick-switch tick —
+    /// step, wall, home arm, flick home. The shake-to-
+    /// hide handle's own haptic is not governed by it.
+    private var quickSwitchHapticsEnabled: Bool {
+        let defaults = LCUtils.appGroupUserDefault
+        guard defaults.object(forKey: "LCQuickSwitchHaptics") != nil else { return true }
+        return defaults.bool(forKey: "LCQuickSwitchHaptics")
+    }
+
+    private func quickSwitchImpact(_ intensity: CGFloat) {
+        guard quickSwitchHapticsEnabled else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: intensity)
+    }
 
     private func handleQuickSwitch(phase: LCQuickSwitchPhase, travel: CGPoint, velocity: CGPoint) {
         let onRight = hiddenHandle?.isOnRightSide ?? true
@@ -1063,7 +1102,7 @@ class AppInfoProvider {
                 // fade completing (a fast slide itself is
                 // silent; see updateQuickSwitch).
                 if target < 0 || target > quickSwitchStops.count - 1 {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.85)
+                    quickSwitchImpact(0.85)
                     dismissQuickSwitch()
                     if frontAppUUID != nil {
                         minimizeAllWindows()
@@ -1121,10 +1160,11 @@ class AppInfoProvider {
         // up, and the stop under the glass is the stop
         // the finger is physically over.
         let inwardTravel = strip.isOnRightSide ? -travel.x : travel.x
-        if !quickSwitchSelectionUnlocked, inwardTravel >= quickSwitchPullTravel - 5 {
+        let tolerance = quickSwitchTolerance
+        if !quickSwitchSelectionUnlocked, inwardTravel >= quickSwitchPullTravel - tolerance {
             quickSwitchSelectionUnlocked = true
-            quickSwitchSelectionBaseY = travel.y
-        } else if quickSwitchSelectionUnlocked, inwardTravel < quickSwitchPullTravel - 10 {
+            quickSwitchSelectionBaseY = travel.y - CGFloat(quickSwitchRawPosition - Double(quickSwitchStartIndex)) * strip.slotPitch
+        } else if quickSwitchSelectionUnlocked, inwardTravel < quickSwitchPullTravel - 2 * tolerance {
             quickSwitchSelectionUnlocked = false
         }
         guard quickSwitchSelectionUnlocked else { return }
@@ -1134,8 +1174,8 @@ class AppInfoProvider {
         // distances and timing reworked the same day
         // after device feel): three lines, one
         // mechanism. Past either end of the column by
-        // over half a stop, or dragged inward past one
-        // dock width, the whole column starts fading
+        // over half a stop, or dragged inward past the
+        // fixed stretch, the whole column starts fading
         // toward gone — but crossing a line only starts
         // the fade. The route arms (and ticks, one
         // firmer impact) only where the fade completes:
@@ -1153,17 +1193,22 @@ class AppInfoProvider {
         let overTop = max(0, -raw - 0.6)
         let overBottom = max(0, raw - lastIndex - 0.6)
         let inwardX = strip.isOnRightSide ? -Double(travel.x) : Double(travel.x)
-        let overIn = max(0, inwardX - Double(dockWidth))
+        // Fade starts a fixed stretch past the
+        // expand point (Ann 2026-12-15), not past
+        // the dock width: expand 48 + 32 + tolerance
+        // 5 = 85, today's feel, and the order can
+        // never invert however the sliders are set.
+        let overIn = max(0, inwardX - Double(quickSwitchPullTravel + 32 + quickSwitchTolerance))
         let endFade = min(max(overTop, overBottom) / 0.9, 1)
         let inFade = min(overIn / (0.9 * Double(strip.slotPitch)), 1)
         // Inward wall tick (Ann 2026-12-09): crossing
-        // one dock width inward starts the home fade;
+        // into the fade starts the home route;
         // tick once per trip, same as the end walls.
         if progress >= 1 {
             if overIn > 0 {
                 if !quickSwitchPastInward {
                     quickSwitchPastInward = true
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.6)
+                    quickSwitchImpact(0.6)
                 }
             } else {
                 quickSwitchPastInward = false
@@ -1172,7 +1217,7 @@ class AppInfoProvider {
         let fade = max(endFade, inFade)
         let armed = progress >= 1 && fade >= 1
         if armed, !quickSwitchHomeArmed {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.85)
+            quickSwitchImpact(0.85)
         }
         quickSwitchHomeArmed = armed
         strip.setHomeFade(progress >= 1 ? CGFloat(fade) : 0)
@@ -1194,10 +1239,12 @@ class AppInfoProvider {
         // ordinary diagonal drift. Lock once the fade
         // passes 35% (clearly heading home), unlock
         // only back under 15%.
+        let wasFrozen = quickSwitchSelectionFrozen
         if progress >= 1 {
             if fade > 0.35 { quickSwitchSelectionFrozen = true }
             else if fade < 0.15 { quickSwitchSelectionFrozen = false }
         }
+        if !wasFrozen { quickSwitchRawPosition = raw }
         if quickSwitchSelectionFrozen {
             return
         }
@@ -1228,7 +1275,7 @@ class AppInfoProvider {
         // tick at release.
         if progress >= 1 {
             let slidingFast = abs(velocity.y) > 250
-            if step != quickSwitchLastStep, !slidingFast {
+            if step != quickSwitchLastStep, !slidingFast, quickSwitchHapticsEnabled {
                 quickSwitchSelectionFeedback?.selectionChanged()
             }
             // The wall tick (Ann 2026-12-07, restored
@@ -1250,7 +1297,7 @@ class AppInfoProvider {
                 if !quickSwitchPastStart {
                     quickSwitchPastStart = true
                     if !slidingFast {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.6)
+                        quickSwitchImpact(0.6)
                     }
                 }
             } else if raw >= 0 { quickSwitchPastStart = false }
@@ -1258,7 +1305,7 @@ class AppInfoProvider {
                 if !quickSwitchPastEnd {
                     quickSwitchPastEnd = true
                     if !slidingFast {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.6)
+                        quickSwitchImpact(0.6)
                     }
                 }
             } else if raw <= Double(quickSwitchStops.count - 1) { quickSwitchPastEnd = false }
@@ -1297,6 +1344,7 @@ class AppInfoProvider {
         let start = startApp.flatMap { uuid in orderedApps.firstIndex { $0.appUUID == uuid } } ?? 0
         quickSwitchStartIndex = start
         quickSwitchPosition = Double(start)
+        quickSwitchRawPosition = Double(start)
         quickSwitchLastStep = start
         quickSwitchPastStart = false
         quickSwitchPastEnd = false
