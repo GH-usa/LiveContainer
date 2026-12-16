@@ -1867,7 +1867,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         
         if appFound == nil && bundleId == "builtinSideStore" {
-            appFound = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
+            // Delegate required (Ann 2026-12-16): sharing
+            // an IPA into the built-in SideStore lands
+            // here, and without the multitask-alert
+            // delegate runApp silently returns while a
+            // multitask guest is running.
+            appFound = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: self)
         }
         
         if isFoundAppLocked && !sharedModel.isHiddenAppUnlocked {
