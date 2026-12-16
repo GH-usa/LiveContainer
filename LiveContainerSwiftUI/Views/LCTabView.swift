@@ -18,11 +18,18 @@ import UserNotifications
 /// exists in the combined build; standalone has no
 /// built-in SideStore to open, so it renders nothing
 /// there (the apps page keeps its Help fallback).
-struct LCSideStoreEntryButton: View {
+struct LCSideStoreEntryButton: View, LCAppModelDelegate {
+    // The entry carries its own run-when-multitasking
+    // alert (Ann 2026-12-15): without a delegate the
+    // launch silently gave up whenever a multitask
+    // app was running, so these entries looked dead
+    // while the apps page's kept working.
+    @StateObject private var runWhenMultitaskAlert = YesNoHelper()
+
     var body: some View {
         if UserDefaults.sideStoreExist() {
             Button {
-                LCUtils.openSideStore()
+                LCUtils.openSideStore(delegate: self)
             } label: {
                 Image("Sources")
                     .renderingMode(.template)
@@ -30,8 +37,29 @@ struct LCSideStoreEntryButton: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
             }
+            .alert("lc.webView.runApp".loc, isPresented: $runWhenMultitaskAlert.show) {
+                Button(role: .destructive) {
+                    runWhenMultitaskAlert.close(result: true)
+                } label: {
+                    Text("lc.common.continue".loc)
+                }
+                Button("lc.common.cancel".loc, role: .cancel) {
+                    runWhenMultitaskAlert.close(result: false)
+                }
+            } message: {
+                Text("lc.appBanner.confirmRunWhenMultitasking".loc)
+            }
         }
     }
+
+    func showRunWhenMultitaskAlert() async -> Bool? {
+        return await runWhenMultitaskAlert.open()
+    }
+    func closeNavigationView() {}
+    func changeAppVisibility(app: LCAppModel) {}
+    func jitLaunch(appName: String, classicMode: UInt) async {}
+    func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async {}
+    func jitLaunch(withPID pid: Int, withScript script: String?, appName: String) async {}
 }
 
 struct LCTabView: View {

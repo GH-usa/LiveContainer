@@ -37,11 +37,11 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCQuickSwitchBlurStrength", store: LCUtils.appGroupUserDefault) var quickSwitchBlurStrength: Double = 0.7
     // Expand distance (Ann 2026-12-15): how far the
     // pull travels before the ribbon is fully out,
-    // 36–60, default 48 — today's feel.
-    @AppStorage("LCQuickSwitchPullTravel", store: LCUtils.appGroupUserDefault) var quickSwitchPullTravel: Double = 48
+    // 25–85 step 5, default 45 — today's feel.
+    @AppStorage("LCQuickSwitchPullTravel", store: LCUtils.appGroupUserDefault) var quickSwitchPullTravel: Double = 45
     // Tolerance distance (Ann 2026-12-15): one value
     // for unlock-early, retreat-lock and the inward
-    // home line, 0–10, default 5 — today's feel.
+    // home line, 0–15, default 5 — today's feel.
     @AppStorage("LCQuickSwitchTolerance", store: LCUtils.appGroupUserDefault) var quickSwitchTolerance: Double = 5
     // Haptics (Ann 2026-12-15): on by default; off
     // silences every quick-switch tick.
@@ -192,7 +192,7 @@ struct LCMultitaskSettingView: View {
                                 .foregroundColor(.secondary)
                                 .font(.caption)
                         }
-                        Slider(value: $quickSwitchPullTravel, in: 36...60, step: 1) {
+                        Slider(value: $quickSwitchPullTravel, in: 25...85, step: 5) {
                             Text("lc.settings.quickSwitchPullTravel".loc)
                         }
                         .tint(.accentColor)
@@ -207,7 +207,7 @@ struct LCMultitaskSettingView: View {
                                 .foregroundColor(.secondary)
                                 .font(.caption)
                         }
-                        Slider(value: $quickSwitchTolerance, in: 0...10, step: 1) {
+                        Slider(value: $quickSwitchTolerance, in: 0...15, step: 1) {
                             Text("lc.settings.quickSwitchTolerance".loc)
                         }
                         .tint(.accentColor)

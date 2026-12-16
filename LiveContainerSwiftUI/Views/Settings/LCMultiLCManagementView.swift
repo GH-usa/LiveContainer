@@ -64,7 +64,7 @@ struct InstallAnotherLCButton : View {
     }
 }
 
-struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate {
+struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate, LCAppModelDelegate {
     @AppStorage("LCMultiAllowGameCategory") var useGameCategory = false
     @AppStorage("LCMultiAllowGameMode") var allowGameMode = false
     @State var errorShow = false
@@ -75,6 +75,11 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate {
     @State private var showShareSheet = false
     @State private var shareURL : URL? = nil
     @StateObject private var installLC2Alert = AlertHelper<Int>()
+    // Same run-when-multitasking alert as the tab
+    // entries (Ann 2026-12-15): without a delegate
+    // opening SideStore silently gave up while a
+    // multitask app was running.
+    @StateObject private var runWhenMultitaskAlert = YesNoHelper()
     @State private var launchPriorityItems: [LaunchPriorityLC] = []
 
     let storeName = LCUtils.getStoreName()
@@ -142,6 +147,18 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate {
             }
         } message: {
             Text("lc.settings.multiLCInstallAlertDesc %@".localizeWithFormat(storeName))
+        }
+        .alert("lc.webView.runApp".loc, isPresented: $runWhenMultitaskAlert.show) {
+            Button(role: .destructive) {
+                runWhenMultitaskAlert.close(result: true)
+            } label: {
+                Text("lc.common.continue".loc)
+            }
+            Button("lc.common.cancel".loc, role: .cancel) {
+                runWhenMultitaskAlert.close(result: false)
+            }
+        } message: {
+            Text("lc.appBanner.confirmRunWhenMultitasking".loc)
         }
         .sheet(isPresented: $showShareSheet) {
             if let shareURL = shareURL {
@@ -223,7 +240,7 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate {
                     relativeTo: nil
                 )
                 LCUtils.appGroupUserDefault.set(bookmark, forKey: "LCLaunchExtensionFileBookmark")
-                LCUtils.openSideStore(urlStr: launchURLStr)
+                LCUtils.openSideStore(delegate: self, urlStr: launchURLStr)
                 return
             }
             
@@ -234,4 +251,13 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate {
             errorShow = true
         }
     }
+
+    func showRunWhenMultitaskAlert() async -> Bool? {
+        return await runWhenMultitaskAlert.open()
+    }
+    func closeNavigationView() {}
+    func changeAppVisibility(app: LCAppModel) {}
+    func jitLaunch(appName: String, classicMode: UInt) async {}
+    func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async {}
+    func jitLaunch(withPID pid: Int, withScript script: String?, appName: String) async {}
 }

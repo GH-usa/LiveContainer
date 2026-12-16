@@ -1002,23 +1002,23 @@ class AppInfoProvider {
     /// How far in (pt) a pull must reach to count as
     /// fully summoned: the release gate, and the travel
     /// the reveal progress is measured over. Her slider
-    /// (Ann 2026-12-15): 36–60, default 48 — today's
+    /// (Ann 2026-12-15): 25–85 step 5, default 45 — today's
     /// feel; read live, clamped on read.
     private var quickSwitchPullTravel: CGFloat {
         let defaults = LCUtils.appGroupUserDefault
         let stored = defaults.object(forKey: "LCQuickSwitchPullTravel") as? Double
-        return CGFloat(min(max(stored ?? 48, 36), 60))
+        return CGFloat(min(max(stored ?? 45, 25), 85))
     }
 
     /// One tolerance for three places (Ann 2026-12-15):
     /// selection unlocks this far short of full, locks
     /// again this far further back, and the inward
     /// fade starts this far past its fixed stretch.
-    /// Her slider: 0–10, default 5 — today's feel.
+    /// Her slider: 0–15, default 5 — today's feel.
     private var quickSwitchTolerance: CGFloat {
         let defaults = LCUtils.appGroupUserDefault
         let stored = defaults.object(forKey: "LCQuickSwitchTolerance") as? Double
-        return CGFloat(min(max(stored ?? 5, 0), 10))
+        return CGFloat(min(max(stored ?? 5, 0), 15))
     }
 
     /// The haptics switch (Ann 2026-12-15): on by
