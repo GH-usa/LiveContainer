@@ -1,5 +1,11 @@
 name: Xcode - Build
 
+# Ann (2026-12-17): the nightly release step skips
+# when the nightly tag already points at HEAD
+# (only-when-changed), so republishing with a newer
+# embedded SideStore needs a new commit here, not
+# just a manual dispatch of the same commit.
+
 on: 
   push:
     branches: [main]
