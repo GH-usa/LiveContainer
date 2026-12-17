@@ -6,7 +6,8 @@
 
 > **Jonny 维护说明**：本仓为 [Jonny-Zhou](https://github.com/Jonny-Zhou) 维护的 zContainer fork。中文说明由 Jonny-Zhou 整理翻译；项目原作者与上游归属见文末 Credits，许可证文件与版权声明保持原样。
 > - Jonny's Apps 合并源：`https://raw.githubusercontent.com/Jonny-Zhou/Source/release/apps.json`
-> - zContainer 封存构建（2.0.0.50）：https://github.com/Jonny-Zhou/Archive/releases/tag/archive-zc-2.0.0.50
+> - zContainer 独立源：`https://github.com/Jonny-Zhou/zContainer/releases/download/zc/apps.json`
+> - zContainer+SideStore 二合一源：`https://github.com/Jonny-Zhou/zContainer/releases/download/zc-ss/apps.json`
 
 zContainer 是 [LiveContainer](https://github.com/LiveContainer/LiveContainer) 3.8.11（提交 9108ae6）的修改版，自 2026 年 10 月 18 日起为 [Zeus](https://getzeus.app) 而改。它在自身内部运行应用，因此所有应用共享它的一个 App ID：用免费开发者账号，也能突破 3 个应用的限制、装更多应用。真正干活的是 LiveContainer，全部功劳归其作者（见 [Credits](#credits致谢)）。
 
@@ -15,7 +16,12 @@ zContainer 是 [LiveContainer](https://github.com/LiveContainer/LiveContainer) 3
 
 ## 安装
 
-zContainer 可通过 Jonny 的渠道安装：把 Jonny's Apps 合并源（`https://raw.githubusercontent.com/Jonny-Zhou/Source/release/apps.json`）添加到 AltStore Classic 或 SideStore 后安装，或从 [封存发布](https://github.com/Jonny-Zhou/Archive/releases/tag/archive-zc-2.0.0.50) 下载 IPA 用你自己的签名方式安装。签名证书若随包内置，zContainer 启动时会自动导入，应用即可免 JIT 运行；用其他方式安装时，在设置里导入给它签名的证书。
+zContainer 分为独立版和内置 SideStore 的二合一版，两版同 bundle ID，任选其一安装：
+
+- 独立版：把 Jonny's Apps 合并源（`https://raw.githubusercontent.com/Jonny-Zhou/Source/release/apps.json`）或 zContainer 独立源（`https://github.com/Jonny-Zhou/zContainer/releases/download/zc/apps.json`）添加到 AltStore Classic 或 SideStore 后安装。
+- 二合一版：把 zContainer+SideStore 二合一源（`https://github.com/Jonny-Zhou/zContainer/releases/download/zc-ss/apps.json`）添加到 AltStore Classic 或 SideStore 后安装；内置 SideStore 负责签名与刷新，桌面图标默认在 Dock。
+
+签名证书若随包内置，zContainer 启动时会自动导入，应用即可免 JIT 运行；用其他方式安装时，在设置里导入给它签名的证书。
 
 系统要求：iOS 或 iPadOS 17 或更高版本。多任务需要应用扩展。
 
@@ -25,7 +31,7 @@ zContainer 可通过 Jonny 的渠道安装：把 Jonny's Apps 合并源（`https
 
 - zContainer 有自己的名称、图标、bundle ID（`app.reiko.zcontainer`）、URL scheme（`zcontainer`）和钥匙串组（`app.reiko.zcontainer.shared` 及 `.1` 到 `.127`），因此可以与 LiveContainer 并存安装。它的应用组以 bundle ID 命名。
 - 会导入 Zeus 签名时内置的证书（`LiveContainer/LCZeusCertificate.m`）。
-- 移除了 SideStore 与 AltStore 支持、内置 SideStore，以及安装更多 LiveContainer 的安装器。
+- 独立版不内置 SideStore；二合一版内置 SideStore（签名、刷新、开发者门户），桌面图标默认在 Dock。
 - 可在 Linux 上构建（见[构建](#构建)）。
 - 设置 > 关于 zContainer 中致谢 LiveContainer 及其作者、链接到本源码、展示许可证声明，并附 zContainer 许可证与每个内置开源项目许可证的全文。
 
