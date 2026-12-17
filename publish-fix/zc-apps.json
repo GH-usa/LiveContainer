@@ -1,0 +1,57 @@
+{
+  "name": "zContainer（Jonny）",
+  "identifier": "com.jonnylabs.zcontainer.source",
+  "website": "https://github.com/Jonny-Zhou/zContainer",
+  "subtitle": "zContainer 自用构建源",
+  "description": "Jonny 的 zContainer 构建源。zContainer 是基于 LiveContainer 的容器应用，带桌面式主屏、文件夹、多任务窗口等功能。",
+  "tintColor": "#CE55A2",
+  "iconURL": "https://raw.githubusercontent.com/Jonny-Zhou/zContainer/zcontainer/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png",
+  "headerURL": "https://raw.githubusercontent.com/Jonny-Zhou/zContainer/main/screenshots/header.png",
+  "apps": [
+    {
+      "beta": false,
+      "name": "zContainer（Jonny）",
+      "bundleIdentifier": "app.reiko.zcontainer",
+      "developerName": "Jonny",
+      "subtitle": "桌面式容器应用",
+      "version": "2.0.0.1",
+      "versionDate": "2026-12-17T19:26:02Z",
+      "versionDescription": "更新时间：2026-12-18 03:26\n\n更新：\n- 全新起点首版\n- 代码清理与资源优化\n- 中文文案补齐\n\n修复：\n- 无\n\n优化：\n- 体积与存储",
+      "downloadURL": "https://github.com/Jonny-Zhou/zContainer/releases/download/zc/zContainer.ipa",
+      "localizedDescription": "更新时间：2026-12-18 03:26\n\n更新：\n- 全新起点首版\n- 代码清理与资源优化\n- 中文文案补齐\n\n修复：\n- 无\n\n优化：\n- 体积与存储",
+      "iconURL": "https://raw.githubusercontent.com/Jonny-Zhou/zContainer/zcontainer/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png",
+      "tintColor": "#CE55A2",
+      "category": "utilities",
+      "size": 7774077,
+      "screenshotURLs": [
+        "https://raw.githubusercontent.com/Jonny-Zhou/zContainer/main/screenshots/1.png"
+      ],
+      "versions": [
+        {
+          "version": "2.0.0.1",
+          "date": "2026-12-17T19:26:02Z",
+          "localizedDescription": "更新时间：2026-12-18 03:26\n\n更新：\n- 全新起点首版\n- 代码清理与资源优化\n- 中文文案补齐\n\n修复：\n- 无\n\n优化：\n- 体积与存储",
+          "downloadURL": "https://github.com/Jonny-Zhou/zContainer/releases/download/zc/zContainer.ipa",
+          "size": 7774077,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "releaseChannels": [
+        {
+          "track": "stable",
+          "releases": [
+            {
+              "version": "2.0.0.1",
+              "date": "2026-12-17T19:26:02Z",
+              "localizedDescription": "更新时间：2026-12-18 03:26\n\n更新：\n- 全新起点首版\n- 代码清理与资源优化\n- 中文文案补齐\n\n修复：\n- 无\n\n优化：\n- 体积与存储",
+              "downloadURL": "https://github.com/Jonny-Zhou/zContainer/releases/download/zc/zContainer.ipa",
+              "size": 7774077,
+              "minOSVersion": "17.0"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "news": []
+}
