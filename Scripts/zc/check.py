@@ -113,7 +113,7 @@ OTHER_QUERIED_SCHEMES = ['zeus']
 NAME = 'zContainer'
 KEYCHAIN_GROUP = 'app.reiko.zcontainer.shared'
 KEYCHAIN_GROUP_COUNT = 128
-APP_GROUP = 'group.app.reiko.zeus'
+APP_GROUPS = ['group.app.reiko.zeus', 'group.com.SideStore.SideStore', 'group.com.rileytestut.AltStore']
 # The old name, outside URLs and links to LiveContainer's own pages, which may
 # keep it (a link to LiveContainer's FAQ is still called that).
 OLD_NAME = re.compile(r'(?i)live\s?container')
@@ -479,7 +479,7 @@ class Checker:
                             ', '.join(sorted(set(suffixes) ^ set(wanted_groups))[:5]))
             app_groups = entitlements.get('com.apple.security.application-groups')
             if app_groups is not None:
-                self.expect(app_groups == [APP_GROUP], f'{target}: app group {APP_GROUP}', ', '.join(app_groups))
+                self.expect(app_groups == APP_GROUPS, f'{target}: app groups {", ".join(APP_GROUPS)}', ', '.join(app_groups))
         self.expect(not self.old_names, 'no user-facing string says LiveContainer (credits and links to it aside)',
                     ', '.join(self.old_names[:10]) + (f' and {len(self.old_names) - 10} more'
                                                       if len(self.old_names) > 10 else ''))

@@ -18,3 +18,5 @@ LIVECONTAINER_BUNDLE_IDENTIFIER = app.reiko.zcontainer$(DEVELOPMENT_TEAM_SUFFIX)
 // ID, and zContainer picks the group from its own entitlements
 // (LCSharedUtils appGroupID).
 APP_GROUP = group.app.reiko.zeus$(DEVELOPMENT_TEAM_SUFFIX)
+APP_GROUP_SIDESTORE = group.com.SideStore.SideStore$(DEVELOPMENT_TEAM_SUFFIX)
+APP_GROUP_ALTSTORE = group.com.rileytestut.AltStore$(DEVELOPMENT_TEAM_SUFFIX)
