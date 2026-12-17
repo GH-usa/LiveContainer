@@ -1,143 +1,147 @@
 <div align="center">
-  <img width="180" height="180" src="./Scripts/zc/art/icon-preview.png" alt="zContainer icon">
+  <img width="180" height="180" src="./Scripts/zc/art/icon-preview.png" alt="zContainer 图标">
   <h1><b>zContainer</b></h1>
-  <p><i>Runs iOS apps inside one app, without installing them.</i></p>
+  <p><i>在一个应用里运行 iOS 应用，无需真正安装。</i></p>
 </div>
 
-zContainer is a modified version of [LiveContainer](https://github.com/LiveContainer/LiveContainer) 3.8.11 (commit 9108ae6), changed for [Zeus](https://getzeus.app) since October 18, 2026. It runs apps inside itself, so they all share its one App ID: with a free developer account, you can use more apps than the 3 app limit allows. LiveContainer does the actual work, and all credit for it goes to its authors (see [Credits](#credits)).
+> **Jonny 维护说明**：本仓为 [Jonny-Zhou](https://github.com/Jonny-Zhou) 维护的 zContainer fork。中文说明由 Jonny-Zhou 整理翻译；项目原作者与上游归属见文末 Credits，许可证文件与版权声明保持原样。
+> - Jonny's Apps 合并源：`https://raw.githubusercontent.com/Jonny-Zhou/Source/release/apps.json`
+> - zContainer 封存构建（2.0.0.50）：https://github.com/Jonny-Zhou/Archive/releases/tag/archive-zc-2.0.0.50
+
+zContainer 是 [LiveContainer](https://github.com/LiveContainer/LiveContainer) 3.8.11（提交 9108ae6）的修改版，自 2026 年 10 月 18 日起为 [Zeus](https://getzeus.app) 而改。它在自身内部运行应用，因此所有应用共享它的一个 App ID：用免费开发者账号，也能突破 3 个应用的限制、装更多应用。真正干活的是 LiveContainer，全部功劳归其作者（见 [Credits](#credits致谢)）。
 
 > [!NOTE]
-> zContainer is not made or supported by the LiveContainer project. Please report problems with zContainer to [zContainer's issues](https://github.com/getzeusapp/LiveContainer/issues), not to LiveContainer.
+> zContainer 并非 LiveContainer 项目制作或支持。zContainer 的问题请反馈到 [zContainer 的 issues](https://github.com/Jonny-Zhou/zContainer/issues)，不要报给 LiveContainer。
 
-## Installing
+## 安装
 
-zContainer is installed with [Zeus](https://getzeus.app). When you allow it, Zeus puts the certificate it signs zContainer with inside the app, and zContainer takes it in on launch, so apps run JIT-less without any setup. Installed another way, import the certificate that signed it in Settings.
+zContainer 可通过 Jonny 的渠道安装：把 Jonny's Apps 合并源（`https://raw.githubusercontent.com/Jonny-Zhou/Source/release/apps.json`）添加到 AltStore Classic 或 SideStore 后安装，或从 [封存发布](https://github.com/Jonny-Zhou/Archive/releases/tag/archive-zc-2.0.0.50) 下载 IPA 用你自己的签名方式安装。签名证书若随包内置，zContainer 启动时会自动导入，应用即可免 JIT 运行；用其他方式安装时，在设置里导入给它签名的证书。
 
-Requirements: iOS or iPadOS 17 or later. Multitasking needs the app extensions.
+系统要求：iOS 或 iPadOS 17 或更高版本。多任务需要应用扩展。
 
-For how to use it (installing apps, Home Screen shortcuts, multitasking, JIT, tweaks, containers, hiding apps), LiveContainer's [documentation](https://livecontainer.github.io/docs/intro) and [FAQ](https://livecontainer.github.io/docs/faq) apply to zContainer too.
+使用方法（安装应用、主屏幕快捷方式、多任务、JIT、插件、容器、隐藏应用）可参考 LiveContainer 的[文档](https://livecontainer.github.io/docs/intro)与 [FAQ](https://livecontainer.github.io/docs/faq)，同样适用于 zContainer。
 
-## What changed from LiveContainer
+## 与 LiveContainer 的区别
 
-- zContainer has its own name, icon, bundle ID (`app.reiko.zcontainer`), URL scheme (`zcontainer`) and keychain groups (`app.reiko.zcontainer.shared` and `.1` to `.127`), so it can be installed next to LiveContainer. Its app group is named after its bundle ID.
-- It takes in the certificate Zeus includes when signing it (`LiveContainer/LCZeusCertificate.m`).
-- SideStore and AltStore support, the built-in SideStore and the installer for more LiveContainers are removed.
-- It builds on Linux (see [Building](#building)).
-- Settings > About zContainer credits LiveContainer and its authors, links to this source code, shows the license notices, and has the full text of zContainer's license and of the license of each open source project inside it.
+- zContainer 有自己的名称、图标、bundle ID（`app.reiko.zcontainer`）、URL scheme（`zcontainer`）和钥匙串组（`app.reiko.zcontainer.shared` 及 `.1` 到 `.127`），因此可以与 LiveContainer 并存安装。它的应用组以 bundle ID 命名。
+- 会导入 Zeus 签名时内置的证书（`LiveContainer/LCZeusCertificate.m`）。
+- 移除了 SideStore 与 AltStore 支持、内置 SideStore，以及安装更多 LiveContainer 的安装器。
+- 可在 Linux 上构建（见[构建](#构建)）。
+- 设置 > 关于 zContainer 中致谢 LiveContainer 及其作者、链接到本源码、展示许可证声明，并附 zContainer 许可证与每个内置开源项目许可证的全文。
 
-Internal names (the `LiveContainerShared` and `LiveContainerSwiftUI` modules, the `LC` classes and the `lc.` string keys) stay as they are, so changes from LiveContainer keep merging cleanly.
+内部名称（`LiveContainerShared`、`LiveContainerSwiftUI` 模块、`LC` 类与 `lc.` 字符串键）保持不变，以便 LiveContainer 的改动能干净地合并进来。
 
-## Building
+## 构建
 
-On Linux, without Xcode:
+在 Linux 上，无需 Xcode：
 
 ```sh
 git submodule update --init --recursive
 Scripts/zc/build.sh
 ```
 
-This builds `build/zc/zContainer.ipa`. [Scripts/zc/README.md](Scripts/zc/README.md) lists what the build needs and its settings. The Xcode project builds too: set `DEVELOPMENT_TEAM` in `xcconfigs/Global.xcconfig` to your team ID.
+构建产物为 `build/zc/zContainer.ipa`。构建所需条件与设置见 [Scripts/zc/README.md](Scripts/zc/README.md)。Xcode 工程也能构建：把 `xcconfigs/Global.xcconfig` 里的 `DEVELOPMENT_TEAM` 设为你的团队 ID。
 
-The icon is drawn in `Scripts/zc/art/AppIcon.svg`. `Scripts/zc/art/render-icon.sh` renders it into the asset catalog.
+图标绘制在 `Scripts/zc/art/AppIcon.svg`，`Scripts/zc/art/render-icon.sh` 会把它渲染进资源目录。
 
-## Source code and license
+## 源码与许可证
 
-zContainer is licensed under the [GNU Affero General Public License v3.0](LICENSE), like LiveContainer. Its complete source code, build scripts included, is at <https://github.com/getzeusapp/LiveContainer>. <!-- A placeholder until the public repository is set up; Settings > About links to it too (LCAboutLinks.swift). --> It comes with no warranty.
+zContainer 与 LiveContainer 一样，采用 [GNU Affero 通用公共许可证 v3.0](LICENSE)。完整源码（含构建脚本）位于 <https://github.com/Jonny-Zhou/zContainer>。本软件不提供任何担保。
 
-## How it works
+## 工作原理
 
-zContainer runs LiveContainer's runtime as it is. The rest of this section is from LiveContainer's README.
+zContainer 原样运行 LiveContainer 的运行时。本节其余内容译自 LiveContainer 的 README。
 
-### Project structure
-#### Main executable
-- Core of LiveContainer
-- Contains the logic of setting up guest environment and loading guest app.
-- If no app is selected, it loads LiveContainerSwiftUI.
+### 项目结构
+#### 主可执行文件
+- LiveContainer 的核心。
+- 包含搭建客体环境、加载客体应用的逻辑。
+- 未选择应用时，加载 LiveContainerSwiftUI。
 
 #### LiveContainerSwiftUI
-- SwiftUI rewrite of LiveContainerUI (by @hugeBlack)
-- Language file `Localizable.xcstrings` is in here for multilingual support. To help us translate LiveContainer, please visit [our crowdin project](https://crowdin.com/project/livecontainer)
+- LiveContainerUI 的 SwiftUI 重写版（@hugeBlack）。
+- 多语言文件 `Localizable.xcstrings` 在这里。想帮忙翻译 LiveContainer，请访问[我们的 Crowdin 项目](https://crowdin.com/project/livecontainer)。
 
 #### MultitaskSupport
-- Contains the implementation of multitasking feature.
-- Based on [FrontBoardAppLauncher](https://github.com/khanhduytran0/FrontBoardAppLauncher)
+- 多任务功能的实现。
+- 基于 [FrontBoardAppLauncher](https://github.com/khanhduytran0/FrontBoardAppLauncher)。
 
 #### TweakLoader
-- A simple tweak injector, which loads CydiaSubstrate and loads tweaks.
-- Injected to every app you install in LiveContainer.
+- 一个简单的插件注入器，加载 CydiaSubstrate 并载入插件。
+- 会注入到你在 LiveContainer 里安装的每个应用。
 
 #### ZSign
-- The app signer shipped with LiveContainer.
-- Originally made by [zhlynn](https://github.com/zhlynn/zsign).
-- LiveContainer uses [Feather's](https://github.com/khcrysalis/Feather) version of ZSign modified by khcrysalis.
-- Changes are made to meet LiveContainer's needs.
+- LiveContainer 内置的应用签名器。
+- 最初由 [zhlynn](https://github.com/zhlynn/zsign) 制作。
+- LiveContainer 使用 khcrysalis 修改的 [Feather](https://github.com/khcrysalis/Feather) 版 ZSign。
+- 为满足 LiveContainer 的需求做过改动。
 
-### How guest apps run
+### 客体应用如何运行
 
-#### Patching guest executable
-- Patch `__PAGEZERO` segment:
-  + Change `vmaddr` to `0xFFFFC000` (`0x100000000 - 0x4000`)
-  + Change `vmsize` to `0x4000`
-- Change `MH_EXECUTE` to `MH_DYLIB`.
-- Inject a load command to load `TweakLoader.dylib`
+#### 修补客体可执行文件
+- 修补 `__PAGEZERO` 段：
+  + 把 `vmaddr` 改为 `0xFFFFC000`（`0x100000000 - 0x4000`）
+  + 把 `vmsize` 改为 `0x4000`
+- 把 `MH_EXECUTE` 改为 `MH_DYLIB`。
+- 注入一条加载命令，加载 `TweakLoader.dylib`。
 
-#### Patching `@executable_path`
+#### 修补 `@executable_path`
 - Hook `dyld4::APIs::_NSGetExecutablePath`
-- Call `_NSGetExecutablePath`
-- Replace `config.process.mainExecutablePath`
-  - Calculate address of `config.process.mainExecutablePath` using `dyld4::APIs` instance (passed as first parameter)
-  - Use `builtin_vm_protect` or TPRO unlock to make it writable
-  - Replace the address with one we have control of
-- Put the original `dyld4::APIs::_NSGetExecutablePath` back
+- 调用 `_NSGetExecutablePath`
+- 替换 `config.process.mainExecutablePath`
+  - 用 `dyld4::APIs` 实例（作为第一个参数传入）算出 `config.process.mainExecutablePath` 的地址
+  - 用 `builtin_vm_protect` 或 TPRO 解锁让它可写
+  - 把地址换成我们能控制的地址
+- 把原来的 `dyld4::APIs::_NSGetExecutablePath` 放回去
 
-> Old Method
->- Call `_NSGetExecutablePath` with an invalid buffer pointer input -> SIGSEGV
->- Do some [magic stuff](https://github.com/khanhduytran0/LiveContainer/blob/5ef1e6a/main.m#L74-L115) to overwrite the contents of executable_path.
+> 旧方法
+>- 用无效缓冲区指针调用 `_NSGetExecutablePath` -> SIGSEGV
+>- 用一些[魔法操作](https://github.com/khanhduytran0/LiveContainer/blob/5ef1e6a/main.m#L74-L115)覆写 executable_path 的内容。
 
-#### Patching `NSBundle.mainBundle`
-- This property is overwritten with the guest app's bundle.
+#### 修补 `NSBundle.mainBundle`
+- 该属性被覆写为客体应用的 bundle。
 
-#### Bypassing Library Validation
-- JIT is optional to bypass codesigning. In JIT-less mode, all executables are signed so this does not apply.
-- Derived from [Restoring Dyld Memory Loading](https://blog.xpnsec.com/restoring-dyld-memory-loading)
+#### 绕过库验证
+- JIT 不是绕过代码签名的必需条件。无 JIT 模式下所有可执行文件都已签名，不涉及此项。
+- 衍生自 [Restoring Dyld Memory Loading](https://blog.xpnsec.com/restoring-dyld-memory-loading)。
 
-#### dlopening the executable
-- Call `dlopen` with the guest app's executable
-- TweakLoader loads all tweaks in the selected folder
-- Find the entry point
-- Jump to the entry point
-- The guest app's entry point calls `UIApplicationMain` and start up like any other iOS apps.
+#### dlopen 可执行文件
+- 用客体应用的可执行文件调用 `dlopen`
+- TweakLoader 加载所选文件夹里的全部插件
+- 找到入口点
+- 跳转到入口点
+- 客体应用的入口点调用 `UIApplicationMain`，像普通 iOS 应用一样启动。
 
-#### Multi-Account support & Keychain Semi-Separation
-[128 keychain access groups](./entitlements.xml) are created and LiveContainer allocates them randomly to each container of the same app. So you can create 128 container with different keychain access groups.
+#### 多账号支持与钥匙串半隔离
+创建了 [128 个钥匙串访问组](./entitlements.xml)，LiveContainer 会把它们随机分配给同一应用的每个容器。因此你可以创建 128 个钥匙串访问组互不相同的容器。
 
-### Limitations
-- Entitlements from the guest app are not applied to the host app. This isn't a big deal since sideloaded apps requires only basic entitlements.
-- App Permissions are globally applied.
-- Guest app containers are not sandboxed. This means one guest app can access other guest apps' data.
-- App extensions aren't supported. they cannot be registered because: LiveContainer is sandboxed, SpringBoard doesn't know what apps are installed in LiveContainer, and they take up App ID.
-- Multitasking can be achieved by using multiple LiveContainer and the multitasking feature. However, while we were able to fix physical keyboard input issue on iPadOS (https://github.com/LiveContainer/LiveContainer/issues/524), iPhone Mirroring uses different checks which still broke it (https://github.com/LiveContainer/LiveContainer/issues/793).
-- Remote push notification will not work
-- Querying custom URL schemes might not work(?)
+### 限制
+- 客体应用的 entitlements 不会应用到宿主应用。侧载应用只需要基础 entitlements，所以这不算大问题。
+- 应用权限是全局生效的。
+- 客体应用容器没有沙盒隔离，一个客体应用可以访问其他客体应用的数据。
+- 不支持应用扩展：LiveContainer 处于沙盒中，SpringBoard 不知道 LiveContainer 里装了什么应用，而且扩展还会占用 App ID，所以无法注册。
+- 多任务可以通过多个 LiveContainer 加多任务功能实现。iPadOS 的物理键盘输入问题我们已修复（https://github.com/LiveContainer/LiveContainer/issues/524），但 iPhone 镜像使用不同的检查方式，仍然会出问题（https://github.com/LiveContainer/LiveContainer/issues/793）。
+- 远程推送通知无法工作。
+- 查询自定义 URL scheme 可能不工作（?）
 
-## Credits
+## Credits（致谢）
 
-zContainer exists because of LiveContainer, made by [Duy Tran (khanhduytran0)](https://github.com/khanhduytran0), [Huge_Black (hugeBlack)](https://github.com/hugeBlack) and [its contributors](https://github.com/LiveContainer/LiveContainer/graphs/contributors).
+zContainer 因 LiveContainer 而存在，LiveContainer 由 [Duy Tran (khanhduytran0)](https://github.com/khanhduytran0)、[Huge_Black (hugeBlack)](https://github.com/hugeBlack) 与[其贡献者](https://github.com/LiveContainer/LiveContainer/graphs/contributors)制作。
 
-LiveContainer's credits:
-- [xpn's blogpost: Restoring Dyld Memory Loading](https://blog.xpnsec.com/restoring-dyld-memory-loading)
-- [LinusHenze's CFastFind](https://github.com/pinauten/PatchfinderUtils/blob/master/Sources/CFastFind/CFastFind.c): [MIT license](https://github.com/pinauten/PatchfinderUtils/blob/master/LICENSE)
-- [litehook](https://github.com/opa334/litehook): [MIT license](https://github.com/opa334/litehook/blob/main/LICENSE)
-- @haxi0 & @m1337v for LiveContainer's icon
-- @Vishram1123 for the initial shortcut implementation.
-- @hugeBlack for SwiftUI contribution
-- @Staubgeborener for automatic AltStore/SideStore source updater
-- @fkunn1326 for improved app hiding
-- @slds1 for dynamic color feature
-- @Vishram1123 for iOS 26+ JIT Script Support
-- @StephenDev0 for AltStore source support
+LiveContainer 的致谢：
+- [xpn 的博客：Restoring Dyld Memory Loading](https://blog.xpnsec.com/restoring-dyld-memory-loading)
+- [LinusHenze 的 CFastFind](https://github.com/pinauten/PatchfinderUtils/blob/master/Sources/CFastFind/CFastFind.c)：[MIT 许可证](https://github.com/pinauten/PatchfinderUtils/blob/master/LICENSE)
+- [litehook](https://github.com/opa334/litehook)：[MIT 许可证](https://github.com/opa334/litehook/blob/main/LICENSE)
+- @haxi0 与 @m1337v：LiveContainer 图标
+- @Vishram1123：最初的快捷方式实现
+- @hugeBlack：SwiftUI 贡献
+- @Staubgeborener：AltStore/SideStore 软件源自动更新
+- @fkunn1326：应用隐藏改进
+- @slds1：动态颜色功能
+- @Vishram1123：iOS 26+ JIT 脚本支持
+- @StephenDev0：AltStore 软件源支持
 
-zContainer also ships the following. The app carries the text of each license (Settings > About zContainer > Licenses, from each project's `LICENSE` file or from `Resources/Licenses`).
-- [OpenSSL](https://www.openssl.org): [Apache License 2.0](https://www.openssl.org/source/license.html)
-- [ElleKit](https://github.com/evelyneee/ellekit)'s CydiaSubstrate, by Évelyne Bélanger: BSD license (its `LICENSE` is in `Resources/Frameworks/CydiaSubstrate.framework`)
-- [zsign](https://github.com/zhlynn/zsign) by zhlynn (BSD 3-Clause License when LiveContainer took it, MIT since 2025), in [Feather](https://github.com/khcrysalis/Feather)'s version by khcrysalis (GPL 3.0)
+zContainer 还内置了以下项目，应用内附有各许可证全文（设置 > 关于 zContainer > 许可证，取自各项目的 `LICENSE` 文件或 `Resources/Licenses`）：
+- [OpenSSL](https://www.openssl.org)：[Apache License 2.0](https://www.openssl.org/source/license.html)
+- [ElleKit](https://github.com/evelyneee/ellekit) 的 CydiaSubstrate，作者 Évelyne Bélanger：BSD 许可证（其 `LICENSE` 位于 `Resources/Frameworks/CydiaSubstrate.framework`）
+- zhlynn 的 [zsign](https://github.com/zhlynn/zsign)（LiveContainer 采用时为 BSD 3-Clause，2025 年起 MIT），使用 khcrysalis 的 [Feather](https://github.com/khcrysalis/Feather) 版本（GPL 3.0）
