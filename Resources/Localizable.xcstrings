@@ -25053,24 +25053,6 @@
         }
       }
     },
-    "zc.appIcon.red" : {
-      "comment" : "Settings > Appearance: name of an icon color.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Red"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "红色"
-          }
-        }
-      }
-    },
     "zc.appIcon.teal" : {
       "comment" : "Settings > Appearance: name of an icon color.",
       "extractionState" : "manual",
@@ -28689,6 +28671,24 @@
         }
       }
     },
+    "zc.settings.wallpaper.mediaDesc" : {
+      "comment" : "Settings > Wallpaper: footer before any wallpaper is chosen, saying what can be picked.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos, Live Photos and videos can be used as wallpaper."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片、实况照片和视频都可以设为壁纸。"
+          }
+        }
+      }
+    },
     "zc.settings.wallpaper.preview" : {
       "comment" : "Settings > Wallpaper: VoiceOver label of the small picture of the wallpaper.",
       "extractionState" : "manual",
@@ -28721,6 +28721,114 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用默认壁纸"
+          }
+        }
+      }
+    },
+    "zc.settings.wallpaper.videoEffectiveFPS" : {
+      "comment" : "Settings > Wallpaper: footer under the video options when the source is slower than the chosen cap. First number is the source frame rate, second the rate it plays at.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The source video is %dfps, so it plays at %dfps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源视频 %dfps，按 %dfps 播放。"
+          }
+        }
+      }
+    },
+    "zc.settings.wallpaper.videoFPS" : {
+      "comment" : "Settings > Wallpaper: label of the frame rate choice for a video wallpaper.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video Frame Rate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频帧率"
+          }
+        }
+      }
+    },
+    "zc.settings.wallpaper.videoOptionsDesc" : {
+      "comment" : "Settings > Wallpaper: footer under the video options when the original is kept.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes re-transcode the current video at the new settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改后会按新设置重新转码当前视频。"
+          }
+        }
+      }
+    },
+    "zc.settings.wallpaper.videoOptionsNoOriginalDesc" : {
+      "comment" : "Settings > Wallpaper: footer under the video options when the original wasn't kept.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This video's original file wasn't kept, so changes apply the next time you choose a video."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前视频未保留原文件，更改将在下次选择视频时生效。"
+          }
+        }
+      }
+    },
+    "zc.settings.wallpaper.videoResolution" : {
+      "comment" : "Settings > Wallpaper: label of the resolution choice for a video wallpaper.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video Resolution"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频分辨率"
+          }
+        }
+      }
+    },
+    "zc.settings.wallpaper.videoRetranscodeFailed" : {
+      "comment" : "Settings > Wallpaper: footer under the video options after a re-transcode failed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Re-transcoding failed, so the current video is unchanged. The new settings apply the next time you choose a video."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新转码失败，当前视频保持不变。新设置将在下次选择视频时生效。"
           }
         }
       }
@@ -29482,19 +29590,19 @@
       }
     },
     "zc.wallpaper.failedTitle" : {
-      "comment" : "Alert title when a picked photo can't become the wallpaper.",
+      "comment" : "Alert title when picked media can't become the wallpaper.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t Use This Photo"
+            "value" : "Couldn’t Set Wallpaper"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法使用这张照片"
+            "value" : "无法设置壁纸"
           }
         }
       }
@@ -29513,6 +29621,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这张照片无法打开。请换一张试试。"
+          }
+        }
+      }
+    },
+    "zc.wallpaper.tooLarge" : {
+      "comment" : "Alert message when a picked video is too big to keep as wallpaper.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This video is too large to use as wallpaper."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个视频太大了，无法用作壁纸。"
+          }
+        }
+      }
+    },
+    "zc.wallpaper.unreadableMedia" : {
+      "comment" : "Alert message when a picked video or Live Photo can't be read.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This media can't be used as wallpaper. Try another one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个媒体文件无法用作壁纸。请换一个试试。"
           }
         }
       }
@@ -29787,24 +29931,6 @@
         }
       }
     },
-    "zc.home.addWidget" : {
-      "comment" : "Home Screen edit mode's Edit menu: opens the widget gallery.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Widget"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加小组件"
-          }
-        }
-      }
-    },
     "zc.home.customize" : {
       "comment" : "Home Screen edit mode's Edit menu: opens Customize, which picks the app theme.",
       "extractionState" : "manual",
@@ -29837,582 +29963,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "编辑壁纸"
-          }
-        }
-      }
-    },
-    "zc.widget.calendar" : {
-      "comment" : "Home Screen widget: the Calendar app's name, under its widget and in the widget gallery.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Calendar"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日历"
-          }
-        }
-      }
-    },
-    "zc.widget.maps" : {
-      "comment" : "Home Screen widget: the Maps app's name, under its widget and in the widget gallery.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Maps"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "地图"
-          }
-        }
-      }
-    },
-    "zc.widget.news" : {
-      "comment" : "Home Screen widget: the News app's name, under its widget and in the widget gallery.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "News"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新闻"
-          }
-        }
-      }
-    },
-    "zc.widget.photos" : {
-      "comment" : "Home Screen widget: the Photos app's name, under its widget and in the widget gallery.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Photos"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "照片"
-          }
-        }
-      }
-    },
-    "zc.widget.reminders" : {
-      "comment" : "Home Screen widget: the Reminders app's name, under its widget and in the widget gallery.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reminders"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提醒事项"
-          }
-        }
-      }
-    },
-    "zc.widget.stack" : {
-      "comment" : "Home Screen widget: a stack of widgets that swipes from one to the next, as VoiceOver names it.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Smart Stack"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "智能叠放"
-          }
-        }
-      }
-    },
-    "zc.widget.calendar.upNext" : {
-      "comment" : "Widget gallery: the Calendar widget's name.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Up Next"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接下来"
-          }
-        }
-      }
-    },
-    "zc.widget.maps.map" : {
-      "comment" : "Widget gallery: the Maps widget's name.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Map"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "地图"
-          }
-        }
-      }
-    },
-    "zc.widget.news.today" : {
-      "comment" : "Widget gallery: the News widget's name.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Today"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今日"
-          }
-        }
-      }
-    },
-    "zc.widget.photos.featured" : {
-      "comment" : "Widget gallery: the Photos widget's name.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Featured Photos"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "精选照片"
-          }
-        }
-      }
-    },
-    "zc.widget.reminders.list" : {
-      "comment" : "Widget gallery: the Reminders widget's name.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "List"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "列表"
-          }
-        }
-      }
-    },
-    "zc.widget.calendar.detail" : {
-      "comment" : "Widget gallery: what the Calendar widget shows.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep track of your upcoming events and meetings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "随时了解你即将到来的日程和会议。"
-          }
-        }
-      }
-    },
-    "zc.widget.maps.detail" : {
-      "comment" : "Widget gallery: what the Maps widget shows.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See a map of where you are."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看你所在位置的地图。"
-          }
-        }
-      }
-    },
-    "zc.widget.news.detail" : {
-      "comment" : "Widget gallery: what the News widget shows.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Get today’s news, including top stories."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "获取今日新闻，包括头条新闻。"
-          }
-        }
-      }
-    },
-    "zc.widget.photos.detail" : {
-      "comment" : "Widget gallery: what the Photos widget shows.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See your featured photos and memories."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看你的精选照片和回忆。"
-          }
-        }
-      }
-    },
-    "zc.widget.reminders.detail" : {
-      "comment" : "Widget gallery: what the Reminders widget shows.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See your reminders from a list."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看某个列表中的提醒事项。"
-          }
-        }
-      }
-    },
-    "zc.widget.calendar.noEvents" : {
-      "comment" : "Calendar widget: shown under the date when nothing is on today.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Events Today"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天没有日程"
-          }
-        }
-      }
-    },
-    "zc.widget.news.noStories" : {
-      "comment" : "News widget: shown when there are no stories to show.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Stories"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有新闻"
-          }
-        }
-      }
-    },
-    "zc.widget.news.topStories" : {
-      "comment" : "News widget: the heading of the day's top stories.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Top Stories"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "头条新闻"
-          }
-        }
-      }
-    },
-    "zc.widget.news.trending" : {
-      "comment" : "News widget: the heading of the stories trending now.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trending"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "热门"
-          }
-        }
-      }
-    },
-    "zc.widget.photos.processing" : {
-      "comment" : "Photos widget: shown before there are photos to feature.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Photos will appear here when they are finished processing"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "照片处理完成后会显示在这里"
-          }
-        }
-      }
-    },
-    "zc.widget.reminders.none" : {
-      "comment" : "Reminders widget: shown when the list is empty.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Reminders"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有提醒事项"
-          }
-        }
-      }
-    },
-    "zc.widget.remove" : {
-      "comment" : "A widget's long-press menu: takes the widget off the Home Screen.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove Widget"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除小组件"
-          }
-        }
-      }
-    },
-    "zc.widget.removeTitle %@" : {
-      "comment" : "The question asked before a widget is removed. %@ is the widget's name.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove “%@”?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除“%@”？"
-          }
-        }
-      }
-    },
-    "zc.widget.removeConfirm" : {
-      "comment" : "The button that removes a widget, in the question asked first.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除"
-          }
-        }
-      }
-    },
-    "zc.widget.removeMessage" : {
-      "comment" : "The question asked before a widget is removed: what removing it does.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removing this widget will not delete any data."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除此小组件不会删除任何数据。"
-          }
-        }
-      }
-    },
-    "zc.widget.gallery.search" : {
-      "comment" : "Widget gallery: the search field's placeholder.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Search Widgets"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索小组件"
-          }
-        }
-      }
-    },
-    "zc.widget.gallery.add" : {
-      "comment" : "Widget gallery: the button that adds the widget shown, at the size picked.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Widget"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加小组件"
-          }
-        }
-      }
-    },
-    "zc.widget.reminders.today" : {
-      "comment" : "Reminders widget: when a reminder is due, today.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Today"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天"
-          }
-        }
-      }
-    },
-    "zc.widget.reminders.tomorrow" : {
-      "comment" : "Reminders widget: when a reminder is due, tomorrow.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tomorrow"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "明天"
-          }
-        }
-      }
-    },
-    "zc.widget.reminders.yesterday" : {
-      "comment" : "Reminders widget: when an overdue reminder was due, yesterday.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yesterday"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "昨天"
-          }
-        }
-      }
-    },
-    "zc.widget.calendar.tomorrow" : {
-      "comment" : "Calendar widget: the heading over tomorrow's events and hours.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tomorrow"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "明天"
           }
         }
       }

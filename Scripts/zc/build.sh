@@ -243,6 +243,15 @@ if has SideStoreSupport; then
 fi
 finish "compiled"
 
+# The Swift module job can outlive finish's wait on slow machines (the
+# ObjC header lands only at the end of whole-module codegen); phase 2
+# imports it, so wait for the header itself before continuing.
+for _ in $(seq 1 600); do
+    [[ -s "$WORK/gen/LiveContainerSwiftUI-Swift.h" ]] && break
+    sleep 1
+done
+[[ -s "$WORK/gen/LiveContainerSwiftUI-Swift.h" ]] || zc_die "LiveContainerSwiftUI-Swift.h was not generated"
+
 # 2. LiveContainerSwiftUI's Objective-C, which imports LiveContainerSwiftUI-Swift.h.
 mapfile -t files < <(sources LiveContainerSwiftUI m); compile LiveContainerSwiftUI UI_CFLAGS "${files[@]}"
 if has SideStoreSupport; then

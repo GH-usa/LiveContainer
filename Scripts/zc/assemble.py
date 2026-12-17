@@ -12,7 +12,10 @@ resource steps Xcode would:
 - The app's resources from the Resources folder, the *.lproj folders the Xcode Run
   Script copies, and LCVersionInfo, which that script adds.
 - No asset catalog compiler exists on Linux, so the app icon and images become loose
-  PNG files. Asset catalog colors are skipped (the code falls back to system colors).
+  PNG files, and the app icon's dark and tinted variants ride in the prebuilt
+  Assets.car kept beside this script (rebuilt with xtool from the catalog's
+  icon sets when they change). Asset catalog colors are skipped (the code
+  falls back to system colors).
 - The prebuilt OpenSSL and CydiaSubstrate frameworks, without headers.
 - The license texts the About page shows, in Licenses/, as the Xcode target's Run
   Script copies them.
@@ -183,12 +186,21 @@ def make_info_plist(target_name, bundle_dir):
 
 def main_app_plist(app):
     info = make_info_plist('LiveContainer', app)
-    # No Assets.car: name loose icon files the way actool lists them, keeping the
+    # The loose icon files are named the way actool lists them, keeping the
     # array shapes LCUtils.m edits for the grey multi-LiveContainer icon.
+    # The prebuilt Assets.car (Scripts/zc/Assets.car, copied in by
+    # copy_resources) carries the icon's dark and tinted variants, which
+    # loose files can't: naming it here is what makes iOS pick the black
+    # icon in Dark Mode, as the Xcode build's own catalog does.
     info.pop('CFBundleIconName', None)
-    info['CFBundleIcons'] = {'CFBundlePrimaryIcon': {'CFBundleIconFiles': ['AppIcon60x60']}}
+    primary = {'CFBundleIconFiles': ['AppIcon60x60']}
+    primary_pad = {'CFBundleIconFiles': ['AppIcon60x60', 'AppIcon76x76', 'AppIcon83.5x83.5']}
+    if os.path.isfile(os.path.join(app, 'Assets.car')):
+        primary['CFBundleIconName'] = 'AppIcon'
+        primary_pad['CFBundleIconName'] = 'AppIcon'
+    info['CFBundleIcons'] = {'CFBundlePrimaryIcon': primary}
     # AppIcon83.5x83.5 is the iPad Pro and other all-screen iPads' Home Screen size.
-    info['CFBundleIcons~ipad'] = {'CFBundlePrimaryIcon': {'CFBundleIconFiles': ['AppIcon60x60', 'AppIcon76x76', 'AppIcon83.5x83.5']}}
+    info['CFBundleIcons~ipad'] = {'CFBundlePrimaryIcon': primary_pad}
     info['CFBundleIconFile'] = 'AppIcon'
     names = alternate_icon_names()
     if names:
@@ -407,6 +419,19 @@ def app_icon_source(appiconset):
     fail(f'{appiconset}: no light-appearance universal icon')
 
 
+def copy_prebuilt_assets_car(app):
+    """Copies the prebuilt Assets.car holding the icon sets (AppIcon with its
+    dark and tinted variants, and AppIconGrey) into the app, where
+    main_app_plist then names it. The car is rebuilt by make-assets-car.sh
+    when the icon sets change; without it the icon would keep its light
+    variant in Dark Mode, so its absence stops the build instead."""
+    car = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'Assets.car')
+    if not os.path.isfile(car):
+        fail('Scripts/zc/Assets.car is missing; run Scripts/zc/make-assets-car.sh to rebuild it')
+    shutil.copyfile(car, os.path.join(app, 'Assets.car'))
+    note('Assets.car: prebuilt icon catalog (dark and tinted variants)')
+
+
 def compile_asset_catalog(app, catalog, icon_name):
     skipped = []
     for entry in sorted(os.listdir(catalog)):
@@ -418,7 +443,8 @@ def compile_asset_catalog(app, catalog, icon_name):
                             ('AppIcon76x76@2x~ipad.png', 152), ('AppIcon83.5x83.5@2x~ipad.png', 167),
                             ('AppIcon.png', 1024)):
                 magick(src, '-resize', f'{px}x{px}', '-strip', os.path.join(app, out))
-            note(f'{entry}: loose AppIcon PNGs (no dark or tinted variants without Assets.car)')
+            note(f'{entry}: loose AppIcon PNGs')
+            copy_prebuilt_assets_car(app)
         elif kind == '.imageset':
             with open(os.path.join(path, 'Contents.json'), encoding='utf-8') as f:
                 images = json.load(f)['images']
@@ -434,7 +460,7 @@ def compile_asset_catalog(app, catalog, icon_name):
         elif os.path.isdir(path):
             fail(f'{path}: assemble.py does not handle {kind or "folder"} entries in asset catalogs')
     if skipped:
-        note(f'skipped (needs Assets.car): {", ".join(skipped)}')
+        note(f'not compiled on Linux (the prebuilt Assets.car holds the icon sets): {", ".join(skipped)}')
 
 
 # The app's resources, as the Xcode project assigns them.

@@ -83,26 +83,37 @@ class RefreshHandler: NSObject, RefreshServer {
             c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore quit unexpectedly"]))
             self.c = nil
         }
-        
+
         if c != nil {
             throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Another refresh task is in progress."])
         }
-        
+
         if listener == nil {
+            // Returning silently here would report a successful
+            // refresh that never happened; surface the failure.
             guard let listener = startAnonymousListener(self) else {
-                return
+                NSLog("[ZCSS] SideStore refresh: failed to start XPC listener")
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore is not ready. Please try again in a moment."])
             }
             self.listener = listener
         }
         guard let listener = self.listener else {
-            return
+            NSLog("[ZCSS] SideStore refresh: XPC listener missing")
+            throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore is not ready. Please try again in a moment."])
         }
 
         // launch SideStore if it's not running
         if (sideStorePid <= 0 || getpgid(sideStorePid) <= 0) && launchContinuation == nil {
-            let lcHome = String(cString:getenv("LC_HOME_PATH"))
+            guard let lcHomePtr = getenv("LC_HOME_PATH") else {
+                NSLog("[ZCSS] SideStore refresh: LC_HOME_PATH is not set")
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore is not ready. Please try again in a moment."])
+            }
+            let lcHome = String(cString: lcHomePtr)
             let sideStoreHomeURL = URL(fileURLWithPath: lcHome).appendingPathComponent("Documents/SideStore")
-            let bookmarkData = bookmarkForURL(sideStoreHomeURL)!
+            guard let bookmarkData = bookmarkForURL(sideStoreHomeURL) else {
+                NSLog("[ZCSS] SideStore refresh: failed to create bookmark for \(sideStoreHomeURL.path)")
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore is not ready. Please try again in a moment."])
+            }
 
             // start LiveProcess
             let extensionItem = NSExtensionItem()
@@ -127,15 +138,21 @@ class RefreshHandler: NSObject, RefreshServer {
                 throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to start extension \(error). To use the Refresh All Apps shortcut, reinstall zContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use Impactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension."])
             }
             guard let ext else {
-                return
+                NSLog("[ZCSS] SideStore refresh: extension unavailable")
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore is not ready. Please try again in a moment."])
             }
             self.ext = ext
-            
+
             ext.setRequestInterruptionBlock { uuid in
                 self.c?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore quit unexpectedly"]))
                 self.c = nil
                 self.sideStorePid = 0
+                // Also wake a caller still waiting for launch, so
+                // it receives this error instead of waiting for
+                // the launch timeout.
+                self.launchContinuation?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore quit unexpectedly"]))
                 self.launchContinuation = nil
+                self.client = nil
             }
             
             let uuid = await ext.beginRequest(withInputItems: [extensionItem])
@@ -152,7 +169,14 @@ class RefreshHandler: NSObject, RefreshServer {
                 }
             }
         }
-        self.client?.refreshAllApps(withIdentifier: identifier, mangledTypeName: mangledName)
+        // Without a connected client the request would never be
+        // delivered and the wait below would hang with no error;
+        // fail explicitly instead.
+        guard let client = self.client else {
+            NSLog("[ZCSS] SideStore refresh: no connected SideStore client")
+            throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore is not ready. Please try again in a moment."])
+        }
+        client.refreshAllApps(withIdentifier: identifier, mangledTypeName: mangledName)
         
         try await withUnsafeThrowingContinuation { c in
             self.c = c

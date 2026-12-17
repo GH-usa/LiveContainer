@@ -291,6 +291,32 @@ static void SSPreflightStoreCheck(void) {
     ZCSSLog([NSString stringWithFormat:@"preflight mainBundle=%@ ALTAppGroups=%@ group=%@ groupURL=%@ home=%@",
         mainBundle.bundlePath, altAppGroups ?: @"(absent)", groupID ?: @"(nil)", groupURL.path ?: @"(nil)", NSHomeDirectory()]);
 
+    // 自刷新宿主注册前检：SideStore 的 DatabaseManager.prepareDatabase
+    // 以 activeBundle（宿主包）注册「自己」，宿主包缺描述文件会直接
+    // 抛 invalidApp。这里把认领结果与描述文件状态写进日志，真机一
+    // 眼可判自刷新链路是否就绪。
+    NSBundle *activeBundle = [NSBundle respondsToSelector:@selector(activeBundle)]
+        ? [NSBundle performSelector:@selector(activeBundle)] : nil;
+    NSString *claimedID = [NSBundle respondsToSelector:@selector(appbundleIdentifier)]
+        ? [NSBundle performSelector:@selector(appbundleIdentifier)] : nil;
+    NSString *profilePath = activeBundle
+        ? [activeBundle.bundlePath stringByAppendingPathComponent:@"embedded.mobileprovision"] : nil;
+    ZCSSLog([NSString stringWithFormat:@"preflight hostRegistration activeBundle=%@ id=%@ claim=%@ profile=%@",
+        activeBundle.bundlePath ?: @"(nil)", activeBundle.bundleIdentifier ?: @"(nil)",
+        claimedID ?: @"(nil)",
+        profilePath && [NSFileManager.defaultManager fileExistsAtPath:profilePath] ? @"present" : @"MISSING"]);
+
+    // UDID 前检：SideStore 经 minimuxer 向 lockdown 取 UDID，前提是
+    // 客体 Documents 里有配对文件且 LocalDevVPN 回环可达。配对文件
+    // 缺失时 fetchUDID 直接报 unknownUDID，这里把三个配对文件名
+    // 的存在状态写进日志，真机一眼可判 UDID 链路卡在哪一步。
+    NSString *ssDocs = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+    ZCSSLog([NSString stringWithFormat:@"preflight pairing lockdown=%@ remote=%@ legacy=%@ docs=%@",
+        [NSFileManager.defaultManager fileExistsAtPath:[ssDocs stringByAppendingPathComponent:@"PairingFile_Lockdown.plist"]] ? @"present" : @"MISSING",
+        [NSFileManager.defaultManager fileExistsAtPath:[ssDocs stringByAppendingPathComponent:@"PairingFile_RemoteRP.plist"]] ? @"present" : @"MISSING",
+        [NSFileManager.defaultManager fileExistsAtPath:[ssDocs stringByAppendingPathComponent:@"ALTPairingFile.mobiledevicepairing"]] ? @"present" : @"MISSING",
+        ssDocs]);
+
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableArray<NSString *> *candidates = [NSMutableArray array];
     if (groupURL) {

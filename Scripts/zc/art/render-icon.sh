@@ -5,9 +5,12 @@
 #   Scripts/zc/art/render-icon.sh
 #
 # Writes:
-# - Resources/Assets.xcassets/AppIcon.appiconset: the icon, its dark variant (the
-#   same art) and its tinted variant (white tiles on black, which iOS tints).
-#   The Linux build resizes the first one into the loose AppIcon PNGs.
+# - Resources/Assets.xcassets/AppIcon.appiconset: the icon (the grid on red),
+#   its dark variant (the grid on black, the Mono alternate's colors) and its
+#   tinted variant (white tiles on black, which iOS tints). iOS picks the
+#   variant by appearance from Assets.car; the Linux build resizes the first
+#   one into the loose AppIcon PNGs and ships the prebuilt car beside them
+#   (Scripts/zc/Assets.car, rebuilt with xtool from this catalog).
 # - Resources/Assets.xcassets/AppIconGrey.appiconset and Resources/AppIconGrey*.png:
 #   the grey icon LiveContainer gives a second copy of the app, in grey.
 # - Resources/AppIcons/AppIcon<Name><size>.png: the icons Settings > Home Screen
@@ -40,13 +43,16 @@ render() {
 
 TINTED="s/$LIGHT/#000000/g; s/$DARK/#000000/g"
 GREYED="s/$LIGHT/#8E8E93/g; s/$DARK/#5A5A5E/g"
+# The icon's own colors: red in Light, black (Mono's) in Dark.
+RED="s/$LIGHT/#F87171/g; s/$DARK/#B91C1C/g"
+BLACK="s/$LIGHT/#48484A/g; s/$DARK/#0C0C0D/g"
 
-render 1024 "$ICONS/AppIcon1024.png"
-render 1024 "$ICONS/AppIconDark1024.png"
-render 1024 "$ICONS/AppIconDark1024 1.png" "$TINTED"
+render 1024 "$ICONS/AppIcon1024.png" "$RED"
+render 1024 "$ICONS/AppIconDark1024.png" "$BLACK"
+render 1024 "$ICONS/AppIconTinted1024.png" "$TINTED"
 render 1024 "$GREY/AppIconGrey1024.png" "$GREYED"
 render 1024 "$GREY/AppIconGreyDark1024.png" "$GREYED"
-render 1024 "$GREY/AppIconGreyDark1024 1.png" "$TINTED"
+render 1024 "$GREY/AppIconGreyTinted1024.png" "$TINTED"
 render 120 "$REPO/Resources/AppIconGrey60x60@2x.png" "$GREYED"
 render 152 "$REPO/Resources/AppIconGrey76x76@2x~ipad.png" "$GREYED"
 
@@ -79,7 +85,6 @@ Blue   #60A5FA #1D4ED8 #FFFFFF
 Teal   #2DD4BF #0F766E #FFFFFF
 Green  #4ADE80 #15803D #FFFFFF
 Orange #FDBA74 #EA580C #FFFFFF
-Red    #F87171 #B91C1C #FFFFFF
 Gold   #FCD34D #D97706 #FFFFFF
 Mono   #48484A #0C0C0D #FFFFFF
 Light  #FFFFFF #E9E9EE #DB2C99
@@ -89,7 +94,7 @@ ICONS
 MASK='<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><path fill="#fff" d="M281.3 0 L742.7 0 C823.7 0 864.2 0 907.8 13.8 C955.4 31.1 992.9 68.6 1010.2 116.2 C1024 159.8 1024 200.3 1024 281.3 L1024 742.7 C1024 823.7 1024 864.2 1010.2 907.8 C992.9 955.4 955.4 992.9 907.8 1010.2 C864.2 1024 823.7 1024 742.7 1024 L281.3 1024 C200.3 1024 159.8 1024 116.2 1010.2 C68.6 992.9 31.1 955.4 13.8 907.8 C0 864.2 0 823.7 0 742.7 L0 281.3 C0 200.3 0 159.8 13.8 116.2 C31.1 68.6 68.6 31.1 116.2 13.8 C159.8 0 200.3 0 281.3 0 Z"/></svg>'
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-rsvg-convert -w 1024 -h 1024 "$SVG" -o "$tmp/icon.png"
+sed -e "$RED" "$SVG" | rsvg-convert -w 1024 -h 1024 -o "$tmp/icon.png"
 printf '%s' "$MASK" | rsvg-convert -w 1024 -h 1024 -o "$tmp/mask.png"
 "$MAGICK" "$tmp/icon.png" \( "$tmp/mask.png" -alpha extract \) -alpha off -compose CopyOpacity -composite -strip \
     "$ART/icon-preview.png"

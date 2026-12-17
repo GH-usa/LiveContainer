@@ -412,8 +412,16 @@ class Checker:
         icons.append(app_info.get('CFBundleIconFile', ''))
         names = os.listdir(self.app)
         lacking = [i for i in icons if not any(n.startswith(i) and n.endswith('.png') for n in names)]
-        self.expect(icons and not lacking and 'CFBundleIconName' not in app_info,
+        self.expect(icons and not lacking,
                     f'icons {sorted(set(icons))} are loose PNGs', ', '.join(lacking))
+        # The icon's dark variant (the black icon in Dark Mode) lives in the
+        # prebuilt Assets.car, which the primary icon names in both icon
+        # dictionaries, as actool lists it.
+        icon_names = [app_info.get(key, {}).get('CFBundlePrimaryIcon', {}).get('CFBundleIconName')
+                      for key in ('CFBundleIcons', 'CFBundleIcons~ipad')]
+        self.expect(icon_names == ['AppIcon', 'AppIcon'] and 'Assets.car' in names,
+                    'Assets.car holds the icon variants (AppIcon named for iPhone and iPad)',
+                    f'names {icon_names}, car {"Assets.car" in names}')
         # The icons Settings > Home Screen offers, which iOS finds by these names.
         alternates = {}
         for key in ('CFBundleIcons', 'CFBundleIcons~ipad'):
