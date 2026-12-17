@@ -31,17 +31,6 @@ struct HomePresentations: ViewModifier {
                     Text("zc.home.deleteKeepDataMessage".loc)
                 }
             }
-            .alert(
-                "zc.widget.removeTitle %@".localizeWithFormat(model.pendingWidgetRemoval.map(model.title(of:)) ?? ""),
-                isPresented: Binding<Bool>.isPresented(for: $model.pendingWidgetRemoval),
-                presenting: model.pendingWidgetRemoval
-            ) { _ in
-                Button("zc.widget.removeConfirm".loc, role: .destructive, action: model.removePendingWidget)
-                Button("lc.common.cancel".loc, role: .cancel) { }
-            } message: { _ in
-                Text("zc.widget.removeMessage".loc)
-            }
-            .modifier(HomeWidgetGalleryPresentation(isPresented: $model.isAddingWidget))
             .sheet(isPresented: $model.isCustomizing) {
                 HomeCustomizeSheet()
             }

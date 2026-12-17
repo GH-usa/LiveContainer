@@ -7,7 +7,7 @@ import SwiftUI
 
 /// Customize, from edit mode's Edit menu, as iOS's sheet that picks how the
 /// Home Screen looks: here the app theme, Light, Dark or Automatic, which the
-/// icons and widgets follow, as in Settings > Appearance.
+/// icons follow, as in Settings > Appearance.
 struct HomeCustomizeSheet: View {
     @AppStorage(AppAppearance.storageKey, store: LCUtils.appGroupUserDefault) private var appearance = AppAppearance.automatic
     @Environment(HomeScreenModel.self) private var model

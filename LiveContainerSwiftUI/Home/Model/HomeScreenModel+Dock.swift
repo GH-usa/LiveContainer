@@ -42,7 +42,7 @@ extension HomeScreenModel {
             guard apps[key] != nil else {
                 return false
             }
-        case .folder, .widget:
+        case .folder:
             return false
         }
         return !layout.isInDock(item)
@@ -142,7 +142,7 @@ extension HomeScreenModel {
                 return
             }
             launch(app, from: item, startingAt: recentFrame(of: item))
-        case .folder, .widget:
+        case .folder:
             break
         }
     }
@@ -159,7 +159,7 @@ extension HomeScreenModel {
     }
 
     /// Bounces the iPad's dock, once a drag, for not taking what's held over
-    /// it: a widget, or anything once it's full, as iPadOS does.
+    /// it: anything once it's full, as iPadOS does.
     func bounceDock() {
         guard !SharedModel.isPhone, var drag, !drag.hasBouncedDock else {
             return

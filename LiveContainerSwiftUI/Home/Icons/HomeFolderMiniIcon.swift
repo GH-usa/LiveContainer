@@ -33,7 +33,7 @@ struct HomeFolderMiniIcon: View {
                 HomeSettingsArtwork(size: size, cornerRadius: cornerRadius)
             case .sidestore?:
                 HomeSideStoreArtwork(size: size, cornerRadius: cornerRadius)
-            case .folder?, .widget?, nil:
+            case .folder?, nil:
                 Color.clear
             }
         }

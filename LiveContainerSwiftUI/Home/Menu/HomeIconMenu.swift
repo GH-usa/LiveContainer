@@ -36,11 +36,6 @@ struct HomeIconMenu: View {
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             case .settings, .sidestore:
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
-            case .widget:
-                Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
-                Button("zc.widget.remove".loc, systemImage: "minus.circle", role: .destructive) {
-                    model.requestRemoval(of: item)
-                }
             }
         }
     }

@@ -32,10 +32,10 @@ struct HomeEdgeButton: View {
         .position(center)
     }
 
-    /// The button's center: as far from its edge as the bars on other
-    /// screens keep it.
+    /// The button's center: as far from its edge as it stands on other
+    /// screens.
     private var center: CGPoint {
-        let reach = HomeDesign.homeButtonBarPadding + HomeDesign.homeButtonSize / 2
+        let reach = HomeDesign.homeButtonPadding + HomeDesign.homeButtonSize / 2
         switch edge {
         case .left:
             return CGPoint(x: reach, y: metrics.size.height / 2)

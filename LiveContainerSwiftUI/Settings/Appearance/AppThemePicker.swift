@@ -155,34 +155,19 @@ private struct AppThemePreview: View {
             .clipped()
     }
 
-    /// The first page's icons and widgets, where the Home Screen puts them.
+    /// The first page's icons, where the Home Screen puts them.
     private func page(metrics: HomeMetrics, scale: Double) -> some View {
         let layout = model.layout
         let grid = layout.grid(forPage: 0, on: metrics)
-        let pageMetrics = layout.metrics(forPage: 0, on: metrics)
         let items = Array((layout.pages.first ?? []).enumerated()).filter { index, _ in
             index < grid.origins.count && grid.origins[index] != nil
         }
 
         return ForEach(items, id: \.element) { index, item in
-            if let widget = model.widget(for: item), let frame = layout.widgetFrame(ofPage: 0, index: index, on: metrics) {
-                previewWidget(widget, frame: frame, metrics: metrics, scale: scale)
-            } else {
-                let center = pageMetrics.iconCenter(at: grid.origins[index] ?? index)
-                icon(item, size: metrics.iconSize * scale)
-                    .position(x: center.x * scale, y: center.y * scale)
-            }
+            let center = metrics.iconCenter(at: grid.origins[index] ?? index)
+            icon(item, size: metrics.iconSize * scale)
+                .position(x: center.x * scale, y: center.y * scale)
         }
-    }
-
-    /// A widget, drawn at its size on the Home Screen and made small.
-    private func previewWidget(_ widget: HomeWidget, frame: CGRect, metrics: HomeMetrics, scale: Double) -> some View {
-        HomeWidgetContent(kind: widget.kinds.first ?? .calendar, size: widget.size, frameSize: frame.size)
-            .frame(width: frame.width, height: frame.height)
-            .clipShape(.rect(cornerRadius: metrics.widgetCornerRadius, style: .continuous))
-            .scaleEffect(scale)
-            .frame(width: frame.width * scale, height: frame.height * scale)
-            .position(x: frame.midX * scale, y: frame.midY * scale)
     }
 
     /// The dock's glass and its icons, and on an iPad the divider and the
@@ -251,8 +236,6 @@ private struct AppThemePreview: View {
             HomeSideStoreArtwork(size: size, cornerRadius: corner)
         case .folder(let id):
             folder(model.layout.folders[id]?.items ?? [], size: size, corner: corner)
-        case .widget:
-            EmptyView()
         }
     }
 

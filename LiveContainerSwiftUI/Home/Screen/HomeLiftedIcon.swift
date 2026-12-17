@@ -23,13 +23,7 @@ struct HomeLiftedIcon: View {
     @Environment(\.prefersDarkAppIcons) private var darkModeIcon
 
     var body: some View {
-        if let drag = model.drag, let widget = model.widget(for: drag.item), let size = widgetSize(of: drag) {
-            HomeLiftedWidgetCopy(widget: widget, size: size, metrics: metrics)
-                .position(model.liftedIconCenter)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .transition(.identity)
-        } else if let drag = model.drag {
+        if let drag = model.drag {
             ZStack(alignment: .topLeading) {
                 ForEach(drag.items, id: \.self) { item in
                     let depth = depth(of: item, in: drag)
@@ -94,14 +88,6 @@ struct HomeLiftedIcon: View {
         let center = model.liftedIconCenter
         let corner = half + HomeDesign.stackBadgeOutset
         return CGPoint(x: center.x + corner, y: center.y - corner)
-    }
-
-    /// The size of the dragged widget, as it shows where it was picked up.
-    private func widgetSize(of drag: HomeDrag) -> CGSize? {
-        guard case .page(let page, let index) = drag.origin else {
-            return nil
-        }
-        return model.layout.widgetFrame(ofPage: page, index: index, on: metrics)?.size
     }
 
     private func app(for item: HomeItem) -> LCAppModel? {

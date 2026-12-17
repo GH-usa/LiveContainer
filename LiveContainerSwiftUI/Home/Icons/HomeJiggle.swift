@@ -16,15 +16,13 @@ struct HomeJiggle: ViewModifier {
     let isActive: Bool
     /// Picks where in each motion the icon starts. It is 0 or more.
     let seed: Int
-    /// How far it tilts, as a fraction of an icon's tilt: less for a widget.
-    var strength = 1.0
-    /// The point it tilts around: its icon's center, or a widget's.
+    /// The point it tilts around: its icon's center.
     var anchor = UnitPoint.center
 
     func body(content: Content) -> some View {
         TimelineView(.animation(minimumInterval: nil, paused: !isActive)) { timeline in
             let motion = isActive
-                ? HomeJiggleMotion(time: timeline.date.timeIntervalSinceReferenceDate, seed: seed, strength: strength)
+                ? HomeJiggleMotion(time: timeline.date.timeIntervalSinceReferenceDate, seed: seed)
                 : .rest
             // Only the motion's own change back to rest animates, not every
             // step while it jiggles, nor anything else in the icon.
@@ -57,8 +55,8 @@ struct HomeJiggleMotion: Equatable {
     /// Where an icon is at `time`, in seconds. As in SpringBoard, the tilt
     /// starts from one side and the shifts from the other, each at a point
     /// up to a second into its swing that `seed` picks.
-    init(time: TimeInterval, seed: Int, strength: Double) {
-        tilt = -HomeDesign.jiggleTilt * strength * Self.swing(time + Self.start(seed, motion: 0), oneWay: HomeDesign.jiggleTiltDuration)
+    init(time: TimeInterval, seed: Int) {
+        tilt = -HomeDesign.jiggleTilt * Self.swing(time + Self.start(seed, motion: 0), oneWay: HomeDesign.jiggleTiltDuration)
         x = HomeDesign.jiggleShift * Self.swing(time + Self.start(seed, motion: 1), oneWay: HomeDesign.jiggleShiftXDuration)
         y = HomeDesign.jiggleShift * Self.swing(time + Self.start(seed, motion: 2), oneWay: HomeDesign.jiggleShiftYDuration)
     }
@@ -87,7 +85,7 @@ struct HomeJiggleMotion: Equatable {
 extension View {
     /// Makes the view jiggle like a Home Screen icon in edit mode while
     /// `isActive` is true, tilting around `anchor`.
-    func homeJiggle(isActive: Bool, seed: Int, strength: Double = 1, anchor: UnitPoint = .center) -> some View {
-        modifier(HomeJiggle(isActive: isActive, seed: seed, strength: strength, anchor: anchor))
+    func homeJiggle(isActive: Bool, seed: Int, anchor: UnitPoint = .center) -> some View {
+        modifier(HomeJiggle(isActive: isActive, seed: seed, anchor: anchor))
     }
 }

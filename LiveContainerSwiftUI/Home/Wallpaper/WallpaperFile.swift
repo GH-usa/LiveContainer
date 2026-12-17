@@ -7,10 +7,132 @@ import CoreImage
 import ImageIO
 import UIKit
 
+/// What kind of media the wallpaper is. A Live Photo is
+/// kept as its paired video, so it counts as a video here.
+enum WallpaperMediaType: String {
+    case image
+    case video
+}
+
+/// A saved wallpaper, loaded: its picture (the photo, or
+/// a video's poster), and its video file when it has one.
+/// A video's source frame rate and pixel size come with
+/// it, for the settings preview badges.
+struct WallpaperLoaded {
+    let image: UIImage
+    let videoURL: URL?
+    var sourceFPS: Int?
+    var sourcePixelSize: CGSize?
+}
+
 /// The wallpaper's files: the halo zContainer comes with, in its bundle, and
 /// in Application Support a JPEG made from the chosen photo, turned upright and made no bigger than the largest screens need,
 /// so it loads quickly and doesn't hold a 48 megapixel photo in memory.
+/// For a video wallpaper the JPEG is its poster frame, and its transcoded
+/// MP4 sits beside it, with the original kept beside that so the resolution
+/// and frame rate choices can re-transcode from it.
 enum WallpaperFile {
+    /// The defaults key the saved wallpaper's media type
+    /// is under. A wallpaper saved before videos existed
+    /// has no value here, and is a photo.
+    static let mediaTypeKey = "ZCWallpaperMediaType"
+
+    /// The defaults key the video resolution choice (480,
+    /// 720, or 1080) is under.
+    static let videoResolutionKey = "ZCWallpaperVideoResolution"
+
+    /// The defaults key the video frame rate choice (30,
+    /// 60, or 120) is under.
+    static let videoFPSKey = "ZCWallpaperVideoFPS"
+
+    /// The defaults key saying whether the current video
+    /// wallpaper came from a Live Photo is under.
+    static let sourceIsLivePhotoKey = "ZCWallpaperSourceIsLivePhoto"
+
+    /// Whether the saved video wallpaper came from a Live
+    /// Photo. False when none is saved.
+    static var savedSourceIsLivePhoto: Bool {
+        UserDefaults.standard.bool(forKey: sourceIsLivePhotoKey)
+    }
+
+    /// The saved video resolution choice, 720 when none
+    /// is saved or the saved value isn't a choice.
+    static var savedVideoResolution: Int {
+        let saved = UserDefaults.standard.integer(forKey: videoResolutionKey)
+        return [480, 720, 1080].contains(saved) ? saved : 720
+    }
+
+    /// The saved video frame rate choice, 60 when none
+    /// is saved or the saved value isn't a choice.
+    static var savedVideoFPS: Int {
+        let saved = UserDefaults.standard.integer(forKey: videoFPSKey)
+        return [30, 60, 120].contains(saved) ? saved : 60
+    }
+
+    /// The defaults keys saying whether the resolution
+    /// / frame rate choices were made explicitly in
+    /// settings. A new video pick applies the default
+    /// selection (720P; 60Hz, or 30Hz under a slower
+    /// source) only where no explicit choice exists.
+    static let videoResolutionExplicitKey = "ZCWallpaperVideoResolutionExplicit"
+    static let videoFPSExplicitKey = "ZCWallpaperVideoFPSExplicit"
+
+    /// Whether the resolution choice is the user's
+    /// own. Before the flag existed, a saved
+    /// non-default value can only be one.
+    static var videoResolutionIsExplicit: Bool {
+        if let flag = UserDefaults.standard.object(forKey: videoResolutionExplicitKey) as? Bool {
+            return flag
+        }
+        return UserDefaults.standard.object(forKey: videoResolutionKey) != nil
+            && savedVideoResolution != 720
+    }
+
+    /// Whether the frame rate choice is the user's
+    /// own, with the same pre-flag reading.
+    static var videoFPSIsExplicit: Bool {
+        if let flag = UserDefaults.standard.object(forKey: videoFPSExplicitKey) as? Bool {
+            return flag
+        }
+        return UserDefaults.standard.object(forKey: videoFPSKey) != nil
+            && savedVideoFPS != 60
+    }
+
+    /// The defaults key the current video wallpaper's
+    /// source frame rate is under, so the settings can
+    /// say what rate the video actually plays at: the
+    /// slower of the source's rate and the chosen cap,
+    /// since transcoding never invents frames.
+    static let videoSourceFPSKey = "ZCWallpaperVideoSourceFPS"
+
+    /// The current video wallpaper's source frame rate,
+    /// rounded, when it's known.
+    static var savedVideoSourceFPS: Int? {
+        let saved = UserDefaults.standard.integer(forKey: videoSourceFPSKey)
+        return saved > 0 ? saved : nil
+    }
+
+    /// The defaults keys the current video wallpaper's
+    /// source pixel size is under, for the settings
+    /// preview's resolution badge: the original's size,
+    /// not the transcoded file's.
+    static let sourcePixelWidthKey = "ZCWallpaperSourcePixelWidth"
+    static let sourcePixelHeightKey = "ZCWallpaperSourcePixelHeight"
+
+    /// The current video wallpaper's source pixel size,
+    /// when it's known.
+    static var savedSourcePixelSize: CGSize? {
+        let width = UserDefaults.standard.integer(forKey: sourcePixelWidthKey)
+        let height = UserDefaults.standard.integer(forKey: sourcePixelHeightKey)
+        return width > 0 && height > 0 ? CGSize(width: width, height: height) : nil
+    }
+
+    /// The biggest an original video may be to be kept
+    /// beside its transcoded wallpaper for later
+    /// re-transcoding: 200 MB, the same bound a
+    /// transcoded wallpaper may not pass.
+    private static let maximumRetainedOriginalBytes = 200 * 1024 * 1024
+
     /// The longest side, in pixels, a wallpaper is made at on iPhone: a little
     /// more than the largest iPhone screen. iPads never go below it either.
     private static let maximumPixelSize = 3000
@@ -27,13 +149,74 @@ enum WallpaperFile {
     /// The JPEG quality the wallpaper is saved at.
     private static let quality = 0.9
 
+    /// The extensions a saved wallpaper video can have:
+    /// MP4 from transcoding, or the original's when a
+    /// video too small to bother transcoding couldn't be
+    /// transcoded and was kept as-is.
+    private static let videoExtensions = ["mp4", "mov", "m4v"]
+
     private static var url: URL {
         URL.applicationSupportDirectory.appending(path: "Wallpaper.jpg")
     }
 
+    private static func videoURL(extension ext: String) -> URL {
+        URL.applicationSupportDirectory.appending(path: "Wallpaper.\(ext)")
+    }
+
+    /// The saved wallpaper video's file, when there is
+    /// one.
+    static var savedVideoURL: URL? {
+        for ext in videoExtensions {
+            let candidate = videoURL(extension: ext)
+            if FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private static func originalURL(extension ext: String) -> URL {
+        URL.applicationSupportDirectory.appending(path: "Wallpaper-original.\(ext)")
+    }
+
+    /// The kept original of the saved wallpaper video,
+    /// when there is one.
+    static var savedOriginalURL: URL? {
+        for ext in videoExtensions {
+            let candidate = originalURL(extension: ext)
+            if FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
     /// The saved wallpaper, decoded for drawing, or nil when there's none.
-    static func load() -> UIImage? {
-        UIImage(contentsOfFile: url.path(percentEncoded: false))?.preparingForDisplay()
+    /// The saved media type says whether the JPEG is the wallpaper or a
+    /// video's poster; no saved type (a wallpaper from before videos)
+    /// means the JPEG is the wallpaper. A video whose file has gone
+    /// missing falls back to its poster as a photo wallpaper, so
+    /// something of the chosen wallpaper survives.
+    static func loadSaved() -> WallpaperLoaded? {
+        guard let image = UIImage(contentsOfFile: url.path(percentEncoded: false))?.preparingForDisplay() else {
+            return nil
+        }
+        let savedType = UserDefaults.standard.string(forKey: mediaTypeKey)
+            .flatMap(WallpaperMediaType.init(rawValue:))
+        guard savedType == .video, let video = savedVideoURL else {
+            return WallpaperLoaded(image: image, videoURL: nil)
+        }
+        // Badge specs describe the SOURCE video, not
+        // the transcoded file: the ones saved when it
+        // was picked, or, when none were, the kept
+        // original's (falling back to the stored video).
+        let specsURL = savedOriginalURL ?? video
+        return WallpaperLoaded(
+            image: image,
+            videoURL: video,
+            sourceFPS: savedVideoSourceFPS ?? WallpaperVideo.sourceFrameRate(of: specsURL),
+            sourcePixelSize: savedSourcePixelSize ?? WallpaperVideo.pixelSize(of: specsURL)
+        )
     }
 
     /// The halo zContainer comes with, decoded for drawing: a square one for
@@ -68,6 +251,87 @@ enum WallpaperFile {
     static func save(_ jpeg: Data) throws {
         try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
         try jpeg.write(to: url, options: .atomic)
+    }
+
+    /// Puts a prepared wallpaper video and its poster in
+    /// place of the last wallpaper, and returns the
+    /// video's saved file. The prepared video file is
+    /// moved, not copied, so it's gone from where it was.
+    static func saveVideo(_ prepared: URL, poster jpeg: Data) throws -> URL {
+        let ext = prepared.pathExtension.lowercased()
+        guard videoExtensions.contains(ext) else {
+            throw WallpaperError.unreadableMedia
+        }
+        let destination = videoURL(extension: ext)
+        try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        // The poster first: if the video move then fails,
+        // what's saved is still a picture wallpaper, not
+        // a video pointing at a stale poster.
+        try save(jpeg)
+        removeVideo()
+        try FileManager.default.moveItem(at: prepared, to: destination)
+        return destination
+    }
+
+    /// Puts a re-transcoded video in place of the saved
+    /// one, leaving the poster as it is, and returns its
+    /// saved file. The prepared file is moved, not
+    /// copied.
+    static func replaceVideo(_ prepared: URL) throws -> URL {
+        let ext = prepared.pathExtension.lowercased()
+        guard videoExtensions.contains(ext) else {
+            throw WallpaperError.unreadableMedia
+        }
+        let destination = videoURL(extension: ext)
+        try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        removeVideo()
+        try FileManager.default.moveItem(at: prepared, to: destination)
+        return destination
+    }
+
+    /// Copies a video's original file to a temporary
+    /// place, for the store to put away as the kept
+    /// original once the wallpaper commits, and returns
+    /// the copy. Nil when the original is too big to
+    /// keep, or can't be copied: the wallpaper still
+    /// sets, it just can't be re-transcoded later.
+    static func stageOriginal(_ source: URL) -> URL? {
+        let ext = source.pathExtension.lowercased()
+        guard videoExtensions.contains(ext),
+              let size = fileSize(source), size <= maximumRetainedOriginalBytes else {
+            return nil
+        }
+        let staged = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ZCWallpaperOriginal-\(UUID().uuidString).\(ext)")
+        do {
+            try FileManager.default.copyItem(at: source, to: staged)
+            return staged
+        } catch {
+            return nil
+        }
+    }
+
+    /// Puts a staged original in place of the last
+    /// wallpaper's, or clears the kept original when
+    /// there is none to keep. Best effort: a failure
+    /// leaves no original kept, which only costs later
+    /// re-transcoding.
+    static func saveOriginal(_ staged: URL?) {
+        removeOriginal()
+        guard let staged else {
+            return
+        }
+        let destination = originalURL(extension: staged.pathExtension.lowercased())
+        do {
+            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: staged, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+        }
+    }
+
+    private static func fileSize(_ url: URL) -> Int? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int
     }
 
     /// The longest side, in pixels, to make a photo's wallpaper at. On iPhone
@@ -157,8 +421,28 @@ enum WallpaperFile {
     /// points search blurs the icons by, on a 3x screen.
     private static let blurRadius = 18.0
 
-    /// Deletes the saved wallpaper.
+    /// Deletes the saved wallpaper video, whichever
+    /// extension it has. The kept original stays: a
+    /// re-transcode replaces the video from it.
+    static func removeVideo() {
+        for ext in videoExtensions {
+            try? FileManager.default.removeItem(at: videoURL(extension: ext))
+        }
+    }
+
+    /// Deletes the kept original, whichever extension it
+    /// has.
+    static func removeOriginal() {
+        for ext in videoExtensions {
+            try? FileManager.default.removeItem(at: originalURL(extension: ext))
+        }
+    }
+
+    /// Deletes the saved wallpaper, picture, video, and
+    /// kept original.
     static func remove() {
         try? FileManager.default.removeItem(at: url)
+        removeVideo()
+        removeOriginal()
     }
 }

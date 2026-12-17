@@ -6,12 +6,11 @@
 import Foundation
 
 /// Where everything sits: the pages, each holding up to 24 icons in order on
-/// an iPhone and 30 on an iPad, or fewer around its widgets, the dock, holding
-/// up to 4 on an iPhone and on an iPad as many as iPadOS's holds, the
-/// folders, whose icons sit on the pages or in the dock as an app's do, and
-/// the widgets, which sit on the pages only. Like iOS, a page has no gaps;
-/// icons fill it from the top left, around its widgets, as HomePageGrid
-/// places them. HomeLayoutStorage saves it as JSON.
+/// an iPhone and 30 on an iPad, the dock, holding up to 4 on an iPhone and
+/// on an iPad as many as iPadOS's holds, and the folders, whose icons sit on
+/// the pages or in the dock as an app's do. Like iOS, a page has no gaps;
+/// icons fill it from the top left, as HomePageGrid places them.
+/// HomeLayoutStorage saves it as JSON.
 struct HomeLayout: Codable, Equatable, Sendable {
     /// How many icons fit in the dock: 4 on an iPhone, as on iOS, and on an
     /// iPad as many as iPadOS's dock holds there, 20 on most, whose icons
@@ -27,33 +26,40 @@ struct HomeLayout: Codable, Equatable, Sendable {
     var dock: [HomeItem]
     /// The folders, by the id their icon carries.
     var folders: [String: HomeFolder]
-    /// The widgets, by the id their item carries.
-    var widgets: [String: HomeWidget]
 
     /// A layout with one empty page and Settings in the dock, which is where a
     /// first launch starts before the apps are added.
-    init(pages: [[HomeItem]] = [[]], dock: [HomeItem] = [.settings], folders: [String: HomeFolder] = [:], widgets: [String: HomeWidget] = [:]) {
+    init(pages: [[HomeItem]] = [[]], dock: [HomeItem] = [.settings], folders: [String: HomeFolder] = [:]) {
         self.pages = pages.isEmpty ? [[]] : pages
         self.dock = dock
         self.folders = folders
-        self.widgets = widgets
     }
 
     private enum CodingKeys: String, CodingKey {
         case pages
         case dock
         case folders
-        case widgets
     }
 
-    /// Reads a saved layout. One saved before folders or widgets came has
-    /// none.
+    /// Reads a saved layout. One saved before folders came has none, and one
+    /// saved while widgets were on the Home Screen holds their items and
+    /// settings, which are dropped here rather than failing the read: the
+    /// items are read as the text they were saved as and the ones naming no
+    /// app, Settings or folder go, and the widget settings are not read at
+    /// all.
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        pages = try container.decode([[HomeItem]].self, forKey: .pages)
-        dock = try container.decode([HomeItem].self, forKey: .dock)
-        folders = try container.decodeIfPresent([String: HomeFolder].self, forKey: .folders) ?? [:]
-        widgets = try container.decodeIfPresent([String: HomeWidget].self, forKey: .widgets) ?? [:]
+        pages = try container.decode([[String]].self, forKey: .pages).map { $0.compactMap(HomeItem.init(id:)) }
+        dock = try container.decode([String].self, forKey: .dock).compactMap(HomeItem.init(id:))
+        let savedFolders = try container.decodeIfPresent([String: SavedFolder].self, forKey: .folders) ?? [:]
+        folders = savedFolders.mapValues { HomeFolder(name: $0.name, items: $0.items.compactMap(HomeItem.init(id:))) }
+    }
+
+    /// A folder as saved, its icons still the text they were saved as, so
+    /// `init(from:)` can drop any naming no app, Settings or folder.
+    private struct SavedFolder: Decodable {
+        var name: String
+        var items: [String]
     }
 
     /// The apps in Home Screen order: page by page, then the dock, each
@@ -112,25 +118,17 @@ struct HomeLayout: Codable, Equatable, Sendable {
         return .page(lastPage + 1, index: 0)
     }
 
-    /// The grids a page has to fit, which iOS lays its icons and widgets out
-    /// in: an iPhone's 4 by 6; an iPad's 5 by 6 in portrait and 6 by 5 in
-    /// landscape, or 4 by 6 and 6 by 4 for a page with widgets, as iPadOS
-    /// lays those out.
-    static func gridShapes(withWidgets: Bool) -> [(columns: Int, rows: Int)] {
-        if SharedModel.isPhone {
-            [(4, 6)]
-        } else if withWidgets {
-            [(4, 6), (6, 4)]
-        } else {
-            [(5, 6), (6, 5)]
-        }
+    /// The grids a page has to fit, which iOS lays its icons out in: an
+    /// iPhone's 4 by 6; an iPad's 5 by 6 in portrait and 6 by 5 in
+    /// landscape.
+    static var gridShapes: [(columns: Int, rows: Int)] {
+        SharedModel.isPhone ? [(4, 6)] : [(5, 6), (6, 5)]
     }
 
     /// Whether a page's items all fit on it, either way up.
     func fits(_ items: [HomeItem]) -> Bool {
-        let withWidgets = items.contains(where: \.isWidget)
-        return Self.gridShapes(withWidgets: withWidgets).allSatisfy { shape in
-            HomePageGrid(items: items, widgets: widgets, columns: shape.columns, rows: shape.rows).fitsAll
+        Self.gridShapes.allSatisfy { shape in
+            HomePageGrid(items: items, columns: shape.columns, rows: shape.rows).fitsAll
         }
     }
 
@@ -141,8 +139,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
 
     /// Takes an item out, wherever it is, a folder included. The page or
     /// folder it leaves can end up empty; `removeEmptyPages()` and
-    /// `removeEmptyFolders()` tidy that up. A widget's settings stay, for
-    /// it to go back in elsewhere; `removeWidget(_:)` takes it away for good.
+    /// `removeEmptyFolders()` tidy that up.
     mutating func remove(_ item: HomeItem) {
         dock.removeAll { $0 == item }
         for page in pages.indices {
@@ -163,7 +160,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
     mutating func insert(_ item: HomeItem, at slot: HomeSlot) -> Bool {
         switch slot {
         case .dock(let index):
-            guard dock.count < Self.dockCapacity, !item.isWidget else {
+            guard dock.count < Self.dockCapacity else {
                 return false
             }
             dock.insert(item, at: min(max(index, 0), dock.count))
@@ -175,7 +172,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
             pages[page].insert(item, at: min(max(index, 0), pages[page].count))
             spill(from: page)
         case .folder(let id, let index):
-            guard !item.isFolder, !item.isWidget else {
+            guard !item.isFolder else {
                 return false
             }
             guard let count = folders[id]?.items.count else {
@@ -192,7 +189,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// folder's icon, or nil, leaving the layout as it was, when `target` isn't
     /// on a page or in the dock, or either is a folder.
     mutating func makeFolder(of target: HomeItem, adding item: HomeItem, named name: String) -> HomeItem? {
-        guard target != item, !target.isFolder, !item.isFolder, !target.isWidget, !item.isWidget else {
+        guard target != item, !target.isFolder, !item.isFolder else {
             return nil
         }
         var updated = self
@@ -271,51 +268,6 @@ struct HomeLayout: Codable, Equatable, Sendable {
         return moved
     }
 
-    /// Moves each page's overflow on to the next pages, as after a widget
-    /// grew.
-    mutating func respill() {
-        var page = 0
-        while page < pages.count {
-            spill(from: page)
-            page += 1
-        }
-    }
-
-    /// Moves each page's overflow on to the next pages, as after a widget
-    /// grew, except that `kept`, the widget that grew, stays on its page, as
-    /// iOS keeps a widget being resized where it is: the items after it go
-    /// to the next page first, then those before it, last first, until it
-    /// fits.
-    mutating func respill(keeping kept: HomeItem) {
-        if case .page(let page, _)? = slot(of: kept) {
-            while !fits(pages[page]), let index = pages[page].lastIndex(where: { $0 != kept }) {
-                let overflow = pages[page].remove(at: index)
-                if page + 1 == pages.count {
-                    pages.append([])
-                }
-                pages[page + 1].insert(overflow, at: 0)
-            }
-        }
-        respill()
-    }
-
-    /// Takes a widget off the Home Screen for good, its settings too.
-    mutating func removeWidget(_ id: String) {
-        remove(.widget(id))
-        widgets[id] = nil
-    }
-
-    /// Puts a widget at the top of a page, as iOS adds one, moving the page's
-    /// other items along, and returns its item.
-    @discardableResult
-    mutating func addWidget(_ widget: HomeWidget, toPage page: Int) -> HomeItem {
-        let id = UUID().uuidString
-        widgets[id] = widget
-        let item = HomeItem.widget(id)
-        insert(item, at: .page(max(page, 0), index: 0))
-        return item
-    }
-
     /// Removes the pages that have no icons left, keeping at least one page.
     mutating func removeEmptyPages() {
         pages.removeAll { $0.isEmpty }
@@ -328,8 +280,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// were removed or hidden leave their slot or their folder, apps not yet
     /// placed take the next free slot in the order given, and Settings comes
     /// back if it went missing. Icons listed twice keep their first place.
-    /// Folders left with nothing in them go, as do any no icon stands for, and
-    /// widgets no item stands for. Widgets stay on the pages.
+    /// Folders left with nothing in them go, as do any no icon stands for.
     mutating func reconcile(withAppKeys keys: [String]) {
         let shown = Set(keys)
         var placed = Set<HomeItem>()
@@ -343,7 +294,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 placed.insert(item).inserted
             case .sidestore:
                 ZCSideStoreSupport.isAvailable && placed.insert(item).inserted
-            case .folder, .widget:
+            case .folder:
                 false
             }
         }
@@ -365,16 +316,13 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 }
                 keptFolders[id] = folder
                 return true
-            case .widget(let id):
-                return widgets[id] != nil && placed.insert(item).inserted
             }
         }
-        dock = dock.filter { !$0.isWidget && keeps($0) }
+        dock = dock.filter(keeps)
         for page in pages.indices {
             pages[page] = pages[page].filter(keeps)
         }
         folders = keptFolders
-        widgets = widgets.filter { placed.contains(.widget($0.key)) }
 
         // A layout saved by a different build could hold more than fits.
         while dock.count > Self.dockCapacity {
@@ -412,8 +360,8 @@ struct HomeLayout: Codable, Equatable, Sendable {
     }
 
     /// Moves a page's overflow onto the following pages: as many of its last
-    /// items as it takes for it to fit, a widget's growth pushing out several,
-    /// and on from there while the next page overflows in turn.
+    /// items as it takes for it to fit, and on from there while the next page
+    /// overflows in turn.
     private mutating func spill(from page: Int) {
         var page = page
         while page < pages.count, !fits(pages[page]) {

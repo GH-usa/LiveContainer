@@ -6,10 +6,9 @@
 import SwiftUI
 
 /// Edit, the glass capsule edit mode shows at the top left, as iOS's does,
-/// and its menu: Add Widget, which opens the widget gallery, Customize, which
-/// picks the app theme, and Edit Wallpaper, which chooses a photo, as on iOS;
-/// then installing an app from an IPA in Files or from a link, through the
-/// same install as everything else.
+/// and its menu: Customize, which picks the app theme, and Edit Wallpaper,
+/// which chooses a photo, as on iOS; then installing an app from an IPA in
+/// Files or from a link, through the same install as everything else.
 struct HomeEditMenu: View {
     /// The capsule's size, which HomeMetrics picks for the screen.
     let size: CGSize
@@ -21,7 +20,6 @@ struct HomeEditMenu: View {
     var body: some View {
         Menu {
             Section {
-                Button("zc.home.addWidget".loc, systemImage: "widget.small.badge.plus", action: addWidget)
                 Button("zc.home.customize".loc, systemImage: "paintbrush", action: customize)
                 Button("zc.home.editWallpaper".loc, systemImage: "camera.macro", action: chooseWallpaper)
             }
@@ -37,10 +35,6 @@ struct HomeEditMenu: View {
         // Its items' symbols white, as iOS's are, not in the accent.
         .tint(.primary)
         .wallpaperPicker(isPresented: $isChoosingWallpaper)
-    }
-
-    private func addWidget() {
-        model.isAddingWidget = true
     }
 
     private func customize() {

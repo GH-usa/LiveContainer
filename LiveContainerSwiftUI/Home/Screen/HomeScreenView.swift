@@ -84,7 +84,10 @@ struct HomeScreenView: View {
         }
         .animation(HomeDesign.modeChange, value: model.isPickingSplitApp)
         .background {
-            HomeWallpaperImage()
+            // A video wallpaper pauses while a screen (Settings, an
+            // app's settings) covers the Home Screen; the player
+            // itself also pauses under a guest window.
+            HomeWallpaperImage(playsVideo: model.presentedScreen == nil && !model.isCoveredByScreen)
         }
         // The Home Screen is drawn for a dark wallpaper, whatever the
         // appearance setting. Screens opened over it keep the setting.
@@ -93,10 +96,10 @@ struct HomeScreenView: View {
         // blurs it away with the rest of the Home Screen, as on iOS.
         .homeStatusBarHidden(model.isEditing || model.isFolderShown)
         // A screen over the Home Screen, onboarding, or a sheet from edit
-        // mode's Edit menu, keeps the setting, as iOS's widget gallery is
-        // light or dark as iOS is.
+        // mode's Edit menu, keeps the setting, as iOS's sheets are light or
+        // dark as iOS is.
         .background {
-            HomeWindowAppearance(isDark: !(model.isCoveredByScreen || model.isAddingWidget || model.isCustomizing || onboarding.coversHomeScreen))
+            HomeWindowAppearance(isDark: !(model.isCoveredByScreen || model.isCustomizing || onboarding.coversHomeScreen))
         }
         .homePresentations(zoomNamespace: zoomNamespace)
         .homeRouting(router, onRoute: model.handle)

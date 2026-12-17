@@ -44,9 +44,6 @@ extension HomeScreenModel {
         if drag != nil {
             commitDrop()
         }
-        if let resize = widgetResize {
-            widgetResizeEnded(resize.item)
-        }
         if let openFolderID {
             finishRenaming(openFolderID)
         }
@@ -243,11 +240,10 @@ extension HomeScreenModel {
     /// Adds an icon tapped while another is held to what's being moved, as
     /// iOS does with a second finger: it leaves its place, the icons after it
     /// closing up, and flies into the stack under the finger, which counts the
-    /// icons it holds. Widgets don't join, nor does a folder while the stack
-    /// is in a folder.
+    /// icons it holds. A folder doesn't join while the stack is in a folder.
     func joinDrag(_ item: HomeItem) {
         guard var drag, !isDropping, let metrics, item != drag.item, !drag.extras.contains(item),
-              !item.isWidget, !drag.item.isWidget, let slot = drag.preview.slot(of: item) else {
+              let slot = drag.preview.slot(of: item) else {
             return
         }
         if item.isFolder, drag.target.folder != nil {
@@ -421,9 +417,8 @@ extension HomeScreenModel {
         others.remove(drag.item)
         // An iPad's dock glass fits what it holds, so a dragged icon reaches
         // the dock where the glass would be with it inside, one place wider.
-        // A widget stays on the pages, and so does an icon when the dock is
-        // full.
-        if !drag.item.isWidget, metrics.dockContains(center, dockContentsHolding(oneMoreThan: others)) {
+        // An icon stays on the pages when the dock is full.
+        if metrics.dockContains(center, dockContentsHolding(oneMoreThan: others)) {
             guard others.dock.count < HomeLayout.dockCapacity else {
                 return drag.target
             }
@@ -464,50 +459,24 @@ extension HomeScreenModel {
         }
         let before = place(index)
         let after = place(index + 1)
-        // Held over a widget, or holding one over something, the two trade
-        // places, as on iOS: the dragged one goes where the other was, after
-        // it when it came before it, and before it otherwise.
-        if drag.item.isWidget || spot.item.isWidget {
-            let page = page ?? 0
-            let order = page < layout.pages.count ? layout.pages[page] : []
-            if let dragged = order.firstIndex(of: drag.item), let held = order.firstIndex(of: spot.item) {
-                return dragged < held ? after : before
-            }
-            return isBefore ? before : after
-        }
         if isOverIcon(spot, center, metrics: metrics), drag.target == before || drag.target == after {
             return drag.target
         }
         return isBefore ? before : after
     }
 
-    /// The icon or widget on the page showing at the place nearest to
-    /// `center`, as `shown` has them, or nil when that place is free. A
-    /// dragged widget is placed by its top left place, as iOS moves widgets.
+    /// The icon on the page showing at the place nearest to `center`, as
+    /// `shown` has them, or nil when that place is free.
     private func pageIcon(near center: CGPoint, in shown: HomeLayout, metrics: HomeMetrics) -> HomeIconSpot? {
         let current = page ?? 0
         guard current < shown.pages.count else {
             return nil
         }
-        let pageMetrics = shown.metrics(forPage: current, on: metrics)
-        let place = pageMetrics.gridIndex(nearest: gridPoint(for: center, metrics: pageMetrics))
+        let place = metrics.gridIndex(nearest: center)
         guard let index = shown.grid(forPage: current, on: metrics).item(covering: place) else {
             return nil
         }
         return HomeIconSpot(item: shown.pages[current][index], index: index, center: shown.center(ofPage: current, index: index, on: metrics))
-    }
-
-    /// The point a dragged item is placed by: its center for an icon, and for
-    /// a widget the center of its top left place.
-    private func gridPoint(for center: CGPoint, metrics: HomeMetrics) -> CGPoint {
-        guard let drag, case .widget(let id) = drag.item, let widget = layout.widgets[id] else {
-            return center
-        }
-        let span = widget.size.span
-        return CGPoint(
-            x: center.x - Double(span.columns - 1) * metrics.pitch.width / 2,
-            y: center.y - Double(span.rows - 1) * metrics.pitch.height / 2
-        )
     }
 
     /// The dock icon nearest to `center`, as `shown` has the icons, or nil
@@ -539,15 +508,15 @@ extension HomeScreenModel {
 
     /// Bounces the iPad's dock when what's being dragged comes over it and
     /// it can't take it, as iPadOS's does on the Home Screen, once a drag:
-    /// a widget, or any icon once the dock is full. Going into an icon there
-    /// to make a folder still works.
+    /// any icon once the dock is full. Going into an icon there to make a
+    /// folder still works.
     private func bounceDockIfRefusing(at center: CGPoint, metrics: HomeMetrics) {
         guard let drag, !drag.hasBouncedDock, !SharedModel.isPhone else {
             return
         }
         var others = layout
         others.remove(drag.item)
-        guard drag.item.isWidget || others.dock.count >= HomeLayout.dockCapacity,
+        guard others.dock.count >= HomeLayout.dockCapacity,
               metrics.dockContains(center, dockContentsHolding(oneMoreThan: others)) else {
             return
         }
@@ -605,7 +574,7 @@ extension HomeScreenModel {
     /// dragged icon over most of it. A folder being dragged goes into
     /// nothing, as folders don't hold folders.
     private func mergeCandidate(at center: CGPoint, metrics: HomeMetrics) -> HomeItem? {
-        guard let drag, !drag.holdsFolder, !drag.item.isWidget else {
+        guard let drag, !drag.holdsFolder else {
             return nil
         }
         let shown = drag.preview
@@ -614,7 +583,7 @@ extension HomeScreenModel {
         } else {
             pageIcon(near: center, in: shown, metrics: metrics)
         }
-        guard let spot, spot.item != drag.item, !spot.item.isWidget, isOverIcon(spot, center, metrics: metrics) else {
+        guard let spot, spot.item != drag.item, isOverIcon(spot, center, metrics: metrics) else {
             return nil
         }
         return spot.item
@@ -753,8 +722,7 @@ extension HomeScreenModel {
         var others = layout
         others.remove(drag.item)
         let count = next < others.pages.count ? others.pages[next].count : 0
-        let nextMetrics = others.metrics(forPage: next, on: metrics)
-        let place = nextMetrics.gridIndex(nearest: gridPoint(for: liftedIconCenter, metrics: nextMetrics))
+        let place = metrics.gridIndex(nearest: liftedIconCenter)
         let target = HomeSlot.page(next, index: others.grid(forPage: next, on: metrics).item(covering: place) ?? count)
         reflowTask?.cancel()
         pendingTarget = target
@@ -771,13 +739,9 @@ extension HomeScreenModel {
 
     // MARK: Removing
 
-    /// Asks whether to delete the app behind an icon, or to remove a widget,
-    /// as its minus badge does.
+    /// Asks whether to delete the app behind an icon, as its minus badge
+    /// does.
     func requestRemoval(of item: HomeItem) {
-        if item.isWidget {
-            pendingWidgetRemoval = item
-            return
-        }
         guard case .app(let key) = item, let app = apps[key] else {
             return
         }

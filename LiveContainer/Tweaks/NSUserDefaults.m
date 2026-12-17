@@ -100,13 +100,18 @@ void NUDGuestHooksInit(void) {
     
 }
 
-NSArray* appleIdentifierPrefixes = @[
-    @"com.apple.",
-    @"group.com.apple.",
-    @"systemgroup.com.apple."
-];
-
 bool isAppleIdentifier(NSString* identifier) {
+    // 全局 NSArray 字面量不是编译期常量，clang 21 起直接报错；
+    // 改为函数内 dispatch_once 懒初始化，行为不变。
+    static NSArray* appleIdentifierPrefixes;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        appleIdentifierPrefixes = @[
+            @"com.apple.",
+            @"group.com.apple.",
+            @"systemgroup.com.apple."
+        ];
+    });
     for(NSString* cur in appleIdentifierPrefixes) {
         if([identifier hasPrefix:cur]) {
             return true;

@@ -30,19 +30,6 @@ enum HomeDesign {
     /// iOS 26.5 draws icons on the Home Screen and in Spotlight, 16.64 points
     /// on a 64 point icon.
     static let iconCornerFraction = 0.26
-    /// A widget's corner radius as a fraction of a small widget's side, with
-    /// the same continuous curve as an icon's: SpringBoard's widget layers
-    /// round 27.94 points on the iPhone 17 Pro's 164.33 point widgets and
-    /// 23.12 on an iPad Air's 136, both 0.17 of the side.
-    static let widgetCornerFraction = 0.17
-    /// The gap between an iPad's widgets, inside a larger one: iPadOS 26.5's
-    /// medium and large widgets are 300 points, two small ones of 136 and 28
-    /// between them, measured on an iPad Air 11-inch.
-    static let padWidgetGap = 28.0
-    /// How far apart the rows of an iPad's page with widgets are in
-    /// landscape, as a share of its rows in portrait: 160.75 points to 162.5
-    /// on an iPad Air 11-inch, as iPadOS 26.5 spaces them.
-    static let padLandscapeWidgetRowRatio = 160.75 / 162.5
     /// How much the light rim inside an icon's edge adds, at each of its two
     /// layers, and how wide it is: 9% and 4.5% over the first point and the
     /// first half point, as iOS lights its icons' edges.
@@ -242,9 +229,6 @@ enum HomeDesign {
     static let menuCloseDuration = Duration.milliseconds(400)
     /// How much a dragged icon grows.
     static let liftedScale = 1.12
-    /// How much bigger a widget shows while it's dragged: less than an icon,
-    /// as it's bigger.
-    static let liftedWidgetScale = 1.04
     /// The shadow under a dragged icon, which lifts it off the others.
     static let liftedShadowOpacity = 0.4
     static let liftedShadowRadius = 12.0
@@ -312,8 +296,8 @@ enum HomeDesign {
     static let homeButtonTint = Color.black.opacity(0.32)
     /// The light rim of the Home button where Liquid Glass isn't available.
     static let homeButtonRim = Color.white.opacity(0.22)
-    /// The space above and below the Home button in a screen's bottom bar.
-    static let homeButtonBarPadding = 8.0
+    /// The space kept around the Home button where it stands at a screen's edge.
+    static let homeButtonPadding = 8.0
     /// How much the Home button shrinks while it is pressed.
     static let homeButtonPressedScale = 0.9
 

@@ -52,7 +52,7 @@ struct HomeSearchView: View {
         .overlay(alignment: edgeAlignment) {
             if showsHomeButton && homeButtonEdge != .bottom {
                 HomeButton(action: model.goHome)
-                    .padding(HomeDesign.homeButtonBarPadding)
+                    .padding(HomeDesign.homeButtonPadding)
                     .transition(.opacity)
             }
         }
@@ -215,7 +215,7 @@ struct HomeSearchView: View {
             // the Home button shows under the field once it goes away.
             if showsHomeButton && homeButtonEdge == .bottom {
                 HomeButton(action: model.goHome)
-                    .padding(.bottom, HomeDesign.homeButtonBarPadding)
+                    .padding(.bottom, HomeDesign.homeButtonPadding)
                     .transition(.opacity)
             }
         }

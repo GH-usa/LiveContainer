@@ -42,6 +42,12 @@ static const CGSize LCWindowDefaultSize = {375.0, 711.0};
 /// window by its app's own toolbar, whose buttons it knows; zContainer can't
 /// tell where an app's buttons are, so the app keeps this strip clear.
 static const CGFloat LCWindowTopStripHeight = 44.0;
+/// How long the window controls of a window filling the screen stay up once
+/// shown: when the app opens, when the window takes the screen, and when
+/// they're asked for again, by a tap on the clock's half of the status bar
+/// or on the app's icon in the multitask dock. Each showing starts the
+/// count over; when it runs out, they hide again.
+static const NSTimeInterval LCFloatingControlsRevealDuration = 5.0;
 /// The window controls' measurements, closed and open: where the capsule
 /// goes from the window's top-leading corner, its size, and its dots' size,
 /// spacing and inset from its leading end.
@@ -467,11 +473,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// The title bar's green dot, for a window bar at the bottom.
 @property(nonatomic) NSMutableArray<UIButton *> *maximizeControls;
 /// Counts reveals of the window controls of a window filling the screen, so
-/// only the latest one's timer hides them. Those are hidden until asked for:
-/// by a tap on the leading half of the status bar, or on the multitask dock
+/// only the latest one's timer hides them. Those show for
+/// `LCFloatingControlsRevealDuration` when the app opens and whenever the
+/// window takes the screen, and are asked for again by a tap on the leading
+/// half of the status bar, or on the multitask dock
 /// (`revealWindowControls`). The app doesn't know to leave room for them, as
 /// iPadOS's apps do, and touches on the app itself go to its own scene, so
-/// the window can't watch for a gesture there.
+/// the window can't watch for a gesture there; using the app doesn't hide
+/// them early, the timer does.
 @property(nonatomic) NSUInteger floatingControlsReveal;
 @property(nonatomic) bool isAppTerminationRequested;
 @property(nonatomic) bool isObservingWindowBar;
@@ -1560,7 +1569,8 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 
 /// The window controls show over a window's top-leading corner, except over
 /// one with its window bar at the bottom, which has its own, and over one
-/// filling the screen, which shows them when asked for.
+/// filling the screen, which shows them for a few seconds at a time: here,
+/// as the window opens or takes the screen, and when asked for again.
 - (void)updateWindowControlsVisibility {
     BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
     LCWindowControlsCapsule *capsule = self.capsule;
@@ -1574,6 +1584,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self.view bringSubviewToFront:capsule];
     [self.view bringSubviewToFront:self.resizeHandle];
     [self placeWindowControls];
+    if (self.isMaximized || self.isPhoneSplit) {
+        [self revealFloatingControlsFor:LCFloatingControlsRevealDuration];
+    }
 }
 
 /// Puts the window controls in the window's top-leading corner, where
@@ -1631,10 +1644,15 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self collapseWindowControls];
 }
 
-/// A touch on the app closes the window controls, as on iPadOS, and brings
-/// the window to the front.
+/// A touch on the app brings the window to the front. Over a window
+/// filling the screen it leaves the window controls up: they hide when
+/// their few seconds run out, not at the first touch on the app, which
+/// would take them away before they could be used. A floating window's
+/// controls close, as on iPadOS.
 - (void)appWasTouched {
-    [self dismissWindowControls];
+    if (!self.isMaximized && !self.isPhoneSplit) {
+        [self dismissWindowControls];
+    }
     [self raiseForTouch];
 }
 
@@ -1646,7 +1664,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 
 - (void)revealWindowControls {
     if (!self.isMaximized && !self.isPhoneSplit) return;
-    [self revealFloatingControlsFor:4.0];
+    [self revealFloatingControlsFor:LCFloatingControlsRevealDuration];
 }
 
 - (BOOL)revealWindowControlsForStatusBarTap:(UIAction *)action {
@@ -1662,7 +1680,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         BOOL leading = self.view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft ? x > width / 2 : x < width / 2;
         if (!leading) return NO;
     }
-    [self revealFloatingControlsFor:4.0];
+    [self revealFloatingControlsFor:LCFloatingControlsRevealDuration];
     return YES;
 }
 

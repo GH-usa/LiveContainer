@@ -11,16 +11,12 @@ import SwiftUI
 /// like Slide Over, collapses it into one stack that opens on the list, as
 /// Settings on iPhone does.
 ///
-/// While both columns show, the Home button sits at the bottom of the sidebar
-/// instead of in a bar across the whole screen, while the iPad's own Home
-/// button is below the screen. Turned so it's beside the screen, the bar runs
-/// down that side instead. A collapsed window keeps the bar, so the button
-/// stays in reach on every page.
+/// The Home button sits in the sidebar's navigation bar, so while both
+/// columns show it is always in reach, and in a collapsed window it is on
+/// the list the window opens on.
 struct SettingsSplitView: View {
-    @Environment(HomeScreenModel.self) private var model
     @Environment(ZeusConnection.self) private var connection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.homeButtonEdge) private var homeButtonEdge
 
     /// The page picked in the sidebar. Nil while a collapsed window shows the
     /// list alone. With room for both columns it is never nil, so the detail
@@ -43,7 +39,11 @@ struct SettingsSplitView: View {
                 .modifier(SidebarTitleHidden())
                 .navigationSplitViewColumnWidth(min: Self.sidebarMinimumWidth, ideal: Self.sidebarWidth, max: Self.sidebarMaximumWidth)
                 .toolbar(removing: .sidebarToggle)
-                .settingsSidebarHomeButton(isShown: Self.placesHomeButtonInSidebar(horizontalSizeClass, edge: homeButtonEdge), action: model.goHome)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        SettingsHomeButton()
+                    }
+                }
         } detail: {
             if let page {
                 NavigationStack {
@@ -58,15 +58,6 @@ struct SettingsSplitView: View {
         .onChange(of: horizontalSizeClass, initial: true, settleSelection)
         .onChange(of: hasAttentionPage, settleSelection)
         .onChange(of: page, pageChanged)
-    }
-
-    /// Whether the Home button sits at the bottom of the sidebar instead of in
-    /// a bar across the screen: on iPad, while the window is wide enough for
-    /// the sidebar to show beside a page, and the iPad's Home button, which
-    /// zContainer's goes beside, is below the screen (`edge`).
-    /// HomePresentedScreenView leaves its bar out then.
-    static func placesHomeButtonInSidebar(_ sizeClass: UserInterfaceSizeClass?, edge: HomeButtonEdge) -> Bool {
-        !SharedModel.isPhone && sizeClass == .regular && edge == .bottom
     }
 
     /// Whether the row under the Zeus card opens a page, which it does unless

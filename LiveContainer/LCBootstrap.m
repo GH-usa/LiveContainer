@@ -12,6 +12,11 @@
 
 #include <dlfcn.h>
 #include <execinfo.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <stdlib.h>
@@ -276,43 +281,199 @@ static void ZCSSLog(NSString *message) {
     NSLog(@"[ZCSS] %@", message);
 }
 
-// SideStoreTranslator 平铺播种：二合一内置的 SideStore 汉化模块。
-// 首次进 SideStore 时播种到 Tweaks 根目录（模块列表可见、可禁用、
-// 可在线更新）；已有副本不覆盖（在线更新自己管版本）。用户禁用
-// （.disabled）时不载入。优先载入 Tweaks 副本，失败回退内置副本。
-static void ZCSeedAndLoadSideStoreTranslator(NSString *docPath, NSString *tweakFolder) {
+// LocalDevVPN 回环探针：SideStore 的 minimuxer 经 10.7.0.1:27015
+// （usbmuxd 回环）与 lockdown 建会话取 UDID、装应用。VPN 未连时
+// SS 报 "Lockdown session failed: BrokenPipe"。进 SS 前探一次
+// TCP 连通性并写日志，真机可区分「VPN 没连」与「配对失效」。
+static void ZCProbeLocalDevVPNLoopback(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        ZCSSLog([NSString stringWithFormat:@"vpn probe socket failed errno=%d", errno]);
+        return;
+    }
+    int flags = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(27015);
+    inet_pton(AF_INET, "10.7.0.1", &addr.sin_addr);
+    int rc = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
+    BOOL reachable = NO;
+    if (rc == 0) {
+        reachable = YES;
+    } else if (errno == EINPROGRESS) {
+        fd_set wfds;
+        FD_ZERO(&wfds);
+        FD_SET(fd, &wfds);
+        struct timeval tv = {.tv_sec = 0, .tv_usec = 300 * 1000};
+        if (select(fd + 1, NULL, &wfds, NULL, &tv) > 0) {
+            int err = 0;
+            socklen_t len = sizeof(err);
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
+            reachable = (err == 0);
+            if (!reachable) {
+                ZCSSLog([NSString stringWithFormat:@"vpn probe 10.7.0.1:27015 unreachable err=%d", err]);
+            }
+        } else {
+            ZCSSLog(@"vpn probe 10.7.0.1:27015 timeout (LocalDevVPN likely not connected)");
+        }
+    } else {
+        ZCSSLog([NSString stringWithFormat:@"vpn probe 10.7.0.1:27015 connect failed errno=%d", errno]);
+    }
+    if (reachable) {
+        ZCSSLog(@"vpn probe 10.7.0.1:27015 reachable");
+    }
+    close(fd);
+
+    if (!reachable) {
+        // 回环不通时替用户拉起 LocalDevVPN 连接（与 SS 引导页同
+        // 一入口）。延迟到客体主程序起来之后再打开，避免打断
+        // 变身启动序列；VPN 连上后 SS 的 minimuxer 会话即可建立。
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            NSURL *vpnURL = [NSURL URLWithString:@"localdevvpn://enable?scheme=zcontainer"];
+            ZCSSLog(@"vpn probe unreachable, opening LocalDevVPN connect URL");
+            [[NSClassFromString(@"UIApplication") sharedApplication] openURL:vpnURL options:@{} completionHandler:^(BOOL success) {
+                ZCSSLog([NSString stringWithFormat:@"vpn connect URL open success=%d", success]);
+            }];
+        });
+    }
+}
+
+// SideStore 汉化走 SideStoreTranslator 翻译模块（二合一内置）。
+// 旧版 1.1.0 播种副本依赖宿主 dlsym 激活，在 ZC 客体里失效：
+// 一次性删除旧副本（含 .disabled 形态）后播种修复版，之后按
+// 内嵌版本标记做新旧比较——内置版更新才覆盖，在线更新装的更
+// 新版不回退。Documents/SideStoreTranslator/ 用户数据不动。
+// 模块靠 dyld 镜像回调自激活，宿主只负责播种与兜底载入。
+static NSString *ZCSSTranslatorVersionAtPath(NSString *path) {
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) return nil;
+    NSData *marker = [@"STVersionMarker:" dataUsingEncoding:NSASCIIStringEncoding];
+    NSRange range = [data rangeOfData:marker options:0 range:NSMakeRange(0, data.length)];
+    if (range.location == NSNotFound) return @"0.0.0";
+    NSUInteger i = NSMaxRange(range);
+    const unsigned char *bytes = data.bytes;
+    NSMutableString *version = [NSMutableString string];
+    while (i < data.length && ((bytes[i] >= '0' && bytes[i] <= '9') || bytes[i] == '.')) {
+        [version appendFormat:@"%c", bytes[i]];
+        i++;
+    }
+    return version.length ? version : @"0.0.0";
+}
+
+static NSComparisonResult ZCCompareVersions(NSString *a, NSString *b) {
+    NSArray<NSString *> *pa = [a componentsSeparatedByString:@"."];
+    NSArray<NSString *> *pb = [b componentsSeparatedByString:@"."];
+    NSUInteger n = MAX(pa.count, pb.count);
+    for (NSUInteger i = 0; i < n; i++) {
+        NSInteger va = i < pa.count ? pa[i].integerValue : 0;
+        NSInteger vb = i < pb.count ? pb[i].integerValue : 0;
+        if (va != vb) return va > vb ? NSOrderedDescending : NSOrderedAscending;
+    }
+    return NSOrderedSame;
+}
+
+static void ZCCleanupBrokenSeededTranslator(NSString *tweakFolder) {
+    if ([lcUserDefaults boolForKey:@"ZCSSTranslatorFixCleanupDone"]) {
+        return;
+    }
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *sstTweaks = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
+    for (NSString *path in @[sstTweaks, [sstTweaks stringByAppendingString:@".disabled"]]) {
+        if ([fm fileExistsAtPath:path]) {
+            NSError *removeError = nil;
+            if ([fm removeItemAtPath:path error:&removeError]) {
+                ZCSSLog([NSString stringWithFormat:@"removed broken seeded SideStoreTranslator: %@", path.lastPathComponent]);
+            } else {
+                ZCSSLog([NSString stringWithFormat:@"remove broken seeded SideStoreTranslator failed: %@", removeError.localizedDescription ?: @"unknown"]);
+            }
+        }
+    }
+    [lcUserDefaults setBool:YES forKey:@"ZCSSTranslatorFixCleanupDone"];
+    ZCSSLog(@"SideStoreTranslator broken-copy cleanup done");
+}
+
+static BOOL ZCReplaceTranslatorCopy(NSString *source, NSString *destination) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *staging = [destination stringByAppendingString:@".staging"];
+    [fm removeItemAtPath:staging error:nil];
+    NSError *copyError = nil;
+    if (![fm copyItemAtPath:source toPath:staging error:&copyError]) {
+        ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator copy failed: %@", copyError.localizedDescription ?: @"unknown"]);
+        return NO;
+    }
+    [fm removeItemAtPath:destination error:nil];
+    NSError *moveError = nil;
+    if (![fm moveItemAtPath:staging toPath:destination error:&moveError]) {
+        ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator install failed: %@", moveError.localizedDescription ?: @"unknown"]);
+        [fm removeItemAtPath:staging error:nil];
+        return NO;
+    }
+    return YES;
+}
+
+// 返回 YES 表示 Tweaks 里有启用的模块副本可载入。
+static BOOL ZCSeedSideStoreTranslator(NSString *docPath, NSString *tweakFolder) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *sstDataDir = [docPath stringByAppendingPathComponent:@"SideStoreTranslator"];
     setenv("LC_SST_DATA_DIR", sstDataDir.UTF8String, 1);
+    setenv("LC_SST_TWEAKS_DIR", tweakFolder.UTF8String, 1);
     [fm createDirectoryAtPath:sstDataDir withIntermediateDirectories:YES attributes:nil error:nil];
+    [fm createDirectoryAtPath:tweakFolder withIntermediateDirectories:YES attributes:nil error:nil];
     NSString *sstEmbedded = isLiveProcess
         ? [lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreTranslator.dylib"]
         : [lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreTranslator.dylib"];
     NSString *sstTweaks = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
     NSString *sstDisabled = [sstTweaks stringByAppendingString:@".disabled"];
-    if (![fm fileExistsAtPath:sstTweaks] && [fm fileExistsAtPath:sstEmbedded]) {
-        NSError *seedError = nil;
-        if ([fm copyItemAtPath:sstEmbedded toPath:sstTweaks error:&seedError]) {
-            ZCSSLog(@"SideStoreTranslator seeded to Tweaks");
-        } else {
-            ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator seed failed: %@", seedError.localizedDescription ?: @"unknown"]);
-        }
+    NSString *bundledVersion = ZCSSTranslatorVersionAtPath(sstEmbedded);
+    if (!bundledVersion) {
+        ZCSSLog(@"SideStoreTranslator bundled copy missing");
+        return [fm fileExistsAtPath:sstTweaks];
     }
     if ([fm fileExistsAtPath:sstDisabled]) {
+        NSString *disabledVersion = ZCSSTranslatorVersionAtPath(sstDisabled);
+        if (ZCCompareVersions(bundledVersion, disabledVersion ?: @"0.0.0") == NSOrderedDescending
+            && ZCReplaceTranslatorCopy(sstEmbedded, sstDisabled)) {
+            ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator disabled copy refreshed %@ -> %@", disabledVersion, bundledVersion]);
+        }
         ZCSSLog(@"SideStoreTranslator disabled by user, skipped");
-        return;
+        return NO;
     }
+    NSString *seededVersion = ZCSSTranslatorVersionAtPath(sstTweaks);
+    if (!seededVersion) {
+        if (ZCReplaceTranslatorCopy(sstEmbedded, sstTweaks)) {
+            ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator seeded to Tweaks version=%@", bundledVersion]);
+        }
+    } else if (ZCCompareVersions(bundledVersion, seededVersion) == NSOrderedDescending) {
+        if (ZCReplaceTranslatorCopy(sstEmbedded, sstTweaks)) {
+            ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator refreshed %@ -> %@", seededVersion, bundledVersion]);
+        }
+    } else {
+        ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator seeded copy kept version=%@", seededVersion]);
+    }
+    return [fm fileExistsAtPath:sstTweaks];
+}
+
+static void ZCSeedAndLoadSideStoreTranslator(NSString *docPath, NSString *tweakFolder) {
+    ZCCleanupBrokenSeededTranslator(tweakFolder);
+    BOOL seeded = ZCSeedSideStoreTranslator(docPath, tweakFolder);
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *sstTweaks = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
+    NSString *sstEmbedded = isLiveProcess
+        ? [lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreTranslator.dylib"]
+        : [lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreTranslator.dylib"];
     void *sstHandle = NULL;
-    if ([fm fileExistsAtPath:sstTweaks]) {
+    if (seeded && [fm fileExistsAtPath:sstTweaks]) {
         sstHandle = dlopen(sstTweaks.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
     }
     if (!sstHandle && [fm fileExistsAtPath:sstEmbedded]) {
         sstHandle = dlopen(sstEmbedded.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
     }
     if (sstHandle) {
+        // 模块靠 dyld 回调自激活；旧入口调用作兜底（内部幂等）。
         void (*sstActivate)(void) = (void (*)(void))dlsym(sstHandle, "STActivateSideStore");
         if (sstActivate) sstActivate();
-        ZCSSLog(@"SideStoreTranslator loaded");
+        ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator loaded version=%@", ZCSSTranslatorVersionAtPath(sstTweaks) ?: ZCSSTranslatorVersionAtPath(sstEmbedded) ?: @"?"]);
     } else {
         ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator load failed: %s", dlerror() ?: "unknown"]);
     }
@@ -511,6 +672,49 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
             newHomePath = [docPath stringByAppendingPathComponent:@"SideStore"];
         }
         ZCSSLog([NSString stringWithFormat:@"SideStore home=%@", newHomePath]);
+
+        // 配对文件播种：SideStore 经 minimuxer 向 lockdown 取 UDID，
+        // 前提是客体 Documents 里有配对文件。全新容器没有配对文件
+        // 时 SS 启动会弹导入提示，用户跳过后 UDID 获取直接失败。
+        // 宿主 Documents（文件 App 可见）里放了配对文件时，这里在
+        // SS 主程序运行前拷进客体 Documents；客体已有且不旧于宿主
+        // 副本时不覆盖，用户在 SS 内导入的配对文件优先保留。
+        {
+            NSFileManager *pfm = NSFileManager.defaultManager;
+            NSString *ssDocs = [newHomePath stringByAppendingPathComponent:@"Documents"];
+            [pfm createDirectoryAtPath:ssDocs withIntermediateDirectories:YES attributes:nil error:nil];
+            NSMutableArray<NSString *> *pairingSources = [NSMutableArray arrayWithObject:docPath];
+            NSURL *pairingGroupURL = LCSharedUtils.appGroupID.length
+                ? [pfm containerURLForSecurityApplicationGroupIdentifier:LCSharedUtils.appGroupID] : nil;
+            if (pairingGroupURL) {
+                [pairingSources addObject:pairingGroupURL.path];
+            }
+            for (NSString *name in @[@"PairingFile_Lockdown.plist", @"PairingFile_RemoteRP.plist", @"ALTPairingFile.mobiledevicepairing"]) {
+                NSString *src = nil;
+                for (NSString *dir in pairingSources) {
+                    NSString *candidate = [dir stringByAppendingPathComponent:name];
+                    if ([pfm fileExistsAtPath:candidate]) {
+                        src = candidate;
+                        break;
+                    }
+                }
+                NSString *dst = [ssDocs stringByAppendingPathComponent:name];
+                if (!src) {
+                    continue;
+                }
+                NSDictionary *srcAttrs = [pfm attributesOfItemAtPath:src error:nil];
+                NSDictionary *dstAttrs = [pfm attributesOfItemAtPath:dst error:nil];
+                if (dstAttrs && [dstAttrs.fileModificationDate compare:srcAttrs.fileModificationDate] != NSOrderedAscending) {
+                    continue;
+                }
+                [pfm removeItemAtPath:dst error:nil];
+                NSError *copyError = nil;
+                BOOL copied = [pfm copyItemAtPath:src toPath:dst error:&copyError];
+                ZCSSLog([NSString stringWithFormat:@"pairing seed %@ copied=%d err=%@",
+                    name, copied, copyError.localizedDescription ?: @"(null)"]);
+            }
+        }
+        ZCProbeLocalDevVPNLoopback();
     } else if (bookmarkURL) {
         newHomePath = bookmarkURL.path;
     } else if(isSharedBundle) {
@@ -706,8 +910,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     if(isSideStore) {
         tweakLoaderLoaded = true;
-        dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+        // 先清理旧坏副本并播种修复版，再让 TweakLoader 载入全局
+        // 模块，避免旧副本被先载入；播种函数同时兜底 dlopen。
         ZCSeedAndLoadSideStoreTranslator(docPath, tweakFolder);
+        dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
     }
 
     if(sideStoreExist) {
@@ -765,6 +971,12 @@ static void exceptionHandler(NSException *exception) {
 int LiveContainerMain(int argc, char *argv[]) {
     lcMainBundle = [NSBundle mainBundle];
     lcUserDefaults = NSUserDefaults.standardUserDefaults;
+    // 开发者选项默认开启：向 ZC 加载模块、启动 app 时忽略 JIT。
+    // registerDefaults 只填未存储的键，用户改过的选择不受影响。
+    [lcUserDefaults registerDefaults:@{
+        @"LCLoadTweaksToSelf": @YES,
+        @"LCIgnoreJITOnLaunch": @YES,
+    }];
     
     lcSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName: [LCSharedUtils appGroupID]];
     lcAppUrlScheme = NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"][0][@"CFBundleURLSchemes"][0];
@@ -968,6 +1180,18 @@ int LiveContainerMain(int argc, char *argv[]) {
         if(!sideStoreHandle) {
             ZCSSLog([NSString stringWithFormat:@"SideStoreSupport load failed in UI process: %s", dlerror() ?: "unknown"]);
         }
+        // 旧坏翻译模块副本一次性清理：赶在「向ZC加载模块」的
+        // TweakLoader 载入全局模块之前，避免宿主先把坏副本载入。
+        // 修复版播种在 SideStore 客体启动时做。
+        NSString *sstTweakFolder = nil;
+        if (isSharedBundle) {
+            NSURL *appGroupPath = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
+            sstTweakFolder = [appGroupPath.path stringByAppendingPathComponent:@"LiveContainer/Tweaks"];
+        } else {
+            NSString *docPath = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject.path;
+            sstTweakFolder = [docPath stringByAppendingPathComponent:@"Tweaks"];
+        }
+        ZCCleanupBrokenSeededTranslator(sstTweakFolder);
     }
     
     if ([lcUserDefaults boolForKey:@"LCLoadTweaksToSelf"]) {

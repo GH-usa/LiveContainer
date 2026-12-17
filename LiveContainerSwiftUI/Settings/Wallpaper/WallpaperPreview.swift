@@ -6,26 +6,95 @@
 import SwiftUI
 
 /// The wallpaper as the Home Screen shows it, small and in the screen's
-/// shape, with a spinner while a new one is being made. On iPad it follows
-/// the window's shape as the window is rotated or resized, and has the
-/// iPad's tighter corners.
+/// shape, with a spinner while a new one is being made. A video wallpaper
+/// starts paused on its poster; the play badge in the middle plays it
+/// here, and leaving the page pauses it. Corner badges say what the
+/// wallpaper is: the original resolution top-left for every kind, the
+/// source frame rate top-right for a plain video, and the chosen
+/// transcode resolution and frame rate along the bottom for a plain
+/// video. On iPad it follows the window's shape as the window is rotated
+/// or resized, and has the iPad's tighter corners.
 struct WallpaperPreview: View {
     @Environment(WallpaperStore.self) private var wallpaper
     @Environment(HomeScreenModel.self) private var model
     @Environment(\.presentedScreenSize) private var presentedScreenSize
+
+    /// Whether the preview is playing the wallpaper
+    /// video. Starts paused on the poster; the play
+    /// badge toggles it, and leaving the page pauses.
+    @State private var isPlayingPreview = false
 
     var body: some View {
         let height = Self.height
         let screen = screenSize
         let width = screen.height > 0 ? height * screen.width / screen.height : height / 2
 
-        HomeWallpaperImage()
+        HomeWallpaperImage(playsVideo: isPlayingPreview)
             .frame(width: width, height: height)
+            .overlay(alignment: .topLeading) {
+                // The stored media's pixel size, for every
+                // wallpaper kind: photo, Live Photo, video.
+                // For a video it's the source's size.
+                if wallpaper.isCustom, let size = wallpaper.wallpaperPixelSize {
+                    badge("\(Int(size.width))×\(Int(size.height))")
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                // Plain video only: a Live Photo badges its
+                // resolution alone. The badge shows the
+                // source frame rate (what the user picked
+                // from), not the transcoded playback rate.
+                if wallpaper.mediaType == .video, wallpaper.isCustom,
+                   !wallpaper.sourceIsLivePhoto,
+                   let fps = wallpaper.videoSourceFPS {
+                    badge("\(fps)fps")
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                // Selected transcode resolution (plain
+                // video only): bottom corners show the
+                // chosen settings against the originals above.
+                if wallpaper.mediaType == .video, wallpaper.isCustom,
+                   !wallpaper.sourceIsLivePhoto {
+                    badge("\(wallpaper.videoResolution)P")
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if wallpaper.mediaType == .video, wallpaper.isCustom,
+                   !wallpaper.sourceIsLivePhoto {
+                    badge("\(wallpaper.videoFPS)Hz")
+                }
+            }
+            .overlay {
+                if wallpaper.mediaType == .video, wallpaper.isCustom {
+                    Button {
+                        isPlayingPreview.toggle()
+                    } label: {
+                        Image(systemName: isPlayingPreview ? "pause.fill" : "play.fill")
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .padding(8)
+                            .background(Circle().fill(Color.black.opacity(0.45)))
+                    }
+                }
+            }
             .overlay {
                 if wallpaper.isPreparing {
-                    ProgressView()
-                        .tint(.white)
+                    if let progress = wallpaper.prepareProgress {
+                        ProgressView(value: progress)
+                            .progressViewStyle(.circular)
+                            .tint(.white)
+                    } else {
+                        ProgressView()
+                            .tint(.white)
+                    }
                 }
+            }
+            .onDisappear {
+                isPlayingPreview = false
+            }
+            .onChange(of: wallpaper.videoRevision) { _, _ in
+                isPlayingPreview = false
             }
             .clipShape(.rect(cornerRadius: height * Self.cornerFraction))
             .overlay {
@@ -35,6 +104,18 @@ struct WallpaperPreview: View {
             .padding(.vertical, 8)
             .accessibilityElement()
             .accessibilityLabel("zc.settings.wallpaper.preview".loc)
+    }
+
+    /// A corner badge: small white text on a translucent
+    /// black capsule, inset from its corner.
+    private func badge(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color.black.opacity(0.45)))
+            .padding(8)
     }
 
     /// The size of the screen the preview copies. On iPhone, the Home

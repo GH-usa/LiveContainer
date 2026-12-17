@@ -9,8 +9,8 @@ import SwiftUI
 /// under Advanced five times: LiveContainer's developer settings, the files
 /// that can be copied out for debugging, and the symbol cache and FLEX.
 struct DeveloperSettingsView: View {
-    @AppStorage("LCLoadTweaksToSelf") private var injectToLCItself = false
-    @AppStorage("LCIgnoreJITOnLaunch") private var ignoreJITOnLaunch = false
+    @AppStorage("LCLoadTweaksToSelf") private var injectToLCItself = true
+    @AppStorage("LCIgnoreJITOnLaunch") private var ignoreJITOnLaunch = true
     @AppStorage("LCKeepSelectedWhenQuit") private var keepSelectedWhenQuit = false
     @AppStorage("LCWaitForDebugger") private var waitForDebugger = false
     @AppStorage("LCSharePrivateDataWithLiveProcess") private var sharePrivateDataWithLiveProcess = false
