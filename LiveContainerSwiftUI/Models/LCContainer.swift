@@ -182,6 +182,11 @@ class LCContainer : ObservableObject, Hashable {
 extension LCAppInfo {
     var containers : [LCContainer] {
         get {
+            if self is BuiltInSideStoreAppInfo {
+                let container = LCContainer(folderName: "", name: "SideStore", isShared: false)
+                container.resolvedContainerURL = ZCSideStoreSupport.containerURL
+                return [container]
+            }
             var upgrade = false
             // upgrade
             if let oldDataUUID = dataUUID, containerInfo == nil {

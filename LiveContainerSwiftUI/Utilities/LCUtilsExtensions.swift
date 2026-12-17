@@ -556,4 +556,26 @@ extension LCUtils {
             }
         }
     }
+
+    /// 打开内置 SideStore（桌面图标与 sidestore:// 链接共用）。
+    /// `willLaunch` 在进程切换前跑，给桌面缩放动画留位置。
+    @MainActor
+    static func openSideStore(urlStr: String? = nil, willLaunch: (@MainActor () async -> Void)? = nil) async {
+        guard ZCSideStoreSupport.isAvailable else {
+            ZCSideStoreSupport.log("openSideStore: framework missing (standalone build)")
+            return
+        }
+        ZCSideStoreSupport.verifyHostTeam()
+        ZCSideStoreSupport.log("openSideStore url=\(urlStr ?? "(none)")")
+        // 全局模块先签名再进客体：SideStoreTranslator 的 Tweaks 副本
+        // 在客体里直接 dlopen，签名不对会被 dyld 拒绝。内置客体没有
+        // 自己的模块文件夹，signApp 的全局签名段会被跳过，这里补上。
+        try? await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath)
+        let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
+        do {
+            try await sideStoreApp.runApp(multitask: false, bundleIdOverride: "builtinSideStore", urlStr: urlStr, willLaunch: willLaunch)
+        } catch {
+            ZCSideStoreSupport.log("openSideStore failed: \(error.localizedDescription)")
+        }
+    }
 }

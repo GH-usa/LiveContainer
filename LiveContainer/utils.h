@@ -50,6 +50,8 @@ static inline void swizzleClassMethod(Class class, SEL originalAction, SEL swizz
 + (NSDictionary *)guestContainerInfo;
 + (bool)isLiveProcess;
 + (bool)isSharedApp;
++ (bool)isSideStore;
++ (bool)sideStoreExist;
 + (NSString*)lcGuestAppId;
 + (NSString*)lcLaunchURL;
 @end

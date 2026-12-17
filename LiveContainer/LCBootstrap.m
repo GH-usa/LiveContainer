@@ -32,6 +32,8 @@ NSString* lcGuestAppId;
 NSString* lcLaunchURL;
 bool isLiveProcess = false;
 bool isSharedBundle = false;
+bool isSideStore = false;
+bool sideStoreExist = false;
 
 @implementation NSUserDefaults(LiveContainer)
 + (instancetype)lcUserDefaults {
@@ -65,6 +67,12 @@ bool isSharedBundle = false;
 }
 + (bool)isSharedApp {
     return isSharedBundle;
+}
++ (bool)isSideStore {
+    return isSideStore;
+}
++ (bool)sideStoreExist {
+    return sideStoreExist;
 }
 
 + (NSString*)lcGuestAppId {
@@ -241,12 +249,81 @@ static void *getAppEntryPoint(void *handle) {
     return (void *)header + entryoff;
 }
 
+
+// 内置 SideStore 诊断日志：Documents/ZCSS.log（256KB 轮转）。
+// 内嵌启动的每一步都留痕，真机失败时一份日志定位。
+static void ZCSSLog(NSString *message) {
+    const char *lcHome = getenv("LC_HOME_PATH");
+    if (!lcHome) {
+        NSLog(@"[ZCSS] %@", message);
+        return;
+    }
+    NSString *path = [[@(lcHome) stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"ZCSS.log"];
+    NSNumber *size = nil;
+    [[NSURL fileURLWithPath:path] getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+    if (size.longLongValue > 256 * 1024) {
+        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    }
+    NSString *line = [NSString stringWithFormat:@"%@ [LCBootstrap] %@\n", [[NSISO8601DateFormatter new] stringFromDate:[NSDate date]], message];
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (handle) {
+        [handle seekToEndOfFile];
+        [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+        [handle closeFile];
+    } else {
+        [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+    NSLog(@"[ZCSS] %@", message);
+}
+
+// SideStoreTranslator 平铺播种：二合一内置的 SideStore 汉化模块。
+// 首次进 SideStore 时播种到 Tweaks 根目录（模块列表可见、可禁用、
+// 可在线更新）；已有副本不覆盖（在线更新自己管版本）。用户禁用
+// （.disabled）时不载入。优先载入 Tweaks 副本，失败回退内置副本。
+static void ZCSeedAndLoadSideStoreTranslator(NSString *docPath, NSString *tweakFolder) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *sstDataDir = [docPath stringByAppendingPathComponent:@"SideStoreTranslator"];
+    setenv("LC_SST_DATA_DIR", sstDataDir.UTF8String, 1);
+    [fm createDirectoryAtPath:sstDataDir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *sstEmbedded = isLiveProcess
+        ? [lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreTranslator.dylib"]
+        : [lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreTranslator.dylib"];
+    NSString *sstTweaks = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
+    NSString *sstDisabled = [sstTweaks stringByAppendingString:@".disabled"];
+    if (![fm fileExistsAtPath:sstTweaks] && [fm fileExistsAtPath:sstEmbedded]) {
+        NSError *seedError = nil;
+        if ([fm copyItemAtPath:sstEmbedded toPath:sstTweaks error:&seedError]) {
+            ZCSSLog(@"SideStoreTranslator seeded to Tweaks");
+        } else {
+            ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator seed failed: %@", seedError.localizedDescription ?: @"unknown"]);
+        }
+    }
+    if ([fm fileExistsAtPath:sstDisabled]) {
+        ZCSSLog(@"SideStoreTranslator disabled by user, skipped");
+        return;
+    }
+    void *sstHandle = NULL;
+    if ([fm fileExistsAtPath:sstTweaks]) {
+        sstHandle = dlopen(sstTweaks.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+    }
+    if (!sstHandle && [fm fileExistsAtPath:sstEmbedded]) {
+        sstHandle = dlopen(sstEmbedded.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+    }
+    if (sstHandle) {
+        void (*sstActivate)(void) = (void (*)(void))dlsym(sstHandle, "STActivateSideStore");
+        if (sstActivate) sstActivate();
+        ZCSSLog(@"SideStoreTranslator loaded");
+    } else {
+        ZCSSLog([NSString stringWithFormat:@"SideStoreTranslator load failed: %s", dlerror() ?: "unknown"]);
+    }
+}
+
 static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContainer, int argc, char *argv[]) {
     NSString *appError = nil;
     if([[lcUserDefaults objectForKey:@"LCWaitForDebugger"] boolValue]) {
         sleep(100);
     }
-    if (!LCSharedUtils.certificatePassword) {
+    if (!LCSharedUtils.certificatePassword && !isSideStore) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
             return @"JIT-less mode is required since iOS 26, and it needs the certificate that signed this app. Install this app with Zeus and let it use Zeus's certificate, or import a certificate in Settings.";
@@ -267,7 +344,17 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     NSURL *appGroupFolder = nil;
     
-    NSString *bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, selectedApp];
+    NSString *bundlePath = nil;
+    if(!isSideStore) {
+        bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, selectedApp];
+    } else if (isLiveProcess) {
+        bundlePath = [[NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
+    } else {
+        bundlePath = [[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
+    }
+    if(isSideStore) {
+        ZCSSLog([NSString stringWithFormat:@"launch builtin SideStore bundle=%@ liveProcess=%d", bundlePath ?: @"(nil)", isLiveProcess]);
+    }
 
     guestAppInfo = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/LCAppInfo.plist", bundlePath]];
 
@@ -324,7 +411,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return @"Container not found!";
     }
     
-    if(isLiveProcess) {
+    if(isLiveProcess && !isSideStore) {
         lcAppUrlScheme = [lcUserDefaults stringForKey:@"hostUrlScheme"];
         [lcUserDefaults removeObjectForKey:@"hostUrlScheme"];
     }
@@ -413,7 +500,18 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         }
     }
     
-    if (bookmarkURL) {
+    if(isSideStore) {
+        if(isLiveProcess) {
+            newHomePath = [lcUserDefaults stringForKey:@"specifiedSideStoreContainerPath"];
+            [lcUserDefaults removeObjectForKey:@"specifiedSideStoreContainerPath"];
+            if(!newHomePath.length) {
+                newHomePath = [docPath stringByAppendingPathComponent:@"SideStore"];
+            }
+        } else {
+            newHomePath = [docPath stringByAppendingPathComponent:@"SideStore"];
+        }
+        ZCSSLog([NSString stringWithFormat:@"SideStore home=%@", newHomePath]);
+    } else if (bookmarkURL) {
         newHomePath = bookmarkURL.path;
     } else if(isSharedBundle) {
         newHomePath = [NSString stringWithFormat:@"%@/Data/Application/%@", appGroupFolder.path, dataUUID];
@@ -469,6 +567,22 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         NSString *dirPath = [newHomePath stringByAppendingPathComponent:dir];
         [fm createDirectoryAtPath:dirPath withIntermediateDirectories:YES attributes:nil error:nil];
     }
+    if(isSideStore) {
+        // SideStore 容器预建：CoreData 存储在 App Group 容器的
+        // Database/ 下（altstoreSharedDirectory），客体侧的
+        // Application Support/Preferences 一并建好。目录缺失是
+        // 「no persistent stores」类启动失败的根源，先建再进。
+        NSArray *ssDirList = @[@"Library/Application Support", @"Library/Preferences", @"Library/Caches", @"Documents", @"tmp"];
+        for (NSString *dir in ssDirList) {
+            [fm createDirectoryAtPath:[newHomePath stringByAppendingPathComponent:dir] withIntermediateDirectories:YES attributes:nil error:nil];
+        }
+        NSURL *groupURL = [fm containerURLForSecurityApplicationGroupIdentifier:LCSharedUtils.appGroupID];
+        if(groupURL) {
+            [fm createDirectoryAtPath:[[groupURL.path stringByAppendingPathComponent:@"Database"] stringByAppendingPathComponent:@"."] withIntermediateDirectories:YES attributes:nil error:nil];
+            [fm createDirectoryAtPath:[groupURL.path stringByAppendingPathComponent:@"Backups"] withIntermediateDirectories:YES attributes:nil error:nil];
+        }
+        ZCSSLog([NSString stringWithFormat:@"SideStore container prebuilt home=%@ group=%@", newHomePath, groupURL.path ?: @"(nil)"]);
+    }
     
     NSString* containerInfoPath = [newHomePath stringByAppendingPathComponent:@"LCContainerInfo.plist"];
     guestContainerInfo = [NSDictionary dictionaryWithContentsOfFile:containerInfoPath];
@@ -496,16 +610,18 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     // hook NSUserDefault before running libraries' initializers
     NUDGuestHooksInit();
-    SecItemGuestHooksInit();
-    NSFMGuestHooksInit();
-    initDead10ccFix();
+    if(!isSideStore) {
+        SecItemGuestHooksInit();
+        NSFMGuestHooksInit();
+        initDead10ccFix();
+    }
     if(isLiveProcess) {
         NSURLSCGuestHooksInit();
     }
     // ignore setting handler from guest app
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSSetUncaughtExceptionHandler, hook_do_nothing, nil);
     
-    BOOL hookDlopen = !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
+    BOOL hookDlopen = !isSideStore && !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
     DyldHooksInit([guestAppInfo[@"hideLiveContainer"] boolValue], hookDlopen, [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue]);
     
     if([guestContainerInfo[@"spoofIdentifierForVendor"] boolValue]) {
@@ -588,6 +704,20 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         }
     }
     
+    if(isSideStore) {
+        tweakLoaderLoaded = true;
+        dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+        ZCSeedAndLoadSideStoreTranslator(docPath, tweakFolder);
+    }
+
+    if(sideStoreExist) {
+        if (!isLiveProcess && (isSideStore || ![guestAppInfo[@"dontInjectTweakLoader"] boolValue])) {
+            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
+        } else if (isLiveProcess && isSideStore) {
+            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
+        }
+    }
+
     // Fix dynamic properties of some apps
     [NSUserDefaults performSelector:@selector(initialize)];
 
@@ -717,7 +847,21 @@ int LiveContainerMain(int argc, char *argv[]) {
         [LCZeusCertificate importIfNeeded];
     }
 
-    if(selectedApp && !selectedContainer) {
+    if(isLiveProcess) {
+        sideStoreExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreApp.framework"]];
+    } else {
+        sideStoreExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"]];
+    }
+
+    if([lcUserDefaults boolForKey:@"LCOpenSideStore"] || [selectedApp isEqualToString:@"builtinSideStore"]) {
+        if(sideStoreExist) {
+            isSideStore = true;
+        } else {
+            [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
+        }
+    }
+
+    if(selectedApp && !isSideStore && !selectedContainer) {
         selectedContainer = [LCSharedUtils findDefaultContainerWithBundleId:selectedApp];
     }
     NSString* runningLC = [LCSharedUtils getContainerUsingLCSchemeWithFolderName:selectedContainer];
@@ -767,7 +911,7 @@ int LiveContainerMain(int argc, char *argv[]) {
 
     }
     NSSetUncaughtExceptionHandler(&exceptionHandler);
-    if (selectedApp) {
+    if (selectedApp || isSideStore) {
         [lcUserDefaults removeObjectForKey:@"selected"];
         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
         if(launchUrl) {
@@ -818,6 +962,13 @@ int LiveContainerMain(int argc, char *argv[]) {
     
     void *LiveContainerSwiftUIHandle = dlopen("@executable_path/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI", RTLD_LAZY);
     NSCAssert(LiveContainerSwiftUIHandle, @"%s", dlerror());
+
+    if(sideStoreExist) {
+        void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
+        if(!sideStoreHandle) {
+            ZCSSLog([NSString stringWithFormat:@"SideStoreSupport load failed in UI process: %s", dlerror() ?: "unknown"]);
+        }
+    }
     
     if ([lcUserDefaults boolForKey:@"LCLoadTweaksToSelf"]) {
         NSString *tweakFolder = nil;

@@ -804,11 +804,25 @@ final class AppLaunchCoordinator {
         }
     }
 
+    /// 打开内置 SideStore：桌面图标、sidestore:// 链接与快捷指令
+    /// 共用。进程切换前先跑 `willLaunch`（桌面缩放动画）。
+    func openSideStore(urlStr: String? = nil, willLaunch: (@MainActor () async -> Void)? = nil) async {
+        guard !isInstalling else {
+            errorMessage = "zc.install.busy".loc
+            return
+        }
+        await LCUtils.openSideStore(urlStr: urlStr, willLaunch: willLaunch)
+    }
+
     /// Launches the app installed in the folder `bundleId`, as launch links and
     /// web clips ask. A locked or hidden app needs Face ID first, and hidden
     /// apps aren't found while Strict Hiding is on.
     func launchAppWithBundleId(bundleId: String, container: String?, urlStr: String? = nil, forceJIT: Bool? = nil) async {
         if bundleId.isEmpty {
+            return
+        }
+        if bundleId == "builtinSideStore" {
+            await openSideStore(urlStr: urlStr)
             return
         }
         var appFound = sharedModel.apps.first { $0.appInfo.relativeBundlePath == bundleId }

@@ -151,6 +151,10 @@
                                                       pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
 }
 
++ (NSProgress *)signFilesWithURLs:(NSArray<NSURL *> *)urls completionHandler:(void (^)(BOOL success, NSError *error))completionHandler {
+    return [self signFilesWithZSignWithURLs:urls completionHandler:completionHandler];
+}
+
 + (NSString*)getCertTeamIdWithKeyData:(NSData*)keyData password:(NSString*)password {
     NSError *error;
     [self loadStoreFrameworksWithError2:&error];
