@@ -59,7 +59,15 @@ import codesign  # noqa: E402
 import macho  # noqa: E402
 import pbxproj  # noqa: E402
 
-PREBUILT = ('Frameworks/OpenSSL.framework/', 'Frameworks/CydiaSubstrate.framework/')
+PREBUILT = ('Frameworks/OpenSSL.framework/', 'Frameworks/CydiaSubstrate.framework/',
+            'Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreTranslator.dylib')
+SIDESTORE_FILES = [
+    'Frameworks/SideStoreApp.framework/SideStore',
+    'Frameworks/SideStoreSupport.framework/SideStoreSupport',
+    'Frameworks/SideStoreTranslator.dylib',
+    'Metadata.appintents/extract.actionsdata',
+    'Metadata.appintents/version.json',
+]
 ALWAYS = [
     'LiveContainer', 'Info.plist', 'PkgInfo', 'Settings.bundle/Root.plist', 'universal.js',
     'AppIcon.png', 'AppIcon60x60@2x.png', 'AppIcon60x60@3x.png', 'AppIcon76x76@2x~ipad.png',
@@ -192,16 +200,41 @@ class Checker:
                     + ('' if signed else ' or signatures'), ', '.join(leftovers + stray))
         if signed:
             self.expect(not unsealed, 'every bundle has _CodeSignature/CodeResources', ', '.join(unsealed))
-        stores = [rel for rel, _ in self.files() if STORES.search(rel)]
+        want_ss = self.args.sidestore == '1'
+        if want_ss:
+            missing_ss = [p for p in SIDESTORE_FILES if not os.path.isfile(os.path.join(self.app, p))]
+            self.expect(not missing_ss, 'built-in SideStore files present', ', '.join(missing_ss))
+            with open(os.path.join(self.app, 'Frameworks/SideStoreApp.framework/Info.plist'), 'rb') as f:
+                ss_info = plistlib.load(f)
+            self.expect('ALTAppGroups' not in ss_info, 'SideStoreApp.framework Info.plist has no ALTAppGroups')
+            with open(os.path.join(self.app, 'Metadata.appintents/extract.actionsdata'), encoding='utf-8') as f:
+                ss_actions = json.load(f).get('actions', {})
+            renamed = [a.get('mangledTypeNameV2') for a in ss_actions.values()]
+            self.expect('16SideStoreSupport20RefreshAllAppsIntentV' in renamed
+                        and '16SideStoreSupport26RefreshAllAppsWidgetIntentV' in renamed,
+                        'SideStore refresh intents point at SideStoreSupport', ', '.join(str(r) for r in renamed))
+        stores = [rel for rel, _ in self.files() if STORES.search(rel)
+                  and not rel.startswith(('Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreSupport.framework/'))
+                  and rel != 'Frameworks/SideStoreTranslator.dylib']
         for rel, path in self.files():
+            if want_ss and rel.startswith('Frameworks/SideStoreSupport.framework/'):
+                continue
             if os.path.basename(rel) == 'Info.plist' and not rel.startswith(PREBUILT):
                 with open(path, 'rb') as f:
-                    if STORES.search(repr(plistlib.load(f))):
-                        stores.append(rel)
+                    info = plistlib.load(f)
+                if want_ss and rel == 'Info.plist':
+                    # The combined build declares the sidestore URL
+                    # schemes on purpose; identity() checks them.
+                    info = {k: v for k, v in info.items() if k not in ('CFBundleURLTypes', 'LSApplicationQueriesSchemes')}
+                if STORES.search(repr(info)):
+                    stores.append(rel)
         for target in sorted(self.signer.targets):
             if STORES.search(repr(self.signer.entitlements(target))):
                 stores.append(f'{target} entitlements')
-        self.expect(not stores, 'nothing of SideStore or AltStore', ', '.join(stores))
+        if want_ss:
+            self.expect(not stores, 'nothing of SideStore or AltStore outside the built-in SideStore', ', '.join(stores))
+        else:
+            self.expect(not stores, 'nothing of SideStore or AltStore', ', '.join(stores))
         with open(os.path.join(self.repo, LICENSE_LIST), encoding='utf-8') as f:
             licenses = LICENSE_FILE.findall(f.read())
         lacking = [n for n in licenses if not os.path.isfile(os.path.join(self.app, 'Licenses', n))]
@@ -418,8 +451,11 @@ class Checker:
         self.expect(schemes[:1] == [scheme], f'first URL scheme {scheme}://', ', '.join(schemes))
         old = [s for s in schemes + queried if OLD_NAME.search(s)]
         self.expect(not old, 'no livecontainer URL scheme declared or queried', ', '.join(old))
-        wanted = [scheme] + OTHER_QUERIED_SCHEMES
+        wanted = [scheme] + OTHER_QUERIED_SCHEMES + (['sidestore'] if self.args.sidestore == '1' else [])
         self.expect(queried == wanted, f'queried schemes {", ".join(wanted)}', ', '.join(queried))
+        if self.args.sidestore == '1':
+            self.expect('sidestore' in schemes and f'sidestore-{self.args.bundle_id}' in schemes,
+                        'sidestore URL schemes declared', ', '.join(schemes))
         self.expect(info.get('CFBundleName') == NAME, f'CFBundleName "{NAME}"', str(info.get('CFBundleName')))
         wanted_groups = [KEYCHAIN_GROUP] + [f'{KEYCHAIN_GROUP}.{i}' for i in range(1, KEYCHAIN_GROUP_COUNT)]
         for target in sorted(self.signer.targets):
@@ -490,6 +526,7 @@ def main():
     parser.add_argument('path', help='LiveContainer.app or an .ipa')
     parser.add_argument('--bundle-id', default=env.get('ZC_BUNDLE_ID', 'app.reiko.zcontainer'))
     parser.add_argument('--extensions', default=env.get('ZC_EXTENSIONS', '1'), choices=['0', '1'])
+    parser.add_argument('--sidestore', default=env.get('ZC_SIDESTORE', '1'), choices=['0', '1'])
     parser.add_argument('--display-name', default=env.get('ZC_DISPLAY_NAME', ''))
     parser.add_argument('--url-scheme', default=env.get('ZC_URL_SCHEME') or 'zcontainer')
     parser.add_argument('--min-ios', default=env.get('ZC_MIN_IOS', '17.0'))

@@ -62,15 +62,20 @@ declare -A FOLDERS=(
     [LiveProcess]="LiveProcess"
     [ShareExtension]="ShareExtension"
     [LaunchAppExtension]="LaunchAppExtension"
+    [SideStoreSupport]="SideStoreSupport"
 )
 declare -A KINDS=(
     [LiveContainerShared]="m c" [LiveContainerSwiftUI]="swift m" [TweakLoader]="m" [TestJITLess]="m"
     [ZSign]="cpp mm" [LiveProcess]="m" [ShareExtension]="swift m"
     [LaunchAppExtension]="swift m"
+    [SideStoreSupport]="swift m"
 )
 PRODUCTS=(LiveContainerShared LiveContainerSwiftUI TweakLoader TestJITLess ZSign)
 if [[ "$ZC_EXTENSIONS" == 1 ]]; then
     PRODUCTS+=(LiveProcess ShareExtension LaunchAppExtension)
+fi
+if [[ "$ZC_SIDESTORE" == 1 ]]; then
+    PRODUCTS+=(SideStoreSupport)
 fi
 
 # sources <product> <extension>: that product's files of one kind, sorted.
@@ -100,7 +105,7 @@ INCLUDES=(-I "$WORK/gen" -I "$WORK/include")
 while IFS= read -r dir; do
     INCLUDES+=(-I "$ZC_REPO/$dir")
 done < <(find LiveContainer LiveContainerSwiftUI MultitaskSupport TweakLoader TestJITLess ZSign \
-    LiveProcess ShareExtension LaunchAppExtension litehook/src litehook/external -name '*.h' -printf '%h\n' | LC_ALL=C sort -u)
+    LiveProcess ShareExtension LaunchAppExtension SideStoreSupport litehook/src litehook/external -name '*.h' -printf '%h\n' | LC_ALL=C sort -u)
 ln -sfn "$ZC_OPENSSL/OpenSSL.framework/Headers" "$WORK/include/openssl"
 XCC=()
 for flag in "${INCLUDES[@]}"; do XCC+=(-Xcc "$flag"); done
@@ -232,10 +237,17 @@ for ext in ShareExtension LaunchAppExtension; do
     swift_module $ext "$ext/$ext-Bridging-Header.h" -application-extension "${APPROACHABLE[@]}" -- "${files[@]}"
     mapfile -t files < <(sources $ext m); compile $ext EXT_CFLAGS "${files[@]}"
 done
+if has SideStoreSupport; then
+    mapfile -t files < <(sources SideStoreSupport swift)
+    swift_module SideStoreSupport SideStoreSupport/SideStore-Bridging-Header.h "${APPROACHABLE[@]}" -- "${files[@]}"
+fi
 finish "compiled"
 
 # 2. LiveContainerSwiftUI's Objective-C, which imports LiveContainerSwiftUI-Swift.h.
 mapfile -t files < <(sources LiveContainerSwiftUI m); compile LiveContainerSwiftUI UI_CFLAGS "${files[@]}"
+if has SideStoreSupport; then
+    mapfile -t files < <(sources SideStoreSupport m); compile SideStoreSupport UI_CFLAGS "${files[@]}"
+fi
 finish "compiled LiveContainerSwiftUI's Objective-C"
 
 # 3. Link. LiveContainerShared first, since the others link against it.
@@ -277,6 +289,15 @@ objects o ZSign
 job link-ZSign "${CXXLINK[@]}" -dynamiclib "${DYLIB_VERSIONS[@]}" \
     -install_name @rpath/ZSign.dylib -F "$ZC_OPENSSL" -framework OpenSSL -framework Foundation \
     "${o[@]}" "$ZC_CLANG_RT" -o "$F/ZSign.dylib"
+if has SideStoreSupport; then
+    mkdir -p "$F/SideStoreSupport.framework"
+    objects o SideStoreSupport
+    job link-SideStoreSupport "${SLINK[@]}" -emit-library -module-name SideStoreSupport "${DYLIB_VERSIONS[@]}" \
+        "${FRAMEWORK_RPATHS[@]}" -Xlinker -install_name -Xlinker @rpath/SideStoreSupport.framework/SideStoreSupport \
+        -F "$F" -framework LiveContainerShared -framework Foundation -framework UIKit \
+        -framework UserNotifications -framework CoreData \
+        "${o[@]}" -o "$F/SideStoreSupport.framework/SideStoreSupport"
+fi
 if has LiveProcess; then
     # DEAD_CODE_STRIPPING = NO in the Xcode project; nothing here is dead-stripped.
     mkdir -p "$APP/PlugIns/LiveProcess.appex"

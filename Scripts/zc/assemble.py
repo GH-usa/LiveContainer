@@ -202,6 +202,18 @@ def main_app_plist(app):
     if ENV.get('ZC_DISPLAY_NAME'):
         info['CFBundleDisplayName'] = ENV['ZC_DISPLAY_NAME']
     set_url_scheme(info)
+    if ENV.get('ZC_SIDESTORE', '1') == '1':
+        # sidestore:// links from other apps land here; the guest hooks
+        # hand them to the built-in SideStore. The backup scheme is
+        # SideStore's own (sidestore-<bundle id>).
+        bundle_id = info['CFBundleIdentifier']
+        info.setdefault('CFBundleURLTypes', []).append(
+            {'CFBundleURLName': f'{bundle_id}.sidestoreurlscheme', 'CFBundleURLSchemes': ['sidestore']})
+        info['CFBundleURLTypes'].append(
+            {'CFBundleURLName': f'{bundle_id}.sidestorebackupurlscheme', 'CFBundleURLSchemes': [f'sidestore-{bundle_id}']})
+        queried = info.setdefault('LSApplicationQueriesSchemes', [])
+        if 'sidestore' not in queried:
+            queried.append('sidestore')
     write_plist(os.path.join(app, 'Info.plist'), info)
     with open(os.path.join(app, 'PkgInfo'), 'w') as f:
         f.write('APPL????')
@@ -241,11 +253,26 @@ def nested_bundles(app):
 def copy_prebuilt(app):
     prebuilt = [os.path.join(ENV['ZC_OPENSSL'], 'OpenSSL.framework'),  # OpenSSL.xcframework's ios-arm64 slice
                 os.path.join(REPO, 'Resources/Frameworks/CydiaSubstrate.framework')]
+    if ENV.get('ZC_SIDESTORE', '1') == '1':
+        # The combined build's built-in SideStore (prebuilt, dylibified;
+        # its Info.plist carries no ALTAppGroups, so its CoreData store
+        # follows the app-group path SideStoreHooks redirects).
+        prebuilt.append(os.path.join(REPO, 'Resources/Frameworks/SideStoreApp.framework'))
     for src in prebuilt:
         dst = os.path.join(app, 'Frameworks', os.path.basename(src))
         shutil.rmtree(dst, ignore_errors=True)
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns('Headers', 'PrivateHeaders', 'Modules', '_CodeSignature'))
         note(f'Frameworks/{os.path.basename(src)} (prebuilt)')
+    if ENV.get('ZC_SIDESTORE', '1') == '1':
+        translator = os.path.join(REPO, 'Resources/Frameworks/SideStoreTranslator.dylib')
+        if not os.path.isfile(translator):
+            fail('Resources/Frameworks/SideStoreTranslator.dylib is missing (the combined build needs it)')
+        shutil.copyfile(translator, os.path.join(app, 'Frameworks', 'SideStoreTranslator.dylib'))
+        # Prebuilt binaries may arrive without the execute bit (the
+        # repository stores them as plain blobs); dyld needs it.
+        os.chmod(os.path.join(app, 'Frameworks', 'SideStoreTranslator.dylib'), 0o755)
+        os.chmod(os.path.join(app, 'Frameworks', 'SideStoreApp.framework', 'SideStore'), 0o755)
+        note('Frameworks/SideStoreTranslator.dylib (prebuilt)')
 
 
 # License texts
@@ -467,6 +494,32 @@ def check_no_variables(app):
         fail('unresolved $(...) build variables left in ' + ', '.join(bad))
 
 
+def copy_sidestore_intents(app):
+    """SideStore's App Intents metadata at the app root, where iOS reads
+    the host app's intents. The two refresh intents are reimplemented by
+    SideStoreSupport in the host process, so their mangled type names
+    point at that module; the rest resolve inside the SideStore guest."""
+    src = os.path.join(REPO, 'Resources/Frameworks/SideStoreApp.framework/Metadata.appintents')
+    if not os.path.isdir(src):
+        fail('SideStoreApp.framework/Metadata.appintents is missing')
+    dst = os.path.join(app, 'Metadata.appintents')
+    shutil.copytree(src, dst, dirs_exist_ok=True)
+    actions_path = os.path.join(dst, 'extract.actionsdata')
+    with open(actions_path, encoding='utf-8') as f:
+        actions = json.load(f)
+    renamed = 0
+    for action in actions.get('actions', {}).values():
+        name = action.get('mangledTypeNameV2', '')
+        if name in ('9SideStore26RefreshAllAppsWidgetIntentV', '9SideStore20RefreshAllAppsIntentV'):
+            action['mangledTypeNameV2'] = name.replace('9SideStore', '16SideStoreSupport', 1)
+            renamed += 1
+    if renamed != 2:
+        fail(f'SideStore intents metadata: expected 2 refresh intents to rename, found {renamed}')
+    with open(actions_path, 'w', encoding='utf-8') as f:
+        json.dump(actions, f, separators=(',', ':'), sort_keys=False)
+    note('Metadata.appintents (SideStore, refresh intents -> SideStoreSupport)')
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__.strip())
@@ -484,6 +537,8 @@ def main():
             note(f'{os.path.relpath(bundle, app)}/Metadata.appintents (from Scripts/zc/gen/{target_name})')
     copy_resources(app)
     copy_licenses(app)
+    if ENV.get('ZC_SIDESTORE', '1') == '1':
+        copy_sidestore_intents(app)
     main_app_plist(app)
     check_no_variables(app)
 
