@@ -958,7 +958,7 @@ public struct MultitaskDockSwiftView: View {
             .frame(width: tuckedVisibleWidth)
             .frame(width: panelWidth, height: MultitaskDockManager.Constants.tuckedTabHeight, alignment: isOnRightEdge ? .leading : .trailing)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Show Dock")
+            .accessibilityLabel(Text("zc.multitask.showDock".loc))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 dockManager.showDockFromHidden()
@@ -1245,7 +1245,7 @@ struct AppIconView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(app.appName)
-        .accessibilityValue(isWindowHidden ? "Minimized" : "Open")
+        .accessibilityValue(Text(isWindowHidden ? "zc.multitask.minimized".loc : "zc.multitask.open".loc))
         .accessibilityAddTraits(.isButton)
         // The badge sits over the icon, outside its gestures, so a tap on it
         // only closes the window. It stays inside the icon's corner, since
@@ -1253,7 +1253,7 @@ struct AppIconView: View {
         .overlay(alignment: .topLeading) {
             if isWiggling {
                 Button(action: closeAppWindow) {
-                    Label("Close \(app.appName)", systemImage: "minus")
+                    Label("zc.multitask.closeApp \(app.appName)", systemImage: "minus")
                         .labelStyle(.iconOnly)
                         .font(.system(size: badgeSize * 0.5, weight: .bold))
                         .foregroundStyle(.white)

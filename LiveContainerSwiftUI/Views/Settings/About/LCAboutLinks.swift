@@ -10,9 +10,9 @@ import Foundation
 
 enum LCAboutLinks {
     /// zContainer's complete source, build scripts included, which the AGPL asks
-    /// every copy of the app to point to. A placeholder for now: replace it with
-    /// the public repository (tagged for each release) before shipping.
-    static let source = URL(string: "https://github.com/getzeusapp/LiveContainer")!
+    /// every copy of the app to point to: Jonny-Zhou's fork, where this build's
+    /// source lives.
+    static let source = URL(string: "https://github.com/Jonny-Zhou/zContainer")!
 
     static let liveContainer = URL(string: "https://github.com/LiveContainer/LiveContainer")!
     static let liveContainerContributors = URL(string: "https://github.com/LiveContainer/LiveContainer/graphs/contributors")!

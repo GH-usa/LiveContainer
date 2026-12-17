@@ -10,6 +10,12 @@
             "state" : "translated",
             "value" : "Acknowledgements"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "致谢"
+          }
         }
       }
     },
@@ -21,6 +27,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Based on LiveContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基于 LiveContainer"
           }
         }
       }
@@ -34,6 +46,12 @@
             "state" : "translated",
             "value" : "All LiveContainer Contributors"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LiveContainer 的全部贡献者"
+          }
         }
       }
     },
@@ -45,6 +63,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Creator of LiveContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LiveContainer 的作者"
           }
         }
       }
@@ -58,6 +82,12 @@
             "state" : "translated",
             "value" : "Legal"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "法律信息"
+          }
         }
       }
     },
@@ -69,6 +99,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The license of zContainer and LiveContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 与 LiveContainer 的许可证"
           }
         }
       }
@@ -82,6 +118,12 @@
             "state" : "translated",
             "value" : "This license couldn't be loaded. Read it online."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载此许可证，请在线阅读。"
+          }
         }
       }
     },
@@ -93,6 +135,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copyright © LiveContainer contributors. Changes for zContainer copyright © 2026 the zContainer authors.\n\nzContainer is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, version 3. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the license for details. The complete source code of this version, build scripts included, is at the link above."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版权所有 © LiveContainer 贡献者。zContainer 的修改部分版权所有 © 2026 zContainer 作者。\n\nzContainer 是自由软件：你可以按照自由软件基金会发布的 GNU Affero 通用公共许可证第 3 版的条款，重新分发和/或修改它。分发它希望它能有用，但不提供任何担保；甚至不提供适销性或特定用途适用性的默示担保。详情请参阅许可证。本版本的完整源代码（包括构建脚本）见上方链接。"
           }
         }
       }
@@ -106,6 +154,12 @@
             "state" : "translated",
             "value" : "Licenses"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "许可证"
+          }
         }
       }
     },
@@ -117,6 +171,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The open source software inside zContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 内置的开源软件"
           }
         }
       }
@@ -130,6 +190,12 @@
             "state" : "translated",
             "value" : "zContainer includes this open source software. Its licenses ask for their full text to come with the app."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 包含这些开源软件，其许可证要求随应用附上许可证全文。"
+          }
         }
       }
     },
@@ -141,6 +207,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer is a modified version of LiveContainer 3.8.11, changed for Zeus since October 18, 2026. All credit for LiveContainer goes to its authors."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 是 LiveContainer 3.8.11 的修改版，自 2026 年 10 月 18 日起为 Zeus 而改。LiveContainer 的全部功劳归其作者。"
           }
         }
       }
@@ -154,6 +226,12 @@
             "state" : "translated",
             "value" : "zContainer Source Code"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 源代码"
+          }
         }
       }
     },
@@ -165,6 +243,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "LiveContainer's SwiftUI interface"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LiveContainer 的 SwiftUI 界面"
           }
         }
       }
@@ -178,6 +262,12 @@
             "state" : "translated",
             "value" : "Runs apps without installing them."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无需安装，即可运行应用。"
+          }
         }
       }
     },
@@ -189,6 +279,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "About zContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于 zContainer"
           }
         }
       }
@@ -3860,6 +3956,12 @@
             "state" : "translated",
             "value" : "(Experimental) Guides the system to display the app at the appropriate resolution. On iPad OS, the app will be displayed in iPhone mode if it does not natively support iPad."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（实验性）引导系统以合适的分辨率显示应用。在 iPadOS 上，若应用本身不支持 iPad，将以 iPhone 模式显示。"
+          }
         }
       }
     },
@@ -6129,6 +6231,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "32-bit emulator"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "32 位模拟器"
           }
         }
       }
@@ -14894,6 +15002,12 @@
             "state" : "translated",
             "value" : "The test library failed to load, so the certificate may have a problem. Refresh this app in Zeus, then try again."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试库加载失败，证书可能有问题。请在 Zeus 中刷新此应用后重试。"
+          }
         }
       }
     },
@@ -18166,6 +18280,12 @@
             "state" : "translated",
             "value" : "Import Another Certificate"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入其他证书"
+          }
         }
       }
     },
@@ -18906,6 +19026,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Install this app with Zeus and allow it to use Zeus's certificate, or import the certificate that signed it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Zeus 安装此应用并允许它使用 Zeus 的证书，或导入为它签名的证书。"
           }
         }
       }
@@ -22156,6 +22282,12 @@
             "state" : "translated",
             "value" : "Use the Certificate from Zeus"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Zeus 的证书"
+          }
         }
       }
     },
@@ -23258,7 +23390,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tweaks"
+            "value" : "插件"
           }
         }
       }
@@ -24649,6 +24781,12 @@
             "state" : "translated",
             "value" : "Expired %@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已于 %@ 过期"
+          }
         }
       }
     },
@@ -24659,6 +24797,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Expires %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将于 %@ 过期"
           }
         }
       }
@@ -24671,6 +24815,12 @@
             "state" : "translated",
             "value" : "The certificate Zeus included didn't pass the JIT-less check: %@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus 内置的证书未通过免 JIT 检查：%@"
+          }
         }
       }
     },
@@ -24681,6 +24831,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The certificate Zeus included doesn't open with its password. Install this app again with Zeus."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus 内置的证书无法用其密码打开。请用 Zeus 重新安装此应用。"
           }
         }
       }
@@ -24693,6 +24849,12 @@
             "state" : "translated",
             "value" : "Zeus included its certificate in a format this version doesn't know. Update this app, then install it again with Zeus."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus 内置的证书格式是此版本无法识别的。请更新此应用后用 Zeus 重新安装。"
+          }
         }
       }
     },
@@ -24703,6 +24865,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The certificate Zeus included belongs to team %1$@, but team %2$@ signed this app, so it can't sign the apps inside. Install this app again with Zeus."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus 内置的证书属于团队 %1$@，但为此应用签名的是团队 %2$@，因此它无法为内部的应用签名。请用 Zeus 重新安装此应用。"
           }
         }
       }
@@ -24715,6 +24883,12 @@
             "state" : "translated",
             "value" : "The certificate Zeus included can't be read. Install this app again with Zeus."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus 内置的证书无法读取。请用 Zeus 重新安装此应用。"
+          }
         }
       }
     },
@@ -24725,6 +24899,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Team %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队 %@"
           }
         }
       }
@@ -24738,6 +24918,12 @@
             "state" : "translated",
             "value" : "Blue"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蓝色"
+          }
         }
       }
     },
@@ -24749,6 +24935,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gold"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "金色"
           }
         }
       }
@@ -24762,6 +24954,12 @@
             "state" : "translated",
             "value" : "Green"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "绿色"
+          }
         }
       }
     },
@@ -24773,6 +24971,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Light"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浅色"
           }
         }
       }
@@ -24786,6 +24990,12 @@
             "state" : "translated",
             "value" : "Mono"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黑白"
+          }
         }
       }
     },
@@ -24797,6 +25007,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OG"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原版"
           }
         }
       }
@@ -24810,6 +25026,12 @@
             "state" : "translated",
             "value" : "Orange"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "橙色"
+          }
         }
       }
     },
@@ -24821,6 +25043,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Purple"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紫色"
           }
         }
       }
@@ -24834,6 +25062,12 @@
             "state" : "translated",
             "value" : "Red"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "红色"
+          }
         }
       }
     },
@@ -24846,6 +25080,12 @@
             "state" : "translated",
             "value" : "Teal"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "青色"
+          }
         }
       }
     },
@@ -24854,6 +25094,12 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer"
+          }
+        },
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer"
@@ -24870,6 +25116,12 @@
             "state" : "translated",
             "value" : "zContainer will sign the apps inside it with this certificate, from team %@."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 将用这张属于团队 %@ 的证书为内部的应用签名。"
+          }
         }
       }
     },
@@ -24881,6 +25133,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This certificate belongs to team %1$@, but team %2$@ signed zContainer, so the apps it signs wouldn’t open. Install zContainer again with Zeus, or use a certificate of team %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张证书属于团队 %1$@，但为 zContainer 签名的是团队 %2$@，它签名的应用将无法打开。请用 Zeus 重新安装 zContainer，或使用团队 %2$@ 的证书。"
           }
         }
       }
@@ -24894,6 +25152,12 @@
             "state" : "translated",
             "value" : "zContainer signs the apps inside it with the certificate of team %@ now."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 现在用团队 %@ 的证书为内部的应用签名。"
+          }
         }
       }
     },
@@ -24905,6 +25169,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Certificate Ready"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书已就绪"
           }
         }
       }
@@ -24918,6 +25188,12 @@
             "state" : "translated",
             "value" : "zContainer will sign the apps inside it with this certificate, from team %@, in place of the one it uses now."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 将用这张属于团队 %@ 的证书代替当前证书，为内部的应用签名。"
+          }
         }
       }
     },
@@ -24929,6 +25205,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This zContainer signs apps with the first zContainer’s certificate. Import the certificate in the first zContainer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 zContainer 使用第一个 zContainer 的证书签名。请在第一个 zContainer 中导入证书。"
           }
         }
       }
@@ -24942,6 +25224,12 @@
             "state" : "translated",
             "value" : "Use This Certificate?"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用这张证书？"
+          }
         }
       }
     },
@@ -24953,6 +25241,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer couldn’t read this certificate file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 无法读取这个证书文件。"
           }
         }
       }
@@ -24966,6 +25260,12 @@
             "state" : "translated",
             "value" : "Use Certificate"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用证书"
+          }
         }
       }
     },
@@ -24977,6 +25277,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "That password doesn’t open this certificate. Enter the password that protects this .p12 file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该密码无法打开这张证书。请输入保护此 .p12 文件的密码。"
           }
         }
       }
@@ -24990,6 +25296,12 @@
             "state" : "translated",
             "value" : "Goes back to zContainer."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 zContainer。"
+          }
         }
       }
     },
@@ -25001,6 +25313,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Go back to zContainer’s Home Screen to get what Zeus sent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 zContainer 主屏幕，接收 Zeus 发送的内容。"
           }
         }
       }
@@ -25014,6 +25332,12 @@
             "state" : "translated",
             "value" : "Go back to zContainer’s Home Screen, then open the certificate link again."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 zContainer 主屏幕，然后重新打开证书链接。"
+          }
         }
       }
     },
@@ -25025,6 +25349,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add App"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 App"
           }
         }
       }
@@ -25038,6 +25368,12 @@
             "state" : "translated",
             "value" : "App Settings"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 设置"
+          }
         }
       }
     },
@@ -25049,6 +25385,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clear Text"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除文本"
           }
         }
       }
@@ -25062,6 +25404,12 @@
             "state" : "translated",
             "value" : "Container %lld"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "容器 %lld"
+          }
         }
       }
     },
@@ -25073,6 +25421,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete App"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 App"
           }
         }
       }
@@ -25086,6 +25440,12 @@
             "state" : "translated",
             "value" : "Delete App and Data"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 App 及数据"
+          }
         }
       }
     },
@@ -25097,6 +25457,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete App, Keep Data"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 App，保留数据"
           }
         }
       }
@@ -25110,6 +25476,12 @@
             "state" : "translated",
             "value" : "You can keep its data for when you add the app again."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你可以保留它的数据，以便下次重新添加时使用。"
+          }
         }
       }
     },
@@ -25121,6 +25493,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除“%@”？"
           }
         }
       }
@@ -25134,6 +25512,12 @@
             "state" : "translated",
             "value" : "Don’t Require Face ID"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再需要面容 ID"
+          }
         }
       }
     },
@@ -25145,6 +25529,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Don’t Require Passcode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再需要密码"
           }
         }
       }
@@ -25158,6 +25548,12 @@
             "state" : "translated",
             "value" : "Don’t Require Touch ID"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再需要触控 ID"
+          }
         }
       }
     },
@@ -25169,6 +25565,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edit Home Screen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑主屏幕"
           }
         }
       }
@@ -25182,6 +25584,12 @@
             "state" : "translated",
             "value" : "Folder"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹"
+          }
         }
       }
     },
@@ -25193,6 +25601,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open in Split Screen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在分屏中打开"
           }
         }
       }
@@ -25206,6 +25620,12 @@
             "state" : "translated",
             "value" : "Open with Multitasking"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以多任务方式打开"
+          }
         }
       }
     },
@@ -25217,6 +25637,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rename"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名"
           }
         }
       }
@@ -25230,6 +25656,12 @@
             "state" : "translated",
             "value" : "Folder Name"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹名称"
+          }
         }
       }
     },
@@ -25241,6 +25673,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clear Name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除名称"
           }
         }
       }
@@ -25254,6 +25692,12 @@
             "state" : "translated",
             "value" : "Close Folder"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭文件夹"
+          }
         }
       }
     },
@@ -25265,6 +25709,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hidden"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏"
           }
         }
       }
@@ -25278,6 +25728,12 @@
             "state" : "translated",
             "value" : "Hide and Require Face ID"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏并需要面容 ID"
+          }
         }
       }
     },
@@ -25289,6 +25745,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hide and Require Passcode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏并需要密码"
           }
         }
       }
@@ -25302,6 +25764,12 @@
             "state" : "translated",
             "value" : "Hide and Require Touch ID"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏并需要触控 ID"
+          }
         }
       }
     },
@@ -25313,6 +25781,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Home"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主屏幕"
           }
         }
       }
@@ -25326,6 +25800,12 @@
             "state" : "translated",
             "value" : "Goes back to the Home Screen."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回主屏幕。"
+          }
         }
       }
     },
@@ -25337,6 +25817,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Installing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装中…"
           }
         }
       }
@@ -25350,6 +25836,12 @@
             "state" : "translated",
             "value" : "Move After %@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到 %@ 之后"
+          }
         }
       }
     },
@@ -25361,6 +25853,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move Before %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到 %@ 之前"
           }
         }
       }
@@ -25374,6 +25872,12 @@
             "state" : "translated",
             "value" : "Move Out of Dock"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移出程序坞"
+          }
         }
       }
     },
@@ -25385,6 +25889,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move to Dock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到程序坞"
           }
         }
       }
@@ -25398,6 +25908,12 @@
             "state" : "translated",
             "value" : "No Hidden Apps"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有隐藏的 App"
+          }
         }
       }
     },
@@ -25409,6 +25925,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open with JIT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 JIT 打开"
           }
         }
       }
@@ -25422,6 +25944,12 @@
             "state" : "translated",
             "value" : "Always Open with JIT"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终使用 JIT 打开"
+          }
         }
       }
     },
@@ -25433,6 +25961,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open in New Container"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在新容器中打开"
           }
         }
       }
@@ -25446,6 +25980,12 @@
             "state" : "translated",
             "value" : "Open in Window"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在窗口中打开"
+          }
         }
       }
     },
@@ -25457,6 +25997,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Page %1$lld of %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 页，共 %2$lld 页"
           }
         }
       }
@@ -25470,6 +26016,12 @@
             "state" : "translated",
             "value" : "Remove App"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 App"
+          }
         }
       }
     },
@@ -25481,6 +26033,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 %@"
           }
         }
       }
@@ -25494,6 +26052,12 @@
             "state" : "translated",
             "value" : "Require Face ID"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要面容 ID"
+          }
         }
       }
     },
@@ -25505,6 +26069,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Require Passcode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要密码"
           }
         }
       }
@@ -25518,6 +26088,12 @@
             "state" : "translated",
             "value" : "Require Touch ID"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要触控 ID"
+          }
         }
       }
     },
@@ -25529,6 +26105,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索"
           }
         }
       }
@@ -25542,6 +26124,12 @@
             "state" : "translated",
             "value" : "Apps"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
+          }
         }
       }
     },
@@ -25553,6 +26141,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示"
           }
         }
       }
@@ -25566,6 +26160,12 @@
             "state" : "translated",
             "value" : "Show Less"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起"
+          }
         }
       }
     },
@@ -25577,6 +26177,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show More"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更多"
           }
         }
       }
@@ -25590,6 +26196,12 @@
             "state" : "translated",
             "value" : "Suggestions"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建议"
+          }
         }
       }
     },
@@ -25601,6 +26213,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Top Hit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最佳结果"
           }
         }
       }
@@ -25614,6 +26232,12 @@
             "state" : "translated",
             "value" : "zContainer is installing another app. Try again once it’s done."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 正在安装另一个 App，请等它完成后再试。"
+          }
         }
       }
     },
@@ -25625,6 +26249,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add App"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 App"
           }
         }
       }
@@ -25638,6 +26268,12 @@
             "state" : "translated",
             "value" : "Every app that can run with multitasking is open."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有可以多任务运行的 App 都已打开。"
+          }
         }
       }
     },
@@ -25649,6 +26285,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add from Files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从“文件”添加"
           }
         }
       }
@@ -25662,6 +26304,12 @@
             "state" : "translated",
             "value" : "Couldn’t download it: %@. Send it again from Zeus."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载失败：%@。请从 Zeus 重新发送。"
+          }
         }
       }
     },
@@ -25673,6 +26321,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Downloading…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载中…"
           }
         }
       }
@@ -25686,6 +26340,12 @@
             "state" : "translated",
             "value" : "Couldn’t add “%1$@”. %2$@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加“%1$@”。%2$@"
+          }
         }
       }
     },
@@ -25697,6 +26357,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You can add more anytime, from Zeus or from zContainer’s Home Screen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你可以随时从 Zeus 或 zContainer 主屏幕添加更多 App。"
           }
         }
       }
@@ -25710,6 +26376,12 @@
             "state" : "translated",
             "value" : "App from Zeus"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 Zeus 的 App"
+          }
         }
       }
     },
@@ -25721,6 +26393,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Installed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装"
           }
         }
       }
@@ -25734,6 +26412,12 @@
             "state" : "translated",
             "value" : "Send apps from Zeus, or add an IPA from Files. zContainer installs and signs them right here."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 Zeus 发送 App，或从“文件”添加 IPA。zContainer 会直接在这里安装并签名。"
+          }
         }
       }
     },
@@ -25745,6 +26429,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not Installed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未安装"
           }
         }
       }
@@ -25758,6 +26448,12 @@
             "state" : "translated",
             "value" : "Apps"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
+          }
         }
       }
     },
@@ -25769,6 +26465,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 App"
           }
         }
       }
@@ -25782,6 +26484,12 @@
             "state" : "translated",
             "value" : "Waiting to Install"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待安装"
+          }
         }
       }
     },
@@ -25793,6 +26501,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer is signing a small test library with its certificate, the way it signs your apps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 正在用它的证书为一个小测试库签名，就像为你的 App 签名一样。"
           }
         }
       }
@@ -25806,6 +26520,12 @@
             "state" : "translated",
             "value" : "zContainer can’t sign apps with its certificate yet. Open Zeus to sign zContainer again, so it gets a fresh certificate."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 还无法用它的证书为 App 签名。打开 Zeus 重新为 zContainer 签名，让它获得新证书。"
+          }
         }
       }
     },
@@ -25817,6 +26537,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shared Storage and Separate Logins are optional: zContainer works without them, with fewer features. Zeus sets them up when it signs zContainer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享存储和独立登录是可选的：没有它们 zContainer 也能工作，只是功能少一些。Zeus 在为 zContainer 签名时会设置好它们。"
           }
         }
       }
@@ -25830,6 +26556,12 @@
             "state" : "translated",
             "value" : "Optional"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选"
+          }
         }
       }
     },
@@ -25841,6 +26573,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer can sign your apps, and they’ll open without JIT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 可以为你的 App 签名，它们无需 JIT 即可打开。"
           }
         }
       }
@@ -25854,6 +26592,12 @@
             "state" : "translated",
             "value" : "Check Again"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新检查"
+          }
         }
       }
     },
@@ -25865,6 +26609,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer is making sure its certificate belongs to the team that signed it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 正在确认它的证书属于为它签名的团队。"
           }
         }
       }
@@ -25878,6 +26628,12 @@
             "state" : "translated",
             "value" : "zContainer is connected to Zeus, and signs your apps with the certificate Zeus gave it."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 已连接到 Zeus，并用 Zeus 给它的证书为你的 App 签名。"
+          }
         }
       }
     },
@@ -25889,6 +26645,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Each time Zeus signs zContainer, it puts a fresh copy of the certificate inside. If you signed zContainer another way, import the .p12 that signed it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次 Zeus 为 zContainer 签名时，都会在里面放入一份新证书。如果你用其他方式为 zContainer 签名，请导入为它签名的 .p12 文件。"
           }
         }
       }
@@ -25902,6 +26664,12 @@
             "state" : "translated",
             "value" : "Import a Certificate"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入证书"
+          }
         }
       }
     },
@@ -25913,6 +26681,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Install zContainer from Zeus’s official source. Zeus signs it and puts your certificate inside, so zContainer can sign the apps you add."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请从 Zeus 的官方软件源安装 zContainer。Zeus 会为它签名并把你的证书放进去，这样 zContainer 就能为你添加的 App 签名。"
           }
         }
       }
@@ -25926,6 +26700,12 @@
             "state" : "translated",
             "value" : "zContainer can’t use its certificate, for the reason below. Open Zeus to sign zContainer again, or import the .p12 that signed zContainer."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 无法使用它的证书，原因见下方。打开 Zeus 重新为 zContainer 签名，或导入为 zContainer 签名的 .p12 文件。"
+          }
         }
       }
     },
@@ -25937,6 +26717,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer can sign your apps with its certificate. Without Zeus on this iPhone, you can add them from Files."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 可以用它的证书为你的 App 签名。这台 iPhone 上没有 Zeus，你可以从“文件”添加 App。"
           }
         }
       }
@@ -25950,6 +26736,12 @@
             "state" : "translated",
             "value" : "zContainer can sign your apps with its certificate. Without Zeus on this iPad, you can add them from Files."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 可以用它的证书为你的 App 签名。这台 iPad 上没有 Zeus，你可以从“文件”添加 App。"
+          }
         }
       }
     },
@@ -25961,6 +26753,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Same Team"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一团队"
           }
         }
       }
@@ -25974,6 +26772,12 @@
             "state" : "translated",
             "value" : "zContainer and its certificate are both from team %@."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 和它的证书都来自团队 %@。"
+          }
         }
       }
     },
@@ -25985,6 +26789,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The certificate is from team %1$@, but zContainer was signed by team %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书来自团队 %1$@，但 zContainer 由团队 %2$@ 签名。"
           }
         }
       }
@@ -25998,6 +26808,12 @@
             "state" : "translated",
             "value" : "Reading the certificate’s team…"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取证书的团队…"
+          }
         }
       }
     },
@@ -26009,6 +26825,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Checked once zContainer has a certificate."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 有证书后才会检查。"
           }
         }
       }
@@ -26022,6 +26844,12 @@
             "state" : "translated",
             "value" : "Connect to Zeus"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接到 Zeus"
+          }
         }
       }
     },
@@ -26033,6 +26861,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Installed on this iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装在这台 iPhone 上"
           }
         }
       }
@@ -26046,6 +26880,12 @@
             "state" : "translated",
             "value" : "Installed on this iPad"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装在这台 iPad 上"
+          }
         }
       }
     },
@@ -26057,6 +26897,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not found on this iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 iPhone 上未找到"
           }
         }
       }
@@ -26070,6 +26916,12 @@
             "state" : "translated",
             "value" : "Not found on this iPad"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 iPad 上未找到"
+          }
         }
       }
     },
@@ -26081,6 +26933,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
           }
         }
       }
@@ -26094,6 +26952,12 @@
             "state" : "translated",
             "value" : "Checked"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已检查"
+          }
         }
       }
     },
@@ -26105,6 +26969,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已连接"
           }
         }
       }
@@ -26118,6 +26988,12 @@
             "state" : "translated",
             "value" : "Anything you set up later is in Settings, on zContainer’s Home Screen."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后要设置的内容都在 zContainer 主屏幕的“设置”里。"
+          }
         }
       }
     },
@@ -26129,6 +27005,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "None Yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无"
           }
         }
       }
@@ -26142,6 +27024,12 @@
             "state" : "translated",
             "value" : "Not Set Up"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未设置"
+          }
         }
       }
     },
@@ -26153,6 +27041,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer is ready. Send apps from Zeus anytime, and they’ll land on its Home Screen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 已就绪。随时从 Zeus 发送 App，它们会出现在它的主屏幕上。"
           }
         }
       }
@@ -26166,6 +27060,12 @@
             "state" : "translated",
             "value" : "zContainer is ready. Add apps from Files anytime, and they’ll land on its Home Screen."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 已就绪。随时从“文件”添加 App，它们会出现在它的主屏幕上。"
+          }
         }
       }
     },
@@ -26177,6 +27077,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Start Using zContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始使用 zContainer"
           }
         }
       }
@@ -26190,6 +27096,12 @@
             "state" : "translated",
             "value" : "You’re All Set"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一切就绪"
+          }
         }
       }
     },
@@ -26201,6 +27113,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not on This iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不在这台 iPhone 上"
           }
         }
       }
@@ -26214,6 +27132,12 @@
             "state" : "translated",
             "value" : "Not on This iPad"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不在这台 iPad 上"
+          }
         }
       }
     },
@@ -26225,6 +27149,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
           }
         }
       }
@@ -26238,6 +27168,12 @@
             "state" : "translated",
             "value" : "Your Own Home Screen"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你自己的主屏幕"
+          }
         }
       }
     },
@@ -26249,6 +27185,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arrange your apps on pages and in a dock, just like on your iPhone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "像在 iPhone 上一样，把 App 排列在页面和程序坞中。"
           }
         }
       }
@@ -26262,6 +27204,12 @@
             "state" : "translated",
             "value" : "Arrange your apps on pages and in a dock, just like on your iPad."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "像在 iPad 上一样，把 App 排列在页面和程序坞中。"
+          }
         }
       }
     },
@@ -26273,6 +27221,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "More Apps, One Slot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多 App，只占一个名额"
           }
         }
       }
@@ -26286,6 +27240,12 @@
             "state" : "translated",
             "value" : "Apps inside zContainer all use its one app slot, so you can keep more apps than your Apple ID allows."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 内的 App 都共用它的一个 App 名额，因此你可以保留比 Apple ID 允许数量更多的 App。"
+          }
         }
       }
     },
@@ -26297,6 +27257,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Signed by Zeus"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 Zeus 签名"
           }
         }
       }
@@ -26310,6 +27276,12 @@
             "state" : "translated",
             "value" : "Zeus signs zContainer and hands it your certificate, so it can sign every app you add. There’s nothing to patch."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus 为 zContainer 签名并把你的证书交给它，这样它就能为你添加的每个 App 签名。无需任何修补。"
+          }
         }
       }
     },
@@ -26321,6 +27293,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apps inside zContainer share one sandbox, so they can see each other’s files and use zContainer’s certificate. Add only apps you trust."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 内的 App 共用一个沙盒，因此它们能看到彼此的文件，并能使用 zContainer 的证书。只添加你信任的 App。"
           }
         }
       }
@@ -26334,6 +27312,12 @@
             "state" : "translated",
             "value" : "Set Up Later"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "稍后设置"
+          }
         }
       }
     },
@@ -26345,6 +27329,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Welcome to\n%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欢迎使用\n%@"
           }
         }
       }
@@ -26358,6 +27348,12 @@
             "state" : "translated",
             "value" : "About"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于"
+          }
         }
       }
     },
@@ -26369,6 +27365,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Advanced"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高级"
           }
         }
       }
@@ -26382,6 +27384,12 @@
             "state" : "translated",
             "value" : "32-Bit Emulator"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "32 位模拟器"
+          }
         }
       }
     },
@@ -26393,6 +27401,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apps built for 32-bit iPhones run inside the emulator app chosen here, unless an app’s settings choose another. They need JIT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 32 位 iPhone 构建的 App 会在所选的模拟器 App 中运行，除非某个 App 的设置另有选择。它们需要 JIT。"
           }
         }
       }
@@ -26406,6 +27420,12 @@
             "state" : "translated",
             "value" : "Apps put on the iPhone’s Home Screen with Add to Home Screen get a zContainer frame around their icons."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过“添加到主屏幕”放到 iPhone 主屏幕上的 App，其图标会带上 zContainer 边框。"
+          }
         }
       }
     },
@@ -26418,6 +27438,12 @@
             "state" : "translated",
             "value" : "Apps put on the iPad’s Home Screen with Add to Home Screen get a zContainer frame around their icons."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过“添加到主屏幕”放到 iPad 主屏幕上的 App，其图标会带上 zContainer 边框。"
+          }
         }
       }
     },
@@ -26426,6 +27452,12 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JIT"
+          }
+        },
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "JIT"
@@ -26442,6 +27474,12 @@
             "state" : "translated",
             "value" : "zContainer Icon"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 图标"
+          }
         }
       }
     },
@@ -26453,6 +27491,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t Change the Icon"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更改图标"
           }
         }
       }
@@ -26466,6 +27510,12 @@
             "state" : "translated",
             "value" : "Search Apps"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索 App"
+          }
         }
       }
     },
@@ -26477,6 +27527,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有 App"
           }
         }
       }
@@ -26490,6 +27546,12 @@
             "state" : "translated",
             "value" : "Apps you add to zContainer show up here, each with its settings."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你添加到 zContainer 的 App 会显示在这里，每个都有自己的设置。"
+          }
         }
       }
     },
@@ -26501,6 +27563,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hidden apps don’t show on the Home Screen. Search shows them in its Hidden section once you unlock it. To bring an app back, open it here and turn off Hide."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏的 App 不会显示在主屏幕上。解锁后，搜索会在“已隐藏”部分显示它们。要让某个 App 重新出现，在这里打开它并关闭“隐藏”。"
           }
         }
       }
@@ -26514,6 +27582,12 @@
             "state" : "translated",
             "value" : "Home Button"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主屏幕按钮"
+          }
         }
       }
     },
@@ -26525,6 +27599,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shows a round button over the app that takes you back to zContainer. You can drag it to any edge of the screen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 App 上方显示一个圆形按钮，点按可返回 zContainer。你可以把它拖到屏幕的任意边缘。"
           }
         }
       }
@@ -26538,6 +27618,12 @@
             "state" : "translated",
             "value" : "The Home button comes from TweakLoader, which is turned off for this app."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主屏幕按钮来自 TweakLoader，而此 App 已关闭 TweakLoader。"
+          }
         }
       }
     },
@@ -26549,6 +27635,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn on Home Button in Apps in Settings > Appearance to show it over apps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“设置 > 外观”中打开“App 内主屏幕按钮”，才能在 App 上方显示它。"
           }
         }
       }
@@ -26562,6 +27654,12 @@
             "state" : "translated",
             "value" : "Links, shortcuts and other apps can’t open hidden apps, and the share sheet doesn’t offer them, until you unlock hidden apps in zContainer."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 zContainer 中解锁隐藏的 App 之前，链接、快捷指令和其他 App 都无法打开它们，分享菜单也不会提供它们。"
+          }
         }
       }
     },
@@ -26573,6 +27671,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Certificate Expired"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书已过期"
           }
         }
       }
@@ -26586,6 +27690,12 @@
             "state" : "translated",
             "value" : "Finish Setting Up zContainer"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成 zContainer 设置"
+          }
         }
       }
     },
@@ -26597,6 +27707,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Certificate Problem"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书有问题"
           }
         }
       }
@@ -26610,6 +27726,12 @@
             "state" : "translated",
             "value" : "Certificate Revoked"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书已被吊销"
+          }
         }
       }
     },
@@ -26621,6 +27743,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Developer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开发者"
           }
         }
       }
@@ -26634,6 +27762,12 @@
             "state" : "translated",
             "value" : "Export Main Bundle"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出主包"
+          }
         }
       }
     },
@@ -26645,6 +27779,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Export Certificate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出证书"
           }
         }
       }
@@ -26658,6 +27798,12 @@
             "state" : "translated",
             "value" : "Export dyld"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出 dyld"
+          }
         }
       }
     },
@@ -26669,6 +27815,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saved %@ to zContainer’s Documents folder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将 %@ 保存到 zContainer 的“文件”文件夹。"
           }
         }
       }
@@ -26682,6 +27834,12 @@
             "state" : "translated",
             "value" : "There was nothing to export."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可导出的内容。"
+          }
         }
       }
     },
@@ -26693,6 +27851,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exports go to zContainer’s Documents folder, which Files shows. The certificate from Zeus and its password are never exported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出内容会保存到 zContainer 的“文件”文件夹，可在“文件”App 中查看。Zeus 的证书及其密码绝不会被导出。"
           }
         }
       }
@@ -26706,6 +27870,12 @@
             "state" : "translated",
             "value" : "Show FLEX Overlay"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示 FLEX 浮层"
+          }
         }
       }
     },
@@ -26717,6 +27887,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ignore JIT When Launching Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 App 时忽略 JIT"
           }
         }
       }
@@ -26730,6 +27906,12 @@
             "state" : "translated",
             "value" : "Keep Selected App When Quitting"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出时保留所选 App"
+          }
         }
       }
     },
@@ -26741,6 +27923,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn Off LiveProcess Watchdog"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 LiveProcess 看门狗"
           }
         }
       }
@@ -26754,6 +27942,12 @@
             "state" : "translated",
             "value" : "Reset Symbol Offsets"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置符号偏移"
+          }
         }
       }
     },
@@ -26765,6 +27959,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Let LiveProcess Read Private Data"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 LiveProcess 读取私有数据"
           }
         }
       }
@@ -26778,6 +27978,12 @@
             "state" : "translated",
             "value" : "Wait for Debugger"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待调试器"
+          }
         }
       }
     },
@@ -26789,6 +27995,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "General"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通用"
           }
         }
       }
@@ -26802,6 +28014,12 @@
             "state" : "translated",
             "value" : "Manage your overall setup and preferences for zContainer, such as storage, app data, and more."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理 zContainer 的整体设置与偏好，如存储空间、App 数据等。"
+          }
         }
       }
     },
@@ -26813,6 +28031,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Manage how %@ runs in zContainer, such as its data, tweaks, and more."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理 %@ 在 zContainer 中的运行方式，如它的数据、插件等。"
           }
         }
       }
@@ -26826,6 +28050,12 @@
             "state" : "translated",
             "value" : "Appearance"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外观"
+          }
         }
       }
     },
@@ -26837,6 +28067,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show Recent Apps in Dock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在程序坞中显示最近使用的 App"
           }
         }
       }
@@ -26850,6 +28086,12 @@
             "state" : "translated",
             "value" : "Shows the apps you opened most recently after a divider at the end of the dock."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在程序坞末尾的分隔线后显示你最近打开的 App。"
+          }
         }
       }
     },
@@ -26861,6 +28103,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Home Button in Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 内主屏幕按钮"
           }
         }
       }
@@ -26874,6 +28122,12 @@
             "state" : "translated",
             "value" : "Shows a Home button inside your apps."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你的 App 内显示主屏幕按钮。"
+          }
         }
       }
     },
@@ -26885,6 +28139,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App Theme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 主题"
           }
         }
       }
@@ -26898,6 +28158,12 @@
             "state" : "translated",
             "value" : "Automatic"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动"
+          }
         }
       }
     },
@@ -26909,6 +28175,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Light"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浅色"
           }
         }
       }
@@ -26922,6 +28194,12 @@
             "state" : "translated",
             "value" : "Dark"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色"
+          }
         }
       }
     },
@@ -26933,6 +28211,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reset Home Screen Layout"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原主屏幕布局"
           }
         }
       }
@@ -26946,6 +28230,12 @@
             "state" : "translated",
             "value" : "Reset Home Screen"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原主屏幕"
+          }
         }
       }
     },
@@ -26957,6 +28247,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Settings goes back in the dock, and the apps go back on the pages in the order you added them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“设置”会回到程序坞，App 会按你添加的顺序回到各页面。"
           }
         }
       }
@@ -26970,6 +28266,12 @@
             "state" : "translated",
             "value" : "Reset Home Screen Layout?"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原主屏幕布局？"
+          }
         }
       }
     },
@@ -26981,6 +28283,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Removes the notifications the apps inside zContainer sent, and the badge on zContainer’s icon."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 zContainer 内的 App 发送的通知，以及 zContainer 图标上的标记。"
           }
         }
       }
@@ -26994,6 +28302,12 @@
             "state" : "translated",
             "value" : "Setup"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置检查"
+          }
         }
       }
     },
@@ -27005,6 +28319,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Check Setup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查设置"
           }
         }
       }
@@ -27018,6 +28338,12 @@
             "state" : "translated",
             "value" : "Checking…"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查中…"
+          }
         }
       }
     },
@@ -27029,6 +28355,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失败"
           }
         }
       }
@@ -27042,6 +28374,12 @@
             "state" : "translated",
             "value" : "Check Setup signs a test library to make sure apps will open."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“检查设置”会为一个测试库签名，以确保 App 能正常打开。"
+          }
         }
       }
     },
@@ -27053,6 +28391,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Missing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺失"
           }
         }
       }
@@ -27066,6 +28410,12 @@
             "state" : "translated",
             "value" : "zContainer has no certificate to sign with."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 没有可用于签名的证书。"
+          }
         }
       }
     },
@@ -27077,6 +28427,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not Checked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未检查"
           }
         }
       }
@@ -27090,6 +28446,12 @@
             "state" : "translated",
             "value" : "Passed"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过"
+          }
         }
       }
     },
@@ -27101,6 +28463,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Separate Logins"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "独立登录"
           }
         }
       }
@@ -27114,6 +28482,12 @@
             "state" : "translated",
             "value" : "Each container of an app keeps its own sign-ins."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个 App 容器都保留各自的登录状态。"
+          }
         }
       }
     },
@@ -27125,6 +28499,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The apps inside zContainer share their sign-ins with one another."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 内的 App 彼此共享登录状态。"
           }
         }
       }
@@ -27138,6 +28518,12 @@
             "state" : "translated",
             "value" : "Shared Storage"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享存储"
+          }
         }
       }
     },
@@ -27149,6 +28535,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shared apps, the share sheet, the Launch App shortcut and updates from Zeus use it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享 App、分享菜单、“启动 App”快捷指令和 Zeus 的更新都会用到它。"
           }
         }
       }
@@ -27162,6 +28554,12 @@
             "state" : "translated",
             "value" : "zContainer has no app group, so shared apps, the share sheet and updates from Zeus are off. Refresh zContainer in Zeus to add one."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 没有 App 群组，因此共享 App、分享菜单和 Zeus 更新已关闭。请在 Zeus 中刷新 zContainer 以添加群组。"
+          }
         }
       }
     },
@@ -27173,6 +28571,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Signing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "签名"
           }
         }
       }
@@ -27186,6 +28590,12 @@
             "state" : "translated",
             "value" : "Apps are signed with this certificate and open without JIT."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 会用这张证书签名，无需 JIT 即可打开。"
+          }
         }
       }
     },
@@ -27197,6 +28607,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer Storage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 存储空间"
           }
         }
       }
@@ -27210,6 +28626,12 @@
             "state" : "translated",
             "value" : "Wallpaper"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壁纸"
+          }
         }
       }
     },
@@ -27221,6 +28643,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose a New Wallpaper"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择新壁纸"
           }
         }
       }
@@ -27234,6 +28662,12 @@
             "state" : "translated",
             "value" : "Dark Appearance Dims Wallpaper"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色外观下调暗壁纸"
+          }
         }
       }
     },
@@ -27245,6 +28679,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In Dark Mode, the wallpaper darkens a little so app names stay easy to read."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在深色模式下，壁纸会稍稍变暗，让 App 名称更易读。"
           }
         }
       }
@@ -27258,6 +28698,12 @@
             "state" : "translated",
             "value" : "Wallpaper Preview"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壁纸预览"
+          }
         }
       }
     },
@@ -27270,6 +28716,12 @@
             "state" : "translated",
             "value" : "Use Default Wallpaper"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用默认壁纸"
+          }
         }
       }
     },
@@ -27278,6 +28730,12 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus"
+          }
+        },
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zeus"
@@ -27294,6 +28752,12 @@
             "state" : "translated",
             "value" : "To sign with your own certificate, import the .p12 that signed zContainer."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若要使用你自己的证书签名，请导入为 zContainer 签名的 .p12 文件。"
+          }
         }
       }
     },
@@ -27305,6 +28769,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "To use another certificate, remove this one first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若要使用另一张证书，请先移除这张。"
           }
         }
       }
@@ -27318,6 +28788,12 @@
             "state" : "translated",
             "value" : "Or import the .p12 that signed zContainer, with its password."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或导入为 zContainer 签名的 .p12 文件及其密码。"
+          }
         }
       }
     },
@@ -27329,6 +28805,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Without a certificate, zContainer can’t sign apps until Zeus signs it again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有证书时，在 Zeus 重新为它签名之前，zContainer 无法为 App 签名。"
           }
         }
       }
@@ -27342,6 +28824,12 @@
             "state" : "translated",
             "value" : "Certificate"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书"
+          }
         }
       }
     },
@@ -27353,6 +28841,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t Check"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法检查"
           }
         }
       }
@@ -27366,6 +28860,12 @@
             "state" : "translated",
             "value" : "Apple couldn’t be asked about this certificate: %@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法向 Apple 查询这张证书：%@"
+          }
         }
       }
     },
@@ -27377,6 +28877,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Join the Zeus community"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入 Zeus 社区"
           }
         }
       }
@@ -27390,6 +28896,12 @@
             "state" : "translated",
             "value" : "Opens in Discord or your browser."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Discord 或你的浏览器中打开。"
+          }
         }
       }
     },
@@ -27401,6 +28913,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The certificate has expired. Open Zeus and sign zContainer again to get a new one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书已过期。打开 Zeus 重新为 zContainer 签名，以获取新证书。"
           }
         }
       }
@@ -27414,6 +28932,12 @@
             "state" : "translated",
             "value" : "Expires"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "到期时间"
+          }
         }
       }
     },
@@ -27425,6 +28949,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Imported by you. It must be from the team that signed zContainer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由你导入。它必须来自为 zContainer 签名的团队。"
           }
         }
       }
@@ -27438,6 +28968,12 @@
             "state" : "translated",
             "value" : "From Zeus. A new one comes each time Zeus signs zContainer."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 Zeus。每次 Zeus 为 zContainer 签名时都会带来一张新的。"
+          }
         }
       }
     },
@@ -27449,6 +28985,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Get Zeus"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取 Zeus"
           }
         }
       }
@@ -27462,6 +29004,12 @@
             "state" : "translated",
             "value" : "zContainer signs its apps with Zeus’s certificate."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 用 Zeus 的证书为它的 App 签名。"
+          }
         }
       }
     },
@@ -27473,6 +29021,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Import"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入"
           }
         }
       }
@@ -27486,6 +29040,12 @@
             "state" : "translated",
             "value" : "Imported certificate"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已导入的证书"
+          }
         }
       }
     },
@@ -27497,6 +29057,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No certificate yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚无证书"
           }
         }
       }
@@ -27510,6 +29076,12 @@
             "state" : "translated",
             "value" : "Open Zeus"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Zeus"
+          }
         }
       }
     },
@@ -27521,6 +29093,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码"
           }
         }
       }
@@ -27534,6 +29112,12 @@
             "state" : "translated",
             "value" : "Enter the password that protects this .p12 file."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入保护此 .p12 文件的密码。"
+          }
         }
       }
     },
@@ -27545,6 +29129,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Certificate Password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "证书密码"
           }
         }
       }
@@ -27558,6 +29148,12 @@
             "state" : "translated",
             "value" : "zContainer can’t sign new apps until it has a certificate again."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在重新获得证书之前，zContainer 无法为新 App 签名。"
+          }
         }
       }
     },
@@ -27569,6 +29165,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove Certificate?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除证书？"
           }
         }
       }
@@ -27582,6 +29184,12 @@
             "state" : "translated",
             "value" : "Apple revoked this certificate, so apps signed with it won’t open. Open Zeus and sign zContainer again to get a new one."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 已吊销这张证书，用它签名的 App 将无法打开。打开 Zeus 重新为 zContainer 签名，以获取新证书。"
+          }
         }
       }
     },
@@ -27593,6 +29201,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Signing with this certificate didn’t work. Open Zeus and sign zContainer again, then check the setup."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用这张证书签名失败。打开 Zeus 重新为 zContainer 签名，然后检查设置。"
           }
         }
       }
@@ -27606,6 +29220,12 @@
             "state" : "translated",
             "value" : "Status"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态"
+          }
         }
       }
     },
@@ -27617,6 +29237,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zeus isn’t installed on this iPhone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 iPhone 上未安装 Zeus。"
           }
         }
       }
@@ -27630,6 +29256,12 @@
             "state" : "translated",
             "value" : "Zeus isn’t installed on this iPad."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 iPad 上未安装 Zeus。"
+          }
         }
       }
     },
@@ -27641,6 +29273,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose an App"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择 App"
           }
         }
       }
@@ -27654,6 +29292,12 @@
             "state" : "translated",
             "value" : "No other apps can open beside it."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有其他 App 可以在它旁边打开。"
+          }
         }
       }
     },
@@ -27665,6 +29309,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Update"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
           }
         }
       }
@@ -27678,6 +29328,12 @@
             "state" : "translated",
             "value" : "Replace"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换"
+          }
         }
       }
     },
@@ -27689,6 +29345,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ is older than the version in zContainer. %2$@ keeps its data, but some apps can’t read data from a newer version."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 比 zContainer 中的版本更旧。%2$@ 会保留它的数据，但有些 App 无法读取新版的数据。"
           }
         }
       }
@@ -27702,6 +29364,12 @@
             "state" : "translated",
             "value" : "Replace %1$@ %2$@ with %3$@?"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 %1$@ %2$@ 替换为 %3$@？"
+          }
         }
       }
     },
@@ -27713,6 +29381,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ keeps its data and settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 会保留它的数据和设置。"
           }
         }
       }
@@ -27726,6 +29400,12 @@
             "state" : "translated",
             "value" : "There’s more than one copy of this app. Choose the one to replace."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 App 有不止一份。请选择要替换的那份。"
+          }
         }
       }
     },
@@ -27737,6 +29417,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reinstall"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新安装"
           }
         }
       }
@@ -27750,6 +29436,12 @@
             "state" : "translated",
             "value" : "Reinstall %1$@ %2$@?"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新安装 %1$@ %2$@？"
+          }
         }
       }
     },
@@ -27761,6 +29453,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ is open. Close it, then try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在运行。请先关闭它，再重试。"
           }
         }
       }
@@ -27774,6 +29472,12 @@
             "state" : "translated",
             "value" : "Update %1$@ %2$@ to %3$@?"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 %1$@ %2$@ 更新到 %3$@？"
+          }
         }
       }
     },
@@ -27785,6 +29489,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t Use This Photo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法使用这张照片"
           }
         }
       }
@@ -27798,6 +29508,12 @@
             "state" : "translated",
             "value" : "This photo can’t be opened. Try another one."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张照片无法打开。请换一张试试。"
+          }
         }
       }
     },
@@ -27809,6 +29525,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "What Zeus sent has expired. Send it again from Zeus."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus 发送的内容已过期。请从 Zeus 重新发送。"
           }
         }
       }
@@ -27822,6 +29544,12 @@
             "state" : "translated",
             "value" : "Zeus sent %2$@ in place of %1$@. Send it again from Zeus."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeus 发送的是 %2$@，而不是 %1$@。请从 Zeus 重新发送。"
+          }
         }
       }
     },
@@ -27833,6 +29561,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zContainer can’t reach what Zeus sent. Refresh zContainer in Zeus, then try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 无法访问 Zeus 发送的内容。请在 Zeus 中刷新 zContainer 后重试。"
           }
         }
       }
@@ -27846,6 +29580,12 @@
             "state" : "translated",
             "value" : "zContainer couldn’t read what Zeus sent. Send it again from Zeus."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zContainer 无法读取 Zeus 发送的内容。请从 Zeus 重新发送。"
+          }
         }
       }
     },
@@ -27857,6 +29597,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称"
           }
         }
       }
@@ -27870,6 +29616,12 @@
             "state" : "translated",
             "value" : "Opens %@ in zContainer"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 zContainer 中打开 %@"
+          }
         }
       }
     },
@@ -27881,6 +29633,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "When you tap Add, allow the download, then install the profile from Profile Downloaded at the top of Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按“添加”后，允许下载，然后从“设置”顶部的“已下载描述文件”中安装描述文件。"
           }
         }
       }
@@ -27894,6 +29652,12 @@
             "state" : "translated",
             "value" : "The icon opens the app with JIT each time, as Open with JIT does."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此图标每次都会以 JIT 方式打开 App，就像“使用 JIT 打开”一样。"
+          }
         }
       }
     },
@@ -27905,6 +29669,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Always Open with JIT is on for this app, so the icon opens it with JIT too."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 App 已开启“始终使用 JIT 打开”，因此此图标也会以 JIT 方式打开它。"
           }
         }
       }
@@ -27918,6 +29688,12 @@
             "state" : "translated",
             "value" : "32-bit apps always open with JIT, so the icon opens this one with JIT too."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "32 位 App 始终以 JIT 方式打开，因此此图标也会以 JIT 方式打开它。"
+          }
         }
       }
     },
@@ -27929,6 +29705,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Container"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "容器"
           }
         }
       }
@@ -27942,6 +29724,12 @@
             "state" : "translated",
             "value" : "Add"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加"
+          }
         }
       }
     },
@@ -27953,6 +29741,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opens %@ in zContainer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 zContainer 中打开 %@。"
           }
         }
       }
@@ -27966,6 +29760,12 @@
             "state" : "translated",
             "value" : "Opens %@ in zContainer with JIT."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以 JIT 方式在 zContainer 中打开 %@。"
+          }
         }
       }
     },
@@ -27977,6 +29777,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑"
           }
         }
       }
@@ -27990,6 +29796,12 @@
             "state" : "translated",
             "value" : "Add Widget"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加小组件"
+          }
         }
       }
     },
@@ -28001,6 +29813,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Customize"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定"
           }
         }
       }
@@ -28014,6 +29832,12 @@
             "state" : "translated",
             "value" : "Edit Wallpaper"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑壁纸"
+          }
         }
       }
     },
@@ -28025,6 +29849,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Calendar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日历"
           }
         }
       }
@@ -28038,6 +29868,12 @@
             "state" : "translated",
             "value" : "Maps"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地图"
+          }
         }
       }
     },
@@ -28049,6 +29885,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "News"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新闻"
           }
         }
       }
@@ -28062,6 +29904,12 @@
             "state" : "translated",
             "value" : "Photos"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片"
+          }
         }
       }
     },
@@ -28073,6 +29921,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reminders"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒事项"
           }
         }
       }
@@ -28086,6 +29940,12 @@
             "state" : "translated",
             "value" : "Smart Stack"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能叠放"
+          }
         }
       }
     },
@@ -28097,6 +29957,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Up Next"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接下来"
           }
         }
       }
@@ -28110,6 +29976,12 @@
             "state" : "translated",
             "value" : "Map"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地图"
+          }
         }
       }
     },
@@ -28121,6 +29993,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日"
           }
         }
       }
@@ -28134,6 +30012,12 @@
             "state" : "translated",
             "value" : "Featured Photos"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "精选照片"
+          }
         }
       }
     },
@@ -28145,6 +30029,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "List"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表"
           }
         }
       }
@@ -28158,6 +30048,12 @@
             "state" : "translated",
             "value" : "Keep track of your upcoming events and meetings."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "随时了解你即将到来的日程和会议。"
+          }
         }
       }
     },
@@ -28169,6 +30065,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "See a map of where you are."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看你所在位置的地图。"
           }
         }
       }
@@ -28182,6 +30084,12 @@
             "state" : "translated",
             "value" : "Get today’s news, including top stories."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取今日新闻，包括头条新闻。"
+          }
         }
       }
     },
@@ -28193,6 +30101,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "See your featured photos and memories."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看你的精选照片和回忆。"
           }
         }
       }
@@ -28206,6 +30120,12 @@
             "state" : "translated",
             "value" : "See your reminders from a list."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看某个列表中的提醒事项。"
+          }
         }
       }
     },
@@ -28217,6 +30137,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Events Today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天没有日程"
           }
         }
       }
@@ -28230,6 +30156,12 @@
             "state" : "translated",
             "value" : "No Stories"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有新闻"
+          }
         }
       }
     },
@@ -28241,6 +30173,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Top Stories"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "头条新闻"
           }
         }
       }
@@ -28254,6 +30192,12 @@
             "state" : "translated",
             "value" : "Trending"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "热门"
+          }
         }
       }
     },
@@ -28265,6 +30209,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Photos will appear here when they are finished processing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片处理完成后会显示在这里"
           }
         }
       }
@@ -28278,6 +30228,12 @@
             "state" : "translated",
             "value" : "No Reminders"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有提醒事项"
+          }
         }
       }
     },
@@ -28289,6 +30245,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove Widget"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除小组件"
           }
         }
       }
@@ -28302,6 +30264,12 @@
             "state" : "translated",
             "value" : "Remove “%@”?"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除“%@”？"
+          }
         }
       }
     },
@@ -28313,6 +30281,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除"
           }
         }
       }
@@ -28326,6 +30300,12 @@
             "state" : "translated",
             "value" : "Removing this widget will not delete any data."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除此小组件不会删除任何数据。"
+          }
         }
       }
     },
@@ -28337,6 +30317,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search Widgets"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索小组件"
           }
         }
       }
@@ -28350,6 +30336,12 @@
             "state" : "translated",
             "value" : "Add Widget"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加小组件"
+          }
         }
       }
     },
@@ -28361,6 +30353,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天"
           }
         }
       }
@@ -28374,6 +30372,12 @@
             "state" : "translated",
             "value" : "Tomorrow"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明天"
+          }
         }
       }
     },
@@ -28386,6 +30390,12 @@
             "state" : "translated",
             "value" : "Yesterday"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天"
+          }
         }
       }
     },
@@ -28397,6 +30407,174 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tomorrow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明天"
+          }
+        }
+      }
+    },
+    "zc.multitask.showDock" : {
+      "comment" : "Multitask dock: VoiceOver name of the tucked dock tab that shows the dock again.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Dock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示程序坞"
+          }
+        }
+      }
+    },
+    "zc.multitask.closeApp %@" : {
+      "comment" : "Multitask dock: VoiceOver name of a window's close badge. %@ is the app's name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 %@"
+          }
+        }
+      }
+    },
+    "zc.multitask.minimized" : {
+      "comment" : "Multitask dock: VoiceOver value of a minimized window's icon.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimized"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已最小化"
+          }
+        }
+      }
+    },
+    "zc.multitask.open" : {
+      "comment" : "Multitask dock: VoiceOver value of an open window's icon.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已打开"
+          }
+        }
+      }
+    },
+    "sign" : {
+      "comment" : "Tweaks page: button that signs the selected tweaks.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "签名"
+          }
+        }
+      }
+    },
+    "add" : {
+      "comment" : "Tweaks page: button that adds a tweak.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加"
+          }
+        }
+      }
+    },
+    "Launch App" : {
+      "comment" : "Shortcuts action that launches an app in zContainer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Launch App"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动 App"
+          }
+        }
+      }
+    },
+    "Launch URL" : {
+      "comment" : "Shortcuts Launch App action: the launch URL parameter.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Launch URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动链接"
+          }
+        }
+      }
+    },
+    "This action directly launches an app in normal mode in zContainer. To get the launch URL, open zContainer, hold the app, tap \"Add to Home Screen\" -> \"Copy Launch URL\"" : {
+      "comment" : "Shortcuts Launch App action: its description.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This action directly launches an app in normal mode in zContainer. To get the launch URL, open zContainer, hold the app, tap \"Add to Home Screen\" -> \"Copy Launch URL\""
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作会在 zContainer 中以普通模式直接启动 App。要获取启动链接，请打开 zContainer，长按 App，点按“添加到主屏幕” -> “复制启动链接”"
           }
         }
       }
