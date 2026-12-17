@@ -341,6 +341,8 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 shown.contains(key) && placed.insert(item).inserted
             case .settings:
                 placed.insert(item).inserted
+            case .sidestore:
+                ZCSideStoreSupport.isAvailable && placed.insert(item).inserted
             case .folder, .widget:
                 false
             }
@@ -351,6 +353,8 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 return shown.contains(key) && placed.insert(item).inserted
             case .settings:
                 return placed.insert(item).inserted
+            case .sidestore:
+                return ZCSideStoreSupport.isAvailable && placed.insert(item).inserted
             case .folder(let id):
                 guard keptFolders[id] == nil, var folder = savedFolders[id] else {
                     return false
@@ -389,6 +393,17 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 dock.append(.settings)
             } else {
                 append(.settings)
+            }
+        }
+        // The combined build's SideStore joins the dock once, the way
+        // Settings comes back when it went missing. Existing layouts
+        // gain it on their next reconcile; where the user moves it
+        // after that is kept, as `placed` then holds it.
+        if ZCSideStoreSupport.isAvailable, !placed.contains(.sidestore) {
+            if dock.count < Self.dockCapacity {
+                dock.append(.sidestore)
+            } else {
+                append(.sidestore)
             }
         }
         for key in keys where placed.insert(.app(key)).inserted {

@@ -18,6 +18,11 @@ enum HomeItem: Hashable, Identifiable, Sendable {
     /// zContainer's Settings. It can be moved but not removed.
     case settings
 
+    /// The built-in SideStore, in the combined build. Like Settings, it
+    /// can be moved but not removed. The standalone build carries no
+    /// SideStore framework, and the layout drops this item there.
+    case sidestore
+
     /// A folder, by the id of its entry in the layout's `folders`.
     case folder(String)
 
@@ -32,6 +37,8 @@ enum HomeItem: Hashable, Identifiable, Sendable {
             "app:\(key)"
         case .settings:
             "settings"
+        case .sidestore:
+            "sidestore"
         case .folder(let id):
             "folder:\(id)"
         case .widget(let id):
@@ -62,6 +69,8 @@ enum HomeItem: Hashable, Identifiable, Sendable {
     init?(id: String) {
         if id == "settings" {
             self = .settings
+        } else if id == "sidestore" {
+            self = .sidestore
         } else if id.hasPrefix("app:"), id.count > 4 {
             self = .app(String(id.dropFirst(4)))
         } else if id.hasPrefix("folder:"), id.count > 7 {

@@ -34,7 +34,7 @@ struct HomeIconMenu: View {
                     model.renameFolderFromMenu(id)
                 }
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
-            case .settings:
+            case .settings, .sidestore:
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             case .widget:
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)

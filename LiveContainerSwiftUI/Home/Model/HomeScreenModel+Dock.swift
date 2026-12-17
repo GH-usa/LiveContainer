@@ -36,7 +36,7 @@ extension HomeScreenModel {
     /// folder there.
     func isShowableRecent(_ item: HomeItem) -> Bool {
         switch item {
-        case .settings:
+        case .settings, .sidestore:
             break
         case .app(let key):
             guard apps[key] != nil else {
@@ -134,6 +134,9 @@ extension HomeScreenModel {
             zoomsFromRecent = item
             present(.settings)
             noteOpenedBehindScreen(item)
+        case .sidestore:
+            zoomsFromRecent = item
+            launchSideStore(from: item, startingAt: recentFrame(of: item))
         case .app(let key):
             guard let app = apps[key] else {
                 return

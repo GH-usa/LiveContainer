@@ -57,6 +57,8 @@ extension HomeScreenModel {
         switch item {
         case .settings:
             "lc.tabView.settings".loc
+        case .sidestore:
+            "SideStore"
         case .app(let key):
             apps[key]?.displayName ?? ""
         case .folder(let id):

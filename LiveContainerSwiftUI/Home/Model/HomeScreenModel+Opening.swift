@@ -27,6 +27,8 @@ extension HomeScreenModel {
         case .settings:
             present(.settings)
             noteOpenedBehindScreen(item)
+        case .sidestore:
+            launchSideStore(from: item)
         case .app(let key):
             guard let app = apps[key] else {
                 return
@@ -34,6 +36,27 @@ extension HomeScreenModel {
             launch(app, from: item)
         case .folder, .widget:
             break
+        }
+    }
+
+    /// 打开内置 SideStore：与客体应用同样的缩放打开，进程切换进
+    /// SideStore。启动没发生时缩放卡收回，桌面回来。
+    func launchSideStore(from item: HomeItem, startingAt startFrame: CGRect? = nil) {
+        guard ZCSideStoreSupport.isAvailable else {
+            return
+        }
+        let frame = startFrame ?? iconFrame(of: item) ?? centeredIconFrame()
+        let returnPage = page ?? 0
+        let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
+        Task {
+            await coordinator.openSideStore {
+                HomeLayoutStorage.saveReturnPage(returnPage)
+                await self.playLaunchZoom(HomeLaunchZoom(item: item, app: sideStoreApp, iconFrame: frame))
+                self.noteOpened(item)
+            }
+            // 单任务切换会退出 zContainer 进入 SideStore；还站在这里
+            // 说明启动没发生，收回缩放卡。
+            launchZoom = nil
         }
     }
 
