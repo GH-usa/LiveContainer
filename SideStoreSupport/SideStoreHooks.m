@@ -491,7 +491,7 @@ static void SSStartLogCapture(void) {
 // 若被挂起，配对监听冻结、握手超时。SS 客体在场时，宿主在进
 // 后台时持有 background task + 自有静音音频保活（宿主有 audio
 // 后台模式），回前台即释放。不依赖 SS 客体内的音频会话。
-static UIBackgroundTaskIdentifier SSPairingKeepaliveTask = UIBackgroundTaskInvalid;
+static UIBackgroundTaskIdentifier SSPairingKeepaliveTask; // set to UIBackgroundTaskInvalid at install
 static AVAudioPlayer *SSPairingKeepalivePlayer = nil;
 
 static NSData *SSSilentWAVData(void) {
@@ -561,6 +561,7 @@ static void SSStopPairingKeepalive(void) {
 }
 
 static void SSInstallPairingKeepalive(void) {
+    SSPairingKeepaliveTask = UIBackgroundTaskInvalid;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         ZCSSLog(@"app entered background (SS guest)");

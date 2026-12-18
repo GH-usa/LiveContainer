@@ -7,8 +7,9 @@ import SwiftUI
 
 /// Shows what AppLaunchCoordinator's flows ask for, wherever they start:
 /// errors, which app an install replaces, whether to update or replace an
-/// installed app, whether to stop the multitasking apps, the JIT wait,
-/// download progress and the built-in browser. The root view applies it once,
+/// installed app, whether to stop the multitasking apps, the JIT wait and
+/// the built-in browser. Download progress lives on the installing icon
+/// itself, as on iOS. The root view applies it once,
 /// through `appLaunchPresentations(_:)`.
 struct AppLaunchPresentations: ViewModifier {
     let coordinator: AppLaunchCoordinator
@@ -21,7 +22,6 @@ struct AppLaunchPresentations: ViewModifier {
         @Bindable var jitPrompt = coordinator.jitPrompt
 
         content
-            .downloadAlert(helper: coordinator.downloadHelper)
             .alert(
                 "lc.common.error".loc,
                 isPresented: Binding<Bool>.isPresented(for: $coordinator.errorMessage),

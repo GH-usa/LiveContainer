@@ -593,7 +593,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 // Handler for AppDelegate
-@implementation UIViewController(LiveContainerHook)
+@implementation UIViewController(ZCGestureDeferral)
 
 - (UIRectEdge)hook_preferredScreenEdgesDeferringSystemGestures {
     return [self hook_preferredScreenEdgesDeferringSystemGestures] | UIRectEdgeBottom;

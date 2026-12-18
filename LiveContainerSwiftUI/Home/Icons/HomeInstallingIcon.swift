@@ -8,6 +8,7 @@ import SwiftUI
 /// The icon that holds a new app's place while it downloads and installs, as
 /// iOS shows one: a dimmed tile with the progress pie, named "Loading…" while
 /// the IPA downloads and "Installing…" while it is unpacked and signed.
+/// Tapping it, or pressing and holding, stops the install, as on iOS.
 struct HomeInstallingIcon: View {
     /// Where things go on this screen, for the icon's size.
     let metrics: HomeMetrics
@@ -27,9 +28,19 @@ struct HomeInstallingIcon: View {
             HomeIconLabel(title: title)
         }
         .frame(width: metrics.cellWidth, height: metrics.cellHeight, alignment: .top)
+        .contentShape(.rect)
+        .onTapGesture {
+            cancel()
+        }
+        .onLongPressGesture {
+            cancel()
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
+        .accessibilityAction(named: Text("lc.common.cancel".loc)) {
+            cancel()
+        }
     }
 
     private var progress: Double {
@@ -38,5 +49,10 @@ struct HomeInstallingIcon: View {
 
     private var title: String {
         download.isDownloading ? "lc.common.loading".loc : "zc.home.installing".loc
+    }
+
+    private func cancel() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        coordinator.cancelInstall()
     }
 }

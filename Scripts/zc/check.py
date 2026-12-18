@@ -70,7 +70,7 @@ SIDESTORE_FILES = [
 ALWAYS = [
     'LiveContainer', 'Info.plist', 'PkgInfo', 'Settings.bundle/Root.plist', 'universal.js',
     'ZCAppIcon.png', 'ZCAppIcon60x60@2x.png', 'ZCAppIcon60x60@3x.png', 'ZCAppIcon76x76@2x~ipad.png',
-    'ZCAppIcon83.5x83.5@2x~ipad.png', 'LaunchScreen.storyboardc/LaunchScreen.nib',
+    'ZCAppIcon83.5x83.5@2x~ipad.png', 'LaunchScreen.storyboardc/Info.plist',
     'en.lproj/Localizable.strings', 'en.lproj/Localizable.stringsdict', 'en.lproj/InfoPlist.strings',
     'Frameworks/LiveContainerShared.framework/LiveContainerShared',
     'Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI',
@@ -222,12 +222,23 @@ class Checker:
                     info = plistlib.load(f)
                 if want_ss and rel == 'Info.plist':
                     # The combined build declares the sidestore URL
-                    # schemes on purpose; identity() checks them.
-                    info = {k: v for k, v in info.items() if k not in ('CFBundleURLTypes', 'LSApplicationQueriesSchemes')}
+                    # schemes on purpose; identity() checks them. It also
+                    # declares SideStore's app groups and background-task
+                    # identifiers so the built-in copy can pair, refresh
+                    # and keep its data; those P0 declarations are the
+                    # host's, by design.
+                    info = {k: v for k, v in info.items() if k not in ('CFBundleURLTypes', 'LSApplicationQueriesSchemes', 'ALTAppGroups', 'BGTaskSchedulerPermittedIdentifiers')}
                 if STORES.search(repr(info)):
                     stores.append(rel)
         for target in sorted(self.signer.targets):
-            if STORES.search(repr(self.signer.entitlements(target))):
+            entitlements = repr(self.signer.entitlements(target))
+            if want_ss:
+                # The combined build's targets carry SideStore's and
+                # AltStore's app groups so the built-in copy shares its
+                # containers; nothing else of theirs may appear.
+                for group in ('group.com.SideStore.SideStore', 'group.com.rileytestut.AltStore'):
+                    entitlements = entitlements.replace(group, '')
+            if STORES.search(entitlements):
                 stores.append(f'{target} entitlements')
         if want_ss:
             self.expect(not stores, 'nothing of SideStore or AltStore outside the built-in SideStore', ', '.join(stores))
@@ -349,6 +360,11 @@ class Checker:
                 continue
             if rel.startswith(PREBUILT):
                 continue
+            if '.storyboardc/' in rel:
+                # A compiled storyboard's Info.plist maps its nibs; it is
+                # not a code bundle and carries no executable.
+                self.ok(f'{rel}: storyboard bundle')
+                continue
             problems = [k for k in REQUIRED_KEYS if k not in info]
             if info.get('MinimumOSVersion') != self.args.min_ios:
                 problems.append(f'MinimumOSVersion={info.get("MinimumOSVersion")}')
@@ -457,7 +473,7 @@ class Checker:
         self.expect(schemes[:1] == [scheme], f'first URL scheme {scheme}://', ', '.join(schemes))
         old = [s for s in schemes + queried if OLD_NAME.search(s)]
         self.expect(not old, 'no livecontainer URL scheme declared or queried', ', '.join(old))
-        wanted = [scheme] + OTHER_QUERIED_SCHEMES + (['sidestore'] if self.args.sidestore == '1' else [])
+        wanted = [scheme] + OTHER_QUERIED_SCHEMES + (['localdevvpn', 'sidestore'] if self.args.sidestore == '1' else [])
         self.expect(queried == wanted, f'queried schemes {", ".join(wanted)}', ', '.join(queried))
         if self.args.sidestore == '1':
             self.expect('sidestore' in schemes and f'sidestore-{self.args.bundle_id}' in schemes,
@@ -477,7 +493,10 @@ class Checker:
                             ', '.join(sorted(set(suffixes) ^ set(wanted_groups))[:5]))
             app_groups = entitlements.get('com.apple.security.application-groups')
             if app_groups is not None:
-                self.expect(app_groups == APP_GROUPS, f'{target}: app groups {", ".join(APP_GROUPS)}', ', '.join(app_groups))
+                # The standalone build carries no SideStore, so its
+                # targets keep only zContainer's own group.
+                wanted_app_groups = APP_GROUPS if self.args.sidestore == '1' else APP_GROUPS[:1]
+                self.expect(app_groups == wanted_app_groups, f'{target}: app groups {", ".join(wanted_app_groups)}', ', '.join(app_groups))
         self.expect(not self.old_names, 'no user-facing string says LiveContainer (credits and links to it aside)',
                     ', '.join(self.old_names[:10]) + (f' and {len(self.old_names) - 10} more'
                                                       if len(self.old_names) > 10 else ''))

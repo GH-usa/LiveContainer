@@ -17,8 +17,8 @@ final class AppLaunchCoordinator {
     /// The installed apps and the hidden-app state the flows work on.
     @ObservationIgnored let sharedModel: SharedModel
 
-    /// Downloads the IPAs that install links point at. `downloadAlert(helper:)`
-    /// shows its progress.
+    /// Downloads the IPAs that install links point at. The installing
+    /// icon's progress pie shows how far it has come.
     @ObservationIgnored let downloadHelper = DownloadHelper()
 
     /// Runs after every install, replace and removal, so what depends on the
@@ -37,6 +37,19 @@ final class AppLaunchCoordinator {
     /// link from the built-in browser or an `open-url` link, says zContainer
     /// is busy.
     var isInstalling = false
+    /// Set when the person taps the installing icon to stop the install
+    /// while it unpacks; the install stops at its next safe point.
+    var installCancelRequested = false
+
+    /// Stops the install under way: the download at once, or the unpack
+    /// and signing at the next point where stopping loses nothing.
+    func cancelInstall() {
+        if downloadHelper.isDownloading {
+            downloadHelper.cancel()
+        } else {
+            installCancelRequested = true
+        }
+    }
     /// How far unpacking and signing the current IPA has come, from 0 to 1.
     var installProgress: Float = 0
     @ObservationIgnored private var installObserver: NSKeyValueObservation?
@@ -112,9 +125,12 @@ final class AppLaunchCoordinator {
     func startInstallApp(_ fileUrl: URL) async {
         await waitForInstallTurn()
         isInstalling = true
+        installCancelRequested = false
         defer { isInstalling = false }
         do {
             try await installIpaFile(fileUrl)
+        } catch is CancellationError {
+            // Stopped from the installing icon; nothing to report.
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -201,6 +217,7 @@ final class AppLaunchCoordinator {
             return nil
         }
         isInstalling = true
+        installCancelRequested = false
         return installUrl
     }
 
@@ -228,6 +245,8 @@ final class AppLaunchCoordinator {
                 return
             }
             try await installIpaFile(destinationURL)
+        } catch is CancellationError {
+            // Stopped from the installing icon; nothing to report.
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -395,6 +414,9 @@ final class AppLaunchCoordinator {
         guard await Self.unpack(url.path, into: unpackFolder.path, progress: decompressProgress) == 0 else {
             throw "lc.appList.urlFileIsNotIpaError".loc
         }
+        if installCancelRequested {
+            throw CancellationError()
+        }
 
         let payloadPath = unpackFolder.appending(path: "Payload", directoryHint: .isDirectory)
         // An entry can itself be a symbolic link, and one here would point the
@@ -466,6 +488,9 @@ final class AppLaunchCoordinator {
         }
         guard let choice else {
             return .cancelled
+        }
+        if installCancelRequested {
+            throw CancellationError()
         }
         let appToReplace = choice.appToReplace
         if let appToReplace {

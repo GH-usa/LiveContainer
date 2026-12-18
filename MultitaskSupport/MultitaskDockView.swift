@@ -321,10 +321,23 @@ class AppInfoProvider {
             name: UIDevice.orientationDidChangeNotification,
             object: nil
         )
-        var closeAllToken: Int32 = 0
-        notify_register_dispatch("com.kdt.livecontainer.closeAllApps", &closeAllToken, .main) { _ in
-            MultitaskDockManager.shared.closeAllWindows()
-        }
+        // The floating button in classic guests asks for every app to
+        // close with a Darwin notification; the dock owns the windows.
+        let darwinCenter = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterAddObserver(
+            darwinCenter,
+            Unmanaged.passUnretained(self).toOpaque(),
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                let manager = Unmanaged<MultitaskDockManager>.fromOpaque(observer).takeUnretainedValue()
+                DispatchQueue.main.async {
+                    manager.closeAllWindows()
+                }
+            },
+            "com.kdt.livecontainer.closeAllApps" as CFString,
+            nil,
+            .deliverImmediately
+        )
         Self.deferBottomSystemGestureWhileWindowsUp()
     }
 
@@ -1154,7 +1167,7 @@ struct DockAddAppButton: View {
             .font(.system(size: iconSize * 0.4, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: iconSize, height: iconSize)
-            .background(.white.opacity(isPressed ? 0.24 : 0.14), in: .circle)
+            .background(Circle().fill(Color.white.opacity(isPressed ? 0.24 : 0.14)))
             .scaleEffect(isPressed ? 0.92 : 1.0)
             .animation(.easeInOut(duration: 0.1), value: isPressed)
             .contentShape(.circle)
@@ -1195,16 +1208,23 @@ struct DockHomeButton: View {
     @State private var isPressed = false
     @State private var isHoldingAfterLongPress = false
 
-    var body: some View {
-        let iconSize = dockManager.adaptiveIconSize
+    private var iconSize: CGFloat {
+        dockManager.adaptiveIconSize
+    }
+
+    private var icon: some View {
         Image(systemName: "house.fill")
             .font(.system(size: iconSize * 0.38, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: iconSize, height: iconSize)
-            .background(.white.opacity(isPressed ? 0.24 : 0.14), in: .circle)
+            .background(Circle().fill(Color.white.opacity(isPressed ? 0.24 : 0.14)))
             .scaleEffect(isPressed ? 0.92 : 1.0)
             .animation(.easeInOut(duration: 0.1), value: isPressed)
             .contentShape(.circle)
+    }
+
+    var body: some View {
+        icon
             .onPressGesture(
                 onPress: {
                     isPressed = true
@@ -1214,26 +1234,10 @@ struct DockHomeButton: View {
                     isHoldingAfterLongPress = false
                 },
                 onRelease: { _ in
-                    isPressed = false
-                    dockManager.noteDockInteraction()
-                    if isHoldingAfterLongPress {
-                        isHoldingAfterLongPress = false
-                        return
-                    }
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    dockManager.minimizeAllWindows()
+                    release()
                 }
             )
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.5, maximumDistance: 5)
-                    .onEnded { _ in
-                        isPressed = false
-                        isHoldingAfterLongPress = true
-                        dockManager.noteDockInteraction()
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        dockManager.closeAllWindows()
-                    }
-            )
+            .simultaneousGesture(longPress)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("zc.home.homeButton".loc)
             .accessibilityHint("zc.home.homeButtonHint".loc)
@@ -1241,6 +1245,28 @@ struct DockHomeButton: View {
             .accessibilityAction {
                 dockManager.minimizeAllWindows()
             }
+    }
+
+    private var longPress: some Gesture {
+        LongPressGesture(minimumDuration: 0.5, maximumDistance: 5)
+            .onEnded { _ in
+                isPressed = false
+                isHoldingAfterLongPress = true
+                dockManager.noteDockInteraction()
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                dockManager.closeAllWindows()
+            }
+    }
+
+    private func release() {
+        isPressed = false
+        dockManager.noteDockInteraction()
+        if isHoldingAfterLongPress {
+            isHoldingAfterLongPress = false
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        dockManager.minimizeAllWindows()
     }
 }
 
@@ -1329,6 +1355,8 @@ struct AppIconView: View {
         .accessibilityLabel(app.appName)
         .accessibilityValue(Text(isWindowHidden ? "zc.multitask.minimized".loc : "zc.multitask.open".loc))
         .accessibilityAddTraits(.isButton)
+    }
+
     /// Lifting the finger off the icon brings the app's window forward.
     private func release(at location: CGPoint) {
         isPressed = false

@@ -357,6 +357,14 @@ class Signer:
         with open(os.path.join(self.repo, name), 'rb') as f:
             entitlements = plistlib.load(f)
         filled = _substitute(entitlements, settings)
+        if os.environ.get('ZC_SIDESTORE', '1') != '1':
+            # The standalone build carries no SideStore: its app groups
+            # (declared for the built-in copy) come out of every target.
+            groups = filled.get('com.apple.security.application-groups')
+            if isinstance(groups, list):
+                filled['com.apple.security.application-groups'] = [
+                    g for g in groups
+                    if g not in ('group.com.SideStore.SideStore', 'group.com.rileytestut.AltStore')]
         left = re.findall(r'\$[({][A-Za-z_]+', repr(filled))
         if left:
             raise SignError(f'{name}: unresolved {", ".join(sorted(set(left)))}')

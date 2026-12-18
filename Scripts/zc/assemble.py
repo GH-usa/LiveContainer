@@ -228,6 +228,12 @@ def main_app_plist(app):
         queried = info.setdefault('LSApplicationQueriesSchemes', [])
         if 'sidestore' not in queried:
             queried.append('sidestore')
+    else:
+        # The standalone build carries no SideStore: its app-group
+        # declaration and its VPN probe scheme come out.
+        info.pop('ALTAppGroups', None)
+        queried = info.get('LSApplicationQueriesSchemes', [])
+        info['LSApplicationQueriesSchemes'] = [q for q in queried if q != 'localdevvpn']
     write_plist(os.path.join(app, 'Info.plist'), info)
     with open(os.path.join(app, 'PkgInfo'), 'w') as f:
         f.write('APPL????')
