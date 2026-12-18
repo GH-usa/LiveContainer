@@ -198,6 +198,15 @@ void NSURLSCGuestHooksInit(void) {
 
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:@"UIApplicationDidEnterBackgroundNotification" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+        // SideStore itself holds no background downloads
+        // (2.0.0.14 bisect gate): the assertion exists for
+        // download guests, and starting one inside the
+        // SideStore process on every backgrounding — driven
+        // by another guest's recorded sessions — is risk
+        // without benefit there.
+        if (NSUserDefaults.isSideStore) {
+            return;
+        }
         if ([NSUserDefaults.lcSharedDefaults dictionaryForKey:LCBackgroundSessionOwnersKey].count) {
             LCStartDownloadBackgroundTask();
         }

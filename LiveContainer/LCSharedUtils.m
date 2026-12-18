@@ -4,6 +4,7 @@
 #import "UIKitPrivate.h"
 #import "utils.h"
 #import <objc/message.h>
+#include <dlfcn.h>
 @import MachO;
 
 extern NSUserDefaults *lcUserDefaults;
@@ -285,6 +286,26 @@ static BOOL ZCPreLaunchCoverWanted = NO;
 
 static void ZCClassicLaunchLog(NSString *message) {
     NSLog(@"[ZC] classic launch %@ t=%.3f", message, [NSDate date].timeIntervalSince1970);
+    // Synchronous copy into ZCSS.log (2.0.0.14): the classic
+    // launch ends in raise(SIGKILL), and the batched logger
+    // loses its last second to that kill — the "killing
+    // process" line is exactly the one that must survive to
+    // tell an intended relaunch from a silent death.
+    const char *home = getenv("LC_HOME_PATH");
+    if (!home) {
+        return;
+    }
+    NSString *path = [[NSString stringWithFormat:@"%s/Documents/Logs/ZCSS.log", home] copy];
+    int fd = open(path.fileSystemRepresentation, O_WRONLY | O_APPEND | O_CREAT, 0644);
+    if (fd < 0) {
+        return;
+    }
+    NSString *line = [NSString stringWithFormat:@"[ZC] classic launch %@ t=%.3f\n", message, [NSDate date].timeIntervalSince1970];
+    const char *bytes = line.UTF8String;
+    if (bytes) {
+        write(fd, bytes, strlen(bytes));
+    }
+    close(fd);
 }
 
 // The desktop snapshot for a scene of `sceneSize` points, or
@@ -388,7 +409,10 @@ static void ZCInstallPreLaunchCover(void) {
                 ((void (*)(id, SEL, BOOL))objc_msgSend)(ZCPreLaunchCoverWindow, @selector(setHidden:), YES);
                 ZCPreLaunchCoverWindow = nil;
                 ZCPreLaunchCoverScene = nil;
-                ZCClassicLaunchLog(@"pre-launch cover scene disconnected, will reinstall");
+                // Bisect gate (2.0.0.14): no reinstall after a
+                // disconnect, as the launch covers.
+                ZCPreLaunchCoverWanted = NO;
+                ZCClassicLaunchLog(@"pre-launch cover scene disconnected, staying down");
             }
         }];
         [center addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
@@ -411,6 +435,16 @@ static void ZCRemovePreLaunchCover(void) {
 }
 
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {
+    // Caller breadcrumb (2.0.0.14): a classic launch kills
+    // this process by design, so an unexpected one must be
+    // attributable from the log alone.
+    Dl_info callerInfo = {0};
+    const char *callerName = "unknown";
+    if (dladdr(__builtin_return_address(0), &callerInfo) && callerInfo.dli_sname) {
+        callerName = callerInfo.dli_sname;
+    }
+    ZCClassicLaunchLog([NSString stringWithFormat:@"launchToGuestAppWithClassicMode mode=%lu caller=%s",
+        (unsigned long)classicMode, callerName]);
     ZCInstallPreLaunchCover();
     void (^die)(void) = ^{
         // syscall(SYS_ptrace, PT_DENY_ATTACH, 0, 0, 0);

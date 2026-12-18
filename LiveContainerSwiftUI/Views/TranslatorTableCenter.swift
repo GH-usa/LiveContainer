@@ -174,46 +174,63 @@ final class TranslatorTableCenter {
 struct TranslatorTableRow: View {
     @State private var center = TranslatorTableCenter.shared
     @State private var showPrompt = false
+    @State private var showUpToDate = false
 
     var body: some View {
-        Button {
-            Task {
-                await center.check()
-                if center.available != nil {
+        HStack(spacing: 10) {
+            Image(systemName: "character.book.closed.fill")
+                .foregroundStyle(.tint)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("汉化词表")
+                    .foregroundStyle(.primary)
+                Text(center.rowDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            if center.isChecking || center.isUpdating {
+                ProgressView()
+            } else if center.available != nil {
+                Button("更新") {
                     showPrompt = true
                 }
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "character.book.closed.fill")
-                    .foregroundStyle(.tint)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("汉化词表")
-                        .foregroundStyle(.primary)
-                    Text(center.rowDetail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.accentColor))
+                .buttonStyle(.plain)
+            } else {
+                // Explicit check entry (2.0.0.14): the whole-row
+                // tap hid the action. No update answers with a
+                // prompt instead of silence.
+                Button("检查更新") {
+                    Task {
+                        await center.check()
+                        if center.available != nil {
+                            showPrompt = true
+                        } else if center.statusText == nil {
+                            showUpToDate = true
+                        }
+                    }
                 }
-                Spacer(minLength: 0)
-                if center.isChecking || center.isUpdating {
-                    ProgressView()
-                } else if center.available != nil {
-                    Text("更新")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.accentColor))
-                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tint)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                .buttonStyle(.plain)
             }
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .disabled(center.isChecking || center.isUpdating)
         .task {
             await center.check()
+        }
+        .alert("汉化词表", isPresented: $showUpToDate) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("已是最新\(center.installedVersion.map { "（当前 \($0)）" } ?? "")。")
         }
         .alert("汉化词表更新", isPresented: $showPrompt) {
             Button("更新") {

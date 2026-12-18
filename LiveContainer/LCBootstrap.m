@@ -633,7 +633,12 @@ static void ZCGuestCoverSceneDisconnected(id scene) {
         ZCGuestCoverScene = nil;
         ZCGuestCoverActivated = NO;
         ZCGuestCoverReadyPolls = 0;
-        ZCSSLog(@"[ZC] guest launch cover scene disconnected, will reinstall");
+        // Bisect gate (2.0.0.14): no reinstall after a
+        // disconnect. The 2.0.0.9 cover stayed down; the
+        // re-arm is a 2.0.0.10 addition inside the death
+        // window, and a missing cover only risks a flash.
+        ZCGuestCoverDown = YES;
+        ZCSSLog(@"[ZC] guest launch cover scene disconnected, staying down");
     });
 }
 
@@ -661,7 +666,10 @@ static void ZCHostCoverSceneDisconnected(id scene) {
         ZCHostCoverScene = nil;
         ZCHostCoverActivated = NO;
         ZCHostCoverReadyPolls = 0;
-        ZCSSLog(@"[ZC] host launch cover scene disconnected, will reinstall");
+        // Bisect gate (2.0.0.14): no reinstall after a
+        // disconnect, as the guest cover.
+        ZCHostCoverDown = YES;
+        ZCSSLog(@"[ZC] host launch cover scene disconnected, staying down");
     });
 }
 

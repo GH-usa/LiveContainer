@@ -138,6 +138,8 @@ static void ZCSSLogScheduleFlushLocked(void) {
     });
 }
 
+static void ZCSSSyncLog(NSString *message);
+
 static void ZCSSLog(NSString *message) {
     if (!ZCSSLogPath()) {
         NSLog(@"[ZCSS] %@", message);
@@ -192,7 +194,7 @@ static void ZCSSLog(NSString *message) {
 
 static NSMutableDictionary<NSString *, UIWindow *> *SSVersionWindows;
 static id SSSceneObserver;
-static void ZCPublishDeviceUDID(void);
+static BOOL ZCPublishDeviceUDID(void);
 
 @interface PassthroughWindow : UIWindow
 @end
@@ -607,7 +609,21 @@ static void SSSeedSideJITDefaults(void) {
     NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
     BOOL seeded = NO;
     for (NSString *key in @[@"isSideJITServerEnabled", @"sidejitenable"]) {
-        if ([standard objectForKey:key] == nil && [shared objectForKey:key] == nil) {
+        // Per-domain seeding (2.0.0.14): the earlier
+        // both-missing rule never filled the shared domain
+        // once the standard domain had a value, so the two
+        // domains disagreed. An explicit value in either
+        // domain wins and mirrors to the other; only a key
+        // missing everywhere seeds to enabled.
+        id standardValue = [standard objectForKey:key];
+        id sharedValue = [shared objectForKey:key];
+        if (standardValue && !sharedValue) {
+            [shared setObject:standardValue forKey:key];
+            seeded = YES;
+        } else if (!standardValue && sharedValue) {
+            [standard setObject:sharedValue forKey:key];
+            seeded = YES;
+        } else if (!standardValue && !sharedValue) {
             [standard setBool:YES forKey:key];
             [shared setBool:YES forKey:key];
             seeded = YES;
@@ -733,6 +749,12 @@ static void SSRecheckPairingFiles(NSString *reason) {
     BOOL hadPairingBefore = SSLastPairingSignature && ![SSLastPairingSignature containsString:@":absent;PairingFile_RemoteRP.plist:absent;"];
     SSLastPairingSignature = [signature copy];
     ZCSSLog([NSString stringWithFormat:@"pairing files changed reason=%@ signature=%@", reason, signature]);
+    // A re-pair lands here first (2.0.0.14): publish the UDID
+    // it leaves, off the main thread, instead of polling the
+    // keychain on a repeating timer.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        ZCPublishDeviceUDID();
+    });
     BOOL changed = SSSeedPairingDefaults(ssDocs);
     BOOL hasPairingNow = ![signature containsString:@":absent;PairingFile_RemoteRP.plist:absent;"];
     if (hasPairingNow) {
@@ -1395,6 +1417,15 @@ static BOOL SSIsAnisetteServersPage(UIViewController *vc, BOOL logDiagnostics) {
     if (titleHit || navHit) {
         return YES;
     }
+    // Bisect gate (2.0.0.14): the full page label walk below
+    // runs on every hosting-controller appearance, My Apps
+    // included, inside the window the 2.0.0.10–13 deaths
+    // occupy. The Anisette page names Anisette in its
+    // navigation bar (device-verified), so title/nav signals
+    // alone identify it; the walk stays off until the death
+    // is attributed. A localized-title miss degrades the
+    // header, never SideStore itself.
+    return NO;
     if (!isHosting) {
         return NO;
     }
@@ -3396,12 +3427,14 @@ static void SSSweepIconFallbacks(void) {
 
 static void SSScheduleIconSweeps(void) {
     // SS's own fetch gets first chance; the fallback steps in only
-    // for icons still spinning after a few seconds.
+    // for icons still spinning after a few seconds. One sweep
+    // (2.0.0.14): the per-cell hooks cover late cells, and a
+    // second hierarchy walk at +6s landed inside the window
+    // the 2.0.0.10–13 SideStore deaths occupy.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ZCSSSyncLog(@"icon sweep start");
         SSSweepIconFallbacks();
-    });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        SSSweepIconFallbacks();
+        ZCSSSyncLog(@"icon sweep done");
     });
 }
 
@@ -3625,7 +3658,12 @@ static void ZCInstallCrashDiagnostics(void) {
         }
         ZCPreviousExceptionHandler = NSGetUncaughtExceptionHandler();
         NSSetUncaughtExceptionHandler(ZCCrashExceptionHandler);
-        const int signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE};
+        // SIGTRAP covers Swift runtime traps (force-unwrap,
+        // fatalError, bounds) which the earlier signal set
+        // missed; SIGTERM covers catchable system terminations.
+        // SIGKILL stays uncatchable by design — the heartbeat
+        // below brackets it to the last second instead.
+        const int signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE, SIGTRAP, SIGTERM};
         for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
             signal(signals[i], ZCCrashSignalHandler);
         }
@@ -3650,6 +3688,270 @@ static void ZCSSBootWatchdog(void) {
                 double physMB = vmResult == KERN_SUCCESS ? (double)vmInfo.phys_footprint / 1048576.0 : -1;
                 ZCSSLog([NSString stringWithFormat:@"ss watchdog alive t=+%gs resident=%.0fMB phys=%.0fMB", delay.doubleValue, residentMB, physMB]);
             });
+        }
+    });
+}
+
+// Synchronous log write (2.0.0.14): the batched logger flushes
+// every 1s/4KB, so a SIGKILL death loses up to a second of
+// lines — exactly the second that matters. Heartbeat and
+// lifecycle lines go through open/write/close per line, so
+// the last one on disk is at most a second old when the
+// process vanishes.
+static void ZCSSSyncLog(NSString *message) {
+    NSString *path = ZCSSLogPath();
+    if (!path.length) {
+        ZCSSLog(message);
+        return;
+    }
+    int fd = open(path.fileSystemRepresentation, O_WRONLY | O_APPEND | O_CREAT, 0644);
+    if (fd < 0) {
+        return;
+    }
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.timeZone = [NSTimeZone timeZoneWithAbbreviation:@"UTC"];
+    formatter.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss'Z'";
+    NSString *line = [NSString stringWithFormat:@"%@ [SideStoreHooks] %@\n",
+        [formatter stringFromDate:[NSDate date]], message];
+    const char *bytes = line.UTF8String;
+    if (bytes) {
+        write(fd, bytes, strlen(bytes));
+    }
+    close(fd);
+}
+
+// One-second main-queue heartbeat for the first two minutes
+// of a SideStore scene (2.0.0.14). The 2.0.0.10–13 deaths
+// left no crash line and no .ips: either the main thread
+// stopped (beats stop, then silence) or the process was
+// killed instantly (beats run to the last second). The
+// beat's scene/app state separates a hang from a kill and
+// from a scene disconnect.
+static void ZCSSStartHeartbeat(void) {
+    static dispatch_source_t timer = NULL;
+    static NSTimeInterval startedAt = 0;
+    static NSUInteger beats = 0;
+    if (timer) {
+        return;
+    }
+    startedAt = [NSDate date].timeIntervalSince1970;
+    beats = 0;
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, 50 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(timer, ^{
+        beats++;
+        NSTimeInterval elapsed = [NSDate date].timeIntervalSince1970 - startedAt;
+        task_vm_info_data_t vmInfo;
+        mach_msg_type_number_t vmCount = TASK_VM_INFO_COUNT;
+        kern_return_t vmResult = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vmInfo, &vmCount);
+        double physMB = vmResult == KERN_SUCCESS ? (double)vmInfo.phys_footprint / 1048576.0 : -1;
+        UIApplication *app = UIApplication.sharedApplication;
+        NSUInteger scenes = app.connectedScenes.count;
+        long sceneState = -1;
+        for (UIScene *scene in app.connectedScenes) {
+            sceneState = (long)scene.activationState;
+            break;
+        }
+        ZCSSSyncLog([NSString stringWithFormat:@"heartbeat t=+%.0fs phys=%.0fMB appState=%ld scenes=%lu sceneState=%ld",
+            elapsed, physMB, (long)app.applicationState, (unsigned long)scenes, sceneState]);
+        if (beats >= 120) {
+            dispatch_source_cancel(timer);
+            timer = NULL;
+            ZCSSSyncLog(@"heartbeat stopped after 120s");
+        }
+    });
+    dispatch_resume(timer);
+    ZCSSSyncLog(@"heartbeat started");
+}
+
+// Scene/app lifecycle lines, synchronously flushed
+// (2.0.0.14): a scene disconnect or resign right before
+// the heartbeat stops points at scene termination; their
+// absence points at an instant kill.
+static void ZCSSInstallLifecycleLogging(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        NSArray<NSNotificationName> *sceneNames = @[
+            UISceneWillConnectNotification,
+            UISceneDidDisconnectNotification,
+            UISceneDidActivateNotification,
+            UISceneWillDeactivateNotification,
+        ];
+        for (NSNotificationName name in sceneNames) {
+            [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                UIScene *scene = note.object;
+                ZCSSSyncLog([NSString stringWithFormat:@"lifecycle %@ scene=%@ state=%ld",
+                    name, scene.session.persistentIdentifier ?: @"(nil)", (long)scene.activationState]);
+            }];
+        }
+        NSArray<NSNotificationName> *appNames = @[
+            UIApplicationWillResignActiveNotification,
+            UIApplicationDidEnterBackgroundNotification,
+            UIApplicationWillEnterForegroundNotification,
+            UIApplicationDidBecomeActiveNotification,
+            UIApplicationWillTerminateNotification,
+        ];
+        for (NSNotificationName name in appNames) {
+            [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                ZCSSSyncLog([NSString stringWithFormat:@"lifecycle %@", name]);
+            }];
+        }
+        ZCSSSyncLog(@"lifecycle logging installed");
+    });
+}
+
+// Background URLSession events in the SideStore process
+// (2.0.0.14). Guest background sessions run under
+// zContainer's identity, so nsurlsessiond delivers their
+// wake-ups to whichever process zContainer currently is —
+// including this SideStore incarnation, whose app delegate
+// has no handleEventsForBackgroundURLSession: of its own
+// for foreign sessions. An uncalled completion handler is
+// a system kill waiting for its timeout. The handler
+// below completes every delivery promptly: foreign
+// sessions go through a courier session into the shared
+// BackgroundDownloads inbox (the owning guest picks files
+// up by manifest, as the host courier does), and an
+// original SideStore implementation, when present, still
+// runs — behind a once-guard with an 8s backstop so the
+// handler fires exactly once either way.
+static NSMutableDictionary<NSString *, id> *ZCSSBackgroundCouriers = nil;
+
+@interface ZCSSBackgroundCourierDelegate : NSObject <NSURLSessionDownloadDelegate>
+@property (nonatomic, copy) NSString *sessionID;
+@property (nonatomic, copy) void (^finishOnce)(void);
+@end
+
+@implementation ZCSSBackgroundCourierDelegate
+
+- (void)urlSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didFinishDownloadingToURL:(NSURL *)location {
+    NSString *groupID = LCSharedUtils.appGroupID;
+    NSURL *groupURL = groupID.length ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:groupID] : nil;
+    if (!groupURL) {
+        return;
+    }
+    NSMutableString *sanitized = [NSMutableString string];
+    for (NSUInteger i = 0; i < self.sessionID.length; i++) {
+        unichar c = [self.sessionID characterAtIndex:i];
+        [sanitized appendFormat:@"%C", (unichar)((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' ? c : '_')];
+    }
+    NSURL *inbox = [[groupURL URLByAppendingPathComponent:@"BackgroundDownloads"] URLByAppendingPathComponent:sanitized];
+    NSString *fileName = [NSString stringWithFormat:@"%ld-%@", (long)downloadTask.taskIdentifier, location.lastPathComponent];
+    NSURL *destination = [inbox URLByAppendingPathComponent:fileName];
+    NSError *error = nil;
+    [NSFileManager.defaultManager createDirectoryAtURL:inbox withIntermediateDirectories:YES attributes:nil error:&error];
+    if ([NSFileManager.defaultManager moveItemAtURL:location toURL:destination error:&error]) {
+        NSURL *manifestURL = [[groupURL URLByAppendingPathComponent:@"BackgroundDownloads"] URLByAppendingPathComponent:@"manifest.json"];
+        NSMutableArray *entries = [NSMutableArray array];
+        NSData *existing = [NSData dataWithContentsOfURL:manifestURL];
+        if (existing) {
+            id parsed = [NSJSONSerialization JSONObjectWithData:existing options:0 error:nil];
+            if ([parsed isKindOfClass:NSArray.class]) {
+                [entries addObjectsFromArray:parsed];
+            }
+        }
+        [entries addObject:@{
+            @"sessionID": self.sessionID ?: @"",
+            @"taskID": @(downloadTask.taskIdentifier),
+            @"url": downloadTask.originalRequest.URL.absoluteString ?: @"",
+            @"file": [NSString stringWithFormat:@"BackgroundDownloads/%@/%@", sanitized, fileName],
+            @"statusCode": @([(NSHTTPURLResponse *)downloadTask.response statusCode]),
+            @"finishedAt": @([NSDate date].timeIntervalSince1970),
+        }];
+        if (entries.count > 200) {
+            [entries removeObjectsInRange:NSMakeRange(0, entries.count - 200)];
+        }
+        NSData *data = [NSJSONSerialization dataWithJSONObject:entries options:0 error:nil];
+        [data writeToURL:manifestURL options:NSDataWritingAtomic error:nil];
+        ZCSSSyncLog([NSString stringWithFormat:@"background courier stored id=%@ task=%ld", self.sessionID, (long)downloadTask.taskIdentifier]);
+    } else {
+        ZCSSSyncLog([NSString stringWithFormat:@"background courier store failed id=%@ error=%@", self.sessionID, error.localizedDescription]);
+    }
+}
+
+- (void)urlSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session {
+    ZCSSSyncLog([NSString stringWithFormat:@"background courier finished id=%@", self.sessionID]);
+    if (self.finishOnce) {
+        self.finishOnce();
+    }
+}
+
+@end
+
+static void ZCSSHandleBackgroundEvents(id self, SEL _cmd, UIApplication *application, NSString *identifier, void (^completionHandler)(void)) {
+    ZCSSSyncLog([NSString stringWithFormat:@"background events id=%@ state=%ld (SS process)", identifier, (long)application.applicationState]);
+    __block BOOL finished = NO;
+    void (^finishOnce)(void) = ^{
+        if (finished) {
+            return;
+        }
+        finished = YES;
+        [ZCSSBackgroundCouriers removeObjectForKey:identifier];
+        completionHandler();
+    };
+    // Backstop: the handler must fire even if neither the
+    // courier nor an original implementation completes.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!finished) {
+            ZCSSSyncLog([NSString stringWithFormat:@"background events id=%@ backstop completing", identifier]);
+            finishOnce();
+        }
+    });
+    ZCSSBackgroundCourierDelegate *delegate = [[ZCSSBackgroundCourierDelegate alloc] init];
+    delegate.sessionID = identifier;
+    delegate.finishOnce = finishOnce;
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:identifier];
+    configuration.sessionSendsLaunchEvents = YES;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration delegate:delegate delegateQueue:nil];
+    if (!ZCSSBackgroundCouriers) {
+        ZCSSBackgroundCouriers = [NSMutableDictionary dictionary];
+    }
+    ZCSSBackgroundCouriers[identifier] = @{@"delegate": delegate, @"session": session};
+    ZCSSSyncLog([NSString stringWithFormat:@"background courier session created id=%@", identifier]);
+}
+
+static void ZCSSInstallBackgroundEventsHandler(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id delegate = UIApplication.sharedApplication.delegate;
+        Class delegateClass = delegate ? [delegate class] : NSClassFromString(@"SideStore.AppDelegate");
+        if (!delegateClass) {
+            ZCSSSyncLog(@"background events: app delegate class missing, handler skipped");
+            return;
+        }
+        SEL selector = @selector(application:handleEventsForBackgroundURLSession:completionHandler:);
+        Method existing = class_getInstanceMethod(delegateClass, selector);
+        if (existing) {
+            // Wrap: courier + backstop run first, then the
+            // original implementation with the guarded
+            // handler, so SideStore's own sessions keep
+            // their handling and foreign ones still finish.
+            IMP original = method_getImplementation(existing);
+            IMP wrapper = imp_implementationWithBlock(^(id self, UIApplication *application, NSString *identifier, void (^completionHandler)(void)) {
+                __block BOOL finished = NO;
+                void (^guarded)(void) = ^{
+                    if (finished) {
+                        return;
+                    }
+                    finished = YES;
+                    completionHandler();
+                };
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (!finished) {
+                        ZCSSSyncLog([NSString stringWithFormat:@"background events id=%@ backstop completing (wrapped)", identifier]);
+                        guarded();
+                    }
+                });
+                ZCSSSyncLog([NSString stringWithFormat:@"background events id=%@ state=%ld (SS process, wrapped)", identifier, (long)application.applicationState]);
+                ((void (*)(id, SEL, UIApplication *, NSString *, void (^)(void)))original)(self, selector, application, identifier, guarded);
+            });
+            method_setImplementation(existing, wrapper);
+            ZCSSSyncLog(@"background events: wrapped existing app delegate handler");
+        } else {
+            class_addMethod(delegateClass, selector, (IMP)ZCSSHandleBackgroundEvents, "v@:@@@");
+            ZCSSSyncLog(@"background events: installed app delegate handler");
         }
     });
 }
@@ -3743,7 +4045,12 @@ void installSideStoreHooks(void) {
             if ([scene isKindOfClass:UIWindowScene.class]) {
                 SSInstallVersionWindow((UIWindowScene *)scene);
                 ZCSSBootWatchdog();
-                ZCPublishDeviceUDID();
+                ZCSSInstallLifecycleLogging();
+                ZCSSInstallBackgroundEventsHandler();
+                ZCSSStartHeartbeat();
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                    ZCPublishDeviceUDID();
+                });
                 static dispatch_once_t probeOnce;
                 dispatch_once(&probeOnce, ^{
                     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -3752,17 +4059,17 @@ void installSideStoreHooks(void) {
                 });
                 // Re-pairing finishes while SideStore is already
                 // active, so activation alone misses the UDID it
-                // leaves (2.0.0.10): keep re-checking the
-                // keychain every few seconds while the scene is
-                // up. The publish is change-guarded, so the
-                // steady state costs one keychain read.
-                static NSTimer *udidTimer = nil;
-                [udidTimer invalidate];
-                udidTimer = [NSTimer scheduledTimerWithTimeInterval:5.0 repeats:YES block:^(NSTimer *timer) {
-                    if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
-                        ZCPublishDeviceUDID();
-                    }
-                }];
+                // leaves (2.0.0.10). Bisect revert (2.0.0.14):
+                // the repeating 5s keychain timer goes back to
+                // the 2.0.0.9 shape — activation publish plus
+                // one delayed retry — and the pairing watcher
+                // publishes on pairing-file changes, which is
+                // the moment a re-pair actually lands. Reads
+                // stay off the main thread.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                    ZCSSSyncLog(@"udid delayed retry");
+                    ZCPublishDeviceUDID();
+                });
             }
         }];
     }
@@ -3778,12 +4085,12 @@ void installSideStoreHooks(void) {
 // writes back into SideStore, and the value itself is never
 // logged. Security symbols resolve dynamically so the support
 // framework gains no new link dependency.
-static void ZCPublishDeviceUDID(void) {
+static BOOL ZCPublishDeviceUDID(void) {
     static NSString *lastPublished = nil;
     @try {
         void *copyMatching = dlsym(RTLD_DEFAULT, "SecItemCopyMatching");
         if (!copyMatching) {
-            return;
+            return NO;
         }
         CFStringRef (^constant)(const char *) = ^CFStringRef(const char *name) {
             CFStringRef *slot = dlsym(RTLD_DEFAULT, name);
@@ -3796,12 +4103,14 @@ static void ZCPublishDeviceUDID(void) {
         CFStringRef secReturnData = constant("kSecReturnData");
         CFStringRef secMatchLimit = constant("kSecMatchLimit");
         CFStringRef secMatchLimitOne = constant("kSecMatchLimitOne");
-        CFStringRef secSynchronizable = constant("kSecAttrSynchronizable");
-        CFStringRef secSynchronizableAny = constant("kSecAttrSynchronizableAny");
         if (!secClass || !secClassGeneric || !secService || !secAccount ||
             !secReturnData || !secMatchLimit || !secMatchLimitOne) {
-            return;
+            return NO;
         }
+        // No synchronizable-any clause (2.0.0.14): it drags
+        // the iCloud Keychain sync daemon into a plain local
+        // read and can stall the caller for seconds. The
+        // SideStore UDID item is device-local.
         NSMutableDictionary *query = [NSMutableDictionary dictionaryWithObjectsAndKeys:
             (__bridge id)secClassGeneric, (__bridge id)secClass,
             @"com.SideStore.SideStore", (__bridge id)secService,
@@ -3809,17 +4118,17 @@ static void ZCPublishDeviceUDID(void) {
             @YES, (__bridge id)secReturnData,
             (__bridge id)secMatchLimitOne, (__bridge id)secMatchLimit,
             nil];
-        if (secSynchronizable && secSynchronizableAny) {
-            query[(__bridge id)secSynchronizable] = (__bridge id)secSynchronizableAny;
-        }
         CFTypeRef result = NULL;
         OSStatus status = ((OSStatus (*)(CFDictionaryRef, CFTypeRef *))copyMatching)((__bridge CFDictionaryRef)query, &result);
         if (status != errSecSuccess || !result) {
-            return;
+            return NO;
         }
         NSString *udid = [[NSString alloc] initWithData:(__bridge_transfer NSData *)result encoding:NSUTF8StringEncoding];
-        if (udid.length < 20 || [udid isEqualToString:lastPublished]) {
-            return;
+        if (udid.length < 20) {
+            return NO;
+        }
+        if ([udid isEqualToString:lastPublished]) {
+            return YES;
         }
         lastPublished = udid;
         [NSUserDefaults.lcSharedDefaults setObject:udid forKey:@"ZCDeviceUDID"];
@@ -3827,8 +4136,10 @@ static void ZCPublishDeviceUDID(void) {
         // without waiting for a Zeus query or a restart.
         notify_post("com.kdt.livecontainer.udidPublished");
         ZCSSLog(@"udid channel: device UDID published to shared defaults");
+        return YES;
     } @catch (NSException *exception) {
         ZCSSLog([NSString stringWithFormat:@"udid channel failed: %@", exception]);
+        return NO;
     }
 }
 
