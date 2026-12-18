@@ -23,10 +23,7 @@ struct HomeScreenPresentation: ViewModifier {
             }
         } else if SharedModel.isPhone {
             content.sheet(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
-                ZStack {
-                    HomePresentedScreenView(screen: screen)
-                    presentedFloatingButton(screen)
-                }
+                HomePresentedScreenView(screen: screen)
             }
         } else {
             content.fullScreenCover(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
@@ -52,7 +49,6 @@ struct HomeScreenPresentation: ViewModifier {
             // under the screen meanwhile).
             HomeWallpaperImage(playsVideo: false, buildsPlayerWhenPaused: false)
             HomePresentedScreenView(screen: screen)
-            presentedFloatingButton(screen)
         }
         // The presentation's own background is what shows around the
         // scaling screen during the zoom, so it is the wallpaper too:
@@ -62,19 +58,9 @@ struct HomeScreenPresentation: ViewModifier {
         }
     }
 
-    /// The floating Home button over a presented screen: pressing it
-    /// dismisses the screen back to the desktop (goHome closes the
-    /// presented screen first), holding it closes every app.
-    /// Presented screens always keep the button (2.0.0.9): the
-    /// 屏幕悬浮按钮 switch governs the desktop and apps, while
-    /// Settings — like SideStore — needs the exit path whatever
-    /// the switch says.
-    @ViewBuilder
-    private func presentedFloatingButton(_ screen: HomePresentedScreen) -> some View {
-        if let metrics = model.metrics {
-            HomeFloatingButton(metrics: metrics, alwaysShows: true)
-        }
-    }
+    /// The floating Home button over a presented screen lives in
+    /// its own window (HostHomeButtonController), which keeps it
+    /// here whatever the Appearance switch says (2.0.0.10).
 
     /// Whether a screen opened over the Home Screen covers it completely,
     /// which it does from iOS 18, and on iPad on iOS 17. The status bar then

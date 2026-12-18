@@ -30,6 +30,12 @@ enum ZeusGroupLayout {
     static let requestFileName = "request.json"
     static let appPayloadFileName = "app.ipa"
     static let certificatePayloadFileName = "ZeusCertificate.plist"
+    /// Zeus/Badges: one file per guest app, named by its bundle ID
+    /// with a .json extension, holding the badge count the guest
+    /// asks zContainer to draw on its Home Screen icon. Guests
+    /// write their own file; zContainer only reads them.
+    static let badgesFolderName = "Badges"
+    static let badgeFileExtension = "json"
 
     // MARK: zContainer's folders and files
 
@@ -55,7 +61,15 @@ enum ZeusGroupLayout {
     static let maxCertificateSize = 64 * 1024
     static let maxManifestSize = 1024 * 1024
     static let maxResultSize = 64 * 1024
+    static let maxBadgeSize = 16 * 1024
     static let maxAppPayloadSize: Int64 = 8 * 1024 * 1024 * 1024
+
+    /// The highest badge count a guest may ask for; anything past
+    /// it is read as this, and a count of zero or less clears it.
+    static let maxBadgeCount = 9999
+    /// The badge files read at most; a folder flooded past this is
+    /// read only this far, in name order.
+    static let maxBadgeFiles = 512
 
     // MARK: Lengths, in characters
 

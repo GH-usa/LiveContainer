@@ -8,19 +8,25 @@ import Observation
 import SwiftUI
 
 /// The red count badge module updates wear on the Settings
-/// icon and the rows leading to module management, as iOS
-/// badges Software Update.
+/// icon and the rows leading to module management, drawn to
+/// iOS's own badge measurements (2.0.0.10): 26.4pt tall,
+/// 16.3pt semibold numerals, 6.8pt side padding, #FF383D —
+/// the same badge guests wear on their icons (HomeAppBadge).
+/// The Settings icon site offsets it to straddle the corner
+/// by iOS's overhang (11.3 right, 11.6 top); rows wear it
+/// inline.
 struct ModuleUpdateBadge: View {
     let count: Int
 
     var body: some View {
         if count > 0 {
-            Text("\(count)")
-                .font(.caption2.weight(.bold))
+            Text(count > 99 ? "99+" : "\(count)")
+                .font(.system(size: 16.3, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color.red))
+                .lineLimit(1)
+                .padding(.horizontal, 6.8)
+                .frame(minWidth: 26.4, minHeight: 26.4)
+                .background(Capsule().fill(Color(red: 1.0, green: 56.0 / 255.0, blue: 61.0 / 255.0)))
                 .accessibilityLabel("有 \(count) 个模块更新")
         }
     }

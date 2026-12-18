@@ -79,6 +79,7 @@ extension AppLaunchCoordinator {
         // link) to send the request (2.0.0.9).
         if silent, terminateRunning, bundleIdentifier == "com.jonny.sourcebox" {
             relaunchAfterInstall = true
+            relaunchFolderAfterInstall = target.appInfo.relativeBundlePath
         }
         try checkNotRunning(target)
         // A silent install (2.0.0.9) skips the replace question;
@@ -92,27 +93,27 @@ extension AppLaunchCoordinator {
         return AppReplaceOption(isReplace: true, nameOfFolderToInstall: target.appInfo.relativeBundlePath, appToReplace: target)
     }
 
-    /// Closes the app's multitasking windows and waits for them to
-    /// let go, so a silent update can replace a running copy
-    /// (2.0.0.9). A copy running in another zContainer instance
-    /// can't be closed from here; `checkNotRunning` still reports
-    /// it after this.
+    /// Closes the app's multitasking windows and waits for the
+    /// copy to let go, so a silent update can replace a running
+    /// copy (2.0.0.9). A classic copy leaves no window to
+    /// close: it hands over by dying as this process starts,
+    /// and its container lock can outlive it by a beat, so the
+    /// wait covers the lock too (2.0.0.10) — without it a
+    /// classic self-update raced its own handover and failed
+    /// as "still running". A copy running in another
+    /// zContainer instance can't be closed from here;
+    /// `checkNotRunning` still reports it after the wait.
     func terminateRunningWindows(of app: LCAppModel) async {
         let folderNames = app.uiContainers.map(\.folderName)
-        var closedAny = false
         for folderName in folderNames {
-            if MultitaskDockManager.shared.closeWindow(container: folderName) {
-                closedAny = true
-            }
+            _ = MultitaskDockManager.shared.closeWindow(container: folderName)
         }
-        guard closedAny else {
-            return
-        }
-        // The window's guest ends asynchronously; wait for the
-        // containers to free up, a few seconds at most.
+        // Guests end asynchronously; wait for the containers
+        // to free up, a few seconds at most.
         for _ in 0..<60 {
-            let stillUsing = folderNames.contains { MultitaskManager.isUsing(container: $0) }
-            if !stillUsing {
+            let classicRunning = folderNames.contains { LCSharedUtils.getContainerUsingLCScheme(withFolderName: $0) != nil }
+            let multitaskUsing = folderNames.contains { MultitaskManager.isUsing(container: $0) }
+            if !classicRunning && !multitaskUsing {
                 break
             }
             try? await Task.sleep(for: .milliseconds(50))

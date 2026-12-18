@@ -26,7 +26,7 @@ struct HomeSettingsIcon: View {
                 // rows lead from here to the update prompt.
                 .overlay(alignment: .topTrailing) {
                     ModuleUpdateBadge(count: ModuleUpdateCenter.shared.updateCount)
-                        .offset(x: 6, y: -6)
+                        .offset(x: 11.3, y: -11.6)
                 }
             if showsLabel {
                 HomeIconLabel(title: "lc.tabView.settings".loc)

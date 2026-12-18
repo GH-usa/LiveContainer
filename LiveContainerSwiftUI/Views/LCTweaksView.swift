@@ -74,6 +74,20 @@ struct LCTweakFolderView : View {
     /// full width with the gear at the trailing edge.
     @State private var settingsRoute: ModuleSettingsRoute?
 
+    /// The module whose 更新 capsule was tapped, awaiting its
+    /// confirm dialog (2.0.0.10): the capsule updates in
+    /// place — confirm, download, replace — instead of only
+    /// marking the row.
+    @State private var pendingUpdate: (route: ModuleSettingsRoute, version: String)?
+    /// The module file currently updating from its capsule.
+    @State private var updatingModule: String?
+    /// The outcome of a capsule update, when no restart
+    /// prompt follows it.
+    @State private var updateOutcome: String?
+    /// A capsule update landed while guests are running:
+    /// they keep the old module until they restart.
+    @State private var restartPrompt: (name: String, version: String)?
+
     @Environment(\.scenePhase) private var scenePhase
 
     init(baseUrl: URL, isRoot: Bool = false) {
@@ -191,6 +205,50 @@ struct LCTweakFolderView : View {
         } message: {
             Text(errorInfo)
         }
+        .alert(
+            "更新 \(pendingUpdate?.route.declaration.name ?? "")",
+            isPresented: Binding(
+                get: { pendingUpdate != nil },
+                set: { if !$0 { pendingUpdate = nil } }
+            )
+        ) {
+            Button("更新") {
+                if let pending = pendingUpdate {
+                    pendingUpdate = nil
+                    Task { await performCapsuleUpdate(pending.route) }
+                }
+            }
+            Button("取消", role: .cancel) { }
+        } message: {
+            Text("当前版本 \(pendingUpdate?.route.declaration.version ?? "")，可更新到 \(pendingUpdate?.version ?? "")。更新由 zContainer 下载并签名，替换后下次进入应用生效。")
+        }
+        .alert(
+            "模块已更新",
+            isPresented: Binding(
+                get: { restartPrompt != nil },
+                set: { if !$0 { restartPrompt = nil } }
+            )
+        ) {
+            Button("关闭运行中的应用", role: .destructive) {
+                if #available(iOS 16.0, *) {
+                    MultitaskDockManager.shared.closeAllWindows()
+                }
+            }
+            Button("稍后", role: .cancel) { }
+        } message: {
+            Text("\(restartPrompt?.name ?? "") 已更新到 \(restartPrompt?.version ?? "")。正在运行的应用仍在使用旧模块，关闭后重新进入即可生效。")
+        }
+        .alert(
+            "模块更新",
+            isPresented: Binding(
+                get: { updateOutcome != nil },
+                set: { if !$0 { updateOutcome = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) { }
+        } message: {
+            Text(updateOutcome ?? "")
+        }
         .textFieldAlert(
             isPresented: $newFolderInput.show,
             title: "lc.common.enterNewFolderName".loc,
@@ -305,15 +363,41 @@ struct LCTweakFolderView : View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if updateVersion != nil {
-                Text("更新")
-                    .font(.caption2.weight(.semibold))
+            if let updateVersion, let declaration {
+                // The capsule is the update (2.0.0.10): a full
+                // 44pt tap target that confirms, downloads and
+                // replaces in place, then offers to restart the
+                // guests still running the old module.
+                Button {
+                    pendingUpdate = (
+                        route: ModuleSettingsRoute(declaration: declaration, itemURL: tweakItem.fileUrl),
+                        version: updateVersion
+                    )
+                } label: {
+                    Group {
+                        if updatingModule == tweakItem.displayName {
+                            HStack(spacing: 5) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(.white)
+                                Text("更新中")
+                            }
+                        } else {
+                            Text("更新")
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
                     .background(Capsule().fill(Color.orange))
-                    .fixedSize()
-                    .accessibilityLabel("有更新")
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .disabled(updatingModule != nil)
+                .accessibilityLabel("更新到 \(updateVersion)")
             }
             if tweakItem.isFolder && !tweakItem.isFramework {
                 Image(systemName: "chevron.forward")
@@ -360,6 +444,34 @@ struct LCTweakFolderView : View {
         await ModuleUpdateCenter.shared.checkAll()
         for (name, declaration) in declarations {
             updateVersions[name] = ModuleUpdateCenter.shared.updateVersion(for: declaration)
+        }
+    }
+
+    /// A capsule update (2.0.0.10): the same host-side
+    /// download-verify-sign-replace the settings page runs,
+    /// driven from the row. Guests already running keep the
+    /// old module loaded, so a landed update offers to close
+    /// them; with none running it just reports.
+    func performCapsuleUpdate(_ route: ModuleSettingsRoute) async {
+        let store = ModuleSettingsStore(declaration: route.declaration, itemURL: route.itemURL)
+        store.load()
+        updatingModule = route.itemURL.lastPathComponent.hasSuffix(LCTweakItem.disabledSuffix)
+            ? String(route.itemURL.lastPathComponent.dropLast(LCTweakItem.disabledSuffix.count))
+            : route.itemURL.lastPathComponent
+        await store.performUpdate()
+        updatingModule = nil
+        loadDeclarations()
+        await checkModuleUpdates()
+        let status = store.statusMessage ?? ""
+        if status.contains("已更新到") {
+            let version = store.localVersion
+            if MultitaskManager.isMultitasking() {
+                restartPrompt = (name: route.declaration.name, version: version)
+            } else {
+                updateOutcome = "\(route.declaration.name) 已更新到 \(version)，下次进入应用生效。"
+            }
+        } else {
+            updateOutcome = status.isEmpty ? "更新失败" : status
         }
     }
 

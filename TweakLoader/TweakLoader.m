@@ -327,6 +327,10 @@ static void showDlerrAlert(NSString *error) {
  __attribute__((constructor))
 static void TweakLoaderConstructor() {
     const char *tweakFolderC = getenv("LC_GLOBAL_TWEAKS_FOLDER");
+    if (!tweakFolderC) {
+        NSLog(@"No global tweaks folder set, skipping tweaks");
+        return;
+    }
     NSString *globalTweakFolder = @(tweakFolderC);
     unsetenv("LC_GLOBAL_TWEAKS_FOLDER");
     

@@ -1,0 +1,102 @@
+//
+//  DesktopSnapshot.swift
+//  LiveContainerSwiftUI
+//
+//  The desktop as it was left, saved before a classic guest
+//  swap so the covers on both sides of the process change show
+//  the desktop itself instead of bare wallpaper (2.0.0.10).
+//  The pre-launch cover, the host return cover and the guest's
+//  departure cover all read it; each checks the saved size
+//  against its scene and falls back to the wallpaper when the
+//  snapshot was taken at another size.
+//
+
+import UIKit
+
+@MainActor
+enum DesktopSnapshot {
+    private static var lastCaptureAt: Date = .distantPast
+    private static var frameWaiters: Set<FrameWaiter> = []
+
+    /// Saves the main window as it stands. Only the main
+    /// window renders, so the floating button's window and any
+    /// cover standing over the desktop stay out of the picture.
+    /// Captures closer than two seconds apart collapse into
+    /// one, so layout churn doesn't keep re-rendering it.
+    static func capture(page: Int?, wallpaperID: String?, force: Bool = false) {
+        let now = Date.now
+        guard force || now.timeIntervalSince(lastCaptureAt) > 2 else { return }
+        guard let window = MainWindow.window, window.bounds.width > 0, window.bounds.height > 0 else { return }
+        lastCaptureAt = now
+        let bounds = window.bounds
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = window.traitCollection.displayScale
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
+            window.drawHierarchy(in: bounds, afterScreenUpdates: false)
+        }
+        guard let png = image.pngData(),
+              let groupID = LCSharedUtils.appGroupID() as String?,
+              let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) else {
+            return
+        }
+        let metadata: [String: Any] = [
+            "width": bounds.width,
+            "height": bounds.height,
+            "scale": format.scale,
+            "orientation": window.windowScene?.interfaceOrientation.rawValue ?? 0,
+            "page": page ?? 0,
+            "wallpaperID": wallpaperID ?? "",
+            "timestamp": now.timeIntervalSince1970,
+        ]
+        do {
+            try png.write(to: groupURL.appending(path: "DesktopSnapshot.png", directoryHint: .notDirectory), options: .atomic)
+            let metadataData = try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
+            try metadataData.write(to: groupURL.appending(path: "DesktopSnapshot.json", directoryHint: .notDirectory), options: .atomic)
+            LCUtils.zcLog("[ZC] desktop snapshot saved \(Int(bounds.width))x\(Int(bounds.height)) page=\(page ?? 0)")
+        } catch {
+            LCUtils.zcLog("[ZC] desktop snapshot save failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Runs `completion` after `count` display-link beats on
+    /// the main run loop: frames the desktop has actually
+    /// presented, where a runloop turn only promises a commit.
+    static func afterPresentedFrames(_ count: Int, completion: @escaping @MainActor () -> Void) {
+        let waiter = FrameWaiter(remaining: count) {
+            completion()
+        }
+        frameWaiters.insert(waiter)
+        waiter.start { frameWaiters.remove(waiter) }
+    }
+
+    @MainActor
+    private final class FrameWaiter: NSObject {
+        private var remaining: Int
+        private let completion: @MainActor () -> Void
+        private var onFinish: (() -> Void)?
+        private var link: CADisplayLink?
+
+        init(remaining: Int, completion: @escaping @MainActor () -> Void) {
+            self.remaining = remaining
+            self.completion = completion
+        }
+
+        func start(onFinish: @escaping () -> Void) {
+            self.onFinish = onFinish
+            let link = CADisplayLink(target: self, selector: #selector(tick))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+
+        @objc private func tick() {
+            remaining -= 1
+            guard remaining <= 0 else { return }
+            link?.invalidate()
+            link = nil
+            onFinish?()
+            onFinish = nil
+            completion()
+        }
+    }
+}

@@ -682,6 +682,8 @@ static BOOL ZCGuestCoverDown = NO;
 static id ZCGuestCoverScene = nil;
 static BOOL ZCGuestCoverActivated = NO;
 static NSInteger ZCGuestCoverReadyPolls = 0;
+static NSTimeInterval ZCGuestCoverUpAt = 0;
+static BOOL ZCGuestCoverContentLogged = NO;
 
 static id ZCHostCoverWindow = nil;
 static BOOL ZCHostCoverDown = NO;
@@ -689,6 +691,43 @@ static id ZCHostCoverScene = nil;
 static BOOL ZCHostCoverActivated = NO;
 static BOOL ZCHostCoverDesktopFrame = NO;
 static NSInteger ZCHostCoverReadyPolls = 0;
+static NSTimeInterval ZCHostCoverUpAt = 0;
+static BOOL ZCHostCoverContentLogged = NO;
+
+// The desktop snapshot the Home Screen saved before the swap
+// (2.0.0.10), for a scene of `sceneSize` points; nil when none
+// fits, and the cover keeps the wallpaper.
+static id ZCDesktopSnapshotImageForScene(id scene) {
+    @try {
+        Class imageClass = NSClassFromString(@"UIImage");
+        if (!imageClass || !lcAppGroupPath.length) {
+            return nil;
+        }
+        id coordinateSpace = ((id (*)(id, SEL))objc_msgSend)(scene, @selector(coordinateSpace));
+        CGRect sceneBounds = ((CGRect (*)(id, SEL))objc_msgSend)(coordinateSpace, @selector(bounds));
+        NSString *metadataPath = [lcAppGroupPath stringByAppendingPathComponent:@"DesktopSnapshot.json"];
+        NSData *metadataData = [NSData dataWithContentsOfFile:metadataPath];
+        NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
+        double width = [metadata[@"width"] doubleValue];
+        double height = [metadata[@"height"] doubleValue];
+        if (width <= 0 || height <= 0 || fabs(width - sceneBounds.size.width) > 1 || fabs(height - sceneBounds.size.height) > 1) {
+            return nil;
+        }
+        NSString *imagePath = [lcAppGroupPath stringByAppendingPathComponent:@"DesktopSnapshot.png"];
+        return ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+static NSString *ZCCoverSceneID(id scene) {
+    @try {
+        id session = ((id (*)(id, SEL))objc_msgSend)(scene, @selector(session));
+        return ((id (*)(id, SEL))objc_msgSend)(session, @selector(persistentIdentifier)) ?: @"?";
+    } @catch (__unused NSException *exception) {
+        return @"?";
+    }
+}
 
 static void ZCFadeOutCoverWindow(id window) {
     Class viewClass = NSClassFromString(@"UIView");
@@ -716,7 +755,24 @@ static void ZCRemoveGuestLaunchCover(NSString *reason) {
         ZCGuestCoverWindow = nil;
         ZCGuestCoverScene = nil;
         ZCFadeOutCoverWindow(window);
-        ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover down reason=%@", reason]);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover down reason=%@ elapsed=%.3f t=%.3f", reason, [NSDate date].timeIntervalSince1970 - ZCGuestCoverUpAt, [NSDate date].timeIntervalSince1970]);
+    });
+}
+
+// A disconnect before the cover's frame arrived orphans the
+// window; the cover reinstalls on the scene's return instead
+// of staying down for the rest of the swap (2.0.0.10).
+static void ZCGuestCoverSceneDisconnected(id scene) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (ZCGuestCoverDown || scene != ZCGuestCoverScene) {
+            return;
+        }
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(ZCGuestCoverWindow, @selector(setHidden:), YES);
+        ZCGuestCoverWindow = nil;
+        ZCGuestCoverScene = nil;
+        ZCGuestCoverActivated = NO;
+        ZCGuestCoverReadyPolls = 0;
+        ZCSSLog(@"[ZC] guest launch cover scene disconnected, will reinstall");
     });
 }
 
@@ -730,14 +786,45 @@ static void ZCRemoveHostLaunchCover(NSString *reason) {
         ZCHostCoverWindow = nil;
         ZCHostCoverScene = nil;
         ZCFadeOutCoverWindow(window);
-        ZCSSLog([NSString stringWithFormat:@"[ZC] host launch cover down reason=%@", reason]);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] host launch cover down reason=%@ elapsed=%.3f t=%.3f", reason, [NSDate date].timeIntervalSince1970 - ZCHostCoverUpAt, [NSDate date].timeIntervalSince1970]);
     });
 }
 
-// Whether the scene shows a real content window under the cover:
-// a visible window with a root view controller below the cover's
-// level. The guest Home button's window stands at the cover's
-// own level and does not count.
+static void ZCHostCoverSceneDisconnected(id scene) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (ZCHostCoverDown || scene != ZCHostCoverScene) {
+            return;
+        }
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(ZCHostCoverWindow, @selector(setHidden:), YES);
+        ZCHostCoverWindow = nil;
+        ZCHostCoverScene = nil;
+        ZCHostCoverActivated = NO;
+        ZCHostCoverReadyPolls = 0;
+        ZCSSLog(@"[ZC] host launch cover scene disconnected, will reinstall");
+    });
+}
+
+// Whether the scene is foreground-active right now, read
+// fresh each poll: a latched activation flag survives the
+// resign cycle that orphans covers (2.0.0.10).
+static BOOL ZCCoverSceneIsActive(id scene) {
+    if (!scene) {
+        return NO;
+    }
+    @try {
+        long state = ((long (*)(id, SEL))objc_msgSend)(scene, @selector(activationState));
+        return state == 0; // UISceneActivationStateForegroundActive
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+}
+
+// Whether the scene shows a real, laid-out content window
+// under the cover: a visible window in this scene, below the
+// cover's level, whose root view has real bounds. Window
+// existence alone released covers onto unrendered content
+// (2.0.0.10). The guest Home button's window stands at the
+// cover's own level and does not count.
 static BOOL ZCCoverSceneShowsContent(id scene, id coverWindow) {
     if (!scene) {
         return NO;
@@ -752,7 +839,12 @@ static BOOL ZCCoverSceneShowsContent(id scene, id coverWindow) {
             double alpha = ((double (*)(id, SEL))objc_msgSend)(window, @selector(alpha));
             double level = ((double (*)(id, SEL))objc_msgSend)(window, @selector(windowLevel));
             id root = ((id (*)(id, SEL))objc_msgSend)(window, @selector(rootViewController));
-            if (!hidden && alpha > 0 && level < 2000 && root) {
+            if (hidden || alpha <= 0 || level >= 2000 || !root) {
+                continue;
+            }
+            id rootView = ((id (*)(id, SEL))objc_msgSend)(root, @selector(view));
+            CGRect rootBounds = ((CGRect (*)(id, SEL))objc_msgSend)(rootView, @selector(bounds));
+            if (rootBounds.size.width > 0 && rootBounds.size.height > 0) {
                 return YES;
             }
         }
@@ -771,7 +863,12 @@ static void ZCPollGuestCover(void) {
     if (ZCGuestCoverDown || !ZCGuestCoverWindow) {
         return;
     }
-    if (ZCGuestCoverActivated && ZCCoverSceneShowsContent(ZCGuestCoverScene, ZCGuestCoverWindow)) {
+    BOOL showsContent = ZCCoverSceneShowsContent(ZCGuestCoverScene, ZCGuestCoverWindow);
+    if (showsContent && !ZCGuestCoverContentLogged) {
+        ZCGuestCoverContentLogged = YES;
+        ZCSSLog([NSString stringWithFormat:@"[ZC] guest content window visible t=%.3f", [NSDate date].timeIntervalSince1970]);
+    }
+    if (ZCGuestCoverActivated && ZCCoverSceneIsActive(ZCGuestCoverScene) && showsContent) {
         if (++ZCGuestCoverReadyPolls >= 2) {
             ZCRemoveGuestLaunchCover(@"first-frame");
             return;
@@ -788,11 +885,21 @@ static void ZCPollHostCover(void) {
     if (ZCHostCoverDown || !ZCHostCoverWindow) {
         return;
     }
-    BOOL contentReady = ZCHostCoverDesktopFrame ||
-        (ZCHostCoverActivated && ZCCoverSceneShowsContent(ZCHostCoverScene, ZCHostCoverWindow));
+    BOOL showsContent = ZCCoverSceneShowsContent(ZCHostCoverScene, ZCHostCoverWindow);
+    if (showsContent && !ZCHostCoverContentLogged) {
+        ZCHostCoverContentLogged = YES;
+        ZCSSLog([NSString stringWithFormat:@"[ZC] host content window visible t=%.3f", [NSDate date].timeIntervalSince1970]);
+    }
+    BOOL active = ZCHostCoverActivated && ZCCoverSceneIsActive(ZCHostCoverScene);
+    NSTimeInterval elapsed = [NSDate date].timeIntervalSince1970 - ZCHostCoverUpAt;
+    // The desktop's presented-frame signal is the release
+    // (2.0.0.10); a visible window alone only stands in after
+    // 2.5s, when the signal itself must have been lost.
+    BOOL contentReady = (ZCHostCoverDesktopFrame && active && showsContent) ||
+        (elapsed > 2.5 && active && showsContent);
     if (contentReady) {
         if (++ZCHostCoverReadyPolls >= 2) {
-            ZCRemoveHostLaunchCover(ZCHostCoverDesktopFrame ? @"desktop-frame" : @"first-frame");
+            ZCRemoveHostLaunchCover(ZCHostCoverDesktopFrame ? @"desktop-frame" : @"fallback");
             return;
         }
     } else {
@@ -852,24 +959,35 @@ static void ZCInstallGuestLaunchCover(void) {
                     imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, lcMainBundle, nil) : nil;
                 if (image && imageViewClass) {
                     id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
-                    CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
-                    ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
                     // ScaleAspectFill, flexible width and height.
                     ((void (*)(id, SEL, long))objc_msgSend)(imageView, @selector(setContentMode:), 2);
                     ((void (*)(id, SEL, unsigned long))objc_msgSend)(imageView, @selector(setAutoresizingMask:), 18);
                     ((void (*)(id, SEL, BOOL))objc_msgSend)(imageView, @selector(setClipsToBounds:), YES);
                     ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(addSubview:), imageView);
+                    ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
+                    // Geometry pinned once the window is in its
+                    // scene (2.0.0.10).
+                    ((void (*)(id, SEL))objc_msgSend)(view, @selector(layoutIfNeeded));
+                    CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
+                    ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
+                } else {
+                    ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
                 }
             }
-            ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
             ZCGuestCoverWindow = window;
             ZCGuestCoverScene = scene;
-            ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover up sideStore=%d", isSideStore]);
+            if (ZCGuestCoverUpAt == 0) {
+                ZCGuestCoverUpAt = [NSDate date].timeIntervalSince1970;
+            }
+            ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover up sideStore=%d scene=%@ t=%.3f", isSideStore, ZCCoverSceneID(scene), [NSDate date].timeIntervalSince1970]);
             ZCPollGuestCover();
             // Hard cap: whatever the guest does, the cover is down
-            // in five seconds.
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            // five seconds after it first went up, reinstalls
+            // included.
+            NSTimeInterval remaining = 5 - ([NSDate date].timeIntervalSince1970 - ZCGuestCoverUpAt);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(remaining, 0.1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 ZCRemoveGuestLaunchCover(@"timeout");
             });
         } @catch (NSException *exception) {
@@ -878,13 +996,14 @@ static void ZCInstallGuestLaunchCover(void) {
             ZCGuestCoverDown = YES;
         }
     }];
-    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
         // The scene is live; the poll takes the cover down once
         // the guest's own first content is under it.
         ZCGuestCoverActivated = YES;
+        ZCSSLog([NSString stringWithFormat:@"[ZC] guest scene activated scene=%@ t=%.3f", ZCCoverSceneID(note.object), [NSDate date].timeIntervalSince1970]);
     }];
-    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
-        ZCRemoveGuestLaunchCover(@"disconnect");
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
+        ZCGuestCoverSceneDisconnected(note.object);
     }];
 }
 
@@ -899,6 +1018,7 @@ static void ZCInstallGuestLaunchCover(void) {
 static void ZCInstallHostLaunchCover(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:@"ZCDesktopFirstFrame" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
         ZCHostCoverDesktopFrame = YES;
+        ZCSSLog([NSString stringWithFormat:@"[ZC] desktop presented-frame signal received t=%.3f", [NSDate date].timeIntervalSince1970]);
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneWillConnectNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
         if (ZCHostCoverWindow || ZCHostCoverDown) {
@@ -924,32 +1044,48 @@ static void ZCInstallHostLaunchCover(void) {
             id controller = ((id (*)(id, SEL))objc_msgSend)([viewControllerClass alloc], @selector(init));
             id view = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(view));
             ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setBackgroundColor:), black);
+            BOOL fromSnapshot = NO;
             {
                 Class imageClass = NSClassFromString(@"UIImage");
                 Class imageViewClass = NSClassFromString(@"UIImageView");
                 Class deviceClass = NSClassFromString(@"UIDevice");
-                id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
-                long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
-                NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
-                id image = imageClass ? ((id (*)(id, SEL, id, id, id))objc_msgSend)(
-                    imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, lcMainBundle, nil) : nil;
+                // The desktop as it was left, when a snapshot
+                // fits this scene (2.0.0.10); the wallpaper
+                // otherwise.
+                id image = ZCDesktopSnapshotImageForScene(scene);
+                fromSnapshot = image != nil;
+                if (!image) {
+                    id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
+                    long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
+                    NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+                    image = imageClass ? ((id (*)(id, SEL, id, id, id))objc_msgSend)(
+                        imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, lcMainBundle, nil) : nil;
+                }
                 if (image && imageViewClass) {
                     id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
-                    CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
-                    ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
                     ((void (*)(id, SEL, long))objc_msgSend)(imageView, @selector(setContentMode:), 2);
                     ((void (*)(id, SEL, unsigned long))objc_msgSend)(imageView, @selector(setAutoresizingMask:), 18);
                     ((void (*)(id, SEL, BOOL))objc_msgSend)(imageView, @selector(setClipsToBounds:), YES);
                     ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(addSubview:), imageView);
+                    ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
+                    ((void (*)(id, SEL))objc_msgSend)(view, @selector(layoutIfNeeded));
+                    CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
+                    ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
+                } else {
+                    ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
                 }
             }
-            ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
             ZCHostCoverWindow = window;
             ZCHostCoverScene = scene;
-            ZCSSLog(@"[ZC] host launch cover up");
+            if (ZCHostCoverUpAt == 0) {
+                ZCHostCoverUpAt = [NSDate date].timeIntervalSince1970;
+            }
+            ZCSSLog([NSString stringWithFormat:@"[ZC] host launch cover up snapshot=%d scene=%@ t=%.3f", fromSnapshot, ZCCoverSceneID(scene), [NSDate date].timeIntervalSince1970]);
             ZCPollHostCover();
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            NSTimeInterval remaining = 5 - ([NSDate date].timeIntervalSince1970 - ZCHostCoverUpAt);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(remaining, 0.1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 ZCRemoveHostLaunchCover(@"timeout");
             });
         } @catch (NSException *exception) {
@@ -958,11 +1094,12 @@ static void ZCInstallHostLaunchCover(void) {
             ZCHostCoverDown = YES;
         }
     }];
-    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
         ZCHostCoverActivated = YES;
+        ZCSSLog([NSString stringWithFormat:@"[ZC] host scene activated scene=%@ t=%.3f", ZCCoverSceneID(note.object), [NSDate date].timeIntervalSince1970]);
     }];
-    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
-        ZCRemoveHostLaunchCover(@"disconnect");
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
+        ZCHostCoverSceneDisconnected(note.object);
     }];
 }
 
@@ -1429,9 +1566,16 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
             NSString *disabledPath = [translatorPath stringByAppendingString:@".disabled"];
             NSFileManager *fm = NSFileManager.defaultManager;
             if ([fm fileExistsAtPath:translatorPath] && ![fm fileExistsAtPath:disabledPath]) {
+                // Probe first (2.0.0.10): a preloaded image makes
+                // dlopen a no-op whose constructor never re-runs,
+                // which is how the module once sat in the guest
+                // with its CoreText layer uninstalled. The fuse
+                // skips the translator now, so preloaded=0 with
+                // dlopen=ok is the healthy line.
+                void *existing = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_NOLOAD);
                 void *handle = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
-                ZCSSLog([NSString stringWithFormat:@"[ZC] translator host-assist dlopen %@ (%@)",
-                         handle ? @"ok" : @"failed", translatorPath]);
+                ZCSSLog([NSString stringWithFormat:@"[ZC] translator inject guest=builtinSideStore preloaded=%d dlopen=%@ path=%@",
+                         existing ? 1 : 0, handle ? @"ok" : @"failed", translatorPath]);
             }
         }
     }
@@ -1812,11 +1956,22 @@ int LiveContainerMain(int argc, char *argv[]) {
     // fuse marker so the next launch preloads normally.
     ZCClearPreloadAttemptMarker();
 
+    // Per-step durations (2.0.0.10): the wallpaper dwell after
+    // a guest swap is this synchronous stretch, so each step
+    // reports its cost and the expensive ones can move behind
+    // the desktop's first frame later. The signing sweep and
+    // the translator cleanup stay ahead of the TweakLoader
+    // load — both keep files the loader would otherwise pick
+    // up — but their cost is now on the record.
+    NSTimeInterval zcBootstrapStepAt = [NSDate date].timeIntervalSince1970;
+    ZCSSLog([NSString stringWithFormat:@"[ZC] host process entry t=%.3f", zcBootstrapStepAt]);
     if(sideStoreExist) {
         void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
         if(!sideStoreHandle) {
             ZCSSLog([NSString stringWithFormat:@"SideStoreSupport load failed in UI process: %s", dlerror() ?: "unknown"]);
         }
+        ZCSSLog([NSString stringWithFormat:@"[ZC] bootstrap step SideStoreSupport dlopen %.3fs", [NSDate date].timeIntervalSince1970 - zcBootstrapStepAt]);
+        zcBootstrapStepAt = [NSDate date].timeIntervalSince1970;
         // 签名临时文件清扫（2.0.0.6）：签名超时/被杀遗留的
         // .zc-signing-* 在宿主启动时清掉，不堆积、不被当模块载入。
         {
@@ -1839,6 +1994,8 @@ int LiveContainerMain(int argc, char *argv[]) {
                 ZCSSLog([NSString stringWithFormat:@"[ZC] swept %lu signing temp file(s) at launch", (unsigned long)swept]);
             }
         }
+        ZCSSLog([NSString stringWithFormat:@"[ZC] bootstrap step signing temp sweep %.3fs", [NSDate date].timeIntervalSince1970 - zcBootstrapStepAt]);
+        zcBootstrapStepAt = [NSDate date].timeIntervalSince1970;
         // 翻译模块残留清理：赶在「向ZC加载模块」的 TweakLoader
         // 载入全局模块之前，避免宿主先把残留副本载入。
         NSString *sstTweakFolder = nil;
@@ -1850,6 +2007,8 @@ int LiveContainerMain(int argc, char *argv[]) {
             sstTweakFolder = [sstDocPath stringByAppendingPathComponent:@"Tweaks"];
         }
         ZCCleanupSideStoreTranslatorResiduals(sstDocPath, sstTweakFolder);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] bootstrap step translator residual cleanup %.3fs", [NSDate date].timeIntervalSince1970 - zcBootstrapStepAt]);
+        zcBootstrapStepAt = [NSDate date].timeIntervalSince1970;
     }
     
     if ([lcUserDefaults boolForKey:@"LCLoadTweaksToSelf"]) {
@@ -1867,8 +2026,11 @@ int LiveContainerMain(int argc, char *argv[]) {
         DyldHookLoadableIntoProcess();
 #endif
         dlopen("@executable_path/Frameworks/TweakLoader.dylib", RTLD_LAZY);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] bootstrap step TweakLoader dlopen %.3fs", [NSDate date].timeIntervalSince1970 - zcBootstrapStepAt]);
+        zcBootstrapStepAt = [NSDate date].timeIntervalSince1970;
     }
 
+    ZCSSLog([NSString stringWithFormat:@"[ZC] bootstrap handing to SwiftUI main t=%.3f", [NSDate date].timeIntervalSince1970]);
     int (*LiveContainerSwiftUIMain)(void) = dlsym(LiveContainerSwiftUIHandle, "main");
     return LiveContainerSwiftUIMain();
 

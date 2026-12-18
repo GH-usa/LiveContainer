@@ -14,6 +14,7 @@ struct AppRootView: View {
     @Environment(OnboardingModel.self) private var onboarding
     @Environment(HomeScreenModel.self) private var home
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var sceneDelegate: SceneDelegate
 
     var body: some View {
@@ -32,15 +33,46 @@ struct AppRootView: View {
             }
         }
         .onChange(of: onboarding.isPresented, onboardingChanged)
+        // The floating Home button's own window follows the
+        // surface in front (2.0.0.10).
+        .onChange(of: home.presentedScreen?.id) { HostHomeButtonController.shared.refreshSurface() }
+        .onChange(of: home.isSearching) { HostHomeButtonController.shared.refreshSurface() }
+        .onChange(of: home.isPickingSplitApp) { HostHomeButtonController.shared.refreshSurface() }
+        .onChange(of: onboarding.isPresented) { HostHomeButtonController.shared.refreshSurface() }
         // Module updates surface on the Settings icon, not only
         // inside module management (2.0.0.9): show the last known
         // ones at once, then check in the background.
         .task {
+            HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
+            // SideStore posts this the moment it publishes a
+            // (re-)paired UDID; DeviceInfo.json refreshes then,
+            // not at the next launch or Zeus query (2.0.0.10).
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDarwinNotifyCenter(), nil,
+                { _, _, _, _, _ in
+                    Task { @MainActor in ZeusGroup.refreshDeviceInfo() }
+                },
+                "com.kdt.livecontainer.udidPublished" as CFString, nil,
+                .deliverImmediately)
             ModuleUpdateCenter.shared.refreshKnown()
+            // The desktop prompt knows the same updates from
+            // the first frame, then checks both sources.
+            DesktopUpdateCenter.shared.refreshKnown()
+            Task { await DesktopUpdateCenter.shared.refresh() }
             // DeviceInfo.json stays current for guests that
             // unlock sources by UDID (2.0.0.9).
             ZeusGroup.refreshDeviceInfo()
+            // Guest badge counts for the desktop icons.
+            HomeBadgeCenter.shared.refresh()
             await ModuleUpdateCenter.shared.checkAll()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                HomeBadgeCenter.shared.refresh()
+                // SideStore may have re-paired while covered;
+                // DeviceInfo.json follows without a restart.
+                ZeusGroup.refreshDeviceInfo()
+            }
         }
         // Where the Home button goes, on the Home Screen and every screen
         // over it: beside an iPad's Home button, as the iPad is turned.

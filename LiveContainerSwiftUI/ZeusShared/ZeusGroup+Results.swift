@@ -61,12 +61,18 @@ extension ZeusGroup {
         }
         do {
             try prepareOwnFolder(ownFolder(in: root))
+            let file = ownFolder(in: root).appending(path: ZeusGroupLayout.deviceInfoFileName, directoryHint: .notDirectory)
+            let previous = (try? Data(contentsOf: file))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }?["udid"]
             let info: [String: String] = [
                 "udid": udid,
                 "updatedAt": ISO8601DateFormatter().string(from: .now),
             ]
             let data = try JSONSerialization.data(withJSONObject: info, options: [.sortedKeys])
-            try writeOwnFile(data, to: ownFolder(in: root).appending(path: ZeusGroupLayout.deviceInfoFileName, directoryHint: .notDirectory))
+            try writeOwnFile(data, to: file)
+            if previous != udid {
+                NSLog("[LC] DeviceInfo.json refreshed with a new UDID")
+            }
             return true
         } catch {
             NSLog("[LC] Couldn't write DeviceInfo.json: %@", error.localizedDescription)

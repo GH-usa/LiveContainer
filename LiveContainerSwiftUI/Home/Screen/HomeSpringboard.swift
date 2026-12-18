@@ -66,18 +66,27 @@ struct HomeSpringboard: View {
 
             HomeFolderView(metrics: metrics, zoomNamespace: zoomNamespace)
 
+            // The desktop update prompt (2.0.0.10): module and
+            // zContainer updates announce themselves here,
+            // under the status bar, and step aside for folders,
+            // edit mode, search and launches.
+            GeometryReader { geo in
+                DesktopUpdateBanner()
+                    .padding(.top, geo.safeAreaInsets.top + 8)
+                    .frame(maxWidth: .infinity, alignment: .top)
+            }
+            .opacity(model.isFolderShown || model.isEditing || model.launchZoom != nil ? 0 : 1 - model.searchPresence)
+            .allowsHitTesting(!model.isFolderShown && !model.isEditing && model.launchZoom == nil && model.searchPresence < 0.5)
+            .animation(.easeInOut(duration: 0.25), value: DesktopUpdateCenter.shared.shouldShowBanner)
+
             if model.isEditing {
                 HomeEditControls(metrics: metrics)
                     .transition(.opacity)
             }
 
-            // The floating Home button, while Settings has it on for apps:
-            // over the pages, dock and folder, under the icon being dragged
-            // and the launch zoom.
-            // One button, one rendering site: while a screen is
-            // presented over the desktop, the presented screen's site
-            // renders it and this one stands down.
-            HomeFloatingButton(metrics: metrics, rendersButton: model.presentedScreen == nil)
+            // The floating Home button lives in its own window
+            // over everything (HostHomeButtonController), not in
+            // this tree (2.0.0.10).
 
             HomeLiftedIcon(metrics: metrics)
 
@@ -90,13 +99,16 @@ struct HomeSpringboard: View {
         .coordinateSpace(.named(HomeDesign.coordinateSpace))
         .onAppear {
             // The desktop has laid out: tell the host launch
-            // cover its first frame is on its way (2.0.0.9).
-            // Two runloop turns put the post after the frame
-            // commits.
-            DispatchQueue.main.async {
-                DispatchQueue.main.async {
-                    NotificationCenter.default.post(name: Notification.Name("ZCDesktopFirstFrame"), object: nil)
-                }
+            // cover once its frame has actually presented
+            // (2.0.0.10) — layout first, then two display-link
+            // beats, on the main window only. Runloop turns
+            // only promised a commit, and the cover could
+            // leave onto an unrendered desktop.
+            MainWindow.window?.layoutIfNeeded()
+            DesktopSnapshot.afterPresentedFrames(2) {
+                guard MainWindow.isMain(MainWindow.window?.windowScene) else { return }
+                NotificationCenter.default.post(name: Notification.Name("ZCDesktopFirstFrame"), object: nil)
+                DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"))
             }
         }
         // Measured in the Home Screen's coordinate space, as edit mode's drag is.
@@ -105,6 +117,10 @@ struct HomeSpringboard: View {
         .onChange(of: scenePhase) {
             if scenePhase == .active {
                 publishMetrics()
+                // Coming back to the desktop is when an update
+                // prompt earns its place (2.0.0.10); the check
+                // itself is throttled inside the center.
+                Task { await DesktopUpdateCenter.shared.refresh() }
             } else if scenePhase == .background {
                 // Only a real departure drops a launch zoom that
                 // hasn't handed over. Going inactive is transient
@@ -139,12 +155,28 @@ struct HomeSpringboard: View {
     /// in case another window's size got there meanwhile. On iPad they also
     /// go to `padMetrics`, which search follows as the window changes size.
     private func publishMetrics() {
-        guard MainWindow.isMain(sceneDelegate.window?.windowScene), model.metrics != metrics else {
+        guard MainWindow.isMain(sceneDelegate.window?.windowScene) else {
+            return
+        }
+        // The floating button's resting area stops short of the
+        // dock and pill row; publish the clearance so the host
+        // button and every guest compute the identical area.
+        let clearance = metrics.isDockVertical
+            ? (sceneDelegate.window?.safeAreaInsets.bottom ?? 0) + HomeFloatingButtonState.reach
+            : metrics.size.height - (metrics.pillCenter.y - HomeFloatingButtonState.reach)
+        HomeFloatingButtonState.shared.saveBottomClearance(clearance)
+        guard model.metrics != metrics else {
             return
         }
         model.metrics = metrics
         if !SharedModel.isPhone {
             model.padMetrics = metrics
+        }
+        // The layout moved (rotation, resize): the saved
+        // desktop snapshot no longer fits this scene, so
+        // refresh it once the new layout settles.
+        DesktopSnapshot.afterPresentedFrames(2) {
+            DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"), force: true)
         }
     }
 }

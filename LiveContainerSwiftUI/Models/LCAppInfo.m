@@ -181,6 +181,9 @@
 }
 
 - (UIImage*)iconIsDarkIcon:(BOOL)isDarkIcon {
+    if (!_bundlePath.length) {
+        return nil;
+    }
     // if icon is already loaded in memory, return it
     if(_cachedIcon && !isDarkIcon) {
         return _cachedIcon;
@@ -241,7 +244,7 @@ static NSString* LCHomeScreenIconPath(NSString* bundlePath, BOOL isDarkIcon) {
 
 // The icon saved at `path`, or nil when there's none.
 static UIImage* LCLoadSavedIcon(NSString* path) {
-    if(![NSFileManager.defaultManager fileExistsAtPath:path]) {
+    if(!path.length || ![NSFileManager.defaultManager fileExistsAtPath:path]) {
         return nil;
     }
     CGImageRef imageRef = loadCGImageFromURL([NSURL fileURLWithPath:path]);
@@ -257,6 +260,9 @@ static UIImage* LCLoadSavedIcon(NSString* path) {
 // saves it. The file is written in one step, so it's never read half written.
 // Nil when IconServices drew nothing.
 static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
+    if (!bundlePath.length) {
+        return nil;
+    }
     UIImage* icon = [UIImage generateIconForBundleURL:[NSURL fileURLWithPath:bundlePath] style:isDarkIcon hasBorder:NO];
     if(!icon.CGImage) {
         return nil;
@@ -334,6 +340,9 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
 }
 
 - (UIImage *)generateLiveContainerWrappedIconWithStyle:(GeneratedIconStyle)style {
+    if (!_bundlePath.length) {
+        return nil;
+    }
     UIImage* icon = [UIImage generateIconForBundleURL:[NSURL fileURLWithPath:_bundlePath] style:style hasBorder:NO];
     if (![NSUserDefaults.standardUserDefaults boolForKey:@"LCFrameShortcutIcons"]) {
         return icon;
@@ -418,6 +427,11 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
 - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSString* errorInfo))completetionHandler progressHandler:(void(^)(NSProgress* progress))progressHandler forceSign:(BOOL)forceSign {
     [NSUserDefaults.standardUserDefaults setObject:@(YES) forKey:@"SigningInProgress"];
     NSString *appPath = self.bundlePath;
+    if (!appPath.length) {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
+        completetionHandler(NO, @"Info.plist not found");
+        return;
+    }
 
     NSMutableDictionary *info = _info;
     NSMutableDictionary *infoPlist = _infoPlist;
@@ -586,6 +600,9 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
         return cachedMode.unsignedIntegerValue;
     }
 
+    if (!self.bundlePath.length) {
+        return 0;
+    }
     NSError *error = nil;
     NSNumber *mode = LCGetDefaultClassicMode([NSURL fileURLWithPath:self.bundlePath]);
 

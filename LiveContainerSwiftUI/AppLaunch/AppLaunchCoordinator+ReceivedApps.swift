@@ -31,6 +31,7 @@ extension AppLaunchCoordinator {
         isInstalling = true
         installingTargetKey = nil
         relaunchAfterInstall = false
+        relaunchFolderAfterInstall = nil
         defer {
             isInstalling = false
             installingTargetKey = nil
@@ -39,9 +40,28 @@ extension AppLaunchCoordinator {
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: replacesFolder)
         }
 
-        if isOwnCopy {
-            return try await installIpaFile(file, policy: policy)
+        // A self-update that fails or is kept back relaunches
+        // the copy that asked (2.0.0.10): it terminated itself
+        // to send the request, so failure must not leave it
+        // closed on the desktop. Success relaunches inside
+        // the install itself.
+        do {
+            let outcome = isOwnCopy
+                ? try await installIpaFile(file, policy: policy)
+                : await installLocalIpa(file, policy: policy)
+            if case .cancelled = outcome, let folder = relaunchFolderAfterInstall {
+                relaunchAfterInstallSettles(folder: folder)
+            }
+            relaunchFolderAfterInstall = nil
+            relaunchAfterInstall = false
+            return outcome
+        } catch {
+            if let folder = relaunchFolderAfterInstall {
+                relaunchAfterInstallSettles(folder: folder)
+            }
+            relaunchFolderAfterInstall = nil
+            relaunchAfterInstall = false
+            throw error
         }
-        return await installLocalIpa(file, policy: policy)
     }
 }

@@ -809,6 +809,9 @@ static void zcSweepSigningTemps(NSString *candidate) {
 // 文件签名已有效且团队与宿主一致时，重签帮不上忙（失败另有
 // 原因），直接跳过。SecCode 查不了时返回 NO，走重签尝试。
 static BOOL zcSignatureAlreadyValidForHostTeam(NSString *path) {
+    if (!path.length) {
+        return NO;
+    }
     SecStaticCodeRef code = NULL;
     NSURL *url = [NSURL fileURLWithPath:path];
     if (SecStaticCodeCreateWithPath((__bridge CFURLRef)url, kSecCSDefaultFlags, &code) != errSecSuccess || !code) {

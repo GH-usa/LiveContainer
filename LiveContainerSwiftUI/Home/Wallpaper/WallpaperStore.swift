@@ -587,6 +587,12 @@ final class WallpaperStore {
         let preloaded = WallpaperFile.loadSaved()
         if let preloaded {
             image = preloaded.image
+        } else {
+            // The halo seeds synchronously too (2.0.0.10): the
+            // async decode left the first frame black, which
+            // read as a wallpaper flash behind the launch
+            // cover. Only the blurred copy stays async.
+            image = WallpaperFile.loadDefault(isPad: isPad)
         }
         Task {
             let loaded = preloaded

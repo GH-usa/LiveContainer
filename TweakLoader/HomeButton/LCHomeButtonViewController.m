@@ -253,17 +253,36 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
     UIView *cover = [[UIView alloc] initWithFrame:self.view.bounds];
     cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     cover.backgroundColor = UIColor.blackColor;
-    // Every exit lands on zContainer's wallpaper launch screen
-    // and desktop; covering with the same wallpaper keeps the
-    // swap free of the black flash (2.0.0.9; SideStore-only
-    // before). The image lives in the host bundle: the main
-    // bundle is the guest's here, so resolve the host's from
-    // LCSharedUtils' framework inside the app bundle.
+    // Every exit lands on zContainer's desktop; covering with
+    // the desktop snapshot the Home Screen saved before the
+    // swap keeps the exit one fade from snapshot to desktop
+    // (2.0.0.10). Without a snapshot that fits, the wallpaper
+    // stands in, as before. The wallpaper image lives in the
+    // host bundle: the main bundle is the guest's here, so
+    // resolve the host's from LCSharedUtils' framework inside
+    // the app bundle.
     {
-        NSString *name = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
-            ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
-        UIImage *image = [UIImage imageNamed:name];
+        UIImage *image = nil;
+        Class sharedUtilsClass = NSClassFromString(@"LCSharedUtils");
+        NSString *groupID = sharedUtilsClass ? [sharedUtilsClass performSelector:@selector(appGroupID)] : nil;
+        NSURL *groupURL = groupID.length ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:groupID] : nil;
+        if (groupURL) {
+            NSData *metadataData = [NSData dataWithContentsOfFile:[groupURL.path stringByAppendingPathComponent:@"DesktopSnapshot.json"]];
+            NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
+            double width = [metadata[@"width"] doubleValue];
+            double height = [metadata[@"height"] doubleValue];
+            if (width > 0 && height > 0 && fabs(width - self.view.bounds.size.width) <= 1 && fabs(height - self.view.bounds.size.height) <= 1) {
+                image = [UIImage imageWithContentsOfFile:[groupURL.path stringByAppendingPathComponent:@"DesktopSnapshot.png"]];
+            }
+        }
         if (!image) {
+            NSString *name = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
+                ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+            image = [UIImage imageNamed:name];
+        }
+        if (!image) {
+            NSString *name = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
+                ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
             Class sharedUtils = NSClassFromString(@"LCSharedUtils");
             NSString *frameworkPath = sharedUtils ? [NSBundle bundleForClass:sharedUtils].bundlePath : nil;
             NSString *appPath = frameworkPath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;

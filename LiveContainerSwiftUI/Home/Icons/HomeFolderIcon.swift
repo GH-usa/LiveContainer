@@ -46,6 +46,10 @@ struct HomeFolderIcon: View {
         }
         .frame(width: metrics.iconSize, height: metrics.iconSize)
         .homeFolderGlass(cornerRadius: metrics.iconCornerRadius)
+        // The folder wears the sum of its apps' guest badges.
+        .overlay(alignment: .topTrailing) {
+            HomeAppBadge(count: HomeBadgeCenter.shared.badge(forFolder: folder))
+        }
         .accessibilityHidden(true)
     }
 }

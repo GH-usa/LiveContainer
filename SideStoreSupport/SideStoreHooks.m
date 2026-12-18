@@ -18,6 +18,7 @@
 @import AVFoundation;
 #include <unistd.h>
 #include <fcntl.h>
+#include <notify.h>
 #include <sys/stat.h>
 #include <dlfcn.h>
 
@@ -1632,7 +1633,6 @@ static NSMutableDictionary<NSString *, NSDictionary *> *SSLatencyCache = nil;
 static NSMutableSet<NSString *> *SSLatencyProbing = nil;
 static NSMutableArray<NSURLSessionDataTask *> *SSLatencyTasks = nil;
 static NSUInteger SSLatencyGeneration = 0;
-static BOOL SSLatencyDiagLogged = NO;
 static NSTimer *SSLatencyRealignTimer = nil;
 
 static NSString *const SSLatencyCacheDefaultsKey = @"ZCAnisetteLatencyCache";
@@ -1753,13 +1753,12 @@ static void SSLatencyCancelProbes(void) {
     [SSLatencyProbing removeAllObjects];
 }
 
-@interface SSLatencyStatusView : UIView <UIGestureRecognizerDelegate>
+@interface SSLatencyStatusView : UIView
 @property (nonatomic) UIView *dot;
 @property (nonatomic) UILabel *label;
 @property (nonatomic) UIActivityIndicatorView *spinner;
 @property (nonatomic, copy) NSString *address;
-/// Re-probes this view's row (past the throttle).
-@property (nonatomic, copy) void (^onTap)(NSString *address);
+@property (nonatomic) NSLayoutConstraint *centerYConstraint;
 /// Re-reads the address from the row this view sits in and
 /// re-aligns after SwiftUI row reuse. Set by the sweep.
 @property (nonatomic, copy) void (^realign)(SSLatencyStatusView *status);
@@ -1787,25 +1786,18 @@ static void SSLatencyCancelProbes(void) {
     self.spinner.transform = CGAffineTransformMakeScale(0.6, 0.6);
     self.spinner.hidden = YES;
     [self addSubview:self.spinner];
-    // Tapping the status re-probes its row, but the tap must
-    // also reach the row: the recognizer neither cancels
-    // touches nor wins over the row's own recognizers.
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)];
-    tap.cancelsTouchesInView = NO;
-    tap.delegate = self;
-    [self addGestureRecognizer:tap];
+    // The status is a readout, not a control (2.0.0.10): it
+    // takes no touches, so row taps, swipe-to-hide and drag
+    // reordering pass exactly as SideStore built them, and it
+    // stays out of the accessibility tree so the row's own
+    // label is never polluted. Re-probes ride the sweep's
+    // throttle instead of a tap.
+    self.userInteractionEnabled = NO;
+    self.isAccessibilityElement = NO;
+    self.dot.isAccessibilityElement = NO;
+    self.label.isAccessibilityElement = NO;
+    self.spinner.isAccessibilityElement = NO;
     return self;
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
-    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
-    return YES;
-}
-
-- (void)tapped {
-    if (self.onTap && self.address.length) {
-        self.onTap(self.address);
-    }
 }
 
 - (void)layoutSubviews {
@@ -1906,14 +1898,91 @@ static NSString *SSLatencyAddressInText(NSString *text) {
     return host;
 }
 
-/// Accessibility texts of an element and its accessibility
-/// children. SideStore's server rows are SwiftUI buttons whose
-/// text is layer-rendered — there is no UILabel to read — but
-/// the row's accessibility element carries the combined label
-/// ("#1, SideStore, https://ani.sidestore.io"), which the
-/// address matcher can anchor on (2.0.0.9).
+/// The server rows' identity comes from SideStore's own
+/// directory file, their place from the list's index paths
+/// (2.0.0.10). The 2.0.0.9 sweep anchored on accessibility
+/// text, which never materializes in-process without an
+/// accessibility client connected, and read the
+/// accessibilityElements property where UIKit containers
+/// vend children through the container protocol — zero
+/// matches on device, forever. SideStore persists its
+/// ordered server list to Documents/anisette-servers.json
+/// (mirrored under Application Support), and its SwiftUI
+/// List is a collection view whose section 0 is exactly
+/// that list's visible items. File says who, indexPath
+/// says where; a count gate fails closed when the two
+/// disagree, and accessibility text only vetoes.
+static NSArray<NSDictionary *> *SSLoadAnisetteServers(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    if (documents) {
+        [paths addObject:[documents stringByAppendingPathComponent:@"anisette-servers.json"]];
+    }
+    NSString *appSupport = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+    if (appSupport) {
+        [paths addObject:[[appSupport stringByAppendingPathComponent:@"SideStore"] stringByAppendingPathComponent:@"anisette-servers-backup.json"]];
+    }
+    for (NSString *path in paths) {
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        if (!data.length) {
+            continue;
+        }
+        id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSArray *items = nil;
+        if ([parsed isKindOfClass:NSArray.class]) {
+            items = parsed;
+        } else if ([parsed isKindOfClass:NSDictionary.class]) {
+            items = parsed[@"servers"];
+        }
+        if (![items isKindOfClass:NSArray.class]) {
+            continue;
+        }
+        NSMutableArray<NSDictionary *> *servers = [NSMutableArray array];
+        for (id item in items) {
+            if (![item isKindOfClass:NSDictionary.class]) {
+                continue;
+            }
+            NSString *address = item[@"address"];
+            if (![address isKindOfClass:NSString.class] || !address.length) {
+                continue;
+            }
+            [servers addObject:@{@"address": address,
+                                  @"isHidden": @([item[@"isHidden"] boolValue])}];
+        }
+        if (servers.count) {
+            return servers;
+        }
+    }
+    (void)fm;
+    return nil;
+}
+
+static UICollectionView *SSFindCollectionView(UIView *root) {
+    UICollectionView *best = nil;
+    CGFloat bestArea = 0;
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    while (queue.count > 0) {
+        UIView *view = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        if ([view isKindOfClass:UICollectionView.class] && view != root) {
+            CGFloat area = view.bounds.size.width * view.bounds.size.height;
+            if (area > bestArea) {
+                bestArea = area;
+                best = (UICollectionView *)view;
+            }
+        }
+        [queue addObjectsFromArray:view.subviews];
+    }
+    return best;
+}
+
+/// Texts an accessibility element vends, through both the
+/// container protocol and the elements property. Used only
+/// to veto a file/indexPath mapping that the row's own
+/// text contradicts — never as the anchor.
 static void SSCollectAccessibilityTexts(id element, NSInteger depth, NSMutableArray<NSString *> *out) {
-    if (!element || depth > 8 || out.count >= 60) {
+    if (!element || depth > 6 || out.count >= 40) {
         return;
     }
     if ([element isKindOfClass:SSLatencyStatusView.class]) {
@@ -1931,6 +2000,15 @@ static void SSCollectAccessibilityTexts(id element, NSInteger depth, NSMutableAr
             [out addObject:value];
         }
     }
+    if ([element respondsToSelector:@selector(accessibilityElementCount)] &&
+        [element respondsToSelector:@selector(accessibilityElementAtIndex:)]) {
+        NSInteger count = [element accessibilityElementCount];
+        if (count > 0 && count <= 64) {
+            for (NSInteger i = 0; i < count; i++) {
+                SSCollectAccessibilityTexts([element accessibilityElementAtIndex:i], depth + 1, out);
+            }
+        }
+    }
     if ([element respondsToSelector:@selector(accessibilityElements)]) {
         for (id child in [element accessibilityElements]) {
             SSCollectAccessibilityTexts(child, depth + 1, out);
@@ -1938,13 +2016,8 @@ static void SSCollectAccessibilityTexts(id element, NSInteger depth, NSMutableAr
     }
 }
 
-/// Label texts under a view, skipping our own status overlays:
-/// their latency text must never be mistaken for a server
-/// address during row matching or realignment. Reads UILabel
-/// and UITextView text plus the accessibility tree, since
-/// SwiftUI rows expose their text only through accessibility.
-static void SSCollectRowLabelTexts(UIView *view, NSInteger depth, NSMutableArray<NSString *> *out) {
-    if (!view || depth > 12 || out.count >= 60 || [view isKindOfClass:SSLatencyStatusView.class]) {
+static void SSCollectCellTexts(UIView *view, NSInteger depth, NSMutableArray<NSString *> *out) {
+    if (!view || depth > 12 || out.count >= 40 || [view isKindOfClass:SSLatencyStatusView.class]) {
         return;
     }
     if ([view isKindOfClass:UILabel.class]) {
@@ -1960,63 +2033,51 @@ static void SSCollectRowLabelTexts(UIView *view, NSInteger depth, NSMutableArray
     }
     SSCollectAccessibilityTexts(view, 0, out);
     for (UIView *subview in view.subviews) {
-        SSCollectRowLabelTexts(subview, depth + 1, out);
+        SSCollectCellTexts(subview, depth + 1, out);
     }
 }
 
-static void SSCollectRowCandidates(UIView *view, CGFloat minWidth, NSInteger depth, NSMutableArray<UIView *> *out) {
-    if (!view || depth > 16 || out.count >= 80) {
+/// Whether an address found in a row's own text agrees with
+/// the mapped one, by host. Either side unreadable means no
+/// veto: the mapping stands.
+static BOOL SSAddressesAgree(NSString *found, NSString *mapped) {
+    if (!found.length || !mapped.length) {
+        return YES;
+    }
+    NSString *(^hostOf)(NSString *) = ^NSString *(NSString *address) {
+        NSString *host = address.lowercaseString;
+        NSRange scheme = [host rangeOfString:@"://"];
+        if (scheme.location != NSNotFound) {
+            host = [host substringFromIndex:scheme.location + scheme.length];
+        }
+        NSRange slash = [host rangeOfString:@"/"];
+        if (slash.location != NSNotFound) {
+            host = [host substringToIndex:slash.location];
+        }
+        return host;
+    };
+    NSString *foundHost = hostOf(found);
+    NSString *mappedHost = hostOf(mapped);
+    return !foundHost.length || !mappedHost.length || [foundHost isEqualToString:mappedHost];
+}
+
+static void SSCollectStatusViews(UIView *view, NSMutableArray<SSLatencyStatusView *> *out) {
+    if (!view) {
         return;
     }
-    // Our own Status header card is not a server row: its
-    // detail line names the current server's host, which the
-    // address matcher happily claimed in 2.0.0.7 — the only
-    // latency on device landed on the Status card. Never
-    // descend into it.
-    if ([view isKindOfClass:SSAnisetteStatusHeader.class] || view.tag == SSAnisetteHeaderTag) {
+    if ([view isKindOfClass:SSLatencyStatusView.class]) {
+        [out addObject:(SSLatencyStatusView *)view];
         return;
-    }
-    CGFloat height = view.bounds.size.height;
-    if (view.bounds.size.width >= minWidth && height >= 30 && height <= 110 &&
-        ![view isKindOfClass:UIScrollView.class] && ![view isKindOfClass:SSLatencyStatusView.class]) {
-        NSMutableArray<NSString *> *labels = [NSMutableArray array];
-        SSCollectRowLabelTexts(view, 0, labels);
-        // SwiftUI may expose the row's text only through the
-        // accessibility label on some iOS versions.
-        if (view.accessibilityLabel.length) {
-            [labels addObject:view.accessibilityLabel];
-        }
-        BOOL hasAddress = NO;
-        for (NSString *text in labels) {
-            if (SSLatencyAddressInText(text)) {
-                hasAddress = YES;
-                break;
-            }
-        }
-        if (hasAddress) {
-            [out addObject:view];
-            return;
-        }
     }
     for (UIView *subview in view.subviews) {
-        SSCollectRowCandidates(subview, minWidth, depth + 1, out);
+        SSCollectStatusViews(subview, out);
     }
 }
 
-static NSString *SSLatencyAddressForRow(UIView *row) {
-    NSMutableArray<NSString *> *labels = [NSMutableArray array];
-    SSCollectRowLabelTexts(row, 0, labels);
-    if (row.accessibilityLabel.length) {
-        [labels addObject:row.accessibilityLabel];
-    }
-    for (NSString *text in labels) {
-        NSString *address = SSLatencyAddressInText(text);
-        if (address) {
-            return address;
-        }
-    }
-    return nil;
-}
+/// The visible addresses from the last gated sweep, for
+/// realigning a reused cell between sweeps.
+static NSArray<NSString *> *SSLatencyVisibleAddresses = nil;
+static NSString *SSLatencyLastLogSignature = nil;
 
 static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force) {
     if (!SSIsAnisetteServersPage(vc, NO) || !vc.isViewLoaded || !vc.view.window) {
@@ -2025,76 +2086,134 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
         return;
     }
-    UIScrollView *scrollView = SSFindListScrollView(vc.view);
-    if (!scrollView) {
+    UICollectionView *collectionView = SSFindCollectionView(vc.view);
+    NSArray<NSDictionary *> *servers = SSLoadAnisetteServers();
+    NSMutableArray<NSDictionary *> *filtered = [NSMutableArray array];
+    for (NSDictionary *server in servers ?: @[]) {
+        if (![server[@"isHidden"] boolValue]) {
+            [filtered addObject:server];
+        }
+    }
+    NSInteger section0 = -1;
+    if (collectionView && [collectionView numberOfSections] > 0) {
+        section0 = [collectionView numberOfItemsInSection:0];
+    }
+    NSArray<NSDictionary *> *visible = nil;
+    NSString *visibleKind = nil;
+    if (section0 >= 0 && servers) {
+        if ((NSInteger)filtered.count == section0) {
+            visible = filtered;
+            visibleKind = @"filtered";
+        } else if ((NSInteger)servers.count == section0) {
+            visible = servers;
+            visibleKind = @"all";
+        }
+    }
+    if (!collectionView || !visible) {
+        // Fail closed: no mapping, no overlays.
+        if (collectionView) {
+            NSMutableArray<SSLatencyStatusView *> *stale = [NSMutableArray array];
+            SSCollectStatusViews(collectionView, stale);
+            for (SSLatencyStatusView *status in stale) {
+                [status removeFromSuperview];
+            }
+        }
+        SSLatencyVisibleAddresses = nil;
+        NSString *reason = !collectionView ? @"no-collection" : (!servers ? @"file-parse" : @"count-mismatch");
+        NSString *signature = [NSString stringWithFormat:@"none|%@|%ld|%lu|%lu", reason, (long)section0,
+                               (unsigned long)servers.count, (unsigned long)filtered.count];
+        if (force || ![signature isEqualToString:SSLatencyLastLogSignature]) {
+            SSLatencyLastLogSignature = signature;
+            ZCSSLog([NSString stringWithFormat:@"anisette latency: no overlay reason=%@ section0=%ld file=%lu filtered=%lu",
+                     reason, (long)section0, (unsigned long)servers.count, (unsigned long)filtered.count]);
+        }
         return;
     }
-    CGFloat minWidth = scrollView.bounds.size.width * 0.7;
-    NSMutableArray<UIView *> *rows = [NSMutableArray array];
-    SSCollectRowCandidates(scrollView, minWidth, 0, rows);
-    // Drop nested duplicates: keep the smallest candidate per address.
-    NSMutableDictionary<NSString *, UIView *> *bestByAddress = [NSMutableDictionary dictionary];
-    for (UIView *row in rows) {
-        NSString *address = SSLatencyAddressForRow(row);
-        if (!address) {
+    NSMutableArray<NSString *> *addresses = [NSMutableArray array];
+    for (NSDictionary *server in visible) {
+        [addresses addObject:server[@"address"]];
+    }
+    SSLatencyVisibleAddresses = [addresses copy];
+    // The status rides the address line: the row's text stack
+    // is name over address, so its center sits half a name
+    // line (plus the 2pt stack gap) below the row center.
+    CGFloat centerYOffset = ([UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight + 2) / 2;
+    NSMutableSet<SSLatencyStatusView *> *kept = [NSMutableSet set];
+    NSUInteger matched = 0;
+    NSUInteger vetoed = 0;
+    __weak UICollectionView *weakCollectionView = collectionView;
+    for (UICollectionViewCell *cell in collectionView.visibleCells) {
+        NSIndexPath *indexPath = [collectionView indexPathForCell:cell];
+        if (!indexPath || indexPath.section != 0 || indexPath.item < 0 ||
+            indexPath.item >= (NSInteger)addresses.count) {
             continue;
         }
-        UIView *existing = bestByAddress[address];
-        if (!existing || row.bounds.size.height < existing.bounds.size.height) {
-            bestByAddress[address] = row;
+        CGFloat height = cell.bounds.size.height;
+        if (!cell.window || height < 40 || height > 160) {
+            continue;
         }
-    }
-    if (bestByAddress.count == 0) {
-        if (!SSLatencyDiagLogged) {
-            SSLatencyDiagLogged = YES;
-            NSMutableArray<NSString *> *labels = [NSMutableArray array];
-            SSCollectRowLabelTexts(scrollView, 0, labels);
-            NSArray<NSString *> *sample = [labels subarrayWithRange:NSMakeRange(0, MIN(labels.count, (NSUInteger)8))];
-            ZCSSLog([NSString stringWithFormat:@"anisette latency: no server rows matched, candidates=%lu texts=%lu labels=%@",
-                     (unsigned long)rows.count, (unsigned long)labels.count,
-                     [sample componentsJoinedByString:@" | "]]);
+        NSString *address = addresses[indexPath.item];
+        // Accessibility veto: if the row's own text names a
+        // different host, the mapping is wrong for this cell
+        // (a reorder the file hasn't caught up with) — skip
+        // it this sweep rather than badge the wrong server.
+        NSMutableArray<NSString *> *texts = [NSMutableArray array];
+        SSCollectCellTexts(cell, 0, texts);
+        BOOL veto = NO;
+        for (NSString *text in texts) {
+            NSString *found = SSLatencyAddressInText(text);
+            if (found && !SSAddressesAgree(found, address)) {
+                veto = YES;
+                break;
+            }
         }
-        return;
-    }
-    __weak UIViewController *weakVC = vc;
-    for (NSString *address in bestByAddress) {
-        UIView *row = bestByAddress[address];
-        SSLatencyStatusView *status = (SSLatencyStatusView *)[row viewWithTag:SSLatencyStatusTag];
+        if (veto) {
+            vetoed++;
+            continue;
+        }
+        UIView *content = cell.contentView;
+        SSLatencyStatusView *status = (SSLatencyStatusView *)[content viewWithTag:SSLatencyStatusTag];
         if (!status) {
             status = [[SSLatencyStatusView alloc] init];
             status.tag = SSLatencyStatusTag;
             status.translatesAutoresizingMaskIntoConstraints = NO;
-            [row addSubview:status];
+            [content addSubview:status];
+            status.centerYConstraint = [status.centerYAnchor constraintEqualToAnchor:content.centerYAnchor constant:centerYOffset];
             [NSLayoutConstraint activateConstraints:@[
                 [status.widthAnchor constraintEqualToConstant:76],
                 [status.heightAnchor constraintEqualToConstant:20],
-                [status.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-44],
-                [status.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+                // 16pt row padding + 20pt checkmark slot + 8pt
+                // gap: the selected row's check stays clear.
+                [status.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-44],
+                status.centerYConstraint,
             ]];
         }
+        status.centerYConstraint.constant = centerYOffset;
         // SwiftUI re-layout can bury the overlay under fresh
         // row content; keep it on top.
-        [row bringSubviewToFront:status];
+        [content bringSubviewToFront:status];
+        [kept addObject:status];
+        matched++;
         status.address = address;
-        status.onTap = ^(NSString *tappedAddress) {
-            // Tapping a row's status re-probes that row only,
-            // past the 60s throttle (vaeann's manual refresh).
-            SSLatencyProbe(tappedAddress, YES);
-            UIViewController *strongVC = weakVC;
-            if (strongVC) {
-                SSAnisetteLatencySweep(strongVC, NO, NO);
-            }
-        };
         status.realign = ^(SSLatencyStatusView *view) {
-            UIView *currentRow = view.superview;
-            if (!currentRow) {
+            UICollectionView *cv = weakCollectionView;
+            UIView *ancestor = view.superview;
+            while (ancestor && ![ancestor isKindOfClass:UICollectionViewCell.class]) {
+                ancestor = ancestor.superview;
+            }
+            if (!cv || !ancestor) {
                 return;
             }
-            NSString *current = SSLatencyAddressForRow(currentRow);
-            if (current.length && ![current isEqualToString:view.address]) {
-                view.address = current;
+            NSIndexPath *path = [cv indexPathForCell:(UICollectionViewCell *)ancestor];
+            NSArray<NSString *> *current = SSLatencyVisibleAddresses;
+            if (!path || path.section != 0 || path.item < 0 || path.item >= (NSInteger)current.count) {
+                return;
+            }
+            NSString *now = current[path.item];
+            if (now.length && ![now isEqualToString:view.address]) {
+                view.address = now;
                 [view applyCached];
-                SSLatencyProbe(current, NO);
+                SSLatencyProbe(now, NO);
                 [view applyCached];
             }
         };
@@ -2104,13 +2223,23 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
             [status applyCached];
         }
     }
-    // The realign timer sweeps every 2s; log only when the
-    // matched row set changes (or a forced probe runs), so
-    // ZCSS.log stays readable.
-    static NSUInteger lastLoggedRowCount = NSNotFound;
-    if (force || bestByAddress.count != lastLoggedRowCount) {
-        lastLoggedRowCount = bestByAddress.count;
-        ZCSSLog([NSString stringWithFormat:@"anisette latency: %lu server row(s) probe=%d force=%d", (unsigned long)bestByAddress.count, probe, force]);
+    // Overlays whose cells left the mapping (hidden, reordered
+    // away, vetoed) come off.
+    NSMutableArray<SSLatencyStatusView *> *all = [NSMutableArray array];
+    SSCollectStatusViews(collectionView, all);
+    for (SSLatencyStatusView *status in all) {
+        if (![kept containsObject:status]) {
+            [status removeFromSuperview];
+        }
+    }
+    NSString *signature = [NSString stringWithFormat:@"ok|%lu|%ld|%lu|%@|%lu|%d",
+                           (unsigned long)matched, (long)section0, (unsigned long)servers.count,
+                           visibleKind, (unsigned long)vetoed, probe];
+    if (force || ![signature isEqualToString:SSLatencyLastLogSignature]) {
+        SSLatencyLastLogSignature = signature;
+        ZCSSLog([NSString stringWithFormat:@"anisette latency: matched=%lu section0=%ld file=%lu visible=%@ axVeto=%lu probe=%d",
+                 (unsigned long)matched, (long)section0, (unsigned long)servers.count,
+                 visibleKind, (unsigned long)vetoed, probe]);
     }
 }
 
@@ -3495,12 +3624,20 @@ void installSideStoreHooks(void) {
                     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                         ZCProbeLocalDevVPNLoopback();
                     });
-                    // Pairing may finish after the first activation;
-                    // one delayed retry catches the UDID it leaves.
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                        ZCPublishDeviceUDID();
-                    });
                 });
+                // Re-pairing finishes while SideStore is already
+                // active, so activation alone misses the UDID it
+                // leaves (2.0.0.10): keep re-checking the
+                // keychain every few seconds while the scene is
+                // up. The publish is change-guarded, so the
+                // steady state costs one keychain read.
+                static NSTimer *udidTimer = nil;
+                [udidTimer invalidate];
+                udidTimer = [NSTimer scheduledTimerWithTimeInterval:5.0 repeats:YES block:^(NSTimer *timer) {
+                    if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+                        ZCPublishDeviceUDID();
+                    }
+                }];
             }
         }];
     }
@@ -3561,6 +3698,9 @@ static void ZCPublishDeviceUDID(void) {
         }
         lastPublished = udid;
         [NSUserDefaults.lcSharedDefaults setObject:udid forKey:@"ZCDeviceUDID"];
+        // Tell the host at once, so DeviceInfo.json refreshes
+        // without waiting for a Zeus query or a restart.
+        notify_post("com.kdt.livecontainer.udidPublished");
         ZCSSLog(@"udid channel: device UDID published to shared defaults");
     } @catch (NSException *exception) {
         ZCSSLog([NSString stringWithFormat:@"udid channel failed: %@", exception]);

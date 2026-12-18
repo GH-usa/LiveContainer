@@ -263,19 +263,57 @@ static NSString * const LCZeusGroupBase = @"group.app.reiko.zeus";
     return [nud objectForKey:@"LCCertificatePassword"];
 }
 
-// The pre-launch cover (2.0.0.9): a wallpaper window raised in
-// this process right before the classic relaunch, so the last
-// frame this process shows is the wallpaper the next process's
-// launch screen and cover continue — the swap never exposes
-// SpringBoard between the two. Dynamic UIKit only: this file
-// must not link UIKit (the build's check enforces it). In a
-// guest process the main bundle is the guest's and the wallpaper
-// image is absent; the guest's departure cover already stands
-// there, so this quietly does nothing.
+// The pre-launch cover (2.0.0.9): a window raised in this
+// process right before the classic relaunch, so the last frame
+// this process shows is what the next process's launch screen
+// and cover continue — the swap never exposes SpringBoard
+// between the two. It shows the desktop snapshot the Home
+// Screen saved before the launch (2.0.0.10), so the eye meets
+// the desktop it just left, not bare wallpaper; without a
+// snapshot that fits the scene it falls back to the wallpaper.
+// Dynamic UIKit only: this file must not link UIKit (the
+// build's check enforces it). In a guest process the main
+// bundle is the guest's and the wallpaper image is absent; the
+// guest's departure cover already stands there, so this
+// quietly does nothing. The cover is reinstallable (2.0.0.10):
+// a scene resign/disconnect cycle between the cover going up
+// and the process dying used to orphan it, and the swap then
+// showed SpringBoard.
 static id ZCPreLaunchCoverWindow = nil;
+static id ZCPreLaunchCoverScene = nil;
+static BOOL ZCPreLaunchCoverWanted = NO;
 
-static void ZCInstallPreLaunchCover(void) {
-    if (ZCPreLaunchCoverWindow) {
+static void ZCClassicLaunchLog(NSString *message) {
+    NSLog(@"[ZC] classic launch %@ t=%.3f", message, [NSDate date].timeIntervalSince1970);
+}
+
+// The desktop snapshot for a scene of `sceneSize` points, or
+// nil when none was saved or it was taken at another size (a
+// rotation or a different window since).
+static id ZCDesktopSnapshotImage(CGSize sceneSize) {
+    @try {
+        Class imageClass = NSClassFromString(@"UIImage");
+        NSURL *groupURL = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
+        if (!imageClass || !groupURL) {
+            return nil;
+        }
+        NSString *metadataPath = [groupURL.path stringByAppendingPathComponent:@"DesktopSnapshot.json"];
+        NSData *metadataData = [NSData dataWithContentsOfFile:metadataPath];
+        NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
+        double width = [metadata[@"width"] doubleValue];
+        double height = [metadata[@"height"] doubleValue];
+        if (width <= 0 || height <= 0 || fabs(width - sceneSize.width) > 1 || fabs(height - sceneSize.height) > 1) {
+            return nil;
+        }
+        NSString *imagePath = [groupURL.path stringByAppendingPathComponent:@"DesktopSnapshot.png"];
+        return ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+static void ZCInstallPreLaunchCoverNow(void) {
+    if (ZCPreLaunchCoverWindow || !ZCPreLaunchCoverWanted) {
         return;
     }
     @try {
@@ -286,14 +324,6 @@ static void ZCInstallPreLaunchCover(void) {
         Class imageViewClass = NSClassFromString(@"UIImageView");
         Class deviceClass = NSClassFromString(@"UIDevice");
         if (!applicationClass || !windowClass || !viewControllerClass || !imageClass || !imageViewClass) {
-            return;
-        }
-        id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
-        long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
-        NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
-        id image = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
-            imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, NSBundle.mainBundle, nil);
-        if (!image) {
             return;
         }
         id application = ((id (*)(id, SEL))objc_msgSend)(applicationClass, @selector(sharedApplication));
@@ -309,29 +339,80 @@ static void ZCInstallPreLaunchCover(void) {
         if (!scene) {
             return;
         }
+        id coordinateSpace = ((id (*)(id, SEL))objc_msgSend)(scene, @selector(coordinateSpace));
+        CGRect sceneBounds = ((CGRect (*)(id, SEL))objc_msgSend)(coordinateSpace, @selector(bounds));
+        id image = ZCDesktopSnapshotImage(sceneBounds.size);
+        BOOL fromSnapshot = image != nil;
+        if (!image) {
+            id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
+            long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
+            NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+            image = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
+                imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, NSBundle.mainBundle, nil);
+        }
+        if (!image) {
+            return;
+        }
         id window = ((id (*)(id, SEL, id))objc_msgSend)([windowClass alloc], @selector(initWithWindowScene:), scene);
         ((void (*)(id, SEL, double))objc_msgSend)(window, @selector(setWindowLevel:), 2001.0);
         id controller = ((id (*)(id, SEL))objc_msgSend)([viewControllerClass alloc], @selector(init));
         id view = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(view));
         id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
-        CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
-        ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
         ((void (*)(id, SEL, long))objc_msgSend)(imageView, @selector(setContentMode:), 2);
         ((void (*)(id, SEL, unsigned long))objc_msgSend)(imageView, @selector(setAutoresizingMask:), 18);
         ((void (*)(id, SEL, BOOL))objc_msgSend)(imageView, @selector(setClipsToBounds:), YES);
         ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(addSubview:), imageView);
         ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
         ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
+        // Pin the geometry only once the window is in its
+        // scene: bounds read before that are a guess, and a
+        // mis-sized cover is its own flash (2.0.0.10).
+        ((void (*)(id, SEL))objc_msgSend)(view, @selector(layoutIfNeeded));
+        CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
+        ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
         ZCPreLaunchCoverWindow = window;
-        NSLog(@"[ZC] pre-launch cover up");
+        ZCPreLaunchCoverScene = scene;
+        ZCClassicLaunchLog([NSString stringWithFormat:@"pre-launch cover up snapshot=%d", fromSnapshot]);
     } @catch (NSException *exception) {
         NSLog(@"[ZC] pre-launch cover failed: %@", exception);
     }
 }
 
+static void ZCInstallPreLaunchCover(void) {
+    ZCPreLaunchCoverWanted = YES;
+    static dispatch_once_t observersOnce;
+    dispatch_once(&observersOnce, ^{
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
+            if (note.object == ZCPreLaunchCoverScene) {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(ZCPreLaunchCoverWindow, @selector(setHidden:), YES);
+                ZCPreLaunchCoverWindow = nil;
+                ZCPreLaunchCoverScene = nil;
+                ZCClassicLaunchLog(@"pre-launch cover scene disconnected, will reinstall");
+            }
+        }];
+        [center addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+            ZCInstallPreLaunchCoverNow();
+        }];
+        [center addObserverForName:@"UISceneWillConnectNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                ZCInstallPreLaunchCoverNow();
+            });
+        }];
+    });
+    ZCInstallPreLaunchCoverNow();
+}
+
+static void ZCRemovePreLaunchCover(void) {
+    ZCPreLaunchCoverWanted = NO;
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(ZCPreLaunchCoverWindow, @selector(setHidden:), YES);
+    ZCPreLaunchCoverWindow = nil;
+    ZCPreLaunchCoverScene = nil;
+}
+
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {
     ZCInstallPreLaunchCover();
-    void (^completionHandler)(BOOL) = ^(BOOL success) {
+    void (^die)(void) = ^{
         // syscall(SYS_ptrace, PT_DENY_ATTACH, 0, 0, 0);
 #if defined(__arm64__)
         __asm__ __volatile__ (
@@ -342,23 +423,27 @@ static void ZCInstallPreLaunchCover(void) {
 #endif
         raise(SIGKILL);
     };
-    
+    void (^completionHandler)(BOOL) = ^(BOOL success) {
+        ZCClassicLaunchLog([NSString stringWithFormat:@"open completion success=%d, killing process", success]);
+        die();
+    };
+
     if (!self.certificatePassword) {
         NSString *urlScheme = nil;
         NSString *tsPath = [NSString stringWithFormat:@"%@/../_TrollStore", NSBundle.mainBundle.bundlePath];
         if (!access(tsPath.UTF8String, F_OK)) {
             urlScheme = @"apple-magnifier://enable-jit?bundle-id=%@";
         }
-        
+
         if(urlScheme) {
             NSURL *launchURL = [NSURL URLWithString:[NSString stringWithFormat:urlScheme, NSBundle.mainBundle.bundleIdentifier]];
             UIApplication *application = [NSClassFromString(@"UIApplication") sharedApplication];
+            ZCClassicLaunchLog(@"JIT open sent");
             [application openURL:launchURL options:@{} completionHandler:completionHandler];
             return YES;
         }
     }
 
-    int tries = 2;
     _LSOpenConfiguration *configuration = [[PrivClass(_LSOpenConfiguration) alloc] init];
     if(classicMode) {
         NSMutableDictionary* dict = [NSMutableDictionary new];
@@ -366,15 +451,34 @@ static void ZCInstallPreLaunchCover(void) {
         configuration.frontBoardOptions = dict;
     }
     LSApplicationWorkspace* workspace = [PrivClass(LSApplicationWorkspace) defaultWorkspace];
-    
-    for (int i = 0; i < tries; i++) {
-        [workspace openApplicationWithBundleIdentifier:NSUserDefaults.lcMainBundle.bundleIdentifier
+    NSString *bundleIdentifier = NSUserDefaults.lcMainBundle.bundleIdentifier;
+
+    // One open, retried once only when it reports failure
+    // (2.0.0.10): the old double-fire raced two opens and two
+    // kills, and FrontBoard read the death as a crash. The
+    // kill stays in the completion, so the relaunch is
+    // already under way when this process dies.
+    __block BOOL retried = NO;
+    __block void (^openOnce)(void) = ^{
+        ZCClassicLaunchLog([NSString stringWithFormat:@"LS open sent attempt=%d", retried ? 2 : 1]);
+        [workspace openApplicationWithBundleIdentifier:bundleIdentifier
                                          configuration:configuration
                                      completionHandler:^(BOOL success, NSError* error) {
-            NSLog(@"success=%d error=%@", success, error);
-            completionHandler(success);
+            ZCClassicLaunchLog([NSString stringWithFormat:@"LS open completion success=%d error=%@", success, error]);
+            if (success) {
+                completionHandler(YES);
+            } else if (!retried) {
+                retried = YES;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    openOnce();
+                });
+            } else {
+                ZCClassicLaunchLog(@"LS open failed twice, staying on the desktop");
+                ZCRemovePreLaunchCover();
+            }
         }];
-    }
+    };
+    openOnce();
     return YES;
 }
 

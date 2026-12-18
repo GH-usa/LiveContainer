@@ -56,16 +56,24 @@ extension HomeScreenModel {
         let frame = startFrame ?? iconFrame(of: item) ?? centeredIconFrame()
         let returnPage = page ?? 0
         let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
+        LCUtils.zcLog("[ZC] SideStore icon tapped t=\(Date.now.timeIntervalSince1970)")
         Task {
             await coordinator.openSideStore {
                 HomeLayoutStorage.saveReturnPage(returnPage)
+                // The desktop as it stands, before the zoom
+                // covers it: the swap's covers show this
+                // snapshot (2.0.0.10).
+                DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
                 await self.playLaunchZoom(HomeLaunchZoom(item: item, app: sideStoreApp, iconFrame: frame))
+                LCUtils.zcLog("[ZC] SideStore launch zoom done t=\(Date.now.timeIntervalSince1970)")
                 self.noteOpened(item)
             }
-            // 单任务切换会退出 zContainer 进入 SideStore；还站在这里
-            // 说明启动没发生，收回缩放卡。
-            launchZoom = nil
-            launchZoomHandedOff = false
+            // The zoom stays up after the await (2.0.0.10):
+            // clearing it here uncovered the bare desktop for
+            // the beat between the launch returning and the
+            // process dying. The zoom's own watchdog takes it
+            // down if the switch never happens, as for every
+            // other app.
         }
     }
 
@@ -89,6 +97,7 @@ extension HomeScreenModel {
         Task {
             let didOpen = await coordinator.open(app) {
                 HomeLayoutStorage.saveReturnPage(returnPage)
+                DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
                 await self.playLaunchZoom(HomeLaunchZoom(item: zoomItem, app: app, iconFrame: frame))
                 if let opened {
                     self.noteOpened(opened)

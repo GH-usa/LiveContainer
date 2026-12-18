@@ -42,6 +42,11 @@ struct HomeAppIcon: View {
                         HomeProgressPie(progress: app.signProgress, cornerRadius: metrics.iconCornerRadius)
                     }
                 }
+                // The guest's own badge count (Zeus Badges channel),
+                // over the corner as iOS badges an app.
+                .overlay(alignment: .topTrailing) {
+                    HomeAppBadge(count: HomeBadgeCenter.shared.badge(for: app.bundleIdentifier))
+                }
                 .modifier(HomeIconPointerLift(cornerRadius: metrics.iconCornerRadius))
                 .modifier(zoomSource)
                 .accessibilityHidden(true)

@@ -202,6 +202,38 @@ final class HomeScreenModel {
         builtPages = (returnPage - 1)...(returnPage + 1)
         syncApps(apps)
         loadDockRecents()
+        prerenderReturnPageIcons(returnPage: returnPage)
+    }
+
+    /// Masks the return page's icons before the first frame
+    /// draws them (2.0.0.10): masking is per-icon image work
+    /// that used to land inside the desktop's first frame and
+    /// stretch the wallpaper dwell after a guest swap. Bounded
+    /// to the return page and the dock; icons not yet drawn
+    /// draw off the main thread and mask after.
+    private func prerenderReturnPageIcons(returnPage: Int) {
+        var keys: [String] = []
+        if layout.pages.indices.contains(returnPage) {
+            keys += layout.pages[returnPage].compactMap { item in
+                if case .app(let key) = item { return key }
+                return nil
+            }
+        }
+        keys += layout.dock.compactMap { item in
+            if case .app(let key) = item { return key }
+            return nil
+        }
+        let models = Array(Set(keys)).prefix(40).compactMap { apps[$0] }
+        for app in models {
+            _ = app.homeScreenIcon(isDark: false)
+            _ = app.homeScreenIcon(isDark: true)
+        }
+        Task { @MainActor in
+            for app in models {
+                await app.drawHomeScreenIcon(isDark: false)
+                _ = app.homeScreenIcon(isDark: false)
+            }
+        }
     }
 
     /// Reports every change to the list of apps the Home Screen shows. The

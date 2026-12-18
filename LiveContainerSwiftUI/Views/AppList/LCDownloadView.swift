@@ -18,6 +18,24 @@ public final class DownloadHelper : ObservableObject {
     /// The session of the download under way. A session keeps its delegate,
     /// and with it this helper, until it is invalidated.
     private var session: URLSession?
+    private var sessionIdentifier: String?
+
+    /// Background-session completion handlers the system handed
+    /// the app delegate while a download of ours is live in this
+    /// process (2.0.0.10): the delegate runs them once the
+    /// session's events finish, as the system expects.
+    private static var backgroundCompletions: [String: () -> Void] = [:]
+    private static var liveSessionIdentifiers: Set<String> = []
+
+    static func registerBackgroundCompletion(sessionID: String, handler: @escaping () -> Void) -> Bool {
+        guard liveSessionIdentifiers.contains(sessionID) else { return false }
+        backgroundCompletions[sessionID] = handler
+        return true
+    }
+
+    static func finishBackgroundEvents(sessionID: String) {
+        backgroundCompletions.removeValue(forKey: sessionID)?()
+    }
 
     func download(url: URL, to: URL) async throws {
         var ansError: Error? = nil
@@ -35,7 +53,10 @@ public final class DownloadHelper : ObservableObject {
         await withUnsafeContinuation { c in
             continuation = c
             
-            let bgConfig = URLSessionConfiguration.background(withIdentifier: "com.livecontainer.download.\(UUID().uuidString)")
+            let identifier = "com.livecontainer.download.\(UUID().uuidString)"
+            sessionIdentifier = identifier
+            Self.liveSessionIdentifiers.insert(identifier)
+            let bgConfig = URLSessionConfiguration.background(withIdentifier: identifier)
             let session = URLSession(configuration: bgConfig, delegate: DownloadDelegate(progressCallback: { progress, downloaded, total in
                 Task{ await MainActor.run {
                     self.downloadProgress = progress
@@ -63,6 +84,9 @@ public final class DownloadHelper : ObservableObject {
                         ansError = error
                     }
                 }
+                if let sessionIdentifier = self.sessionIdentifier {
+                    Self.liveSessionIdentifiers.remove(sessionIdentifier)
+                }
                 self.session = nil
                 self.continuation = nil
                 c.resume()
@@ -89,6 +113,9 @@ public final class DownloadHelper : ObservableObject {
         continuation = nil
         downloadTask?.cancel()
         session?.invalidateAndCancel()
+        if let sessionIdentifier {
+            Self.liveSessionIdentifiers.remove(sessionIdentifier)
+        }
         session = nil
         isDownloading = false
     }
@@ -126,6 +153,12 @@ class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
 
     }
     
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        if let identifier = session.configuration.identifier {
+            DownloadHelper.finishBackgroundEvents(sessionID: identifier)
+        }
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
             completeCallback(session, nil, error)

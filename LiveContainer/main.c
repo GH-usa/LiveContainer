@@ -69,9 +69,24 @@ static void zcPreloadFuse(const char *home) {
         if (line[0] == '\0') {
             continue;
         }
+        // SideStoreTranslator never preloads (2.0.0.10): preloaded,
+        // its constructor runs before LiveContainerShared exists, so
+        // its built-in-SideStore detection reads false and its
+        // CoreText layer never installs — and the host assist's
+        // later dlopen is a no-op on the loaded image, so the
+        // verdict never re-evaluates. The host assist in
+        // LCBootstrap loads it inside the SS guest instead, after
+        // the bundle rewrite, where detection reads true.
+        const char *base = strrchr(line, '/');
+        base = base ? base + 1 : line;
+        if (strcmp(base, "SideStoreTranslator.dylib") == 0) {
+            fprintf(stderr, "[ZC] preload skipped (host-assist loads it in the SS guest): %s\n", line);
+            continue;
+        }
         // A failed dlopen is skipped; a blocking one is caught by the
         // marker on the next launch.
-        dlopen(line, RTLD_LAZY|RTLD_GLOBAL);
+        void *handle = dlopen(line, RTLD_LAZY|RTLD_GLOBAL);
+        fprintf(stderr, "[ZC] preload %s: %s\n", handle ? "ok" : "failed", line);
     }
 
     fclose(file);
@@ -86,6 +101,11 @@ int LiveContainerMainC(int argc, char *argv[], char *envp[]) {
     if (!home) {
         abort();
     }
+    // LC_HOME_PATH from the first instruction (2.0.0.10):
+    // preloaded modules resolve their home (logs, safe-mode
+    // markers) from it in their constructors, before
+    // LiveContainerMain would set it.
+    setenv("LC_HOME_PATH", home, 0);
     zcPreloadFuse(home);
 
 loadlc:

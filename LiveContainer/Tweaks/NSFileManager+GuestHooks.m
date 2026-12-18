@@ -35,17 +35,44 @@ void NSFMGuestHooksInit(void) {
 @implementation NSFileManager(LiveContainerHooks)
 
 - (nullable NSURL *)hook_containerURLForSecurityApplicationGroupIdentifier:(NSString *)groupIdentifier {
-    if([groupIdentifier isEqualToString:[NSClassFromString(@"LCSharedUtils") appGroupID]]) {
-        return [NSURL fileURLWithPath: NSUserDefaults.lcAppGroupPath];
+    if (!groupIdentifier.length) {
+        return nil;
     }
-    NSURL *result;
-    if(isolateAppGroup) {
-        result = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/LCAppGroup/%@", getenv("HOME"), groupIdentifier]];
-    } else if (NSUserDefaults.lcAppGroupPath){
-        result = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/LiveContainer/Data/AppGroup/%@", NSUserDefaults.lcAppGroupPath, groupIdentifier]];
+    // The real implementation first (2.0.0.10): groups this
+    // process is entitled to — the host's own group above all —
+    // resolve to their real container. The old hook compared
+    // against LCSharedUtils.appGroupID and built the URL from
+    // lcAppGroupPath, which is nil early in a LiveProcess (and
+    // in a nested zContainer guest), and fileURLWithPath:nil
+    // crashed the guest. Asking appGroupID from here also
+    // recursed into its own candidate probe, which calls this
+    // very method.
+    NSURL *real = [self hook_containerURLForSecurityApplicationGroupIdentifier:groupIdentifier];
+    if (real) {
+        return real;
+    }
+    // A group the guest declares but the host isn't entitled
+    // to gets a synthesized folder, as before — from a base
+    // that exists even when the app group path never resolved.
+    NSString *safeGroup = [groupIdentifier stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
+    NSString *base = nil;
+    NSString *relative = nil;
+    if (isolateAppGroup) {
+        const char *home = getenv("HOME");
+        base = home ? @(home) : NSHomeDirectory();
+        relative = [NSString stringWithFormat:@"LCAppGroup/%@", safeGroup];
+    } else if (NSUserDefaults.lcAppGroupPath.length) {
+        base = NSUserDefaults.lcAppGroupPath;
+        relative = [NSString stringWithFormat:@"LiveContainer/Data/AppGroup/%@", safeGroup];
     } else {
-        result = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/Documents/Data/AppGroup/%@", getenv("LC_HOME_PATH"), groupIdentifier]];
+        const char *lcHome = getenv(NSUserDefaults.isLiveProcess ? "LP_HOME_PATH" : "LC_HOME_PATH");
+        base = lcHome ? @(lcHome) : NSHomeDirectory();
+        relative = [NSString stringWithFormat:@"Documents/Data/AppGroup/%@", safeGroup];
     }
+    if (!base.length) {
+        return nil;
+    }
+    NSURL *result = [NSURL fileURLWithPath:[base stringByAppendingPathComponent:relative]];
     [NSFileManager.defaultManager createDirectoryAtURL:[result URLByAppendingPathComponent:@"Library/Caches"] withIntermediateDirectories:YES attributes:nil error:nil];
     return result;
 }

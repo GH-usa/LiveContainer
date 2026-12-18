@@ -49,6 +49,23 @@ final class AppLaunchCoordinator {
     /// Set by a silent SourceBox self-update: the new copy
     /// relaunches once the install lands (2.0.0.9).
     var relaunchAfterInstall = false
+    /// The folder a self-update relaunches: the new copy on
+    /// success, the old copy when the install fails before
+    /// the swap (2.0.0.10) — SourceBox terminated itself to
+    /// ask, so either way it comes back.
+    var relaunchFolderAfterInstall: String?
+
+    /// Relaunches an app once the install claim ends, so it
+    /// opens as the desktop settles.
+    func relaunchAfterInstallSettles(folder: String) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for _ in 0..<100 where isInstalling {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            await launchAppWithBundleId(bundleId: folder, container: nil)
+        }
+    }
 
     /// Stops the install under way: the download at once, or the unpack
     /// and signing at the next point where stopping loses nothing.
@@ -138,6 +155,7 @@ final class AppLaunchCoordinator {
         installCancelRequested = false
         installingTargetKey = nil
         relaunchAfterInstall = false
+        relaunchFolderAfterInstall = nil
         defer {
             isInstalling = false
             installingTargetKey = nil
@@ -235,6 +253,7 @@ final class AppLaunchCoordinator {
         installCancelRequested = false
         installingTargetKey = nil
         relaunchAfterInstall = false
+        relaunchFolderAfterInstall = nil
         return installUrl
     }
 
@@ -592,18 +611,13 @@ final class AppLaunchCoordinator {
                 sharedModel.arm32EmuApps.removeAll { $0 == appToReplace }
             }
             isOldAppReplaced = true
-            if relaunchAfterInstall, signSuccess, let folder = finalNewApp.relativeBundlePath {
+            if relaunchAfterInstall, let folder = finalNewApp.relativeBundlePath {
                 relaunchAfterInstall = false
-                // Relaunch once the install claim ends: the task
-                // waits for it, so the new copy opens as the
-                // desktop settles (2.0.0.9).
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    for _ in 0..<100 where isInstalling {
-                        try? await Task.sleep(for: .milliseconds(50))
-                    }
-                    await launchAppWithBundleId(bundleId: folder, container: nil)
-                }
+                relaunchFolderAfterInstall = nil
+                // Relaunch even when signing reported an error
+                // (2.0.0.10): the launch path signs again, and
+                // a self-update must not strand its app closed.
+                relaunchAfterInstallSettles(folder: folder)
             }
             return .replaced(newAppModel)
         }
