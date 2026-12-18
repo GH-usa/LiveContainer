@@ -273,7 +273,7 @@ static void *getAppEntryPoint(void *handle) {
 }
 
 
-// 内置 SideStore 诊断日志：Documents/ZCSS.log（256KB 轮转）。
+// 内置 SideStore 诊断日志：Documents/Logs/ZCSS.log（256KB 轮转）。
 // 内嵌启动的每一步都留痕，真机失败时一份日志定位。
 // 批量写（功耗审计 P2）：常驻 O_APPEND fd + 串行队列 + formatter
 // 单例，攒满 4KB 或 1 秒 flush，进后台/终止强制 flush；连续重复
@@ -300,7 +300,30 @@ static NSString *ZCSSLogPath(void) {
     if (!lcHome) {
         return nil;
     }
-    return [[@(lcHome) stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"ZCSS.log"];
+    NSString *documents = [@(lcHome) stringByAppendingPathComponent:@"Documents"];
+    NSString *logs = [documents stringByAppendingPathComponent:@"Logs"];
+    NSString *path = [logs stringByAppendingPathComponent:@"ZCSS.log"];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        [fm createDirectoryAtPath:logs withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *legacy = [documents stringByAppendingPathComponent:@"ZCSS.log"];
+        if ([fm fileExistsAtPath:legacy]) {
+            if (![fm fileExistsAtPath:path]) {
+                [fm moveItemAtPath:legacy toPath:path error:nil];
+            } else {
+                NSData *legacyData = [NSData dataWithContentsOfFile:legacy];
+                if (legacyData.length > 0) {
+                    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+                    [handle seekToEndOfFile];
+                    [handle writeData:legacyData];
+                    [handle closeFile];
+                }
+                [fm removeItemAtPath:legacy error:nil];
+            }
+        }
+    });
+    return path;
 }
 
 static void ZCSSLogFlushLocked(void) {
@@ -411,6 +434,20 @@ static void ZCSSLog(NSString *message) {
 // 供 Dyld.m 的客体诊断共用同一份 ZCSS.log。
 void ZCWriteDiagnosticLog(NSString *message) {
     ZCSSLog(message);
+}
+
+// Preload fuse marker (2.0.0.6): main.c writes Library/preloadAttempted.txt
+// before dlopening the preload queue. Reaching a live UI (desktop first
+// frame, or a guest scene activation) clears it; a launch that dies or
+// wedges before that leaves it for the next launch to fuse on.
+void ZCClearPreloadAttemptMarker(void) {
+    const char *home = getenv("LC_HOME_PATH") ?: getenv("HOME");
+    if (!home) return;
+    NSString *path = [NSString stringWithFormat:@"%s/Library/preloadAttempted.txt", home];
+    if ([NSFileManager.defaultManager fileExistsAtPath:path]) {
+        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+        ZCSSLog(@"[ZC] preload attempt marker cleared (launch reached live UI)");
+    }
 }
 
 // SideStore 默认原版英文，不再内置播种翻译模块。但用户自己放进
@@ -1088,6 +1125,22 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         // TweakLoader 载入其余全局模块。
         ZCCleanupSideStoreTranslatorResiduals(docPath, tweakFolder);
         dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+        // Translator host assist (2.0.0.6): the SS guest carries
+        // dontInjectTweakLoader=YES, so TweakLoader skips global modules
+        // and the classic-launch preload chain misses LiveProcess /
+        // multitasking launches. Load the user's translator explicitly
+        // when present and not disabled. Fail-closed: any failure just
+        // leaves SS in English.
+        if (tweakFolder) {
+            NSString *translatorPath = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
+            NSString *disabledPath = [translatorPath stringByAppendingString:@".disabled"];
+            NSFileManager *fm = NSFileManager.defaultManager;
+            if ([fm fileExistsAtPath:translatorPath] && ![fm fileExistsAtPath:disabledPath]) {
+                void *handle = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+                ZCSSLog([NSString stringWithFormat:@"[ZC] translator host-assist dlopen %@ (%@)",
+                         handle ? @"ok" : @"failed", translatorPath]);
+            }
+        }
     }
 
     if(sideStoreExist) {
@@ -1118,6 +1171,13 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         *path = oldPath;
         return appError;
     }
+
+    // Guest scene activation clears the preload fuse marker: the
+    // guest reached live UI, so this launch is healthy. Literal
+    // notification name: this framework must not link UIKit.
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+        ZCClearPreloadAttemptMarker();
+    }];
 
     // Go!
     NSLog(@"[LCBootstrap] jumping to main %p", appMain);
@@ -1200,10 +1260,48 @@ int LiveContainerMain(int argc, char *argv[]) {
     }];
     setenv("LC_HOME_PATH", getenv("HOME"), 0);
 
-    NSString *selectedApp = [lcUserDefaults stringForKey:@"selected"];
-    NSString *selectedContainer = [lcUserDefaults stringForKey:@"selectedContainer"];
+    // Preload fuse (2.0.0.6): main.c sets ZC_PRELOAD_FUSED when the
+    // previous launch's preload attempt never completed. A wedged module
+    // must never lock the launch: drop every guest-launch signal and
+    // land on the desktop.
+    BOOL preloadFused = getenv("ZC_PRELOAD_FUSED") != NULL;
+    if (preloadFused) {
+        [lcUserDefaults removeObjectForKey:@"selected"];
+        [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+        [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
+        [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
+        [lcUserDefaults removeObjectForKey:@"selectedWrittenAt"];
+        ZCSSLog(@"[ZC] preload fuse tripped: skipped preload queue, landing on desktop");
+    }
+
+    NSString *selectedApp = preloadFused ? nil : [lcUserDefaults stringForKey:@"selected"];
+    NSString *selectedContainer = preloadFused ? nil : [lcUserDefaults stringForKey:@"selectedContainer"];
+    // Stale launch recovery (2.0.0.6, LC freshness pattern): a
+    // `selected` that cannot prove it was written for this launch
+    // cycle must not drag a cold launch back into a guest. Writes
+    // from 2.0.0.6 carry selectedWrittenAt; a missing stamp on the
+    // SideStore launch (the 2.0.0.5 stuck state) or a stamp older
+    // than two minutes is stale: clear the launch signals and land
+    // on the desktop. The launch-extension handoff below keeps its
+    // own 3-second window; LiveProcess receives its selection from
+    // the host directly and is exempt.
+    if (selectedApp && !isLiveProcess && ![selectedApp isEqualToString:@"ui"]) {
+        NSNumber *writtenAt = [lcUserDefaults objectForKey:@"selectedWrittenAt"];
+        NSTimeInterval age = writtenAt ? [[NSDate date] timeIntervalSince1970] - writtenAt.doubleValue : -1;
+        BOOL stale = writtenAt ? (age < 0 || age > 120) : [selectedApp isEqualToString:@"builtinSideStore"];
+        if (stale) {
+            ZCSSLog([NSString stringWithFormat:@"[ZC] recovery: stale selected=%@ ignored (age=%.0fs), landing on desktop", selectedApp, age]);
+            [lcUserDefaults removeObjectForKey:@"selected"];
+            [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+            [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
+            [lcUserDefaults removeObjectForKey:@"selectedWrittenAt"];
+            selectedApp = nil;
+            selectedContainer = nil;
+        }
+    }
     NSString *launchUrl = nil;
     do {
+        if(preloadFused) break;
         if(selectedApp) {
             launchUrl = [lcUserDefaults stringForKey:@"launchAppUrlScheme"];
             break;
@@ -1278,9 +1376,11 @@ int LiveContainerMain(int argc, char *argv[]) {
     if([lcUserDefaults boolForKey:@"LCOpenSideStore"] || [selectedApp isEqualToString:@"builtinSideStore"]) {
         if(sideStoreExist) {
             isSideStore = true;
-        } else {
-            [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
         }
+        // Consume-once (2.0.0.6): this legacy key has no writer in the
+        // tree; honoring it without clearing made every launch enter
+        // SideStore forever. Clear it whenever read.
+        [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
     }
 
     if(selectedApp && !isSideStore && !selectedContainer) {
@@ -1336,6 +1436,7 @@ int LiveContainerMain(int argc, char *argv[]) {
     if (selectedApp || isSideStore) {
         [lcUserDefaults removeObjectForKey:@"selected"];
         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+        [lcUserDefaults removeObjectForKey:@"selectedWrittenAt"];
         if(launchUrl) {
             lcLaunchURL = launchUrl;
             [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
@@ -1384,11 +1485,36 @@ int LiveContainerMain(int argc, char *argv[]) {
     
     void *LiveContainerSwiftUIHandle = dlopen("@executable_path/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI", RTLD_LAZY);
     NSCAssert(LiveContainerSwiftUIHandle, @"%s", dlerror());
+    // Desktop UI is loading: this launch is healthy, clear the preload
+    // fuse marker so the next launch preloads normally.
+    ZCClearPreloadAttemptMarker();
 
     if(sideStoreExist) {
         void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
         if(!sideStoreHandle) {
             ZCSSLog([NSString stringWithFormat:@"SideStoreSupport load failed in UI process: %s", dlerror() ?: "unknown"]);
+        }
+        // 签名临时文件清扫（2.0.0.6）：签名超时/被杀遗留的
+        // .zc-signing-* 在宿主启动时清掉，不堆积、不被当模块载入。
+        {
+            NSFileManager *sweepFM = NSFileManager.defaultManager;
+            NSString *sweepDoc = [sweepFM URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject.path;
+            NSMutableArray<NSString *> *sweepRoots = [NSMutableArray array];
+            if (sweepDoc) [sweepRoots addObject:[sweepDoc stringByAppendingPathComponent:@"Tweaks"]];
+            NSURL *sweepGroup = [sweepFM containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
+            if (sweepGroup) [sweepRoots addObject:[sweepGroup.path stringByAppendingPathComponent:@"LiveContainer/Tweaks"]];
+            NSUInteger swept = 0;
+            for (NSString *root in sweepRoots) {
+                NSDirectoryEnumerator *enumerator = [sweepFM enumeratorAtPath:root];
+                for (NSString *rel in enumerator) {
+                    if ([rel.lastPathComponent containsString:@".zc-signing-"]) {
+                        if ([sweepFM removeItemAtPath:[root stringByAppendingPathComponent:rel] error:nil]) swept++;
+                    }
+                }
+            }
+            if (swept > 0) {
+                ZCSSLog([NSString stringWithFormat:@"[ZC] swept %lu signing temp file(s) at launch", (unsigned long)swept]);
+            }
         }
         // 翻译模块残留清理：赶在「向ZC加载模块」的 TweakLoader
         // 载入全局模块之前，避免宿主先把残留副本载入。

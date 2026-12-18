@@ -94,19 +94,40 @@ extension HomeScreenModel {
     /// Plays the launch zoom and returns when it has filled the screen. The
     /// zoom view calls `launchZoomDidFinish()` at the end of its animation.
     private func playLaunchZoom(_ zoom: HomeLaunchZoom) async {
-        await withCheckedContinuation { continuation in
-            launchZoomContinuation?.resume()
-            launchZoomContinuation = continuation
-            launchZoom = zoom
-        }
-        // zContainer quits as the app opens. If it's still here after a few
-        // seconds, the launch didn't happen, so the Home Screen comes back.
+        launchZoomContinuation?.resume()
+        launchZoomContinuation = nil
+        launchZoom = zoom
+        // The watchdog is armed before awaiting (2.0.0.6, LC bounded
+        // pattern): if the zoom animation's completion is lost
+        // (scene backgrounds mid-animation, view removed), the
+        // launch still proceeds and the zoom never covers the Home
+        // Screen forever. zContainer quits as the app opens; still
+        // being here after three seconds means the launch didn't
+        // happen, so the Home Screen comes back.
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
-            if self?.launchZoom?.id == zoom.id {
-                self?.launchZoom = nil
+            guard let self, self.launchZoom?.id == zoom.id else {
+                return
             }
+            self.launchZoom = nil
+            self.launchZoomContinuation?.resume()
+            self.launchZoomContinuation = nil
         }
+        await withCheckedContinuation { continuation in
+            launchZoomContinuation = continuation
+        }
+    }
+
+    /// Drops a launch zoom whose scene left the foreground, so
+    /// returning shows the desktop, never a stuck zoom cover. The
+    /// waiting launch is released to finish or fail on its own.
+    func cancelLaunchZoom() {
+        guard launchZoom != nil else {
+            return
+        }
+        launchZoom = nil
+        launchZoomContinuation?.resume()
+        launchZoomContinuation = nil
     }
 
     /// Lets the launch go ahead once the zoom has filled the screen.

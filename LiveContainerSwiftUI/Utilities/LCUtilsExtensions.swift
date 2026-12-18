@@ -36,7 +36,7 @@ extension LCUtils {
         appGroupUserDefault.register(defaults: [tweakAutoSignDefaultsKey: true])
     }
 
-    /// 自动签名日志进 Documents/ZCSS.log，与客体诊断同一份。
+    /// 自动签名日志进 Documents/Logs/ZCSS.log，与客体诊断同一份。
     public static func zcLog(_ message: String) {
         ZCSideStoreSupport.log(message)
     }
@@ -113,12 +113,72 @@ extension LCUtils {
         }
     }
 
+    // 2.0.0.6 签名硬化：尝试次数按文件身份（路径+大小+mtime）
+    // 持久化到应用组 defaults，签名开始前先落盘。同一内容最多
+    // 签 2 次，之后标记 sign-failed 跳过并停用模块，绝不让签名
+    // 循环卡住启动/场景恢复。
+    private static let signAttemptsKey = "ZCSignAttempts"
+
+    private static func signIdentity(for url: URL) -> String {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+        let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(url.path)|\(size)|\(Int(mtime))"
+    }
+
+    private static func signAttempts() -> [String: Int] {
+        (appGroupUserDefault.dictionary(forKey: signAttemptsKey) as? [String: Int]) ?? [:]
+    }
+
+    private static func recordSignAttempt(identity: String) {
+        var attempts = signAttempts()
+        attempts[identity] = (attempts[identity] ?? 0) + 1
+        appGroupUserDefault.set(attempts, forKey: signAttemptsKey)
+        appGroupUserDefault.synchronize()
+    }
+
+    /// 清理模块目录下遗留的 .zc-signing-* 临时文件（签名超时/被
+    /// 杀的残留）。启动扫描与预检入口都先清扫。
+    public static func sweepSigningTemps(in folder: URL) {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(at: folder, includingPropertiesForKeys: nil) else { return }
+        var removed = 0
+        for case let url as URL in enumerator {
+            if url.lastPathComponent.contains(".zc-signing-") {
+                if (try? fm.removeItem(at: url)) != nil {
+                    removed += 1
+                }
+            }
+        }
+        if removed > 0 {
+            zcLog("tweak-autosign: swept \(removed) signing temp file(s) in \(folder.lastPathComponent)")
+        }
+    }
+
     /// 签一批候选：签名有效的跳过（force 除外），签完逐个复验
     /// 库验证，仍无效的记失败。返回结果与 ZSign 的原始错误。
+    /// 2.0.0.6：ZSign 回调永不触发时 20 秒超时按失败处理；
+    /// 同一内容尝试上限 2 次，超限直接停用跳过。
     private static func signCandidates(_ candidates: [TweakSignCandidate], force: Bool, disableOnFailure: Bool, context: String, progressHandler: ((Progress) -> Void)?) async -> (result: TweakSignResult, error: Error?) {
         var result = TweakSignResult()
-        let toSign = candidates.filter { candidate in
-            force || !checkCodeSignature((candidate.executableURL.path as NSString).utf8String)
+        var toSign: [TweakSignCandidate] = []
+        for candidate in candidates {
+            if !force && checkCodeSignature((candidate.executableURL.path as NSString).utf8String) {
+                continue
+            }
+            if !force {
+                let identity = signIdentity(for: candidate.executableURL)
+                if (signAttempts()[identity] ?? 0) >= 2 {
+                    zcLog("tweak-autosign: sign-failed (attempts exhausted) \(candidate.itemURL.lastPathComponent)")
+                    result.failedItems.append(candidate.itemURL)
+                    if disableOnFailure {
+                        disableTweakItem(candidate.itemURL)
+                    }
+                    continue
+                }
+                recordSignAttempt(identity: identity)
+            }
+            toSign.append(candidate)
         }
         if toSign.isEmpty {
             return (result, nil)
@@ -130,23 +190,35 @@ extension LCUtils {
 
         var signError: Error? = nil
         do {
-            try await withUnsafeThrowingContinuation({ c in
-                let progress = signFilesWithZSign(with: toSign.map { $0.executableURL }) { success, error in
-                    if(success) {
-                        c.resume()
-                        return
-                    }
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await withUnsafeThrowingContinuation({ c in
+                        let progress = signFilesWithZSign(with: toSign.map { $0.executableURL }) { success, error in
+                            if(success) {
+                                c.resume()
+                                return
+                            }
 
-                    guard let error else {
-                        c.resume()
-                        return
-                    }
-                    c.resume(throwing: error)
+                            guard let error else {
+                                c.resume()
+                                return
+                            }
+                            c.resume(throwing: error)
+                        }
+                        if let progress {
+                            progressHandler?(progress)
+                        }
+                    })
                 }
-                if let progress {
-                    progressHandler?(progress)
+                group.addTask {
+                    try await Task.sleep(nanoseconds: 20_000_000_000)
+                    throw "tweak-autosign: ZSign timed out after 20s"
                 }
-            })
+                // 先完成的任务决定结果；超时任务抛错后取消签名任务
+                // （ZSign 后台可能仍在写，复验会按真实签名状态判定）。
+                try await group.next()
+                group.cancelAll()
+            }
         } catch {
             signError = error
         }
@@ -200,6 +272,7 @@ extension LCUtils {
         guard fm.fileExists(atPath: tweakFolderUrl.path, isDirectory: &isFolder), isFolder.boolValue else {
             return []
         }
+        sweepSigningTemps(in: tweakFolderUrl)
 
         let items = try fm.contentsOfDirectory(at: tweakFolderUrl, includingPropertiesForKeys: nil)
         let candidates = collectTweakCandidates(items: items, recursive: recursive, includeDisabled: includeDisabled)

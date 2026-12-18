@@ -74,7 +74,10 @@ struct HomeSpringboard: View {
             // The floating Home button, while Settings has it on for apps:
             // over the pages, dock and folder, under the icon being dragged
             // and the launch zoom.
-            HomeFloatingButton(metrics: metrics)
+            // One button, one rendering site: while a screen is
+            // presented over the desktop, the presented screen's site
+            // renders it and this one stands down.
+            HomeFloatingButton(metrics: metrics, rendersButton: model.presentedScreen == nil)
 
             HomeLiftedIcon(metrics: metrics)
 
@@ -91,6 +94,8 @@ struct HomeSpringboard: View {
         .onChange(of: scenePhase) {
             if scenePhase == .active {
                 publishMetrics()
+            } else {
+                model.cancelLaunchZoom()
             }
         }
         .onChange(of: showsDockRecents) {

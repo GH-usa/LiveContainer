@@ -28,7 +28,7 @@ enum ZCSideStoreSupport {
         LCPath.docPath.appendingPathComponent("SideStore")
     }
 
-    /// 诊断日志 Documents/ZCSS.log，与 LCBootstrap 的 ZCSSLog 同路径同格式。
+    /// 诊断日志 Documents/Logs/ZCSS.log，与 LCBootstrap 的 ZCSSLog 同路径同格式。
     /// 批量写：常驻 O_APPEND 文件描述符 + 串行队列 + 共享 formatter，
     /// 攒满 4KB 或 1 秒 flush 一次，进后台/终止时强制 flush；与
     /// LCBootstrap 的写者共用同一文件靠 O_APPEND 保证追加不交错。
@@ -50,9 +50,36 @@ enum ZCSideStoreSupport {
         private var lastMessage: String?
         private var repeatCount = 0
         private var observersInstalled = false
+        private var logFilePrepared = false
 
         private var path: String {
-            LCPath.docPath.appendingPathComponent("ZCSS.log").path
+            LCPath.docPath.appendingPathComponent("Logs").appendingPathComponent("ZCSS.log").path
+        }
+
+        private func prepareLogFileIfNeeded() {
+            guard !logFilePrepared else {
+                return
+            }
+            logFilePrepared = true
+            let fm = FileManager.default
+            let logsURL = LCPath.docPath.appendingPathComponent("Logs", isDirectory: true)
+            try? fm.createDirectory(at: logsURL, withIntermediateDirectories: true)
+            let legacyURL = LCPath.docPath.appendingPathComponent("ZCSS.log")
+            let logURL = URL(fileURLWithPath: path)
+            guard fm.fileExists(atPath: legacyURL.path) else {
+                return
+            }
+            if !fm.fileExists(atPath: logURL.path) {
+                try? fm.moveItem(at: legacyURL, to: logURL)
+            } else {
+                if let legacyData = try? Data(contentsOf: legacyURL), !legacyData.isEmpty,
+                   let handle = try? FileHandle(forWritingTo: logURL) {
+                    try? handle.seekToEnd()
+                    try? handle.write(contentsOf: legacyData)
+                    try? handle.close()
+                }
+                try? fm.removeItem(at: legacyURL)
+            }
         }
 
         func append(_ message: String) {
@@ -105,6 +132,7 @@ enum ZCSideStoreSupport {
             guard !buffer.isEmpty else {
                 return
             }
+            prepareLogFileIfNeeded()
             if fileDescriptor >= 0 {
                 var info = stat()
                 if fstat(fileDescriptor, &info) != 0 || info.st_nlink == 0 || info.st_size > 256 * 1024 {

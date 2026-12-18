@@ -19,6 +19,7 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
 // The black view over the app while zContainer opens.
 @property (nonatomic, nullable) UIView *cover;
 @property (nonatomic) BOOL isDragging;
+@property (nonatomic) BOOL suppressNextPress;
 // Where the finger holds the button, from the button's center.
 @property (nonatomic) CGPoint dragOffset;
 // Counts touches, so a dimming planned before the last touch doesn't happen.
@@ -124,6 +125,13 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
 }
 
 - (void)buttonPressed {
+    // A drag that ends on the button must not also count as a press
+    // (2.0.0.6): the pan's end sets this, the press swallows it.
+    if (self.suppressNextPress) {
+        self.suppressNextPress = NO;
+        [self dimSoon];
+        return;
+    }
     [self dimSoon];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     if (self.pressHandler) {
@@ -154,6 +162,7 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
         case UIGestureRecognizerStateCancelled:
         case UIGestureRecognizerStateFailed: {
             self.isDragging = NO;
+            self.suppressNextPress = YES;
             CGPoint velocity = [pan velocityInView:self.view];
             CGPoint heading = CGPointMake(self.button.center.x + velocity.x * LCHomeButtonFlingCarry,
                                           self.button.center.y + velocity.y * LCHomeButtonFlingCarry);

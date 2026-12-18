@@ -338,6 +338,28 @@ class AppInfoProvider {
             nil,
             .deliverImmediately
         )
+        // A tap on the floating button in a multitasking guest asks
+        // for the desktop with this notification (2.0.0.6): the dock
+        // minimizes every window and acknowledges, so the guest knows
+        // the tap landed instead of bouncing back after its timeout.
+        CFNotificationCenterAddObserver(
+            darwinCenter,
+            Unmanaged.passUnretained(self).toOpaque(),
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                let manager = Unmanaged<MultitaskDockManager>.fromOpaque(observer).takeUnretainedValue()
+                DispatchQueue.main.async {
+                    manager.minimizeAllWindows()
+                    CFNotificationCenterPostNotification(
+                        CFNotificationCenterGetDarwinNotifyCenter(),
+                        CFNotificationName("com.kdt.livecontainer.goHomeAck" as CFString),
+                        nil, nil, true)
+                }
+            },
+            "com.kdt.livecontainer.goHome" as CFString,
+            nil,
+            .deliverImmediately
+        )
         Self.deferBottomSystemGestureWhileWindowsUp()
     }
 
@@ -673,6 +695,16 @@ class AppInfoProvider {
               let window = windowScene.windows.first else {
             return false
         }
+        // Recovery validation (2.0.0.6): never raise a dead guest
+        // window. If the guest process is gone, clean the window up
+        // and let the caller take the full launch path instead of
+        // showing an unresponsive frame.
+        if let decoratedVC = targetView._viewDelegate() as? DecoratedAppSceneViewController,
+           !decoratedVC.appSceneVC.isAppRunning {
+            LCUtils.zcLog("[ZC] recovery: dead multitask window \(uuid) cleaned up instead of raised")
+            decoratedVC.appSceneVC.appTerminationCleanUp()
+            return false
+        }
         passURLSchemeToView(targetView)
         // On iPhone it may be coming forward into a half of the split screen.
         if let decoratedVC = targetView._viewDelegate() as? DecoratedAppSceneViewController,
@@ -798,6 +830,30 @@ class AppInfoProvider {
             self.apps.forEach { app in
                 (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
             }
+        }
+    }
+
+    // Foreground liveness patrol (2.0.0.6): when the host returns to
+    // the foreground, any multitask window whose guest process died
+    // while backgrounded is cleaned up immediately instead of sitting
+    // on a stale, unresponsive presenter.
+    @objc public func patrolDeadWindows() {
+        for app in apps {
+            guard let view = app.view,
+                  let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController else { continue }
+            if !decoratedVC.appSceneVC.isAppRunning {
+                LCUtils.zcLog("[ZC] recovery: foreground patrol cleaned dead window \(app.appUUID)")
+                decoratedVC.appSceneVC.appTerminationCleanUp()
+            }
+        }
+    }
+
+    /// Whether any multitask window is on stage now (not minimized
+    /// into the dock, not closed).
+    @objc public var hasVisibleWindows: Bool {
+        apps.contains { app in
+            guard let view = app.view else { return false }
+            return !view.isHidden && view.alpha > 0.1
         }
     }
 

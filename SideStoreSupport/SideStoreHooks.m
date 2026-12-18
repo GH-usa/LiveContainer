@@ -20,7 +20,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
-// 诊断日志：Documents/ZCSS.log（与 LCBootstrap 的 ZCSSLog 同路径、
+// 诊断日志：Documents/Logs/ZCSS.log（与 LCBootstrap 的 ZCSSLog 同路径、
 // 同格式），真机失败时一份日志定位内嵌启动问题。256KB 轮转。
 // 批量写（功耗审计 P2）：常驻 O_APPEND fd + 串行队列 + formatter
 // 单例，攒满 4KB 或 1 秒 flush，进后台/终止强制 flush；连续重复
@@ -47,7 +47,30 @@ static NSString *ZCSSLogPath(void) {
     if (!lcHome) {
         return nil;
     }
-    return [[@(lcHome) stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"ZCSS.log"];
+    NSString *documents = [@(lcHome) stringByAppendingPathComponent:@"Documents"];
+    NSString *logs = [documents stringByAppendingPathComponent:@"Logs"];
+    NSString *path = [logs stringByAppendingPathComponent:@"ZCSS.log"];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        [fm createDirectoryAtPath:logs withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *legacy = [documents stringByAppendingPathComponent:@"ZCSS.log"];
+        if ([fm fileExistsAtPath:legacy]) {
+            if (![fm fileExistsAtPath:path]) {
+                [fm moveItemAtPath:legacy toPath:path error:nil];
+            } else {
+                NSData *legacyData = [NSData dataWithContentsOfFile:legacy];
+                if (legacyData.length > 0) {
+                    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+                    [handle seekToEndOfFile];
+                    [handle writeData:legacyData];
+                    [handle closeFile];
+                }
+                [fm removeItemAtPath:legacy error:nil];
+            }
+        }
+    });
+    return path;
 }
 
 static void ZCSSLogFlushLocked(void) {
@@ -277,6 +300,7 @@ NSURL* SideStoreSource_hook_altStoreSourceURL(id self, SEL cmd) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wundeclared-selector"
 static void SSIconPrefetchSources(void);
+static void SSScheduleIconSweeps(void);
 void (*SideStoreMyAppsViewController_orig_viewDidload)(UICollectionViewController* self, SEL cmd) = nil;
 void SideStoreMyAppsViewController_hook_viewDidload(UICollectionViewController* self, SEL cmd) {
     if(!SideStoreMyAppsViewController_orig_viewDidload) return;
@@ -291,6 +315,7 @@ void SideStoreMyAppsViewController_hook_viewDidload(UICollectionViewController* 
     [oldToolBarItems addObject:escapeItem];
     self.navigationItem.leftBarButtonItems = oldToolBarItems;
     SSIconPrefetchSources();
+    SSScheduleIconSweeps();
 }
 
 void SideStoreMyAppsViewController_hook_escapeButtonTapped(UICollectionViewController* self, SEL cmd, id target) {
@@ -728,6 +753,70 @@ static void SSInstallPairingWatcher(void) {
 // SS 日志汇入：SS 的 debugLog 走 Swift print（stdout），客体里无
 // 人接收，真机排查只能靠 ZCSS.log。把 stdout/stderr 接到管道，
 // 逐行转写进 ZCSS.log（[SS] 前缀），配对/minimuxer 事件一眼可判。
+// 功耗收敛（2.0.0.6）：诊断关键行全量保留；普通 debug 行在源头
+// 限流合并——重复行计数、每 5 秒最多 30 行、超额丢弃并定期汇总，
+// SS 静置时日志管道不再持续唤醒写者。
+static BOOL SSLogLineIsImportant(NSString *line) {
+    NSString *lower = line.lowercaseString;
+    for (NSString *keyword in @[@"error", @"fail", @"exception", @"crash", @"pair", @"minimuxer",
+                                @"anisette", @"sign", @"install", @"refresh", @"session", @"expired",
+                                @"vpn", @"udid", @"ssl", @"tls", @"certificate", @"provisioning",
+                                @"warning", @"denied", @"timeout"]) {
+        if ([lower containsString:keyword]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void SSLogCapturedLine(NSString *line) {
+    // Only the capture thread calls this, serially.
+    static NSString *lastDebugLine = nil;
+    static NSUInteger debugRepeatCount = 0;
+    static NSTimeInterval windowStart = 0;
+    static NSUInteger windowCount = 0;
+    static NSUInteger droppedCount = 0;
+    static NSTimeInterval lastDropSummary = 0;
+
+    if (SSLogLineIsImportant(line)) {
+        if (debugRepeatCount > 0) {
+            ZCSSLog([NSString stringWithFormat:@"[SS] (previous debug line repeated %lu times)", (unsigned long)debugRepeatCount]);
+            debugRepeatCount = 0;
+        }
+        ZCSSLog([NSString stringWithFormat:@"[SS] %@", line]);
+        return;
+    }
+    if ([line isEqualToString:lastDebugLine]) {
+        debugRepeatCount++;
+        if (debugRepeatCount >= 100) {
+            ZCSSLog([NSString stringWithFormat:@"[SS] (previous debug line repeated %lu times)", (unsigned long)debugRepeatCount]);
+            debugRepeatCount = 0;
+        }
+        return;
+    }
+    if (debugRepeatCount > 0) {
+        ZCSSLog([NSString stringWithFormat:@"[SS] (previous debug line repeated %lu times)", (unsigned long)debugRepeatCount]);
+        debugRepeatCount = 0;
+    }
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (now - windowStart > 5) {
+        windowStart = now;
+        windowCount = 0;
+    }
+    if (windowCount >= 30) {
+        droppedCount++;
+        if (now - lastDropSummary > 30) {
+            ZCSSLog([NSString stringWithFormat:@"[SS] debug log throttled: %lu lines dropped", (unsigned long)droppedCount]);
+            droppedCount = 0;
+            lastDropSummary = now;
+        }
+        return;
+    }
+    windowCount++;
+    lastDebugLine = [line copy];
+    ZCSSLog([NSString stringWithFormat:@"[SS] %@", line]);
+}
+
 static void SSStartLogCapture(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -760,11 +849,11 @@ static void SSStartLogCapture(void) {
                     NSString *line = [pending substringToIndex:newline.location];
                     [pending deleteCharactersInRange:NSMakeRange(0, NSMaxRange(newline))];
                     if (line.length > 0 && ![line containsString:@"[ZCSS]"]) {
-                        ZCSSLog([NSString stringWithFormat:@"[SS] %@", line]);
+                        SSLogCapturedLine(line);
                     }
                 }
                 if (pending.length > 8192) {
-                    ZCSSLog([NSString stringWithFormat:@"[SS] %@", pending]);
+                    SSLogCapturedLine([pending copy]);
                     [pending setString:@""];
                 }
             }
@@ -1109,6 +1198,13 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
 }
 
 - (void)probe {
+    // Power convergence (2.0.0.6): probe only while the Anisette
+    // page is actually on screen and the app is active. Off-screen
+    // headers (kept alive by the weak registry) never probe.
+    if (!self.window || self.hidden || self.alpha < 0.01 ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        return;
+    }
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     if ([defaults boolForKey:@"useOnDeviceAnisette"]) {
         self.probedURL = nil;
@@ -1125,15 +1221,15 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
     }
     self.probedURL = server;
     NSString *host = [NSURL URLWithString:server].host ?: server;
-    // 同一服务器 5 分钟内的探针结果直接复用（功耗审计 P3）：
-    // 切页回来不再重复发请求。无 Retry 按钮（AltStore 同样
-    // 没有），状态只在进页与切换服务器时刷新。
+    // 同一服务器 15 分钟内的探针结果直接复用（功耗审计 P3，
+    // 2.0.0.6 延长）：切页回来不再重复发请求。无 Retry 按钮
+    // （AltStore 同样没有），状态只在进页与切换服务器时刷新。
     static NSMutableDictionary<NSString *, NSDictionary *> *probeCache = nil;
     if (!probeCache) {
         probeCache = [NSMutableDictionary dictionary];
     }
     NSDictionary *cached = probeCache[server];
-    if (cached && [[NSDate date] timeIntervalSinceDate:cached[@"date"]] < 300) {
+    if (cached && [[NSDate date] timeIntervalSinceDate:cached[@"date"]] < 900) {
         [self setState:cached[@"state"] color:cached[@"color"] detail:cached[@"detail"] checking:NO];
         ZCSSLog([NSString stringWithFormat:@"anisette probe %@ cached", host]);
         return;
@@ -1586,12 +1682,11 @@ static void SSRemoveNewsTabIfNeeded(UITabBarController *tabController) {
         }
     }
     if (!removed) {
-        NSNumber *attempts = objc_getAssociatedObject(tabController, SSNewsAttemptsKey);
-        NSUInteger n = attempts ? attempts.unsignedIntegerValue + 1 : 1;
-        objc_setAssociatedObject(tabController, SSNewsAttemptsKey, @(n), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (n <= 6) {
-            ZCSSLog([NSString stringWithFormat:@"news tab: attempt %lu no match, tabs: %@", (unsigned long)n, SSTabSummary(tabs)]);
-        }
+        // Setters pre-filter (2.0.0.6), so a clean pass means News
+        // never reached the tab bar. Mark done; later additions
+        // still pass through the filtering setters.
+        objc_setAssociatedObject(tabController, SSNewsRemovedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        ZCSSLog([NSString stringWithFormat:@"news tab: none present (pre-filtered), tabs: %@", SSTabSummary(tabs)]);
         return;
     }
     if (kept.count == 0) {
@@ -1664,20 +1759,52 @@ static void SSScheduleNewsSweeps(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); });
 }
 
+// Filter BEFORE the original setter runs (2.0.0.6): the News tab
+// must never reach a rendered frame. Calling the original first and
+// removing after flashed News on SS open.
+static NSArray<UIViewController *> *SSFilterNewsTabs(NSArray<UIViewController *> *viewControllers) {
+    NSMutableArray<UIViewController *> *kept = [NSMutableArray array];
+    BOOL removed = NO;
+    for (UIViewController *vc in viewControllers) {
+        if (SSViewControllerIsNews(vc, NULL)) {
+            removed = YES;
+        } else {
+            [kept addObject:vc];
+        }
+    }
+    if (!removed || kept.count == 0) {
+        return viewControllers;
+    }
+    return kept;
+}
+
 static void SSUITabBarController_hook_setViewControllersAnimated(UITabBarController *self, SEL cmd, NSArray<UIViewController *> *viewControllers, BOOL animated) {
+    NSArray<UIViewController *> *filtered = SSFilterNewsTabs(viewControllers);
     if (SSUITabBarController_orig_setViewControllersAnimated) {
-        SSUITabBarController_orig_setViewControllersAnimated(self, cmd, viewControllers, animated);
+        SSUITabBarController_orig_setViewControllersAnimated(self, cmd, filtered, animated);
     }
     SSRemoveNewsTabIfNeeded(self);
     SSScheduleNewsSweeps();
 }
 
 static void SSUITabBarController_hook_setViewControllers(UITabBarController *self, SEL cmd, NSArray<UIViewController *> *viewControllers) {
+    NSArray<UIViewController *> *filtered = SSFilterNewsTabs(viewControllers);
     if (SSUITabBarController_orig_setViewControllers) {
-        SSUITabBarController_orig_setViewControllers(self, cmd, viewControllers);
+        SSUITabBarController_orig_setViewControllers(self, cmd, filtered);
     }
     SSRemoveNewsTabIfNeeded(self);
     SSScheduleNewsSweeps();
+}
+
+// Belt and braces: filter again in viewWillAppear, before the tab
+// bar's first visible frame, for tabs assigned through any path the
+// setters missed.
+static void (*SSUITabBarController_orig_viewWillAppear)(UITabBarController *self, SEL cmd, BOOL animated) = NULL;
+static void SSUITabBarController_hook_viewWillAppear(UITabBarController *self, SEL cmd, BOOL animated) {
+    SSRemoveNewsTabIfNeeded(self);
+    if (SSUITabBarController_orig_viewWillAppear) {
+        SSUITabBarController_orig_viewWillAppear(self, cmd, animated);
+    }
 }
 
 static void SSInstallNewsTabRemoval(void) {
@@ -1694,6 +1821,11 @@ static void SSInstallNewsTabRemoval(void) {
     if (plainMethod) {
         SSUITabBarController_orig_setViewControllers = (void (*)(UITabBarController *, SEL, NSArray<UIViewController *> *))method_getImplementation(plainMethod);
         method_setImplementation(plainMethod, (IMP)SSUITabBarController_hook_setViewControllers);
+    }
+    Method appearMethod = class_getInstanceMethod(UITabBarController.class, @selector(viewWillAppear:));
+    if (appearMethod) {
+        SSUITabBarController_orig_viewWillAppear = (void (*)(UITabBarController *, SEL, BOOL))method_getImplementation(appearMethod);
+        method_setImplementation(appearMethod, (IMP)SSUITabBarController_hook_viewWillAppear);
     }
     // Tabs set before this hook landed, or assigned through a
     // path that skips both setters, are caught by sweeping the
@@ -1746,15 +1878,15 @@ static NSString *SSIconCacheKey(NSString *bundleID, NSString *name) {
     return [[key componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@"_"];
 }
 
-static void SSIconMergeSourceJSON(NSData *data, NSString *sourceName) {
+static NSUInteger SSIconMergeSourceJSON(NSData *data, NSString *sourceName) {
     if (!data.length) {
-        return;
+        return 0;
     }
     NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     NSArray *apps = [json isKindOfClass:NSDictionary.class] ? json[@"apps"] : nil;
     if (![apps isKindOfClass:NSArray.class]) {
         ZCSSLog([NSString stringWithFormat:@"icon fallback: source %@ has no apps array", sourceName]);
-        return;
+        return 0;
     }
     if (!SSIconURLByBundleID) {
         SSIconURLByBundleID = [NSMutableDictionary dictionary];
@@ -1780,6 +1912,7 @@ static void SSIconMergeSourceJSON(NSData *data, NSString *sourceName) {
         }
     }
     ZCSSLog([NSString stringWithFormat:@"icon fallback: merged %@ icons=%lu total=%lu", sourceName, (unsigned long)added, (unsigned long)SSIconURLByBundleID.count]);
+    return added;
 }
 
 static NSString *SSIconSourceCachePath(NSString *name) {
@@ -1806,9 +1939,8 @@ static void SSIconPrefetchSources(void) {
         NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:cachePath error:nil];
         if (attrs && [[NSDate date] timeIntervalSinceDate:[attrs fileModificationDate]] < 12 * 3600) {
             NSData *cached = [NSData dataWithContentsOfFile:cachePath];
-            if (cached.length) {
+            if (cached.length && SSIconMergeSourceJSON(cached, name) > 0) {
                 ZCSSLog([NSString stringWithFormat:@"icon fallback: source %@ from disk cache", name]);
-                SSIconMergeSourceJSON(cached, name);
                 continue;
             }
         }
@@ -1833,7 +1965,23 @@ static void SSIconPrefetchSources(void) {
     }
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
         SSIconSourcesFetching = NO;
-        SSIconSourcesFetched = YES;
+        // Fetched means usable: a round where every source failed
+        // (or merged nothing) must not latch the fallback off or
+        // negative-cache apps for the rest of the process. Retry a
+        // few times instead (2.0.0.6).
+        SSIconSourcesFetched = SSIconURLByBundleID.count > 0;
+        if (!SSIconSourcesFetched) {
+            static NSUInteger fetchAttempts = 0;
+            fetchAttempts++;
+            if (fetchAttempts < 3) {
+                ZCSSLog([NSString stringWithFormat:@"icon fallback: sources empty, retry %lu in 10s", (unsigned long)fetchAttempts]);
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    SSIconPrefetchSources();
+                });
+            } else {
+                ZCSSLog(@"icon fallback: sources still empty after retries, giving up this launch");
+            }
+        }
     });
 }
 
@@ -1863,6 +2011,40 @@ static BOOL SSViewHasAnimatingSpinner(UIView *view, NSInteger depth) {
     return NO;
 }
 
+static void SSScheduleIconFallbackCheck(UIImageView *iconView, NSTimeInterval delay);
+
+// The cell's bundle ID through whichever KVC path SS exposes;
+// Swift properties without @objc do not answer valueForKey, so try
+// the app-object paths too before falling back to name matching.
+static NSString *SSBundleIDFromCell(UIView *cell) {
+    for (NSString *keyPath in @[@"bundleIdentifier", @"app.bundleIdentifier",
+                                @"installedApp.bundleIdentifier", @"bundleID", @"app.bundleID"]) {
+        @try {
+            id value = [cell valueForKeyPath:keyPath];
+            if ([value isKindOfClass:NSString.class] && [value length]) {
+                return value;
+            }
+        } @catch (NSException *exception) {
+            continue;
+        }
+    }
+    return nil;
+}
+
+// Once the fallback icon lands, the cell's spinner has nothing left
+// to wait for: stop it so the placeholder state ends with the icon.
+static void SSStopCellSpinner(UIView *view, NSInteger depth) {
+    if (!view || depth > 8) {
+        return;
+    }
+    if ([view isKindOfClass:UIActivityIndicatorView.class]) {
+        [(UIActivityIndicatorView *)view stopAnimating];
+    }
+    for (UIView *subview in view.subviews) {
+        SSStopCellSpinner(subview, depth + 1);
+    }
+}
+
 static void SSApplyIconFallback(UIImageView *iconView) {
     if (!iconView.window) {
         return;
@@ -1871,19 +2053,14 @@ static void SSApplyIconFallback(UIImageView *iconView) {
     if (!cell) {
         return;
     }
-    BOOL needsFallback = iconView.image == nil || SSViewHasAnimatingSpinner(iconView, 0);
+    // The spinner lives in the cell, not necessarily inside the
+    // icon view, and SS may already have set a placeholder image:
+    // either signal means the device icon never landed (2.0.0.6).
+    BOOL needsFallback = iconView.image == nil || SSViewHasAnimatingSpinner(cell, 0);
     if (!needsFallback) {
         return;
     }
-    NSString *bundleID = nil;
-    @try {
-        id value = [cell valueForKey:@"bundleIdentifier"];
-        if ([value isKindOfClass:NSString.class]) {
-            bundleID = value;
-        }
-    } @catch (NSException *exception) {
-        bundleID = nil;
-    }
+    NSString *bundleID = SSBundleIDFromCell(cell);
     // 负缓存（功耗审计 P3）：源已拉完仍匹配不上的 bundleID 记下，
     // cell 每次出现不再重复遍历层级找标签。
     static NSMutableSet<NSString *> *unmatchedBundleIDs = nil;
@@ -1900,11 +2077,28 @@ static void SSApplyIconFallback(UIImageView *iconView) {
         // 名字匹配才需要标签文本；bundleID 命中时不遍历层级。
         SSCollectLabelTexts(cell, 0, labels);
         for (NSString *text in labels) {
-            NSString *candidate = SSIconURLByName[text];
+            NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            NSString *candidate = SSIconURLByName[trimmed];
             if (candidate) {
                 iconURL = candidate;
-                matchedName = text;
+                matchedName = trimmed;
                 break;
+            }
+        }
+        if (!iconURL) {
+            // Cell labels may carry the name inside a longer string
+            // (version/expiry lines); accept a containment match.
+            for (NSString *text in labels) {
+                for (NSString *name in SSIconURLByName) {
+                    if (name.length >= 3 && [text containsString:name]) {
+                        iconURL = SSIconURLByName[name];
+                        matchedName = name;
+                        break;
+                    }
+                }
+                if (iconURL) {
+                    break;
+                }
             }
         }
     }
@@ -1949,6 +2143,7 @@ static void SSApplyIconFallback(UIImageView *iconView) {
             } else {
                 iconView.image = image;
             }
+            SSStopCellSpinner(cell, 0);
             ZCSSLog([NSString stringWithFormat:@"icon fallback: applied cached icon bundleID=%@ name=%@", bundleID ?: @"(nil)", matchedName ?: @"(nil)"]);
             return;
         }
@@ -1972,6 +2167,15 @@ static void SSApplyIconFallback(UIImageView *iconView) {
             if (error || !data.length || ![UIImage imageWithData:data]) {
                 ZCSSLog([NSString stringWithFormat:@"icon fallback: download failed bundleID=%@ url=%@ err=%@",
                     expectedBundleID ?: @"(nil)", iconURL, error ? error.localizedDescription : @"(bad image)"]);
+                // Bounded retry: a transient network failure must
+                // not leave the spinner placeholder forever.
+                static const void *attemptsKey = &attemptsKey;
+                NSNumber *attempts = objc_getAssociatedObject(view, attemptsKey);
+                NSUInteger n = attempts ? attempts.unsignedIntegerValue + 1 : 1;
+                objc_setAssociatedObject(view, attemptsKey, @(n), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (n < 3) {
+                    SSScheduleIconFallbackCheck(view, 3.0);
+                }
                 return;
             }
             if (cachePath) {
@@ -1983,21 +2187,13 @@ static void SSApplyIconFallback(UIImageView *iconView) {
             if (!currentCell) {
                 return;
             }
-            NSString *currentBundleID = nil;
-            @try {
-                id value = [currentCell valueForKey:@"bundleIdentifier"];
-                if ([value isKindOfClass:NSString.class]) {
-                    currentBundleID = value;
-                }
-            } @catch (NSException *exception) {
-                currentBundleID = nil;
-            }
+            NSString *currentBundleID = SSBundleIDFromCell(currentCell);
             BOOL identityMatches = (expectedBundleID.length && [currentBundleID isEqualToString:expectedBundleID]) ||
                 (!expectedBundleID.length && expectedName.length);
             if (!identityMatches) {
                 return;
             }
-            if (view.image != nil && !SSViewHasAnimatingSpinner(view, 0)) {
+            if (view.image != nil && !SSViewHasAnimatingSpinner(currentCell, 0)) {
                 return;
             }
             UIImage *image = [UIImage imageWithData:data];
@@ -2006,6 +2202,7 @@ static void SSApplyIconFallback(UIImageView *iconView) {
             } else {
                 view.image = image;
             }
+            SSStopCellSpinner(currentCell, 0);
             ZCSSLog([NSString stringWithFormat:@"icon fallback: applied downloaded icon bundleID=%@ name=%@", expectedBundleID ?: @"(nil)", expectedName ?: @"(nil)"]);
         });
     }] resume];
@@ -2017,6 +2214,59 @@ static void SSScheduleIconFallbackCheck(UIImageView *iconView, NSTimeInterval de
         if (weakView) {
             SSApplyIconFallback(weakView);
         }
+    });
+}
+
+// Sweep every visible My Apps cell and offer its icon view the
+// fallback (2.0.0.6). The per-view hooks cover the common path;
+// the sweep covers cells whose icon view never fired a hook we
+// catch (placeholder set before hooks landed, reuse races).
+static void SSCollectIconViews(UIView *view, NSMutableArray<UIImageView *> *out, NSInteger depth) {
+    if (!view || depth > 10) {
+        return;
+    }
+    if ([NSStringFromClass(view.class) containsString:@"InstalledAppCollectionViewCell"]) {
+        for (UIView *subview in view.subviews) {
+            SSCollectIconViews(subview, out, depth + 1);
+        }
+        return;
+    }
+    if ([view isKindOfClass:UIImageView.class] &&
+        [NSStringFromClass(view.class) containsString:@"AppIcon"]) {
+        [out addObject:(UIImageView *)view];
+        return;
+    }
+    for (UIView *subview in view.subviews) {
+        SSCollectIconViews(subview, out, depth + 1);
+    }
+}
+
+static void SSSweepIconFallbacks(void) {
+    NSMutableArray<UIImageView *> *iconViews = [NSMutableArray array];
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) {
+            continue;
+        }
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            SSCollectIconViews(window, iconViews, 0);
+        }
+    }
+    for (UIImageView *iconView in iconViews) {
+        SSApplyIconFallback(iconView);
+    }
+    if (iconViews.count) {
+        ZCSSLog([NSString stringWithFormat:@"icon fallback: sweep offered %lu icon view(s)", (unsigned long)iconViews.count]);
+    }
+}
+
+static void SSScheduleIconSweeps(void) {
+    // SS's own fetch gets first chance; the fallback steps in only
+    // for icons still spinning after a few seconds.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        SSSweepIconFallbacks();
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        SSSweepIconFallbacks();
     });
 }
 
@@ -2054,6 +2304,10 @@ static void SSInstallIconFallback(void) {
         SSAppIconImageView_orig_didMoveToWindow = (void (*)(UIView *, SEL))method_getImplementation(moveMethod);
         class_addMethod(iconClass, @selector(didMoveToWindow), (IMP)SSAppIconImageView_hook_didMoveToWindow, "v@:");
     }
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+        SSIconPrefetchSources();
+        SSScheduleIconSweeps();
+    }];
     ZCSSLog(@"icon fallback hooks installed");
 }
 

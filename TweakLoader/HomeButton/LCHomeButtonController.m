@@ -17,7 +17,19 @@ static const NSTimeInterval LCHomeButtonLeaveTimeout = 4;
 @property (nonatomic, nullable) LCHomeButtonViewController *buttonController;
 @property (nonatomic) LCAppDeparture *departure;
 @property (nonatomic) BOOL isLeaving;
+// Set when the host acknowledges a multitasking goHome tap: the tap
+// landed, so the leave timeout must not bounce the guest back.
+@property (nonatomic) BOOL goHomeAcknowledged;
 @end
+
+static void LCHomeButtonGoHomeAck(CFNotificationCenterRef center, void *observer,
+                                  CFStringRef name, const void *object, CFDictionaryRef userInfo) {
+    LCHomeButtonController *controller = (__bridge LCHomeButtonController *)observer;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        controller.goHomeAcknowledged = YES;
+        controller.isLeaving = NO;
+    });
+}
 
 @implementation LCHomeButtonController
 
@@ -43,6 +55,12 @@ static const NSTimeInterval LCHomeButtonLeaveTimeout = 4;
     [center addObserver:self selector:@selector(sceneDidActivate:) name:UISceneDidActivateNotification object:nil];
     [center addObserver:self selector:@selector(windowDidBecomeVisible:) name:UIWindowDidBecomeVisibleNotification object:nil];
     [self watchScreenTouches];
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                    (__bridge void *)self,
+                                    LCHomeButtonGoHomeAck,
+                                    CFSTR("com.kdt.livecontainer.goHomeAck"),
+                                    NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
 }
 
 // A touch anywhere on screen brings the hidden button back. The
@@ -190,6 +208,7 @@ static void LCHomeButtonSendEvent(UIApplication *app, SEL cmd, UIEvent *event) {
         return;
     }
     self.isLeaving = YES;
+    self.goHomeAcknowledged = NO;
     __weak LCHomeButtonController *weakSelf = self;
     [self.buttonController fadeOutWithCompletion:^{
         NSUserDefaults *defaults = NSUserDefaults.lcUserDefaults;
@@ -206,15 +225,28 @@ static void LCHomeButtonSendEvent(UIApplication *app, SEL cmd, UIEvent *event) {
 }
 
 - (void)openZContainerWith:(Class)sharedUtils {
-    @try {
-        [sharedUtils launchToGuestAppWithClassicMode:0];
-    } @catch (NSException *exception) {
-        NSLog(@"[LC] zContainer couldn't open: %@", exception);
+    // Multitasking guests (2.0.0.6): the host is already in front, so
+    // opening it is a no-op and the classic relaunch never lands.
+    // Ask the host to minimize every window instead, and treat its
+    // acknowledgement as the tap landing.
+    if (NSUserDefaults.isLiveProcess) {
+        notify_post("com.kdt.livecontainer.goHome");
+    } else {
+        @try {
+            [sharedUtils launchToGuestAppWithClassicMode:0];
+        } @catch (NSException *exception) {
+            NSLog(@"[LC] zContainer couldn't open: %@", exception);
+        }
     }
     __weak LCHomeButtonController *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LCHomeButtonLeaveTimeout * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         LCHomeButtonController *controller = weakSelf;
         controller.isLeaving = NO;
+        // The host minimized the windows: the tap landed, stay left.
+        // Only an unacknowledged tap bounces back to the guest.
+        if (controller.goHomeAcknowledged) {
+            return;
+        }
         [controller.departure comeBack];
         [controller.buttonController fadeBackIn];
     });

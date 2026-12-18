@@ -338,6 +338,7 @@ static NSString * const LCZeusGroupBase = @"group.app.reiko.zeus";
         // Attempt to restart LiveContainer with the selected guest app
         [lcUserDefaults setObject:launchBundleId forKey:@"selected"];
         [lcUserDefaults setObject:containerFolderName forKey:@"selectedContainer"];
+        [lcUserDefaults setObject:@([[NSDate date] timeIntervalSince1970]) forKey:@"selectedWrittenAt"];
         bool isSharedApp = false;
         NSBundle *appBundle = [self findBundleWithBundleId:launchBundleId isSharedAppOut:&isSharedApp];
         NSDictionary *appInfo = [NSDictionary dictionaryWithContentsOfFile:

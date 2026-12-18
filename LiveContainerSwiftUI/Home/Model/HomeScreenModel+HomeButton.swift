@@ -15,6 +15,19 @@ extension HomeScreenModel {
     /// then search, then edit mode ends, and otherwise the first page comes
     /// back.
     func goHome() {
+        // One Home step lands on the desktop (2.0.0.6): multitask
+        // windows go back to the dock first, so closing a presented
+        // screen never bounces back into a guest window.
+        if #available(iOS 16.0, *), MultitaskDockManager.shared.hasVisibleWindows {
+            MultitaskDockManager.shared.minimizeAllWindows()
+            if presentedScreen != nil {
+                presentedScreen = nil
+                if isSearching {
+                    closeSearch()
+                }
+            }
+            return
+        }
         if presentedScreen != nil {
             presentedScreen = nil
             if isSearching {

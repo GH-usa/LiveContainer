@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// The "show the Home button in apps" switch, shared by Settings, the Home
 /// Screen and TweakLoader. It lives in the app group's defaults, the one
@@ -26,165 +27,288 @@ enum HomeButtonSetting {
     }
 }
 
-/// The floating Home button on the Home Screen itself, shown while Settings
-/// > Appearance has the button on for apps: the same button guests get,
-/// resting where a guest's button first rests, so the button is in the same
-/// place on the desktop as in an app. It hides itself after five seconds
-/// without a touch, as the guest button does; moving between pages, folders
-/// and modes brings it back, and so does tapping the place where it rests.
-/// Pressing it does what Home does on the desktop; holding it closes every
-/// app, as holding the guest button does. The same button also rides over
-/// screens presented above the desktop (Settings, an app's settings):
-/// pressing it there dismisses the screen back to the desktop. On
-/// zContainer's own Settings screen it shows by default even with the
-/// switch off (Jonny, 2026-12-18); elsewhere the switch governs. Search
-/// keeps its own Home button, so the floating one stays out of search.
-/// With the switch off (and not on Settings) it isn't there at all, and
-/// the pill row and edge button behave as they always have.
-struct HomeFloatingButton: View {
-    /// Where things go on this screen, for the button's resting place.
-    let metrics: HomeMetrics
-    /// Show even when the Settings switch is off (zContainer's own
-    /// Settings screen).
-    var showsByDefault = false
-
-    @Environment(HomeScreenModel.self) private var model
-    @Environment(\.homeButtonEdge) private var homeButtonEdge
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Whether Settings > Appearance has the button on.
-    @AppStorage(HomeButtonSetting.key, store: LCUtils.appGroupUserDefault) private var showsButton = false
+/// The one floating Home button's shared state (2.0.0.6 single
+/// authority): visibility, hide countdown and resting place live here,
+/// not in each render site. The desktop and presented-screen sites
+/// render the same button from this state, and only one site renders
+/// at a time, so there is never a second button with its own state.
+/// The resting place is saved in the same defaults entry the guest
+/// button uses (`ZCHomeButtonPlacement`, edge + fraction), so the
+/// button rests in the same spot on the desktop, in Settings and in
+/// apps.
+@MainActor
+final class HomeFloatingButtonState: ObservableObject {
+    static let shared = HomeFloatingButtonState()
 
     /// Whether the button is on screen now, before its five seconds run out.
-    @State private var isShown = true
-    /// The countdown to hiding, restarted whenever the button is poked.
-    @State private var hideTask: Task<Void, Never>?
-    /// Set when a long press closes every app, so the press that follows it
-    /// doesn't also step Home a second time.
-    @State private var didCloseAll = false
+    @Published var isShown = true
+    /// Set by the rendering site each pass: whether the button may show
+    /// at all (switch on or Settings-by-default, and not searching).
+    var isAvailable = false
+    /// The resting edge (0 left, 1 right, 2 top, 3 bottom, matching
+    /// LCHomeButtonEdge) and how far along it the button rests.
+    @Published var edge: Int
+    @Published var fraction: CGFloat
+    /// Live center while dragging; nil when resting.
+    @Published var dragCenter: CGPoint?
+    /// Set when a long press closes every app, so the press that follows
+    /// it doesn't also step Home a second time.
+    var didCloseAll = false
+    /// Set when a drag moved the button, so the press ending the drag
+    /// doesn't also step Home.
+    var didDrag = false
     /// Counts long presses, so each one plays a medium tap.
-    @State private var longPresses = 0
+    @Published var longPresses = 0
 
-    /// How long the button stays after the last touch, as in guests.
+    private var hideTask: Task<Void, Never>?
     private static let hideDelay: Duration = .seconds(5)
+    private static let placementKey = "ZCHomeButtonPlacement"
 
-    var body: some View {
-        let isAvailable = (showsButton || showsByDefault) && !model.isSearching
-
-        ZStack {
-            if isAvailable {
-                if isShown {
-                    HomeButton(action: pressed)
-                        .simultaneousGesture(longPress)
-                        .sensoryFeedback(.impact(weight: .medium), trigger: longPresses)
-                        .transition(transition)
-                } else {
-                    // The place where the button rests stays tappable while
-                    // it is hidden, so a tap there brings it back without
-                    // taking taps from the icons around it.
-                    Color.clear
-                        .frame(width: HomeDesign.homeButtonSize, height: HomeDesign.homeButtonSize)
-                        .contentShape(.circle)
-                        .onTapGesture(perform: poke)
-                        .accessibilityHidden(true)
-                }
-            }
+    private init() {
+        let saved = UserDefaults.standard.dictionary(forKey: Self.placementKey)
+        if let edge = saved?["edge"] as? NSNumber, let fraction = saved?["fraction"] as? NSNumber,
+           (0...3).contains(edge.intValue) {
+            self.edge = edge.intValue
+            self.fraction = min(max(CGFloat(fraction.doubleValue), 0), 1)
+        } else {
+            // First place, as the guest button's: right edge, 62% down.
+            self.edge = 1
+            self.fraction = 0.62
         }
-        .position(center)
-        .animation(HomeDesign.modeChange, value: isAvailable)
-        .animation(HomeDesign.modeChange, value: isShown)
-        .onAppear(perform: poke)
-        .onDisappear { hideTask?.cancel() }
-        .onChange(of: showsButton) { poke() }
-        .onChange(of: model.presentedScreen == nil) { poke() }
-        .onChange(of: model.openFolderID) { poke() }
-        .onChange(of: model.isSearching) { poke() }
-        .onChange(of: model.isEditing) { poke() }
-        .onChange(of: model.page) { poke() }
-        // A drag reports its position at gesture rate;
-        // poking on every report would cancel and
-        // rebuild the hide countdown just as often.
-        // The drag's start and end are what bring the
-        // button back.
-        .onChange(of: model.drag == nil) { poke() }
-        .onChange(of: scenePhase) {
-            if scenePhase == .active {
-                poke()
-            }
-        }
+        Self.installTouchWake()
     }
 
     /// Brings the button back and starts its five seconds again.
-    private func poke() {
+    func poke() {
         isShown = true
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(for: Self.hideDelay)
-            guard !Task.isCancelled else {
-                return
-            }
+            guard !Task.isCancelled else { return }
             isShown = false
         }
     }
 
-    /// A press: what Home does on the desktop, unless the press is the tail
-    /// of a long press that already closed every app.
+    func savePlacement() {
+        UserDefaults.standard.set(["edge": edge, "fraction": Double(fraction)], forKey: Self.placementKey)
+    }
+
+    /// The button's center for its resting place within `area` (the
+    /// rect its center may move in), as the guest placement computes.
+    func restingCenter(in area: CGRect) -> CGPoint {
+        let x = area.minX + area.width * fraction
+        let y = area.minY + area.height * fraction
+        switch edge {
+        case 0: return CGPoint(x: area.minX, y: y)
+        case 2: return CGPoint(x: x, y: area.minY)
+        case 3: return CGPoint(x: x, y: area.maxY)
+        default: return CGPoint(x: area.maxX, y: y)
+        }
+    }
+
+    /// The place on the edge nearest to `point`, sides winning over
+    /// top/bottom unless much closer, as the guest placement decides
+    /// (side preference 3).
+    func settle(near point: CGPoint, in area: CGRect) {
+        let x = min(max(point.x, area.minX), area.maxX)
+        let y = min(max(point.y, area.minY), area.maxY)
+        let alongSide = area.height > 0 ? (y - area.minY) / area.height : 0.5
+        let alongTop = area.width > 0 ? (x - area.minX) / area.width : 0.5
+        let toLeft = x - area.minX
+        let toRight = area.maxX - x
+        let toTop = (y - area.minY) * 3
+        let toBottom = (area.maxY - y) * 3
+        let nearest = min(min(toLeft, toRight), min(toTop, toBottom))
+        if nearest == toLeft {
+            edge = 0; fraction = alongSide
+        } else if nearest == toRight {
+            edge = 1; fraction = alongSide
+        } else if nearest == toTop {
+            edge = 2; fraction = alongTop
+        } else {
+            edge = 3; fraction = alongTop
+        }
+        savePlacement()
+    }
+
+    /// Tap anywhere wakes the hidden button, as in guests: the guest
+    /// button hears every touch through sendEvent, so the host does
+    /// the same. Installed once; the original implementation always
+    /// runs first and untouched.
+    private static func installTouchWake() {
+        struct Once { static var done = false }
+        guard !Once.done else { return }
+        Once.done = true
+        guard let original = class_getInstanceMethod(UIApplication.self, #selector(UIApplication.sendEvent(_:))),
+              let replacement = class_getInstanceMethod(UIApplication.self, #selector(UIApplication.zcHomeButtonSendEvent(_:))) else {
+            return
+        }
+        method_exchangeImplementations(original, replacement)
+    }
+}
+
+extension UIApplication {
+    @objc func zcHomeButtonSendEvent(_ event: UIEvent) {
+        zcHomeButtonSendEvent(event)
+        guard event.type == .touches,
+              event.allTouches?.contains(where: { $0.phase == .began }) == true else {
+            return
+        }
+        Task { @MainActor in
+            let state = HomeFloatingButtonState.shared
+            if state.isAvailable && !state.isShown {
+                state.poke()
+            }
+        }
+    }
+}
+
+/// The floating Home button: one button, rendered by whichever site is
+/// frontmost (the desktop, or a screen presented over it). Pressing it
+/// does what Home does; holding it closes every app; dragging it moves
+/// it to another edge, as in guests. It hides after five seconds
+/// without a touch; tapping anywhere brings it back. On zContainer's
+/// own Settings screen it shows by default even with the switch off
+/// (Jonny, 2026-12-18); elsewhere the switch governs. Search keeps its
+/// own Home button, so the floating one stays out of search.
+struct HomeFloatingButton: View {
+    /// Where things go on this screen, for the button's resting area.
+    let metrics: HomeMetrics
+    /// Show even when the Settings switch is off (zContainer's own
+    /// Settings screen).
+    var showsByDefault = false
+    /// Whether this site is the one rendering the button now. The
+    /// desktop site stands down while a screen is presented, so the
+    /// button exists exactly once.
+    var rendersButton = true
+
+    @Environment(HomeScreenModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Whether Settings > Appearance has the button on.
+    @AppStorage(HomeButtonSetting.key, store: LCUtils.appGroupUserDefault) private var showsButton = false
+    @ObservedObject private var state = HomeFloatingButtonState.shared
+
+    var body: some View {
+        let isAvailable = rendersButton && (showsButton || showsByDefault) && !model.isSearching
+
+        ZStack {
+            if isAvailable {
+                if state.isShown || state.dragCenter != nil {
+                    HomeButton(action: pressed)
+                        .simultaneousGesture(longPress)
+                        .simultaneousGesture(drag)
+                        .sensoryFeedback(.impact(weight: .medium), trigger: state.longPresses)
+                        .transition(transition)
+                } else {
+                    // The resting place stays tappable while hidden, as
+                    // a second way back besides tapping anywhere.
+                    Color.clear
+                        .frame(width: HomeDesign.homeButtonSize, height: HomeDesign.homeButtonSize)
+                        .contentShape(.circle)
+                        .onTapGesture { state.poke() }
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .position(state.dragCenter ?? state.restingCenter(in: restingArea))
+        .animation(HomeDesign.modeChange, value: isAvailable)
+        .animation(HomeDesign.modeChange, value: state.isShown)
+        .onAppear {
+            state.isAvailable = isAvailable
+            state.poke()
+        }
+        .onChange(of: isAvailable) {
+            state.isAvailable = isAvailable
+            state.poke()
+        }
+        .onChange(of: model.openFolderID) { state.poke() }
+        .onChange(of: model.isSearching) { state.poke() }
+        .onChange(of: model.isEditing) { state.poke() }
+        .onChange(of: model.page) { state.poke() }
+        // A drag reports its position at gesture rate; poking on every
+        // report would cancel and rebuild the hide countdown just as
+        // often. The drag's start and end are what bring the button back.
+        .onChange(of: model.drag == nil) { state.poke() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active {
+                state.poke()
+            }
+        }
+    }
+
+    /// The rect the button's center may move in: the desktop area
+    /// clear of the dock and pill row, inset by the button's reach.
+    private var restingArea: CGRect {
+        let reach = HomeDesign.homeButtonPadding + HomeDesign.homeButtonSize / 2
+        let right = metrics.isDockVertical ? metrics.dockFrame.minX - reach : metrics.size.width - reach
+        let top = metrics.editControlsCenterY + metrics.editButtonSize / 2 + reach
+        let bottom = metrics.isDockVertical
+            ? metrics.size.height - reach
+            : metrics.pillCenter.y - reach
+        return CGRect(x: reach, y: top, width: max(right - reach, 0), height: max(bottom - top, 0))
+    }
+
+    /// Dragging follows the finger, then settles against the edge
+    /// nearest to where the button was heading when let go, with the
+    /// guest button's fling carry (0.12) and spring.
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                if state.dragCenter == nil {
+                    state.didDrag = true
+                    state.poke()
+                }
+                let area = restingArea
+                let start = state.restingCenter(in: area)
+                let proposed = CGPoint(x: start.x + value.translation.width,
+                                       y: start.y + value.translation.height)
+                state.dragCenter = CGPoint(
+                    x: min(max(proposed.x, area.minX), area.maxX),
+                    y: min(max(proposed.y, area.minY), area.maxY))
+            }
+            .onEnded { value in
+                guard let center = state.dragCenter else { return }
+                let heading = CGPoint(x: center.x + value.velocity.width * 0.12,
+                                      y: center.y + value.velocity.height * 0.12)
+                state.settle(near: heading, in: restingArea)
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
+                    state.dragCenter = nil
+                }
+                state.poke()
+            }
+    }
+
+    /// A press: what Home does on the desktop, unless the press is the
+    /// tail of a long press or a drag.
     private func pressed() {
-        if didCloseAll {
-            didCloseAll = false
+        if state.didCloseAll {
+            state.didCloseAll = false
+        } else if state.didDrag {
+            state.didDrag = false
         } else {
             model.goHome()
         }
-        poke()
+        state.poke()
     }
 
-    /// Holding the button closes every app's window, as holding the guest
-    /// button does, and steps Home once besides.
+    /// Holding the button closes every app's window, as holding the
+    /// guest button does, and steps Home once besides.
     private var longPress: some Gesture {
         LongPressGesture(minimumDuration: 0.5)
             .onEnded { _ in
-                didCloseAll = true
-                longPresses += 1
+                state.didCloseAll = true
+                state.longPresses += 1
                 if #available(iOS 16.0, *) {
                     MultitaskDockManager.shared.closeAllWindows()
                 }
                 model.goHome()
-                poke()
+                state.poke()
             }
     }
 
     /// The button grows in and out, or only fades with Reduce Motion on.
     private var transition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8))
-    }
-
-    /// Where the button rests: where a guest's button first rests. On an
-    /// iPhone, the right edge, 62% of the way down the area clear of the
-    /// dock and the pill row — clear of the vertical dock in landscape too.
-    /// On an iPad, beside the iPad's Home button: halfway along that side,
-    /// or at the top in line with edit mode's buttons; when the Home button
-    /// is below the screen the bottom belongs to the dock, so the button
-    /// rests on the right as an iPhone's does.
-    private var center: CGPoint {
-        let reach = HomeDesign.homeButtonPadding + HomeDesign.homeButtonSize / 2
-        if !SharedModel.isPhone {
-            switch homeButtonEdge {
-            case .left:
-                return CGPoint(x: reach, y: metrics.size.height / 2)
-            case .right:
-                return CGPoint(x: metrics.size.width - reach, y: metrics.size.height / 2)
-            case .top:
-                return CGPoint(x: metrics.size.width / 2, y: metrics.editControlsCenterY)
-            case .bottom:
-                break
-            }
-        }
-        let right = metrics.isDockVertical ? metrics.dockFrame.minX - reach : metrics.size.width - reach
-        let top = metrics.editControlsCenterY + metrics.editButtonSize / 2 + reach
-        let bottom = metrics.isDockVertical
-            ? metrics.size.height - reach
-            : metrics.pillCenter.y - reach
-        let y = top + max(bottom - top, 0) * 0.62
-        return CGPoint(x: right, y: y)
     }
 }

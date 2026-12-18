@@ -68,6 +68,9 @@ struct HomeRouting: ViewModifier {
     private func scenePhaseChanged(from oldPhase: ScenePhase, to newPhase: ScenePhase) {
         switch newPhase {
         case .active:
+            // Recovery validation (2.0.0.6): clean up multitask
+            // windows whose guest died while we were backgrounded.
+            MultitaskDockManager.shared.patrolDeadWindows()
             Task {
                 await router.sceneBecameActive(onRoute: onRoute)
             }

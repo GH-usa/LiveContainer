@@ -13,7 +13,7 @@
 // 重试，这里靠「签名已有效就跳过」避免重复签；非 LiveProcess
 // 没有钩子，这里是唯一的运行时兜底。任何一步失败都回到原始
 // dlopen 失败，模块保持未载入（fail-closed），日志进
-// Documents/ZCSS.log。
+// Documents/Logs/ZCSS.log。
 
 // ZSigner 在 ZSign.dylib 里运行时加载，这里只声明用到的类方法
 // （签名与 ZSign/zsigner.h 一致），不链接 ZSign。
@@ -95,6 +95,45 @@ static BOOL zcCertificateUsable(NSData *certData, NSString *password) {
     return status == 0;
 }
 
+// 2.0.0.6 签名硬化：尝试次数按文件身份（路径+大小+mtime）
+// 持久化，签名开始前先落盘；同一内容最多签 2 次，之后标记
+// sign-failed 跳过。进程在签名中途被杀也计数，杜绝跨启动循环。
+static NSString *zcSignAttemptsPath(void) {
+    NSString *home = NSHomeDirectory();
+    if (!home.length) return nil;
+    NSString *dir = [home stringByAppendingPathComponent:@"Library/Caches"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return [dir stringByAppendingPathComponent:@"ZCTweakSignAttempts.plist"];
+}
+
+static NSString *zcSignIdentity(NSString *path, NSDictionary *attrs) {
+    return [NSString stringWithFormat:@"%@|%llu|%.0f", path, attrs.fileSize,
+            attrs.fileModificationDate.timeIntervalSince1970];
+}
+
+static NSMutableDictionary *zcLoadSignAttempts(void) {
+    NSString *p = zcSignAttemptsPath();
+    NSDictionary *stored = p ? [NSDictionary dictionaryWithContentsOfFile:p] : nil;
+    return stored ? stored.mutableCopy : [NSMutableDictionary dictionary];
+}
+
+static void zcSaveSignAttempts(NSDictionary *attempts) {
+    NSString *p = zcSignAttemptsPath();
+    if (p) [attempts writeToFile:p atomically:YES];
+}
+
+// 清理同目录下其他进程遗留的 .zc-signing-* 临时文件。
+static void zcSweepSigningTemps(NSString *path) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *dir = path.stringByDeletingLastPathComponent;
+    NSString *ownSuffix = [NSString stringWithFormat:@".zc-signing-%d-", getpid()];
+    for (NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+        if ([name containsString:@".zc-signing-"] && ![name containsString:ownSuffix]) {
+            [fm removeItemAtPath:[dir stringByAppendingPathComponent:name] error:nil];
+        }
+    }
+}
+
 static BOOL zcResignTweakFile(NSString *path) {
     if (zcSignatureValidForProcess(path)) {
         zcTweakLog([NSString stringWithFormat:@"tweak-autosign: signature valid, LV failure elsewhere path=%@", path]);
@@ -104,6 +143,14 @@ static BOOL zcResignTweakFile(NSString *path) {
     NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
     if (!attrs || attrs.fileSize > 256 * 1024 * 1024) {
         zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign skipped (stat/size) path=%@", path]);
+        return NO;
+    }
+    zcSweepSigningTemps(path);
+    NSString *identity = zcSignIdentity(path, attrs);
+    NSMutableDictionary *attempts = zcLoadSignAttempts();
+    NSUInteger priorAttempts = [attempts[identity] unsignedIntegerValue];
+    if (priorAttempts >= 2) {
+        zcTweakLog([NSString stringWithFormat:@"tweak-autosign: sign-failed (attempts exhausted) path=%@", path]);
         return NO;
     }
     NSData *certData = [NSUserDefaults.lcSharedDefaults objectForKey:@"LCCertificateData"];
@@ -118,50 +165,71 @@ static BOOL zcResignTweakFile(NSString *path) {
     }
     if (!zcLoadZSign()) return NO;
 
-    static int tempCounter = 0;
-    NSString *tempPath = [path stringByAppendingFormat:@".zc-signing-%d-%d", getpid(), tempCounter++];
-    [fm removeItemAtPath:tempPath error:nil];
-    NSError *copyError = nil;
-    if (![fm copyItemAtPath:path toPath:tempPath error:&copyError]) {
-        zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign copy failed path=%@ err=%@", path, copyError.localizedDescription ?: @"unknown"]);
-        return NO;
-    }
-    chmod(tempPath.fileSystemRepresentation, 0755);
+    // 尝试先落盘（2.0.0.6）：进程在签名中途被杀也计数。
+    attempts[identity] = @(priorAttempts + 1);
+    zcSaveSignAttempts(attempts);
 
-    Class signerClass = NSClassFromString(@"ZSigner");
-    if (!signerClass) {
-        zcTweakLog(@"tweak-autosign: resign failed (ZSigner class missing)");
+    // 签名本体：签副本、原子替换、清临时文件。任何路径都删
+    // 临时文件，包括超时。
+    BOOL (^performResign)(void) = ^BOOL {
+        static int tempCounter = 0;
+        NSString *tempPath = [path stringByAppendingFormat:@".zc-signing-%d-%d", getpid(), tempCounter++];
         [fm removeItemAtPath:tempPath error:nil];
+        NSError *copyError = nil;
+        if (![fm copyItemAtPath:path toPath:tempPath error:&copyError]) {
+            zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign copy failed path=%@ err=%@", path, copyError.localizedDescription ?: @"unknown"]);
+            return NO;
+        }
+        chmod(tempPath.fileSystemRepresentation, 0755);
+
+        Class signerClass = NSClassFromString(@"ZSigner");
+        if (!signerClass) {
+            zcTweakLog(@"tweak-autosign: resign failed (ZSigner class missing)");
+            [fm removeItemAtPath:tempPath error:nil];
+            return NO;
+        }
+        dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+        __block BOOL signOK = NO;
+        __block NSError *signError = nil;
+        [signerClass signMachOPathArr:@[tempPath]
+            bundleId:NSUserDefaults.lcMainBundle.bundleIdentifier
+            cert:certData pass:password
+            completionHandler:^(BOOL success, NSError *error) {
+                signOK = success;
+                signError = error;
+                dispatch_semaphore_signal(semaphore);
+            }];
+        long waitResult = dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)));
+        if (waitResult != 0) {
+            zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign timed out path=%@", path]);
+            [fm removeItemAtPath:tempPath error:nil];
+            return NO;
+        }
+        if (!signOK) {
+            zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign failed path=%@ err=%@", path, signError.localizedDescription ?: @"unknown"]);
+            [fm removeItemAtPath:tempPath error:nil];
+            return NO;
+        }
+        if (rename(tempPath.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
+            zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign replace failed path=%@ errno=%d", path, errno]);
+            [fm removeItemAtPath:tempPath error:nil];
+            return NO;
+        }
+        zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resigned at load path=%@", path]);
+        return YES;
+    };
+
+    // 主线程绝不等签名（2.0.0.6）：构造器/场景恢复在主线程上，
+    // 信号量等待会卡死恢复。主线程只把签名丢到后台，本次载入
+    // 按失败返回，客体照常启动，下次启动模块已签好。
+    if ([NSThread isMainThread]) {
+        zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign deferred off main thread path=%@", path]);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            performResign();
+        });
         return NO;
     }
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    __block BOOL signOK = NO;
-    __block NSError *signError = nil;
-    [signerClass signMachOPathArr:@[tempPath]
-        bundleId:NSUserDefaults.lcMainBundle.bundleIdentifier
-        cert:certData pass:password
-        completionHandler:^(BOOL success, NSError *error) {
-            signOK = success;
-            signError = error;
-            dispatch_semaphore_signal(semaphore);
-        }];
-    long waitResult = dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
-    if (waitResult != 0) {
-        zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign timed out path=%@", path]);
-        return NO;
-    }
-    if (!signOK) {
-        zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign failed path=%@ err=%@", path, signError.localizedDescription ?: @"unknown"]);
-        [fm removeItemAtPath:tempPath error:nil];
-        return NO;
-    }
-    if (rename(tempPath.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
-        zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resign replace failed path=%@ errno=%d", path, errno]);
-        [fm removeItemAtPath:tempPath error:nil];
-        return NO;
-    }
-    zcTweakLog([NSString stringWithFormat:@"tweak-autosign: resigned at load path=%@", path]);
-    return YES;
+    return performResign();
 }
 
 static NSMutableSet<NSString *> *zcResignAttemptedPaths(void) {

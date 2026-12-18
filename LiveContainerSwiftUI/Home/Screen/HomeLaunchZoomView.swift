@@ -51,6 +51,9 @@ struct HomeLaunchZoomView: View {
         .position(x: frame.midX, y: frame.midY)
         .opacity(reduceMotion && !isOpen ? 0 : 1)
         .hoverEffectDisabled()
+        // Once open the zoom is a cover, not a control: it must
+        // never swallow touches if it ever outlives its launch.
+        .allowsHitTesting(!isOpen)
         .accessibilityHidden(true)
         .onAppear(perform: open)
     }

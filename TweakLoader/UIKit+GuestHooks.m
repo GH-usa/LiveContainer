@@ -299,6 +299,7 @@ void LCOpenSideStoreURL(NSURL* sidestoreUrl) {
     if ([NSUserDefaults.lcUserDefaults boolForKey:@"LCSwitchAppWithoutAsking"]) {
         [NSUserDefaults.lcUserDefaults setObject:sidestoreUrl.absoluteString forKey:@"launchAppUrlScheme"];
         [NSUserDefaults.lcUserDefaults setObject:@"builtinSideStore" forKey:@"selected"];
+        [NSUserDefaults.lcUserDefaults setObject:@([[NSDate date] timeIntervalSince1970]) forKey:@"selectedWrittenAt"];
         [NSClassFromString(@"LCSharedUtils") launchToGuestAppWithClassicMode:0];
         return;
     }
@@ -308,6 +309,7 @@ void LCOpenSideStoreURL(NSURL* sidestoreUrl) {
     UIAlertAction* okAction = [UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * action) {
         [NSUserDefaults.lcUserDefaults setObject:sidestoreUrl.absoluteString forKey:@"launchAppUrlScheme"];
         [NSUserDefaults.lcUserDefaults setObject:@"builtinSideStore" forKey:@"selected"];
+        [NSUserDefaults.lcUserDefaults setObject:@([[NSDate date] timeIntervalSince1970]) forKey:@"selectedWrittenAt"];
         [NSClassFromString(@"LCSharedUtils") launchToGuestAppWithClassicMode:0];
     }];
     [alert addAction:okAction];
@@ -596,7 +598,15 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 @implementation UIViewController(ZCGestureDeferral)
 
 - (UIRectEdge)hook_preferredScreenEdgesDeferringSystemGestures {
-    return [self hook_preferredScreenEdgesDeferringSystemGestures] | UIRectEdgeBottom;
+    UIRectEdge edges = [self hook_preferredScreenEdgesDeferringSystemGestures];
+    // SideStore behaves like a standalone app (Jonny, 2026-12-18):
+    // no container-imposed bottom deferral, so the system default
+    // governs the Home indicator and the first bottom swipe works.
+    // LC+SS imposes no deferral either; other guests keep theirs.
+    if (NSUserDefaults.isSideStore) {
+        return edges;
+    }
+    return edges | UIRectEdgeBottom;
 }
 
 @end

@@ -628,7 +628,7 @@ void *exception_handler(void *unused) {
     abort();
 }
 
-// 客体诊断日志与 LCBootstrap 共用 Documents/ZCSS.log。
+// 客体诊断日志与 LCBootstrap 共用 Documents/Logs/ZCSS.log。
 extern void ZCWriteDiagnosticLog(NSString *message);
 
 #pragma mark - JITLess dlopen 重签重试
@@ -771,6 +771,41 @@ static void zcRecordSignCache(NSMutableDictionary *cache, NSString *path, NSStri
     zcSaveSignCache(cache);
 }
 
+// 2.0.0.6 签名硬化：尝试次数按内容哈希持久化，签名开始前先落盘。
+// 进程在签名中途被杀也算一次尝试，同一内容最多签 2 次，之后
+// 标记 sign-failed 跳过，绝不让签名循环卡住启动/场景恢复。
+static NSUInteger zcSignAttemptsForHash(NSDictionary *entry, NSString *inputHash) {
+    if (![entry[@"inputHash"] isEqualToString:inputHash]) return 0;
+    return [entry[@"attempts"] unsignedIntegerValue];
+}
+
+static void zcRecordSignAttempt(NSMutableDictionary *cache, NSString *path, NSString *inputHash,
+                                NSUInteger attempts, NSDictionary *attrs) {
+    cache[path] = @{
+        @"inputHash": inputHash ?: @"",
+        @"outputHash": @"",
+        @"result": @"attempting",
+        @"attempts": @(attempts),
+        @"size": @(attrs.fileSize),
+        @"mtime": @(attrs.fileModificationDate.timeIntervalSince1970),
+        @"date": [[NSISO8601DateFormatter new] stringFromDate:[NSDate date]],
+    };
+    zcSaveSignCache(cache);
+}
+
+// 清理同目录下其他进程遗留的 .zc-signing-* 临时文件（本次进程的
+// 正在用，不删）。签名超时/被杀的残留靠它收尾。
+static void zcSweepSigningTemps(NSString *candidate) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *dir = candidate.stringByDeletingLastPathComponent;
+    NSString *ownSuffix = [NSString stringWithFormat:@".zc-signing-%d-", getpid()];
+    for (NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+        if ([name containsString:@".zc-signing-"] && ![name containsString:ownSuffix]) {
+            [fm removeItemAtPath:[dir stringByAppendingPathComponent:name] error:nil];
+        }
+    }
+}
+
 // 文件签名已有效且团队与宿主一致时，重签帮不上忙（失败另有
 // 原因），直接跳过。SecCode 查不了时返回 NO，走重签尝试。
 static BOOL zcSignatureAlreadyValidForHostTeam(NSString *path) {
@@ -862,6 +897,15 @@ static void* zcResignAndRetry(NSString *candidate, int mode, void *callerAddr, c
         ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign previously failed for same content path=%@", candidate]);
         return NULL;
     }
+    // 尝试上限（2.0.0.6）：同一内容最多签 2 次。尝试在签名开始前
+    // 落盘，进程中途被杀也计数，杜绝跨启动签名循环。
+    NSUInteger priorAttempts = zcSignAttemptsForHash(entry, inputHash);
+    if (priorAttempts >= 2) {
+        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: sign-failed (attempts exhausted) path=%@", candidate]);
+        zcRecordSignCache(cache, candidate, inputHash, @"", @"failed", attrs);
+        return NULL;
+    }
+    zcSweepSigningTemps(candidate);
     if (zcSignatureAlreadyValidForHostTeam(candidate)) {
         ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: signature valid for host team, LV failure elsewhere path=%@ err=%s", candidate, originalError ?: "(null)"]);
         zcRecordSignCache(cache, candidate, inputHash, @"", @"failed", attrs);
@@ -886,59 +930,83 @@ static void* zcResignAndRetry(NSString *candidate, int mode, void *callerAddr, c
     }
     if (!zcLoadZSign()) return NULL;
 
-    static int tempCounter = 0;
-    NSString *tempPath = [candidate stringByAppendingFormat:@".zc-signing-%d-%d", getpid(), tempCounter++];
-    [fm removeItemAtPath:tempPath error:nil];
-    NSError *copyError = nil;
-    if (![fm copyItemAtPath:candidate toPath:tempPath error:&copyError]) {
-        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign copy failed path=%@ err=%@", candidate, copyError.localizedDescription ?: @"unknown"]);
-        zcRecordSignCache(cache, candidate, inputHash, @"", @"failed", attrs);
-        return NULL;
-    }
-    chmod(tempPath.fileSystemRepresentation, 0755);
+    // 尝试先落盘（2.0.0.6）：进程在签名中途被杀也计数。
+    zcRecordSignAttempt(cache, candidate, inputHash, priorAttempts + 1, attrs);
 
-    Class signerClass = NSClassFromString(@"ZSigner");
-    if (!signerClass) {
-        ZCWriteDiagnosticLog(@"jitless: resign failed (ZSigner class missing)");
+    // 签名本体：签副本、原子替换、记缓存、清临时文件。任何路径
+    // 都删临时文件；超时也删（后台若仍在写已删除路径，只会得到
+    // 一个新残留，下次启动清扫收尾，绝不留置堆积）。
+    BOOL (^performResign)(void) = ^BOOL {
+        NSMutableDictionary *signCache = zcLoadSignCache();
+        static int tempCounter = 0;
+        NSString *tempPath = [candidate stringByAppendingFormat:@".zc-signing-%d-%d", getpid(), tempCounter++];
         [fm removeItemAtPath:tempPath error:nil];
-        zcRecordSignCache(cache, candidate, inputHash, @"", @"failed", attrs);
+        NSError *copyError = nil;
+        if (![fm copyItemAtPath:candidate toPath:tempPath error:&copyError]) {
+            ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign copy failed path=%@ err=%@", candidate, copyError.localizedDescription ?: @"unknown"]);
+            zcRecordSignCache(signCache, candidate, inputHash, @"", @"failed", attrs);
+            return NO;
+        }
+        chmod(tempPath.fileSystemRepresentation, 0755);
+
+        Class signerClass = NSClassFromString(@"ZSigner");
+        if (!signerClass) {
+            ZCWriteDiagnosticLog(@"jitless: resign failed (ZSigner class missing)");
+            [fm removeItemAtPath:tempPath error:nil];
+            zcRecordSignCache(signCache, candidate, inputHash, @"", @"failed", attrs);
+            return NO;
+        }
+        dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+        __block BOOL signOK = NO;
+        __block NSError *signError = nil;
+        [signerClass signMachOPathArr:@[tempPath]
+            bundleId:NSUserDefaults.lcMainBundle.bundleIdentifier
+            cert:certData pass:password
+            completionHandler:^(BOOL success, NSError *error) {
+                signOK = success;
+                signError = error;
+                dispatch_semaphore_signal(semaphore);
+            }];
+        long waitResult = dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)));
+        if (waitResult != 0) {
+            ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign timed out path=%@", candidate]);
+            [fm removeItemAtPath:tempPath error:nil];
+            zcRecordSignCache(signCache, candidate, inputHash, @"", @"failed", attrs);
+            return NO;
+        }
+        if (!signOK) {
+            ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign failed path=%@ err=%@", candidate, signError.localizedDescription ?: @"unknown"]);
+            [fm removeItemAtPath:tempPath error:nil];
+            zcRecordSignCache(signCache, candidate, inputHash, @"", @"failed", attrs);
+            return NO;
+        }
+        if (rename(tempPath.fileSystemRepresentation, candidate.fileSystemRepresentation) != 0) {
+            ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign replace failed path=%@ errno=%d", candidate, errno]);
+            [fm removeItemAtPath:tempPath error:nil];
+            zcRecordSignCache(signCache, candidate, inputHash, @"", @"failed", attrs);
+            return NO;
+        }
+        NSString *outputHash = zcSHA256HexOfFile(candidate) ?: @"";
+        NSDictionary *newAttrs = [fm attributesOfItemAtPath:candidate error:nil] ?: attrs;
+        zcRecordSignCache(signCache, candidate, inputHash, outputHash, @"signed", newAttrs);
+        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resigned path=%@ size=%llu", candidate, newAttrs.fileSize]);
+        return YES;
+    };
+
+    // 主线程绝不等签名（2.0.0.6）：场景恢复在主线程上，信号量
+    // 等待会把恢复卡死。主线程只把签名丢到后台，本次载入按失败
+    // 返回，客体照常启动（模块缺席），下次启动模块已签好。
+    if ([NSThread isMainThread]) {
+        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign deferred off main thread path=%@", candidate]);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            performResign();
+        });
         return NULL;
     }
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    __block BOOL signOK = NO;
-    __block NSError *signError = nil;
-    [signerClass signMachOPathArr:@[tempPath]
-        bundleId:NSUserDefaults.lcMainBundle.bundleIdentifier
-        cert:certData pass:password
-        completionHandler:^(BOOL success, NSError *error) {
-            signOK = success;
-            signError = error;
-            dispatch_semaphore_signal(semaphore);
-        }];
-    long waitResult = dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
-    if (waitResult != 0) {
-        // 超时后后台可能还在写副本（不动原文件）；副本留置，
-        // 下次尝试同名先删。按失败缓存，避免反复卡 30 秒。
-        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign timed out path=%@", candidate]);
-        zcRecordSignCache(cache, candidate, inputHash, @"", @"failed", attrs);
+
+    if (!performResign()) {
         return NULL;
     }
-    if (!signOK) {
-        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign failed path=%@ err=%@", candidate, signError.localizedDescription ?: @"unknown"]);
-        [fm removeItemAtPath:tempPath error:nil];
-        zcRecordSignCache(cache, candidate, inputHash, @"", @"failed", attrs);
-        return NULL;
-    }
-    if (rename(tempPath.fileSystemRepresentation, candidate.fileSystemRepresentation) != 0) {
-        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign replace failed path=%@ errno=%d", candidate, errno]);
-        [fm removeItemAtPath:tempPath error:nil];
-        zcRecordSignCache(cache, candidate, inputHash, @"", @"failed", attrs);
-        return NULL;
-    }
-    NSString *outputHash = zcSHA256HexOfFile(candidate) ?: @"";
-    NSDictionary *newAttrs = [fm attributesOfItemAtPath:candidate error:nil] ?: attrs;
-    zcRecordSignCache(cache, candidate, inputHash, outputHash, @"signed", newAttrs);
-    ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resigned path=%@ size=%llu", candidate, newAttrs.fileSize]);
 
     void *handle = zc_dlopen_once(candidate.UTF8String, mode, callerAddr, resolvedBuf, sizeof(resolvedBuf), &usedPath);
     if (handle) {

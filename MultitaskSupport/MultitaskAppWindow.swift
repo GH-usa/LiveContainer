@@ -4,6 +4,7 @@
 //
 //  Created by s s on 2025/5/17.
 //
+import Darwin
 import SwiftUI
 
 @available(iOS 16.1, *)
@@ -11,6 +12,10 @@ struct MultitaskAppInfo {
     var displayName: String
     var dataUUID: String
     var bundleId: String
+    // The guest's pid once its scene connected; 0 until then. Window
+    // reopen validates this liveness (LC's getpgid check), never the
+    // iOS session's existence alone.
+    var pid: Int32 = 0
     // new for every launch, so a window that goes away late changes only its own entry, never the one a newer launch of the same container made
     let launchID = UUID()
     // the window's session once iOS disconnected it; iOS can bring a disconnected window back, so the entry stays until that session is gone
@@ -36,6 +41,18 @@ struct MultitaskAppInfo {
     
     @objc class func openExistingAppWindow(dataUUID: String) -> Bool {
         guard let info = appDict[dataUUID] else { return false }
+        // Validate guest liveness, not session existence (2.0.0.6,
+        // LC's getpgid check): a session iOS kept while its
+        // LiveProcess died must not reopen into a dead window.
+        if info.pid > 0 && getpgid(info.pid) <= 0 {
+            LCUtils.zcLog("[ZC] recovery: multitask guest pid \(info.pid) dead, destroying window session and relaunching")
+            appDict[dataUUID] = nil
+            if let sessionID = info.disconnectedSessionID,
+               let session = UIApplication.shared.openSessions.first(where: { $0.persistentIdentifier == sessionID }) {
+                UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { _ in }
+            }
+            return false
+        }
         // the window was closed, so the app launches again the full way: signing, JIT and the launch date
         if let sessionID = info.disconnectedSessionID,
            !UIApplication.shared.openSessions.contains(where: { $0.persistentIdentifier == sessionID }) {
@@ -44,6 +61,12 @@ struct MultitaskAppInfo {
         }
         openWindow(id: "appView", value: dataUUID)
         return true
+    }
+
+    // records the connected guest's pid on its launch's entry only
+    class func recordPid(_ pid: Int32, for info: MultitaskAppInfo) {
+        guard appDict[info.dataUUID]?.launchID == info.launchID else { return }
+        appDict[info.dataUUID]?.pid = pid
     }
 
     // records the session of a disconnected window on the entry of that window's launch only
@@ -165,6 +188,10 @@ struct MultitaskAppWindow: View {
                         DispatchQueue.main.async {
                             if error == nil {
                                 self.pid = Int(pid)
+                                MultitaskWindowManager.recordPid(pid, for: appInfo)
+                                // Guest scene connected: this launch is
+                                // healthy, reset the relaunch cap.
+                                MultitaskRelaunchManager.clearRelaunchAttempts(dataUUID: appInfo.dataUUID)
                             } else {
                                 self.errorMessage = error?.localizedDescription
                             }
@@ -202,11 +229,13 @@ struct MultitaskAppWindow: View {
                             .font(.system(.body, design: .monospaced))
                         Button("lc.common.copy".loc) {
                             UIPasteboard.general.string = errorMessage
+                            didRequestManualClose = true
                             requestSceneDestruction(isManual: true)
                         }
                         .buttonStyle(.bordered)
                     }
                     Button("lc.common.close".loc) {
+                        didRequestManualClose = true
                         requestSceneDestruction(isManual: true)
                     }
                     .buttonStyle(.bordered)
@@ -215,6 +244,12 @@ struct MultitaskAppWindow: View {
                     // however lc's main view may already be starting in another scene so we wait a bit before opening the main view
                     // also we have to keep the view open for a little bit otherwise lc will be killed by iOS
                     if appInfo == nil {
+                        // Restored appView session with no live launch
+                        // behind it (2.0.0.6 recovery): land on the
+                        // desktop. Retry until the main window is up,
+                        // then destroy this session; never sit on a
+                        // dead window.
+                        LCUtils.zcLog("[ZC] recovery: restored appView session without live guest, returning to desktop")
                         if DataManager.shared.model.mainWindowOpened {
                             requestSceneDestruction()
                         } else {
@@ -223,6 +258,16 @@ struct MultitaskAppWindow: View {
                                     openWindow(id: "Main")
                                 }
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                    requestSceneDestruction()
+                                }
+                                // Watchdog: if the main window still
+                                // isn't up, try once more rather than
+                                // leaving a stuck session on screen.
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                    if !DataManager.shared.model.mainWindowOpened {
+                                        LCUtils.zcLog("[ZC] recovery: main window not up after restore, retrying")
+                                        openWindow(id: "Main")
+                                    }
                                     requestSceneDestruction()
                                 }
                             }
@@ -243,9 +288,8 @@ struct MultitaskAppWindow: View {
     }
     
     private func requestSceneDestruction(isManual: Bool = false) {
-        if isManual {
-            didRequestManualClose = true
-        }
+        // Manual-close marking happens at the Button call sites:
+        // @State cannot be assigned from this non-mutating method.
         guard let session = sceneDelegate.window?.windowScene?.session else { return }
         // this window is going away, so the next launch takes the full way
         if let appInfo { MultitaskWindowManager.removeAppInfo(appInfo) }
@@ -260,6 +304,18 @@ class MultitaskRelaunchManager: NSObject {
     private static var pendingKeys: Set<String> = []
     private static let pendingLock = NSLock()
     
+    // Persistent relaunch cap (2.0.0.6): attempts survive process
+    // death, so a guest that dies on every relaunch stops after 2
+    // tries and lands on the terminated screen instead of looping
+    // across launches. Cleared when a guest scene connects.
+    private static func relaunchAttemptsKey(dataUUID: String) -> String {
+        "ZCRelaunchAttempts.\(dataUUID)"
+    }
+
+    static func clearRelaunchAttempts(dataUUID: String) {
+        LCUtils.appGroupUserDefault.removeObject(forKey: relaunchAttemptsKey(dataUUID: dataUUID))
+    }
+
     static func scheduleRelaunchIfNeeded(bundleId: String, dataUUID: String, isManualTermination: Bool) {
         let defaults = LCUtils.appGroupUserDefault
         let multitaskMode = MultitaskMode(rawValue: defaults.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
@@ -267,7 +323,15 @@ class MultitaskRelaunchManager: NSObject {
               defaults.bool(forKey: "LCRestartTerminatedApp"),
               multitaskMode == .virtualWindow,
               !isManualTermination else { return }
-        
+
+        let attemptsKey = relaunchAttemptsKey(dataUUID: dataUUID)
+        let attempts = defaults.integer(forKey: attemptsKey)
+        guard attempts < 2 else {
+            LCUtils.zcLog("[ZC] recovery: relaunch cap reached for \(bundleId), showing terminated screen")
+            return
+        }
+        defaults.set(attempts + 1, forKey: attemptsKey)
+
         let key = "\(bundleId)#\(dataUUID)"
         guard markPendingIfNeeded(key: key) else { return }
         

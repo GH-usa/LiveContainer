@@ -358,16 +358,25 @@ class LCAppModel: ObservableObject, Hashable {
             }}
         }
         try await signApp(force: false)
-        
-        if let bundleIdOverride {
-            UserDefaults.standard.set(bundleIdOverride, forKey: "selected")
-        } else {
-            UserDefaults.standard.set(self.appInfo.relativeBundlePath, forKey: "selected")
+
+        // LC launch order (2.0.0.6): the one-shot launch keys are
+        // written immediately before the launch they belong to, never
+        // before an await. Writing them before the launch zoom let a
+        // kill inside the zoom persist `selected` and drag every
+        // relaunch back into the guest. The timestamp lets bootstrap
+        // tell a fresh write from a stale one.
+        func writeLaunchKeys() {
+            if let bundleIdOverride {
+                UserDefaults.standard.set(bundleIdOverride, forKey: "selected")
+            } else {
+                UserDefaults.standard.set(self.appInfo.relativeBundlePath, forKey: "selected")
+            }
+            if let urlStr {
+                UserDefaults.standard.setValue(urlStr, forKey: "launchAppUrlScheme")
+            }
+            UserDefaults.standard.set(uiSelectedContainer?.folderName, forKey: "selectedContainer")
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "selectedWrittenAt")
         }
-        if let urlStr {
-            UserDefaults.standard.setValue(urlStr, forKey: "launchAppUrlScheme")
-        }
-        UserDefaults.standard.set(uiSelectedContainer?.folderName, forKey: "selectedContainer")
         
         var jitNeeded = appInfo.isJITNeeded || appInfo.is32bit
         if let forceJIT {
@@ -378,6 +387,7 @@ class LCAppModel: ObservableObject, Hashable {
 #endif
         if jitNeeded {
             if multitask, #available(iOS 17.4, *) {
+                writeLaunchKeys()
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     LCUtils.launchMultitaskGuestApp(appInfo.displayName()) { pidNumber, error in
                         if let error {
@@ -400,6 +410,7 @@ class LCAppModel: ObservableObject, Hashable {
                 }
             } else {
                 // Non-multitask JIT flow remains unchanged
+                writeLaunchKeys()
                 if let scriptData = jitLaunchScriptJs, !scriptData.isEmpty {
                     await delegate?.jitLaunch(withScript: scriptData, appName: self.appInfo.displayName(), classicMode: classicMode)
                 } else {
@@ -407,6 +418,7 @@ class LCAppModel: ObservableObject, Hashable {
                 }
             }
         } else if multitask, #available(iOS 16.0, *) {
+            writeLaunchKeys()
             try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
         } else {
             if #available(iOS 26.0, *), FileManager.default.fileExists(atPath: "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE") {
@@ -415,6 +427,7 @@ class LCAppModel: ObservableObject, Hashable {
                 try fileContents?.write(to: fileURL)
             }
             await willLaunch?()
+            writeLaunchKeys()
             LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
         }
         
@@ -483,9 +496,9 @@ class LCAppModel: ObservableObject, Hashable {
         // Global tweaks load into every guest, with or without a
         // dedicated folder, so they are signed either way.
         if force || LCUtils.tweakAutoSignEnabled {
-            do {
-                let tweakBase = appInfo.isShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
-                if let tweakFolder = appInfo.tweakFolder {
+            let tweakBase = appInfo.isShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
+            let preflight: () async throws -> Void = {
+                if let tweakFolder = self.appInfo.tweakFolder {
                     // Dedicated folders load recursively.
                     try await LCUtils.signTweaks(tweakFolderUrl: tweakBase.appendingPathComponent(tweakFolder), force: force, recursive: true, includeDisabled: force, disableOnFailure: !force) { p in
                         Task{ await MainActor.run {
@@ -498,14 +511,36 @@ class LCAppModel: ObservableObject, Hashable {
                         self.isSigningInProgress = true
                     }}
                 }
-            } catch {
-                if force {
-                    throw error
+            }
+            if force {
+                // Manual force-resign is user-initiated: wait for it.
+                try await preflight()
+            } else {
+                // 2.0.0.6: preflight gets an 8s budget on the launch
+                // path. Signing must never wedge scene restore: on
+                // timeout the launch proceeds (modules stay unloaded
+                // this time) and signing finishes in the background.
+                let signTask = Task { try await preflight() }
+                let outcome: Result<Void, Error> = await withTaskGroup(of: Result<Void, Error>.self) { group in
+                    group.addTask {
+                        do {
+                            try await signTask.value
+                            return .success(())
+                        } catch {
+                            return .failure(error)
+                        }
+                    }
+                    group.addTask {
+                        try? await Task.sleep(nanoseconds: 8_000_000_000)
+                        return .failure("tweak-autosign: preflight budget exceeded")
+                    }
+                    let first = await group.next() ?? .success(())
+                    group.cancelAll()
+                    return first
                 }
-                // A module that won't sign stays unloaded (and is
-                // disabled by the signing pass); it must not keep
-                // the guest from launching.
-                LCUtils.zcLog("tweak-autosign: preflight failed for \(appInfo.displayName()): \(error.localizedDescription)")
+                if case .failure(let error) = outcome {
+                    LCUtils.zcLog("tweak-autosign: preflight failed for \(appInfo.displayName()): \(error.localizedDescription)")
+                }
             }
         }
     }
