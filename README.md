@@ -5,7 +5,6 @@
 </div>
 
 > **Jonny 维护说明**：本仓为 [Jonny-Zhou](https://github.com/Jonny-Zhou) 维护的 zContainer fork。中文说明由 Jonny-Zhou 整理翻译；项目原作者与上游归属见文末 Credits，许可证文件与版权声明保持原样。
-> - Jonny's Apps 合并源：`https://raw.githubusercontent.com/Jonny-Zhou/Source/release/apps.json`
 > - zContainer 独立源：`https://github.com/Jonny-Zhou/zContainer/releases/download/zc/apps.json`
 > - zContainer+SideStore 二合一源：`https://github.com/Jonny-Zhou/zContainer/releases/download/zc-ss/apps.json`
 
@@ -18,7 +17,7 @@ zContainer 是 [LiveContainer](https://github.com/LiveContainer/LiveContainer) 3
 
 zContainer 分为独立版和内置 SideStore 的二合一版，两版同 bundle ID，任选其一安装：
 
-- 独立版：把 Jonny's Apps 合并源（`https://raw.githubusercontent.com/Jonny-Zhou/Source/release/apps.json`）或 zContainer 独立源（`https://github.com/Jonny-Zhou/zContainer/releases/download/zc/apps.json`）添加到 AltStore Classic 或 SideStore 后安装。
+- 独立版：把 zContainer 独立源（`https://github.com/Jonny-Zhou/zContainer/releases/download/zc/apps.json`）添加到 AltStore Classic 或 SideStore 后安装。
 - 二合一版：把 zContainer+SideStore 二合一源（`https://github.com/Jonny-Zhou/zContainer/releases/download/zc-ss/apps.json`）添加到 AltStore Classic 或 SideStore 后安装；内置 SideStore 负责签名与刷新，桌面图标默认在 Dock。
 
 签名证书若随包内置，zContainer 启动时会自动导入，应用即可免 JIT 运行；用其他方式安装时，在设置里导入给它签名的证书。
