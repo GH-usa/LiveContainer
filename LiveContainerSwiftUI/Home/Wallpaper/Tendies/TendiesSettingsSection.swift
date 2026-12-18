@@ -2,14 +2,15 @@
 //  TendiesSettingsSection.swift
 //  LiveContainerSwiftUI
 //
-//  Tendies wallpaper support (prototype): the Settings > Wallpaper
-//  section for tendies packages — an import row below the wallpaper
-//  choices, and the imported packages under it. Tapping one makes
-//  it the wallpaper; swiping deletes it (and falls back to the halo
-//  when it was the current one).
+//  Tendies wallpaper support: the Settings > Wallpaper section
+//  for tendies packages — an import row, then the imported
+//  packages as a grid of poster thumbnails (no file names).
+//  Tapping a thumbnail makes it the wallpaper; long-pressing
+//  one offers deletion (and falls back to the halo when it was
+//  the current one).
 //
-//  Removal: delete the Tendies folder and revert the touch points
-//  listed in the prototype report.
+//  Removal: delete the Tendies folder and revert the touch
+//  points listed in the prototype report.
 //
 
 import SwiftUI
@@ -19,8 +20,11 @@ struct TendiesSettingsSection: View {
     @Environment(WallpaperStore.self) private var wallpaper
     @State private var isImporting = false
     @State private var packages: [TendiesPackage] = []
+    @State private var posters: [String: UIImage] = [:]
     @State private var failure: String?
     @State private var isShowingFailure = false
+
+    private let columns = [GridItem(.adaptive(minimum: 76, maximum: 96), spacing: 12)]
 
     var body: some View {
         Section {
@@ -29,27 +33,19 @@ struct TendiesSettingsSection: View {
             }
             .disabled(wallpaper.isPreparing)
 
-            ForEach(packages, id: \.id) { package in
-                Button {
-                    apply(package)
-                } label: {
-                    HStack {
-                        Text(verbatim: package.name)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        if wallpaper.tendiesPackageID == package.id {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(.tint)
-                        }
+            if !packages.isEmpty {
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(packages, id: \.id) { package in
+                        thumbnail(for: package)
                     }
                 }
-                .disabled(wallpaper.isPreparing)
+                .padding(.vertical, 4)
+                .listRowSeparator(.hidden)
             }
-            .onDelete(perform: delete)
         } header: {
             Text("Tendies 互动壁纸")
         } footer: {
-            Text("导入 .tendies 壁纸包，在桌面上播放它的分层动画。")
+            Text("导入 .tendies 壁纸包，在桌面上播放它的分层动画。点按缩略图切换，长按删除。")
         }
         .fileImporter(
             isPresented: $isImporting,
@@ -69,7 +65,83 @@ struct TendiesSettingsSection: View {
             Text(failure)
         }
         .onAppear {
-            packages = TendiesStore.imported()
+            reload()
+        }
+    }
+
+    private func thumbnail(for package: TendiesPackage) -> some View {
+        let isCurrent = wallpaper.tendiesPackageID == package.id
+        return Button {
+            apply(package)
+        } label: {
+            ZStack {
+                if let poster = posters[package.id] {
+                    Image(uiImage: poster)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Color(UIColor.tertiarySystemFill)
+                    Image(systemName: "photo")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .aspectRatio(9 / 19.5, contentMode: .fill)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isCurrent ? Color.accentColor : Color.primary.opacity(0.08),
+                                  lineWidth: isCurrent ? 2.5 : 1)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if isCurrent {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.accentColor, Color(UIColor.systemBackground))
+                        .padding(5)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(wallpaper.isPreparing)
+        .accessibilityLabel(package.displayName)
+        .contextMenu {
+            // The grid is thumbnails only; the long-press menu
+            // names the package (internal name + short hash when
+            // names collide, source file as subtitle).
+            Text(package.displayName)
+            if let sourceName = package.sourceName {
+                Text(sourceName)
+            }
+            Button("删除", role: .destructive) {
+                delete(package)
+            }
+        }
+        .task(id: package.id) {
+            loadPoster(for: package)
+        }
+    }
+
+    private func reload() {
+        packages = TendiesStore.imported()
+        for package in packages {
+            if let cached = TendiesStore.cachedPoster(for: package) {
+                posters[package.id] = cached
+            }
+        }
+    }
+
+    private func loadPoster(for package: TendiesPackage) {
+        guard posters[package.id] == nil else { return }
+        if let cached = TendiesStore.cachedPoster(for: package) {
+            posters[package.id] = cached
+            return
+        }
+        // Poster rendering builds layer trees; it runs on the
+        // main actor, once per package, then caches to disk.
+        if let poster = TendiesRenderer.posterImage(for: package) {
+            posters[package.id] = poster
+            TendiesStore.storePoster(poster, for: package)
         }
     }
 
@@ -85,7 +157,7 @@ struct TendiesSettingsSection: View {
                 let package = try await Task.detached(priority: .userInitiated) {
                     try TendiesStore.import(from: url)
                 }.value
-                packages = TendiesStore.imported()
+                reload()
                 apply(package)
             } catch {
                 failure = error.localizedDescription
@@ -105,14 +177,12 @@ struct TendiesSettingsSection: View {
         }
     }
 
-    private func delete(at offsets: IndexSet) {
-        for index in offsets {
-            let package = packages[index]
-            if wallpaper.tendiesPackageID == package.id {
-                wallpaper.useDefault()
-            }
-            TendiesStore.delete(id: package.id)
+    private func delete(_ package: TendiesPackage) {
+        if wallpaper.tendiesPackageID == package.id {
+            wallpaper.useDefault()
         }
-        packages.remove(atOffsets: offsets)
+        TendiesStore.delete(id: package.id)
+        posters[package.id] = nil
+        reload()
     }
 }

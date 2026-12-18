@@ -94,7 +94,12 @@ struct HomeSpringboard: View {
         .onChange(of: scenePhase) {
             if scenePhase == .active {
                 publishMetrics()
-            } else {
+            } else if scenePhase == .background {
+                // Only a real departure drops a launch zoom that
+                // hasn't handed over. Going inactive is transient
+                // (a banner, the switch's own resign-active), and
+                // dropping the cover then flashed the desktop
+                // mid-launch (2.0.0.8).
                 model.cancelLaunchZoom()
             }
         }

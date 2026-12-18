@@ -28808,13 +28808,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use Default Wallpaper"
+            "value": "Restore Default Wallpaper"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用默认壁纸"
+            "value": "恢复默认壁纸"
           }
         }
       }

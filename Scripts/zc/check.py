@@ -287,6 +287,33 @@ class Checker:
             with open(os.path.join(self.app, 'Frameworks/SideStoreApp.framework/Info.plist'), 'rb') as f:
                 ss_info = plistlib.load(f)
             self.expect('ALTAppGroups' not in ss_info, 'SideStoreApp.framework Info.plist has no ALTAppGroups')
+            # SS 的「更改应用图标」靠框架 Info.plist 的
+            # CFBundleAlternateIcons 声明 + 每图标一个 180px
+            # 渲染（<Name>Icon60x60@3x.png）与预览图
+            # （<Name>@3x.png，SS 选择页按 imageName 读）。打包
+            # 剥掉任一，页面就只剩颜色名。全量 car 曾 +12MB 被
+            # Jonny 否掉；单渲染包增量守在 3MB 内。瘦身 car 的
+            # 重建工程在 Scripts/zc/iconcar-ss（xtool 环境可用
+            # 时走 make-ss-car.sh），当前出货走 loose PNG。
+            expected_alt = {'BlueIcon', 'DarkIcon', 'HoneydewIcon', 'PrideIcon', 'SandyIcon',
+                            'SkyIcon', 'SnowIcon', 'StarburstIcon', 'StormIcon', 'VistaIcon',
+                            'WinterIcon'}
+            alt_declared = set(ss_info.get('CFBundleIcons', {}).get('CFBundleAlternateIcons', {}))
+            alt_declared_pad = set(ss_info.get('CFBundleIcons~ipad', {}).get('CFBundleAlternateIcons', {}))
+            self.expect(alt_declared == expected_alt and alt_declared_pad == expected_alt,
+                        'SideStore alternate icons declared in framework Info.plist',
+                        f'phone={sorted(alt_declared)} pad={sorted(alt_declared_pad)}')
+            ss_framework = os.path.join(self.app, 'Frameworks/SideStoreApp.framework')
+            alt_files = [f'{name}60x60@3x.png' for name in sorted(expected_alt)]
+            alt_files += [f'{name[:-4]}@3x.png' for name in sorted(expected_alt)] + ['App@3x.png']
+            alt_missing = [f for f in alt_files if not os.path.isfile(os.path.join(ss_framework, f))]
+            self.expect(not alt_missing, 'SideStore alternate icon renditions in framework',
+                        ', '.join(alt_missing))
+            alt_bytes = sum(os.path.getsize(os.path.join(ss_framework, f))
+                            for f in alt_files if os.path.isfile(os.path.join(ss_framework, f)))
+            self.expect(alt_bytes < 3 * 1024 * 1024,
+                        'SideStore alternate icon pack stays slim (<3MB)',
+                        f'{alt_bytes} bytes')
             with open(os.path.join(self.app, 'Metadata.appintents/extract.actionsdata'), encoding='utf-8') as f:
                 ss_actions = json.load(f).get('actions', {})
             renamed = [a.get('mangledTypeNameV2') for a in ss_actions.values()]

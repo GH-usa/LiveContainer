@@ -579,10 +579,17 @@ final class WallpaperStore {
     private func load() {
         let loading = generation
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        // Decode the saved wallpaper synchronously so the first
+        // frame after a relaunch (returning from a guest kills and
+        // restarts this process) already has it; the async path
+        // left a black first frame that read as a springboard
+        // flash. Only the blurred copy stays async.
+        let preloaded = WallpaperFile.loadSaved()
+        if let preloaded {
+            image = preloaded.image
+        }
         Task {
-            let loaded = await Task.detached(priority: .userInitiated) {
-                WallpaperFile.loadSaved()
-            }.value
+            let loaded = preloaded
             // A wallpaper set meanwhile is newer than this one.
             guard loading == generation else {
                 return

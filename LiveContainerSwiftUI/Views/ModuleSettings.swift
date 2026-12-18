@@ -223,7 +223,12 @@ final class ModuleSettingsStore: ObservableObject {
     let itemURL: URL
     @Published var values: [String: ModuleSettingValue] = [:]
     @Published var updateVersion: String?
+    /// Set when a user-initiated check finds an update: the view
+    /// presents the update prompt immediately instead of leaving
+    /// the result as panel text that needs a second tap.
+    @Published var updatePromptVersion: String?
     @Published var isUpdating = false
+    @Published var isCheckingForUpdate = false
     @Published var statusMessage: String?
 
     init(declaration: ModuleDeclaration, itemURL: URL) {
@@ -318,6 +323,10 @@ final class ModuleSettingsStore: ObservableObject {
             return
         }
         defaults.set(Date(), forKey: cacheKey)
+        await MainActor.run { isCheckingForUpdate = true }
+        defer {
+            Task { @MainActor in isCheckingForUpdate = false }
+        }
         guard let (data, _) = try? await URLSession.shared.data(from: url),
               let meta = try? JSONDecoder().decode(ModuleUpdateMeta.self, from: data) else {
             return
@@ -325,7 +334,12 @@ final class ModuleSettingsStore: ObservableObject {
         await MainActor.run {
             if ModuleVersion.compare(meta.version, localVersion) == .orderedDescending {
                 updateVersion = meta.version
-                statusMessage = "发现新版本 \(meta.version)"
+                // A manual check goes straight to the update prompt;
+                // the background check on page open only marks the
+                // header. No "发现新版本" panel state either way.
+                if force {
+                    updatePromptVersion = meta.version
+                }
             } else {
                 updateVersion = nil
                 if force {
@@ -503,6 +517,11 @@ enum ModuleHostUpdateProcessor {
     }
 }
 
+/// The settings page zContainer renders from a module's declaration:
+/// a header card with the module's name, version and update state, then
+/// the declared settings grouped as information, switches and actions,
+/// each row carrying a Settings-style icon tile. The declaration and
+/// the store behind it are unchanged — this is presentation only.
 struct ModuleSettingsView: View {
     @StateObject private var store: ModuleSettingsStore
 
@@ -513,70 +532,247 @@ struct ModuleSettingsView: View {
     var body: some View {
         List {
             Section {
-                ForEach(store.declaration.settings, id: \.key) { item in
+                header
+                if let updateVersion = store.updateVersion {
+                    updateButton(updateVersion)
+                }
+            }
+            Section("信息") {
+                ForEach(infoItems, id: \.key) { item in
                     row(for: item)
                 }
+                infoRow(title: "模块 ID", value: store.declaration.id, symbol: "number", color: .gray)
             }
-            if let updateVersion = store.updateVersion {
-                Section {
-                    Button {
-                        Task { await store.performUpdate() }
-                    } label: {
-                        HStack {
-                            Text("更新到 \(updateVersion)")
-                            Spacer()
-                            if store.isUpdating {
-                                ProgressView()
-                            }
-                        }
+            if !controlItems.isEmpty {
+                Section("设置") {
+                    ForEach(controlItems, id: \.key) { item in
+                        row(for: item)
                     }
-                    .disabled(store.isUpdating)
                 }
             }
-            if let status = store.statusMessage {
+            if !actionItems.isEmpty {
+                Section("操作") {
+                    ForEach(actionItems, id: \.key) { item in
+                        row(for: item)
+                    }
+                }
+            }
+            if let status = store.statusMessage, store.updateVersion == nil {
                 Section {
-                    Text(status)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Image(systemName: statusSymbol)
+                            .foregroundStyle(statusColor)
+                        Text(status)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
         .navigationTitle(store.declaration.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .alert(
+            "发现新版本 \(store.updatePromptVersion ?? "")",
+            isPresented: Binding(
+                get: { store.updatePromptVersion != nil },
+                set: { if !$0 { store.updatePromptVersion = nil } }
+            )
+        ) {
+            Button("更新") {
+                Task { await store.performUpdate() }
+            }
+            Button("稍后", role: .cancel) { }
+        } message: {
+            Text("当前版本 \(store.localVersion)，可更新到 \(store.updatePromptVersion ?? "")。更新由 zContainer 下载并签名，下次进入 SideStore 生效。")
+        }
+        .refreshable {
+            await store.checkForUpdate(force: true)
+        }
         .task {
             await store.checkForUpdate()
         }
     }
 
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            SettingsIcon(systemImage: "puzzlepiece.extension.fill", color: .indigo, size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(store.declaration.name)
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(statusLine)
+                    .font(.subheadline)
+                    .foregroundStyle(store.updateVersion == nil ? Color.secondary : Color.orange)
+                    .lineLimit(2)
+            }
+            Spacer()
+            if store.isCheckingForUpdate {
+                ProgressView()
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// The header's second line: the version, and the pending
+    /// update when one is known. The check itself stays quiet —
+    /// the button's spinner is the only in-flight signal.
+    private var statusLine: String {
+        if let updateVersion = store.updateVersion {
+            return "版本 \(store.localVersion) · 有新版本 \(updateVersion)"
+        }
+        return "版本 \(store.localVersion)"
+    }
+
+    private func updateButton(_ updateVersion: String) -> some View {
+        Button {
+            Task { await store.performUpdate() }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .foregroundStyle(.tint)
+                Text("更新到 \(updateVersion)")
+                    .foregroundStyle(.tint)
+                Spacer()
+                if store.isUpdating {
+                    ProgressView()
+                }
+            }
+        }
+        .disabled(store.isUpdating)
+    }
+
+    private var statusSymbol: String {
+        guard let status = store.statusMessage else {
+            return "info.circle.fill"
+        }
+        if status.contains("失败") {
+            return "exclamationmark.triangle.fill"
+        }
+        return "checkmark.circle.fill"
+    }
+
+    private var statusColor: Color {
+        statusSymbol == "exclamationmark.triangle.fill" ? .orange : .green
+    }
+
+    // MARK: - Grouping
+
+    private var infoItems: [ModuleSettingItem] {
+        store.declaration.settings.filter { $0.type != "toggle" && $0.type != "choice" && $0.type != "button" }
+    }
+
+    private var controlItems: [ModuleSettingItem] {
+        store.declaration.settings.filter { $0.type == "toggle" || $0.type == "choice" }
+    }
+
+    private var actionItems: [ModuleSettingItem] {
+        store.declaration.settings.filter { $0.type == "button" }
+    }
+
+    // MARK: - Rows
+
     @ViewBuilder
     private func row(for item: ModuleSettingItem) -> some View {
         switch item.type {
         case "toggle":
-            Toggle(item.title, isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { store.values[item.key]?.boolValue ?? item.defaultValue?.boolValue ?? false },
                 set: { store.setValue(.bool($0), for: item.key) }
-            ))
+            )) {
+                rowLabel(for: item)
+            }
         case "choice":
-            Picker(item.title, selection: Binding(
+            Picker(selection: Binding(
                 get: { store.values[item.key]?.displayText ?? item.options?.first ?? "" },
                 set: { store.setValue(.string($0), for: item.key) }
             )) {
                 ForEach(item.options ?? [], id: \.self) { option in
                     Text(option).tag(option)
                 }
+            } label: {
+                rowLabel(for: item)
             }
         case "button":
-            Button(item.title) {
+            Button {
                 if item.action == "checkUpdate" {
                     Task { await store.checkForUpdate(force: true) }
                 }
+            } label: {
+                HStack(spacing: 12) {
+                    rowLabel(for: item)
+                    Spacer()
+                    if item.action == "checkUpdate" && store.isCheckingForUpdate {
+                        ProgressView()
+                    }
+                }
             }
+            .disabled(item.action == "checkUpdate" && store.isCheckingForUpdate)
         default:
-            HStack {
-                Text(item.title)
-                Spacer()
-                Text(store.values[item.key]?.displayText ?? item.defaultValue?.displayText ?? "")
-                    .foregroundStyle(.secondary)
+            infoRow(
+                title: item.title,
+                value: store.values[item.key]?.displayText ?? item.defaultValue?.displayText ?? "",
+                symbol: symbol(for: item),
+                color: color(for: item)
+            )
+        }
+    }
+
+    private func rowLabel(for item: ModuleSettingItem) -> some View {
+        HStack(spacing: 12) {
+            SettingsIcon(systemImage: symbol(for: item), color: color(for: item))
+            Text(item.title)
+                .lineLimit(1)
+        }
+    }
+
+    private func infoRow(title: String, value: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: 12) {
+            SettingsIcon(systemImage: symbol, color: color)
+            Text(title)
+                .lineLimit(1)
+            Spacer()
+            Text(value)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+
+    /// The row's icon: by the setting's key where zContainer knows it,
+    /// else by its type, so an unknown module still gets a sensible
+    /// tile instead of a blank one.
+    private func symbol(for item: ModuleSettingItem) -> String {
+        switch item.key {
+        case "version": return "info.circle.fill"
+        case "onlineUpdate": return "arrow.triangle.2.circlepath"
+        case "checkUpdate": return "arrow.clockwise.circle.fill"
+        case "customTable": return "text.book.closed.fill"
+        case "diagnosticLog": return "doc.text.fill"
+        case "translationCount": return "character.book.closed.fill"
+        default:
+            switch item.type {
+            case "toggle": return "switch.2"
+            case "choice": return "list.bullet"
+            case "button": return "bolt.fill"
+            default: return "info.circle.fill"
             }
+        }
+    }
+
+    private func color(for item: ModuleSettingItem) -> Color {
+        switch item.key {
+        case "version": return .blue
+        case "onlineUpdate": return .green
+        case "checkUpdate": return .blue
+        case "customTable": return .purple
+        case "diagnosticLog": return .orange
+        case "translationCount": return .teal
+        default:
+            let palette: [Color] = [.blue, .green, .orange, .purple, .teal, .pink]
+            let index = store.declaration.settings.firstIndex(of: item) ?? 0
+            return palette[index % palette.count]
         }
     }
 }

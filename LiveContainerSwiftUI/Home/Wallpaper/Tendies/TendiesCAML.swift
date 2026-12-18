@@ -79,6 +79,11 @@ struct TendiesLayer {
 struct TendiesEmitterCell {
     var attributes: [String: String]
     var contentsSrc: String?
+    /// The cell's <color> element (particle tint), when it
+    /// declares one. This belongs to the cell, never to the
+    /// emitter layer: writing it onto the layer paints a
+    /// near-opaque fullscreen film over the background.
+    var colorValue: (red: Double, green: Double, blue: Double, alpha: Double)?
 }
 
 /// One property target in a state: set `keyPath` on the layer with
@@ -180,10 +185,22 @@ enum TendiesCAMLParser {
                 if !layerStack.isEmpty, let value = attributeDict["value"] {
                     let parts = value.split(separator: " ").compactMap { Double($0) }
                     if parts.count >= 3 {
-                        layerStack[layerStack.count - 1].colorValue = (
+                        let color = (
                             parts[0], parts[1], parts[2],
                             attributeDict["opacity"].flatMap(Double.init) ?? 1
                         )
+                        // Inside <emitterCells> the <color> is the
+                        // particle cell's tint. Attaching it to
+                        // the layer instead turned the emitter
+                        // layers into opaque color films that hid
+                        // the background image (2.0.0.7 device
+                        // bug: stars over black, no background).
+                        if inEmitterCells, var top = layerStack.last, !top.emitterCells.isEmpty {
+                            top.emitterCells[top.emitterCells.count - 1].colorValue = color
+                            layerStack[layerStack.count - 1] = top
+                        } else {
+                            layerStack[layerStack.count - 1].colorValue = color
+                        }
                     }
                 }
             case "LKState":
@@ -301,6 +318,21 @@ enum TendiesCAMLValue {
     static func rect(_ raw: String?) -> CGRect? {
         guard let parts = numbers(raw), parts.count >= 4 else { return nil }
         return CGRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3])
+    }
+
+    /// CAML names contents gravity with the same strings
+    /// CALayerContentsGravity uses; anything else returns nil so
+    /// the renderer falls back to its default.
+    static func contentsGravity(_ raw: String?) -> CALayerContentsGravity? {
+        guard let raw else { return nil }
+        let gravity = CALayerContentsGravity(rawValue: raw)
+        switch gravity {
+        case .resize, .resizeAspect, .resizeAspectFill, .center, .top, .bottom,
+             .left, .right, .topLeft, .topRight, .bottomLeft, .bottomRight:
+            return gravity
+        default:
+            return nil
+        }
     }
 
     private static func numbers(_ raw: String?) -> [Double]? {

@@ -1290,7 +1290,7 @@ static void (*SSUIViewController_orig_viewDidAppear)(UIViewController *self, SEL
 static NSHashTable<SSAnisetteStatusHeader *> *SSAnisetteHeaders = nil;
 static NSMutableSet<NSString *> *SSAnisetteDiagLogged = nil;
 static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force);
-static void SSHideDisplaySection(UIViewController *vc);
+static void SSAnisetteLatencyStartRealignTimer(UIViewController *vc);
 static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SEL cmd, BOOL animated);
 static void (*SSUIViewController_orig_viewWillDisappear)(UIViewController *self, SEL cmd, BOOL animated);
 
@@ -1368,7 +1368,8 @@ static BOOL SSIsAnisetteServersPage(UIViewController *vc, BOOL logDiagnostics) {
     }
     BOOL labelHit = NO;
     for (NSString *text in labels) {
-        if ([text containsString:@"Anisette Servers"] || [text containsString:@"Available Servers"]) {
+        if ([text containsString:@"Anisette Servers"] || [text containsString:@"Available Servers"] ||
+            [text containsString:@"可用服务器"] || [text containsString:@"Anisette 服务器"]) {
             labelHit = YES;
             break;
         }
@@ -1530,9 +1531,6 @@ static void SSAnisetteInstallOrUpdate(UIViewController *vc, BOOL probe) {
 
 static void SSUIViewController_hook_viewWillAppear(UIViewController *self, SEL cmd, BOOL animated) {
     if (SSUIViewController_orig_viewWillAppear) SSUIViewController_orig_viewWillAppear(self, cmd, animated);
-    // Hide the dead Display section before the settings page's
-    // first frame settles (2.0.0.7).
-    SSHideDisplaySection(self);
     SSAnisetteInstallOrUpdate(self, NO);
     SSAnisetteLatencySweep(self, NO, NO);
     // SwiftUI may set its title only after viewWillAppear; re-check
@@ -1550,22 +1548,20 @@ static void SSUIViewController_hook_viewDidAppear(UIViewController *self, SEL cm
     if (SSUIViewController_orig_viewDidAppear) SSUIViewController_orig_viewDidAppear(self, cmd, animated);
     SSAnisetteInstallOrUpdate(self, YES);
     SSAnisetteLatencySweep(self, YES, NO);
-    SSHideDisplaySection(self);
+    SSAnisetteLatencyStartRealignTimer(self);
     // SwiftUI rows materialize and re-layout after appear;
-    // re-apply both sweeps once the list settles.
+    // re-apply the sweep once the list settles.
     __weak UIViewController *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIViewController *vc = weakSelf;
         if (vc && vc.view.window) {
             SSAnisetteLatencySweep(vc, YES, NO);
-            SSHideDisplaySection(vc);
         }
     });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIViewController *vc = weakSelf;
         if (vc && vc.view.window) {
             SSAnisetteLatencySweep(vc, NO, NO);
-            SSHideDisplaySection(vc);
         }
     });
 }
@@ -1607,19 +1603,27 @@ static void SSInstallAnisetteStatusHeader(void) {
     ZCSSLog([NSString stringWithFormat:@"anisette status header hooks installed liveProcess=%d", NSUserDefaults.isLiveProcess]);
 }
 
-#pragma mark - Anisette per-server latency (2.0.0.7)
+#pragma mark - Anisette per-server latency
 
 /// Per-server latency in the Anisette server list, ported from
 /// vaeann's SideStore-native implementation (probe GET
 /// /v3/client_info, 5s timeout, round-trip ms; <1000ms shows
 /// "123ms", >=1000 shows "1.2s"; <=2000ms green, >2000 yellow,
 /// unreachable red + "超时"). Host-side only: rows are matched by
-/// the address text they already show, a 76pt status view (dot +
-/// latency, spinner while probing) is overlaid at the row's
-/// trailing side, probes run concurrently, auto-probe on page
-/// enter with a 60s throttle, cached results show first, and
-/// tapping any status view re-probes everything past the
-/// throttle. Probes only run while the page is on screen.
+/// the address text they already show, a 76pt status view (8pt
+/// dot + caption2 monospaced-digit latency, small spinner while
+/// probing) is overlaid at the row's trailing side, probes run
+/// concurrently for every row on page enter with a 60s auto
+/// throttle, cached results (persisted across launches) show
+/// first, and tapping a row's status re-probes that row past
+/// the throttle. The status view's tap recognizer runs
+/// simultaneously with the row's own tap, so it never blocks
+/// row selection. Latency lives on the rows only: the Status
+/// header card above the list shows connection state, never a
+/// latency figure (vaeann's list page has no latency header).
+/// Probes only run while the page is on screen; a lightweight
+/// realign sweep keeps status views attached and addressed
+/// correctly through SwiftUI row reuse while the page shows.
 
 static const NSInteger SSLatencyStatusTag = 0x5A434C41; // "ZCLA"
 static NSMutableDictionary<NSString *, NSDictionary *> *SSLatencyCache = nil;
@@ -1627,6 +1631,43 @@ static NSMutableSet<NSString *> *SSLatencyProbing = nil;
 static NSMutableArray<NSURLSessionDataTask *> *SSLatencyTasks = nil;
 static NSUInteger SSLatencyGeneration = 0;
 static BOOL SSLatencyDiagLogged = NO;
+static NSTimer *SSLatencyRealignTimer = nil;
+
+static NSString *const SSLatencyCacheDefaultsKey = @"ZCAnisetteLatencyCache";
+
+static void SSLatencyLoadCacheIfNeeded(void) {
+    if (SSLatencyCache) {
+        return;
+    }
+    SSLatencyCache = [NSMutableDictionary dictionary];
+    SSLatencyProbing = [NSMutableSet set];
+    SSLatencyTasks = [NSMutableArray array];
+    NSDictionary *stored = [NSUserDefaults.standardUserDefaults dictionaryForKey:SSLatencyCacheDefaultsKey];
+    for (NSString *address in stored) {
+        NSDictionary *entry = stored[address];
+        if (![entry isKindOfClass:NSDictionary.class]) {
+            continue;
+        }
+        NSNumber *date = entry[@"date"];
+        NSNumber *ok = entry[@"ok"];
+        NSNumber *ms = entry[@"ms"];
+        if (![date isKindOfClass:NSNumber.class] || ![ok isKindOfClass:NSNumber.class]) {
+            continue;
+        }
+        SSLatencyCache[address] = @{@"date": [NSDate dateWithTimeIntervalSince1970:date.doubleValue],
+                                    @"ok": ok, @"ms": ms ?: @(-1)};
+    }
+}
+
+static void SSLatencySaveCache(void) {
+    NSMutableDictionary *stored = [NSMutableDictionary dictionary];
+    for (NSString *address in SSLatencyCache) {
+        NSDictionary *entry = SSLatencyCache[address];
+        stored[address] = @{@"date": @([(NSDate *)entry[@"date"] timeIntervalSince1970]),
+                            @"ok": entry[@"ok"] ?: @NO, @"ms": entry[@"ms"] ?: @(-1)};
+    }
+    [NSUserDefaults.standardUserDefaults setObject:stored forKey:SSLatencyCacheDefaultsKey];
+}
 
 static NSString *SSFormatLatency(NSInteger ms) {
     if (ms < 1000) {
@@ -1655,11 +1696,7 @@ static void SSLatencyProbe(NSString *address, BOOL force) {
     if (!address.length) {
         return;
     }
-    if (!SSLatencyCache) {
-        SSLatencyCache = [NSMutableDictionary dictionary];
-        SSLatencyProbing = [NSMutableSet set];
-        SSLatencyTasks = [NSMutableArray array];
-    }
+    SSLatencyLoadCacheIfNeeded();
     if ([SSLatencyProbing containsObject:address]) {
         return;
     }
@@ -1670,6 +1707,7 @@ static void SSLatencyProbe(NSString *address, BOOL force) {
     NSURL *url = SSLatencyProbeURL(address);
     if (!url) {
         SSLatencyCache[address] = @{@"date": [NSDate date], @"ok": @NO, @"ms": @(-1)};
+        SSLatencySaveCache();
         return;
     }
     [SSLatencyProbing addObject:address];
@@ -1688,6 +1726,7 @@ static void SSLatencyProbe(NSString *address, BOOL force) {
             NSInteger status = [(NSHTTPURLResponse *)response statusCode];
             BOOL ok = !error && status >= 200 && status < 300;
             SSLatencyCache[address] = @{@"date": [NSDate date], @"ok": @(ok), @"ms": @(ok ? ms : -1)};
+            SSLatencySaveCache();
             ZCSSLog([NSString stringWithFormat:@"anisette latency %@ %@", address, ok ? SSFormatLatency(ms) : @"timeout"]);
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
                 if (![scene isKindOfClass:UIWindowScene.class]) {
@@ -1712,12 +1751,16 @@ static void SSLatencyCancelProbes(void) {
     [SSLatencyProbing removeAllObjects];
 }
 
-@interface SSLatencyStatusView : UIView
+@interface SSLatencyStatusView : UIView <UIGestureRecognizerDelegate>
 @property (nonatomic) UIView *dot;
 @property (nonatomic) UILabel *label;
 @property (nonatomic) UIActivityIndicatorView *spinner;
 @property (nonatomic, copy) NSString *address;
-@property (nonatomic, copy) void (^onTap)(void);
+/// Re-probes this view's row (past the throttle).
+@property (nonatomic, copy) void (^onTap)(NSString *address);
+/// Re-reads the address from the row this view sits in and
+/// re-aligns after SwiftUI row reuse. Set by the sweep.
+@property (nonatomic, copy) void (^realign)(SSLatencyStatusView *status);
 - (void)applyCached;
 @end
 
@@ -1732,6 +1775,7 @@ static void SSLatencyCancelProbes(void) {
     self.dot.backgroundColor = UIColor.systemGrayColor;
     [self addSubview:self.dot];
     self.label = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, 64, 20)];
+    // caption2 with monospaced digits, as vaeann renders it.
     self.label.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightRegular];
     self.label.textColor = UIColor.secondaryLabelColor;
     self.label.text = @"…";
@@ -1741,18 +1785,39 @@ static void SSLatencyCancelProbes(void) {
     self.spinner.transform = CGAffineTransformMakeScale(0.6, 0.6);
     self.spinner.hidden = YES;
     [self addSubview:self.spinner];
+    // Tapping the status re-probes its row, but the tap must
+    // also reach the row: the recognizer neither cancels
+    // touches nor wins over the row's own recognizers.
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)];
+    tap.cancelsTouchesInView = NO;
+    tap.delegate = self;
     [self addGestureRecognizer:tap];
     return self;
 }
 
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    return YES;
+}
+
 - (void)tapped {
-    if (self.onTap) {
-        self.onTap();
+    if (self.onTap && self.address.length) {
+        self.onTap(self.address);
+    }
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    // Row reuse re-lays the row out with new content; re-align
+    // the address this view reports so a recycled row never
+    // shows the previous server's latency.
+    if (self.realign) {
+        self.realign(self);
     }
 }
 
 - (void)applyCached {
+    SSLatencyLoadCacheIfNeeded();
     NSDictionary *cached = self.address.length ? SSLatencyCache[self.address] : nil;
     BOOL probing = self.address.length && [SSLatencyProbing containsObject:self.address];
     self.spinner.hidden = !probing;
@@ -1811,29 +1876,74 @@ static NSString *SSLatencyAddressInText(NSString *text) {
         return nil;
     }
     NSString *host = [text substringWithRange:hostMatch.range];
-    // Reject version-like and file-like strings.
+    // Reject version-like and file-like strings. A dotted quad
+    // of pure numbers is an IPv4 address (a LAN Anisette server
+    // is a real case), not a version number.
     NSString *lower = host.lowercaseString;
     if ([lower hasSuffix:@".json"] || [lower hasSuffix:@".plist"] || [lower hasSuffix:@".ipa"] || [lower hasSuffix:@".dylib"]) {
         return nil;
     }
     NSArray<NSString *> *parts = [host componentsSeparatedByString:@"."];
+    BOOL allNumeric = parts.count == 4;
+    for (NSString *part in parts) {
+        if ([part rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location != NSNotFound) {
+            allNumeric = NO;
+            break;
+        }
+    }
+    if (allNumeric) {
+        return host;
+    }
+    // A real host name ends in an all-letter TLD; "1.2s" (a
+    // latency label) and version strings do not.
     NSString *tld = parts.lastObject;
-    NSCharacterSet *digits = NSCharacterSet.decimalDigitCharacterSet;
-    if ([tld rangeOfCharacterFromSet:digits].location != NSNotFound && tld.length <= 3 && parts.count > 2) {
+    if (tld.length < 2 ||
+        [tld rangeOfCharacterFromSet:NSCharacterSet.letterCharacterSet.invertedSet].location != NSNotFound) {
         return nil;
     }
     return host;
 }
 
+/// Label texts under a view, skipping our own status overlays:
+/// their latency text must never be mistaken for a server
+/// address during row matching or realignment.
+static void SSCollectRowLabelTexts(UIView *view, NSInteger depth, NSMutableArray<NSString *> *out) {
+    if (!view || depth > 12 || out.count >= 40 || [view isKindOfClass:SSLatencyStatusView.class]) {
+        return;
+    }
+    if ([view isKindOfClass:UILabel.class]) {
+        NSString *text = ((UILabel *)view).text;
+        if (text.length > 0) {
+            [out addObject:text];
+        }
+    }
+    for (UIView *subview in view.subviews) {
+        SSCollectRowLabelTexts(subview, depth + 1, out);
+    }
+}
+
 static void SSCollectRowCandidates(UIView *view, CGFloat minWidth, NSInteger depth, NSMutableArray<UIView *> *out) {
-    if (!view || depth > 14 || out.count >= 80) {
+    if (!view || depth > 16 || out.count >= 80) {
+        return;
+    }
+    // Our own Status header card is not a server row: its
+    // detail line names the current server's host, which the
+    // address matcher happily claimed in 2.0.0.7 — the only
+    // latency on device landed on the Status card. Never
+    // descend into it.
+    if ([view isKindOfClass:SSAnisetteStatusHeader.class] || view.tag == SSAnisetteHeaderTag) {
         return;
     }
     CGFloat height = view.bounds.size.height;
-    if (view.bounds.size.width >= minWidth && height >= 36 && height <= 96 &&
+    if (view.bounds.size.width >= minWidth && height >= 30 && height <= 110 &&
         ![view isKindOfClass:UIScrollView.class] && ![view isKindOfClass:SSLatencyStatusView.class]) {
         NSMutableArray<NSString *> *labels = [NSMutableArray array];
-        SSCollectLabelTexts(view, 0, labels);
+        SSCollectRowLabelTexts(view, 0, labels);
+        // SwiftUI may expose the row's text only through the
+        // accessibility label on some iOS versions.
+        if (view.accessibilityLabel.length) {
+            [labels addObject:view.accessibilityLabel];
+        }
         BOOL hasAddress = NO;
         for (NSString *text in labels) {
             if (SSLatencyAddressInText(text)) {
@@ -1853,7 +1963,10 @@ static void SSCollectRowCandidates(UIView *view, CGFloat minWidth, NSInteger dep
 
 static NSString *SSLatencyAddressForRow(UIView *row) {
     NSMutableArray<NSString *> *labels = [NSMutableArray array];
-    SSCollectLabelTexts(row, 0, labels);
+    SSCollectRowLabelTexts(row, 0, labels);
+    if (row.accessibilityLabel.length) {
+        [labels addObject:row.accessibilityLabel];
+    }
     for (NSString *text in labels) {
         NSString *address = SSLatencyAddressInText(text);
         if (address) {
@@ -1915,11 +2028,30 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
                 [status.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
             ]];
         }
+        // SwiftUI re-layout can bury the overlay under fresh
+        // row content; keep it on top.
+        [row bringSubviewToFront:status];
         status.address = address;
-        status.onTap = ^{
+        status.onTap = ^(NSString *tappedAddress) {
+            // Tapping a row's status re-probes that row only,
+            // past the 60s throttle (vaeann's manual refresh).
+            SSLatencyProbe(tappedAddress, YES);
             UIViewController *strongVC = weakVC;
             if (strongVC) {
-                SSAnisetteLatencySweep(strongVC, YES, YES);
+                SSAnisetteLatencySweep(strongVC, NO, NO);
+            }
+        };
+        status.realign = ^(SSLatencyStatusView *view) {
+            UIView *currentRow = view.superview;
+            if (!currentRow) {
+                return;
+            }
+            NSString *current = SSLatencyAddressForRow(currentRow);
+            if (current.length && ![current isEqualToString:view.address]) {
+                view.address = current;
+                [view applyCached];
+                SSLatencyProbe(current, NO);
+                [view applyCached];
             }
         };
         [status applyCached];
@@ -1928,7 +2060,45 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
             [status applyCached];
         }
     }
-    ZCSSLog([NSString stringWithFormat:@"anisette latency: %lu server row(s) probe=%d force=%d", (unsigned long)bestByAddress.count, probe, force]);
+    // The realign timer sweeps every 2s; log only when the
+    // matched row set changes (or a forced probe runs), so
+    // ZCSS.log stays readable.
+    static NSUInteger lastLoggedRowCount = NSNotFound;
+    if (force || bestByAddress.count != lastLoggedRowCount) {
+        lastLoggedRowCount = bestByAddress.count;
+        ZCSSLog([NSString stringWithFormat:@"anisette latency: %lu server row(s) probe=%d force=%d", (unsigned long)bestByAddress.count, probe, force]);
+    }
+}
+
+/// While the Anisette page shows, SS materializes its server
+/// rows asynchronously (the list arrives after the page
+/// appears), and SwiftUI recycles rows on scroll and
+/// re-layout. The 2.0.0.7 sweeps stopped 1.2s after appear,
+/// so late rows never got a status view. A 2s sweep while the
+/// page is visible re-attaches and re-addresses status views
+/// and probes rows whose cache is missing or stale (the 60s
+/// per-address throttle inside the probe keeps traffic
+/// bounded). Stops when the page disappears.
+static void SSAnisetteLatencyStartRealignTimer(UIViewController *vc) {
+    if (!SSIsAnisetteServersPage(vc, NO)) {
+        return;
+    }
+    [SSLatencyRealignTimer invalidate];
+    __weak UIViewController *weakVC = vc;
+    SSLatencyRealignTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer *timer) {
+        UIViewController *strongVC = weakVC;
+        if (!strongVC || !strongVC.isViewLoaded || !strongVC.view.window ||
+            UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+            return;
+        }
+        SSAnisetteLatencySweep(strongVC, YES, NO);
+    }];
+    ZCSSLog(@"anisette latency: realign timer started");
+}
+
+static void SSAnisetteLatencyStopRealignTimer(void) {
+    [SSLatencyRealignTimer invalidate];
+    SSLatencyRealignTimer = nil;
 }
 
 static void (*SSUIViewController_orig_viewWillDisappear)(UIViewController *self, SEL cmd, BOOL animated) = NULL;
@@ -1936,111 +2106,10 @@ static void (*SSUIViewController_orig_viewWillDisappear)(UIViewController *self,
 static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SEL cmd, BOOL animated) {
     if (SSIsAnisetteServersPage(self, NO)) {
         SSLatencyCancelProbes();
+        SSAnisetteLatencyStopRealignTimer();
     }
     if (SSUIViewController_orig_viewWillDisappear) {
         SSUIViewController_orig_viewWillDisappear(self, cmd, animated);
-    }
-}
-
-#pragma mark - Hide SS Settings Display section (2.0.0.7)
-
-/// The Display section of SS Settings holds only "Change App
-/// Icon", whose page is empty in the embedded build (alternate
-/// icon assets are stripped; Jonny dropped the icon pack for
-/// size). Hide the whole section — header, row and footer — so
-/// no dead entry remains. View-level like the News removal:
-/// matched containers are hidden and collapsed, re-applied on
-/// appear sweeps because SwiftUI re-layouts its rows.
-
-static const void *SSDisplayHiddenKey = &SSDisplayHiddenKey;
-static const void *SSDisplayHeightKey = &SSDisplayHeightKey;
-static BOOL SSDisplayHideLogged = NO;
-
-static void SSCollectLabelsWithViews(UIView *view, NSInteger depth, NSMutableArray<NSDictionary *> *out) {
-    if (!view || depth > 14 || out.count >= 120) {
-        return;
-    }
-    if ([view isKindOfClass:UILabel.class]) {
-        NSString *text = ((UILabel *)view).text;
-        if (text.length) {
-            [out addObject:@{@"text": text, @"view": view}];
-        }
-    }
-    for (UIView *subview in view.subviews) {
-        SSCollectLabelsWithViews(subview, depth + 1, out);
-    }
-}
-
-static UIView *SSRowContainerForLabel(UIView *label, CGFloat minWidth) {
-    UIView *current = label.superview;
-    UIView *best = nil;
-    for (NSInteger i = 0; i < 7 && current; i++) {
-        CGFloat height = current.bounds.size.height;
-        if (current.bounds.size.width >= minWidth && height >= 18 && height <= 150 &&
-            ![current isKindOfClass:UIScrollView.class]) {
-            best = current;
-            if (height >= 36) {
-                break;
-            }
-        }
-        current = current.superview;
-    }
-    return best;
-}
-
-static void SSHideContainer(UIView *container) {
-    if (!container) {
-        return;
-    }
-    container.hidden = YES;
-    container.alpha = 0;
-    container.userInteractionEnabled = NO;
-    if (!objc_getAssociatedObject(container, SSDisplayHeightKey)) {
-        NSLayoutConstraint *height = [container.heightAnchor constraintEqualToConstant:0];
-        height.priority = UILayoutPriorityRequired - 1;
-        height.active = YES;
-        objc_setAssociatedObject(container, SSDisplayHeightKey, height, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    objc_setAssociatedObject(container, SSDisplayHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-static void SSHideDisplaySection(UIViewController *vc) {
-    if (!vc.isViewLoaded) {
-        return;
-    }
-    NSMutableArray<NSDictionary *> *labels = [NSMutableArray array];
-    SSCollectLabelsWithViews(vc.view, 0, labels);
-    BOOL hasIconRow = NO;
-    for (NSDictionary *entry in labels) {
-        NSString *text = entry[@"text"];
-        if ([text containsString:@"Change App Icon"] || [text containsString:@"更改应用图标"]) {
-            hasIconRow = YES;
-            break;
-        }
-    }
-    if (!hasIconRow) {
-        return;
-    }
-    CGFloat minWidth = vc.view.bounds.size.width * 0.7;
-    NSUInteger hidden = 0;
-    for (NSDictionary *entry in labels) {
-        NSString *text = entry[@"text"];
-        NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        BOOL isRow = [text containsString:@"Change App Icon"] || [text containsString:@"更改应用图标"];
-        BOOL isHeader = [trimmed isEqualToString:@"Display"] || [trimmed isEqualToString:@"显示"];
-        BOOL isFooter = [text containsString:@"alternate app icon"] || [text containsString:@"其他应用图标"] ||
-            [text containsString:@"专属 SideStore 外观"] || [text containsString:@"customize SideStore"];
-        if (!isRow && !isHeader && !isFooter) {
-            continue;
-        }
-        UIView *label = entry[@"view"];
-        UIView *container = SSRowContainerForLabel(label, minWidth);
-        SSHideContainer(container ?: label);
-        hidden++;
-    }
-    if (hidden && !SSDisplayHideLogged) {
-        SSDisplayHideLogged = YES;
-        ZCSSLog([NSString stringWithFormat:@"settings display section hidden containers=%lu", (unsigned long)hidden]);
     }
 }
 
@@ -2327,7 +2396,18 @@ static NSMutableDictionary<NSString *, NSString *> *SSIconURLByBundleID = nil;
 static NSMutableDictionary<NSString *, NSString *> *SSIconURLByName = nil;
 static BOOL SSIconSourcesFetched = NO;
 static BOOL SSIconSourcesFetching = NO;
+/// Sources that answered definitively (parseable JSON with an
+/// apps array), whether or not they carried icons. Negative
+/// caching waits for every source to be in this set: locking
+/// an app out because one source answered while the other
+/// failed on a bad network is how file-installed apps stayed
+/// on the white placeholder (2.0.0.7).
+static NSMutableSet<NSString *> *SSIconSourcesOK = nil;
 static NSMutableSet<NSString *> *SSIconUnmatchedLogged = nil;
+
+static BOOL SSIconAllSourcesOK(void) {
+    return SSIconSourcesOK.count >= 2;
+}
 static void (*SSAppIconImageView_orig_setImage)(UIImageView *self, SEL cmd, UIImage *image) = NULL;
 static void (*SSAppIconImageView_orig_didMoveToWindow)(UIView *self, SEL cmd) = NULL;
 
@@ -2389,8 +2469,11 @@ static NSString *SSIconSourceCachePath(NSString *name) {
 }
 
 static void SSIconPrefetchSources(void) {
-    if (SSIconSourcesFetched || SSIconSourcesFetching) {
+    if (SSIconAllSourcesOK() || SSIconSourcesFetching) {
         return;
+    }
+    if (!SSIconSourcesOK) {
+        SSIconSourcesOK = [NSMutableSet set];
     }
     SSIconSourcesFetching = YES;
     ZCSSLog([NSString stringWithFormat:@"icon fallback: cache dir=%@", SSIconCacheDirectory()]);
@@ -2400,6 +2483,9 @@ static void SSIconPrefetchSources(void) {
     };
     dispatch_group_t group = dispatch_group_create();
     for (NSString *name in sources) {
+        if ([SSIconSourcesOK containsObject:name]) {
+            continue;
+        }
         // 源 JSON 落盘缓存 12 小时（功耗审计 P3）：图标映射变得
         // 慢，没必要每次进 SS 都与 SS 自身的源拉取重复一遍网络。
         // 缓存过期或读不出才走网络，成功后回写缓存。调用点都在
@@ -2408,7 +2494,10 @@ static void SSIconPrefetchSources(void) {
         NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:cachePath error:nil];
         if (attrs && [[NSDate date] timeIntervalSinceDate:[attrs fileModificationDate]] < 12 * 3600) {
             NSData *cached = [NSData dataWithContentsOfFile:cachePath];
-            if (cached.length && SSIconMergeSourceJSON(cached, name) > 0) {
+            NSDictionary *json = cached.length ? [NSJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
+            if ([json isKindOfClass:NSDictionary.class] && [json[@"apps"] isKindOfClass:NSArray.class]) {
+                SSIconMergeSourceJSON(cached, name);
+                [SSIconSourcesOK addObject:name];
                 ZCSSLog([NSString stringWithFormat:@"icon fallback: source %@ from disk cache", name]);
                 continue;
             }
@@ -2425,8 +2514,14 @@ static void SSIconPrefetchSources(void) {
                 if (error) {
                     ZCSSLog([NSString stringWithFormat:@"icon fallback: source %@ fetch failed: %@", name, error.localizedDescription]);
                 } else {
-                    [data writeToFile:cachePath atomically:YES];
-                    SSIconMergeSourceJSON(data, name);
+                    NSDictionary *json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+                    if ([json isKindOfClass:NSDictionary.class] && [json[@"apps"] isKindOfClass:NSArray.class]) {
+                        [data writeToFile:cachePath atomically:YES];
+                        SSIconMergeSourceJSON(data, name);
+                        [SSIconSourcesOK addObject:name];
+                    } else {
+                        ZCSSLog([NSString stringWithFormat:@"icon fallback: source %@ answered unparseable JSON, not marking OK", name]);
+                    }
                 }
                 dispatch_group_leave(group);
             });
@@ -2434,21 +2529,22 @@ static void SSIconPrefetchSources(void) {
     }
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
         SSIconSourcesFetching = NO;
-        // Fetched means usable: a round where every source failed
-        // (or merged nothing) must not latch the fallback off or
-        // negative-cache apps for the rest of the process. Retry a
-        // few times instead (2.0.0.6).
-        SSIconSourcesFetched = SSIconURLByBundleID.count > 0;
+        // Fetched means every source answered definitively. A
+        // round where one source failed must not latch the
+        // fallback off or negative-cache apps the failed source
+        // might carry; retry the failed sources a few times.
+        SSIconSourcesFetched = SSIconAllSourcesOK();
         if (!SSIconSourcesFetched) {
             static NSUInteger fetchAttempts = 0;
             fetchAttempts++;
             if (fetchAttempts < 3) {
-                ZCSSLog([NSString stringWithFormat:@"icon fallback: sources empty, retry %lu in 10s", (unsigned long)fetchAttempts]);
+                ZCSSLog([NSString stringWithFormat:@"icon fallback: sources not all OK (%lu/2), retry %lu in 10s",
+                    (unsigned long)SSIconSourcesOK.count, (unsigned long)fetchAttempts]);
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     SSIconPrefetchSources();
                 });
             } else {
-                ZCSSLog(@"icon fallback: sources still empty after retries, giving up this launch");
+                ZCSSLog(@"icon fallback: sources still not all OK after retries, giving up this launch (no negative caching)");
             }
         }
     });
@@ -2478,6 +2574,49 @@ static BOOL SSViewHasAnimatingSpinner(UIView *view, NSInteger depth) {
         }
     }
     return NO;
+}
+
+/// SS fills a failed device-icon fetch with a flat white
+/// placeholder image and stops the spinner, so "image set, no
+/// spinner" does not mean the icon landed (MimicStore sat on
+/// the white placeholder while zContainer's icon resolved).
+/// A placeholder is (near-)uniform: sampled pixels barely vary
+/// and sit at white or full transparency. A real flat-color
+/// app icon would also match, but the fallback then replaces
+/// it with the same bundle icon, so the cost is nil.
+static BOOL SSImageLooksLikePlaceholder(UIImage *image) {
+    CGImageRef cgImage = image.CGImage;
+    if (!cgImage) {
+        return YES;
+    }
+    size_t width = CGImageGetWidth(cgImage);
+    size_t height = CGImageGetHeight(cgImage);
+    if (width == 0 || height == 0) {
+        return YES;
+    }
+    const size_t sampleSize = 8;
+    uint8_t pixels[sampleSize * sampleSize * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels, sampleSize, sampleSize, 8, sampleSize * 4,
+                                                 space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!context) {
+        return NO;
+    }
+    CGContextDrawImage(context, CGRectMake(0, 0, sampleSize, sampleSize), cgImage);
+    CGContextRelease(context);
+    NSInteger minSum = NSIntegerMax, maxSum = NSIntegerMin;
+    NSInteger alphaSum = 0;
+    for (size_t i = 0; i < sampleSize * sampleSize; i++) {
+        NSInteger sum = pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2];
+        minSum = MIN(minSum, sum);
+        maxSum = MAX(maxSum, sum);
+        alphaSum += pixels[i * 4 + 3];
+    }
+    BOOL uniform = (maxSum - minSum) <= 24;
+    BOOL nearWhite = maxSum >= 3 * 245;
+    BOOL transparent = alphaSum <= (NSInteger)(sampleSize * sampleSize) * 8;
+    return uniform && (nearWhite || transparent);
 }
 
 static void SSScheduleIconFallbackCheck(UIImageView *iconView, NSTimeInterval delay);
@@ -2521,6 +2660,7 @@ static void SSStopCellSpinner(UIView *view, NSInteger depth) {
 // exposes, then by scanning SideStore's own containers for a
 // .app whose Info.plist carries the bundle ID.
 static NSMutableDictionary<NSString *, NSString *> *SSBundlePathByID = nil;
+static NSMutableDictionary<NSString *, NSString *> *SSBundlePathByName = nil;
 static NSMutableSet<NSString *> *SSBundleScanMissed = nil;
 static NSDate *SSBundleScanDate = nil;
 
@@ -2606,6 +2746,15 @@ static void SSScanBundlesInDirectory(NSString *dir, NSInteger depth) {
             if ([bundleID isKindOfClass:NSString.class] && bundleID.length) {
                 SSBundlePathByID[bundleID] = path;
             }
+            // Name index: SS's cell does not always expose the
+            // bundle ID through KVC (Swift InstalledApp), so the
+            // display name is the second resolution path.
+            for (NSString *key in @[@"CFBundleDisplayName", @"CFBundleName", @"CFBundleExecutable"]) {
+                NSString *name = info[key];
+                if ([name isKindOfClass:NSString.class] && name.length && !SSBundlePathByName[name]) {
+                    SSBundlePathByName[name] = path;
+                }
+            }
             continue;
         }
         BOOL isDir = NO;
@@ -2620,20 +2769,20 @@ static NSString *SSInstalledBundlePath(NSString *bundleID, UIView *cell) {
     if (fromCell) {
         return fromCell;
     }
-    if (!bundleID.length) {
-        return nil;
-    }
     if (!SSBundlePathByID) {
         SSBundlePathByID = [NSMutableDictionary dictionary];
+        SSBundlePathByName = [NSMutableDictionary dictionary];
         SSBundleScanMissed = [NSMutableSet set];
     }
-    NSString *cached = SSBundlePathByID[bundleID];
-    if (cached) {
-        return cached;
-    }
-    if ([SSBundleScanMissed containsObject:bundleID] && SSBundleScanDate &&
-        [[NSDate date] timeIntervalSinceDate:SSBundleScanDate] < 600) {
-        return nil;
+    if (bundleID.length) {
+        NSString *cached = SSBundlePathByID[bundleID];
+        if (cached) {
+            return cached;
+        }
+        if ([SSBundleScanMissed containsObject:bundleID] && SSBundleScanDate &&
+            [[NSDate date] timeIntervalSinceDate:SSBundleScanDate] < 120) {
+            return nil;
+        }
     }
     NSString *home = NSHomeDirectory();
     NSMutableArray<NSString *> *roots = [NSMutableArray array];
@@ -2647,53 +2796,114 @@ static NSString *SSInstalledBundlePath(NSString *bundleID, UIView *cell) {
     const char *lcHome = getenv("LC_HOME_PATH");
     if (lcHome && lcHome[0]) {
         [roots addObject:[@(lcHome) stringByAppendingPathComponent:@"Documents/Applications"]];
+        [roots addObject:[@(lcHome) stringByAppendingPathComponent:@"Documents"]];
     }
     for (NSString *root in roots) {
         SSScanBundlesInDirectory(root, 0);
     }
     SSBundleScanDate = [NSDate date];
-    NSString *found = SSBundlePathByID[bundleID];
+    NSString *found = bundleID.length ? SSBundlePathByID[bundleID] : nil;
     if (!found) {
+        // Resolve by the name the cell shows: file-installed
+        // apps whose bundle ID never reaches us still match
+        // their installed bundle by display name.
+        NSMutableArray<NSString *> *labels = [NSMutableArray array];
+        SSCollectLabelTexts(cell, 0, labels);
+        for (NSString *text in labels) {
+            NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            found = SSBundlePathByName[trimmed];
+            if (found) {
+                ZCSSLog([NSString stringWithFormat:@"icon fallback: bundle resolved by name %@ -> %@", trimmed, found.lastPathComponent]);
+                break;
+            }
+        }
+    }
+    if (!found && bundleID.length) {
         [SSBundleScanMissed addObject:bundleID];
-        ZCSSLog([NSString stringWithFormat:@"icon fallback: no installed bundle for bundleID=%@ scanned=%lu", bundleID, (unsigned long)SSBundlePathByID.count]);
+        ZCSSLog([NSString stringWithFormat:@"icon fallback: stage=bundle-path failed bundleID=%@ scanned=%lu names=%lu", bundleID, (unsigned long)SSBundlePathByID.count, (unsigned long)SSBundlePathByName.count]);
     }
     return found;
 }
 
+/// Reads the primary icon straight from an installed app
+/// bundle: the named icon set in its Assets.car first (what
+/// SpringBoard itself resolves), then the loose icon files
+/// CFBundleIconFiles declares, then any icon-looking PNG at
+/// the bundle root. Covers file-installed apps whose icon is
+/// in no source and in none of SS's caches. Logs which route
+/// hit so ZCSS.log shows the fallback working.
 static UIImage *SSIconFromBundlePath(NSString *bundlePath) {
     NSBundle *bundle = [NSBundle bundleWithPath:bundlePath];
     if (!bundle) {
         return nil;
     }
     NSDictionary *info = bundle.infoDictionary;
-    NSDictionary *icons = info[@"CFBundleIcons"];
-    NSDictionary *primary = [icons isKindOfClass:NSDictionary.class] ? icons[@"CFBundlePrimaryIcon"] : nil;
-    NSString *iconName = [primary isKindOfClass:NSDictionary.class] ? primary[@"CFBundleIconName"] : nil;
     NSMutableArray<NSString *> *names = [NSMutableArray array];
-    if ([iconName isKindOfClass:NSString.class] && iconName.length) {
-        [names addObject:iconName];
-    }
-    NSArray *iconFiles = [primary isKindOfClass:NSDictionary.class] ? primary[@"CFBundleIconFiles"] : nil;
-    if ([iconFiles isKindOfClass:NSArray.class]) {
-        [names addObjectsFromArray:iconFiles];
-    }
-    [names addObjectsFromArray:@[@"AppIcon", @"AppIcon60x60", @"AppIcon76x76", @"Icon"]];
-    for (NSString *name in names) {
-        if (![name isKindOfClass:NSString.class] || !name.length) {
+    for (NSString *iconsKey in @[@"CFBundleIcons", @"CFBundleIcons~ipad"]) {
+        NSDictionary *icons = info[iconsKey];
+        NSDictionary *primary = [icons isKindOfClass:NSDictionary.class] ? icons[@"CFBundlePrimaryIcon"] : nil;
+        if (![primary isKindOfClass:NSDictionary.class]) {
             continue;
         }
+        NSString *iconName = primary[@"CFBundleIconName"];
+        if ([iconName isKindOfClass:NSString.class] && iconName.length && ![names containsObject:iconName]) {
+            [names addObject:iconName];
+        }
+        NSArray *iconFiles = primary[@"CFBundleIconFiles"];
+        if ([iconFiles isKindOfClass:NSArray.class]) {
+            for (id file in iconFiles) {
+                if ([file isKindOfClass:NSString.class] && [file length] && ![names containsObject:file]) {
+                    [names addObject:file];
+                }
+            }
+        }
+    }
+    for (NSString *fallback in @[@"AppIcon", @"AppIcon60x60", @"AppIcon76x76", @"AppIcon83.5x83.5", @"Icon"]) {
+        if (![names containsObject:fallback]) {
+            [names addObject:fallback];
+        }
+    }
+    for (NSString *name in names) {
         UIImage *image = [UIImage imageNamed:name inBundle:bundle compatibleWithTraitCollection:nil];
-        if (image) {
+        if (image && image.size.width > 0 && image.CGImage) {
+            ZCSSLog([NSString stringWithFormat:@"icon fallback: bundle icon via named %@ in %@", name, bundlePath.lastPathComponent]);
             return image;
         }
-        for (NSString *candidate in @[name, [name stringByAppendingString:@"@3x"], [name stringByAppendingString:@"@2x"]]) {
+        for (NSString *candidate in @[[name stringByAppendingString:@"@3x"], [name stringByAppendingString:@"@2x"], name]) {
             NSString *path = [bundlePath stringByAppendingPathComponent:[candidate stringByAppendingPathExtension:@"png"]];
             UIImage *fileImage = [UIImage imageWithContentsOfFile:path];
-            if (fileImage) {
+            if (fileImage && fileImage.CGImage) {
+                ZCSSLog([NSString stringWithFormat:@"icon fallback: bundle icon via file %@ in %@", candidate, bundlePath.lastPathComponent]);
                 return fileImage;
             }
         }
     }
+    // Last resort: the largest icon-looking PNG at the bundle
+    // root (actool also leaves loose copies of icon renditions
+    // beside the car in many bundles).
+    NSArray<NSString *> *entries = [NSFileManager.defaultManager contentsOfDirectoryAtPath:bundlePath error:nil];
+    NSString *bestPath = nil;
+    unsigned long long bestSize = 0;
+    for (NSString *entry in entries) {
+        NSString *lower = entry.lowercaseString;
+        if (![lower hasSuffix:@".png"] || ![lower containsString:@"icon"]) {
+            continue;
+        }
+        NSString *path = [bundlePath stringByAppendingPathComponent:entry];
+        unsigned long long size = [[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil] fileSize];
+        if (size > bestSize) {
+            bestSize = size;
+            bestPath = path;
+        }
+    }
+    if (bestPath) {
+        UIImage *image = [UIImage imageWithContentsOfFile:bestPath];
+        if (image && image.CGImage) {
+            ZCSSLog([NSString stringWithFormat:@"icon fallback: bundle icon via root scan %@ in %@", bestPath.lastPathComponent, bundlePath.lastPathComponent]);
+            return image;
+        }
+    }
+    ZCSSLog([NSString stringWithFormat:@"icon fallback: stage=bundle-icon failed in bundle %@ names=%@", bundlePath.lastPathComponent, [names componentsJoinedByString:@","]]);
     return nil;
 }
 
@@ -2707,12 +2917,32 @@ static void SSApplyIconFallback(UIImageView *iconView) {
     }
     // The spinner lives in the cell, not necessarily inside the
     // icon view, and SS may already have set a placeholder image:
-    // either signal means the device icon never landed (2.0.0.6).
-    BOOL needsFallback = iconView.image == nil || SSViewHasAnimatingSpinner(cell, 0);
+    // a missing image, a running spinner, or a flat white
+    // placeholder all mean the device icon never landed.
+    BOOL spinner = SSViewHasAnimatingSpinner(cell, 0);
+    BOOL placeholder = iconView.image != nil && SSImageLooksLikePlaceholder(iconView.image);
+    BOOL needsFallback = iconView.image == nil || spinner || placeholder;
     if (!needsFallback) {
         return;
     }
+    NSString *fallbackReason = iconView.image == nil ? @"no-image" : (placeholder ? @"white-placeholder" : @"spinner");
     NSString *bundleID = SSBundleIDFromCell(cell);
+    if (!bundleID.length) {
+        // Stage 1 failure is recoverable: name-based bundle
+        // resolution below covers cells whose bundle ID never
+        // reaches us. Log once per cell label set.
+        if (!SSIconUnmatchedLogged) {
+            SSIconUnmatchedLogged = [NSMutableSet set];
+        }
+        NSMutableArray<NSString *> *stageLabels = [NSMutableArray array];
+        SSCollectLabelTexts(cell, 0, stageLabels);
+        NSString *stageKey = [@"noid:" stringByAppendingString:stageLabels.firstObject ?: @"(none)"];
+        if (![SSIconUnmatchedLogged containsObject:stageKey] && SSIconUnmatchedLogged.count < 64) {
+            [SSIconUnmatchedLogged addObject:stageKey];
+            ZCSSLog([NSString stringWithFormat:@"icon fallback: stage=bundle-id failed labels=%@ reason=%@ (name resolution next)",
+                [stageLabels componentsJoinedByString:@" | "], fallbackReason]);
+        }
+    }
     // Installed-bundle icon first (2.0.0.7): covers file installs
     // that no source knows. Cached under the same ZCAppIcons dir.
     {
@@ -2736,14 +2966,14 @@ static void SSApplyIconFallback(UIImageView *iconView) {
                 iconView.image = bundleImage;
             }
             SSStopCellSpinner(cell, 0);
-            ZCSSLog([NSString stringWithFormat:@"icon fallback: applied installed-bundle icon bundleID=%@", bundleID ?: @"(nil)"]);
+            ZCSSLog([NSString stringWithFormat:@"icon fallback: applied installed-bundle icon bundleID=%@ reason=%@", bundleID ?: @"(nil)", fallbackReason]);
             return;
         }
     }
-    // 负缓存（功耗审计 P3）：源已拉完仍匹配不上的 bundleID 记下，
-    // cell 每次出现不再重复遍历层级找标签。
+    // 负缓存（功耗审计 P3）：全部源都给出确定答复仍匹配不上的
+    // bundleID 才记下；任一源失败时不锁，失败源可能正带着它。
     static NSMutableSet<NSString *> *unmatchedBundleIDs = nil;
-    if (SSIconSourcesFetched && bundleID.length && [unmatchedBundleIDs containsObject:bundleID]) {
+    if (SSIconAllSourcesOK() && bundleID.length && [unmatchedBundleIDs containsObject:bundleID]) {
         return;
     }
     NSString *iconURL = nil;
@@ -2782,7 +3012,7 @@ static void SSApplyIconFallback(UIImageView *iconView) {
         }
     }
     if (!iconURL) {
-        if (SSIconSourcesFetched && bundleID.length) {
+        if (SSIconAllSourcesOK() && bundleID.length) {
             if (!unmatchedBundleIDs) {
                 unmatchedBundleIDs = [NSMutableSet set];
             }
@@ -2797,10 +3027,11 @@ static void SSApplyIconFallback(UIImageView *iconView) {
         NSString *key = bundleID ?: labels.firstObject ?: @"(none)";
         if (![SSIconUnmatchedLogged containsObject:key] && SSIconUnmatchedLogged.count < 64) {
             [SSIconUnmatchedLogged addObject:key];
-            ZCSSLog([NSString stringWithFormat:@"icon fallback: no source icon for bundleID=%@ labels=%@ fetched=%d",
-                bundleID ?: @"(nil)", [labels componentsJoinedByString:@" | "], SSIconSourcesFetched]);
+            ZCSSLog([NSString stringWithFormat:@"icon fallback: stage=source-match failed bundleID=%@ labels=%@ sourcesOK=%lu/2 reason=%@",
+                bundleID ?: @"(nil)", [labels componentsJoinedByString:@" | "],
+                (unsigned long)SSIconSourcesOK.count, fallbackReason]);
         }
-        if (!SSIconSourcesFetched) {
+        if (!SSIconAllSourcesOK()) {
             SSIconPrefetchSources();
             __weak UIImageView *weakView = iconView;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -2844,7 +3075,7 @@ static void SSApplyIconFallback(UIImageView *iconView) {
                 return;
             }
             if (error || !data.length || ![UIImage imageWithData:data]) {
-                ZCSSLog([NSString stringWithFormat:@"icon fallback: download failed bundleID=%@ url=%@ err=%@",
+                ZCSSLog([NSString stringWithFormat:@"icon fallback: stage=download failed bundleID=%@ url=%@ err=%@",
                     expectedBundleID ?: @"(nil)", iconURL, error ? error.localizedDescription : @"(bad image)"]);
                 // Bounded retry: a transient network failure must
                 // not leave the spinner placeholder forever.
@@ -2872,7 +3103,8 @@ static void SSApplyIconFallback(UIImageView *iconView) {
             if (!identityMatches) {
                 return;
             }
-            if (view.image != nil && !SSViewHasAnimatingSpinner(currentCell, 0)) {
+            if (view.image != nil && !SSViewHasAnimatingSpinner(currentCell, 0) &&
+                !SSImageLooksLikePlaceholder(view.image)) {
                 return;
             }
             UIImage *image = [UIImage imageWithData:data];
@@ -2953,7 +3185,10 @@ static void SSAppIconImageView_hook_setImage(UIImageView *self, SEL cmd, UIImage
     if (SSAppIconImageView_orig_setImage) {
         SSAppIconImageView_orig_setImage(self, cmd, image);
     }
-    if (!image) {
+    // SS setting the flat white placeholder is the failure
+    // signal for file-installed apps: schedule the fallback
+    // exactly as for a nil image.
+    if (!image || SSImageLooksLikePlaceholder(image)) {
         SSScheduleIconFallbackCheck(self, 2.0);
     }
 }
@@ -2988,6 +3223,139 @@ static void SSInstallIconFallback(void) {
         SSScheduleIconSweeps();
     }];
     ZCSSLog(@"icon fallback hooks installed");
+}
+
+#pragma mark - Alternate app icons
+
+// SS 设置「更改应用图标」：客体里 UIApplication 的备用图标 API 认
+// 的是宿主 app 的注册（app.reiko.zcontainer），ZC 的备用图标名
+// （Blue/Gold/...）与 SS 的（BlueIcon/...）对不上，直调必报错，
+// alternateIconName 读到的也是 ZC 的选择。宿主侧接管三件套：
+// 选择落盘到 App Group 的 ZCAltIcon/（名称 + 渲染好的 PNG），
+// ZC 桌面图标读同一份；原实现永不调用，ZC 本体图标不受 SS 影
+// 响。框架 Info.plist 的 CFBundleAlternateIcons 声明与每图标
+// 一个 180px 渲染 + 预览图已在打包期恢复（check.py 守卫）；
+// 声明缺失时不装钩子，SS 页面保持原样失败关闭，绝不把 SS 带
+// 崩。SS 签名代码不碰：这里只改显示与选择落盘。
+
+static NSString *SSAltIconDirectory(void) {
+    NSString *groupID = LCSharedUtils.appGroupID;
+    NSURL *groupURL = groupID.length
+        ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:groupID]
+        : nil;
+    NSString *base = groupURL.path ?: [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+    return [base stringByAppendingPathComponent:@"ZCAltIcon"];
+}
+
+static NSString *SSAltIconNamePath(void) {
+    return [SSAltIconDirectory() stringByAppendingPathComponent:@"SideStoreAltIconName.txt"];
+}
+
+static NSString *SSAltIconPNGPath(void) {
+    return [SSAltIconDirectory() stringByAppendingPathComponent:@"SideStoreAltIcon.png"];
+}
+
+static NSString *SSAltIconPersistedName(void) {
+    NSString *name = [NSString stringWithContentsOfFile:SSAltIconNamePath()
+                                                encoding:NSUTF8StringEncoding
+                                                   error:nil];
+    name = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return name.length ? name : nil;
+}
+
+static NSDictionary *SSAltIconDeclarations(void) {
+    NSDictionary *icons = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleIcons"];
+    NSDictionary *declared = icons[@"CFBundleAlternateIcons"];
+    return [declared isKindOfClass:NSDictionary.class] ? declared : @{};
+}
+
+// AltIcons.plist 的映射：iconName "BlueIcon" 的预览图集叫 "Blue"，
+// 原版（nil）叫 "App"。先按映射找，再按 iconName 本身找，最后
+// 按 loose 图标文件基名（BlueIcon60x60）找。
+static UIImage *SSAltIconPreviewImage(NSString *iconName) {
+    NSString *imageName = @"App";
+    if (iconName) {
+        imageName = [iconName hasSuffix:@"Icon"] && iconName.length > 4
+            ? [iconName substringToIndex:iconName.length - 4]
+            : iconName;
+    }
+    UIImage *image = [UIImage imageNamed:imageName];
+    if (!image && iconName) {
+        image = [UIImage imageNamed:iconName];
+    }
+    if (!image && iconName) {
+        image = [UIImage imageNamed:[iconName stringByAppendingString:@"60x60"]];
+    }
+    return image;
+}
+
+static NSError *SSAltIconError(NSString *message) {
+    return [NSError errorWithDomain:@"ZCAltIcon" code:1
+                           userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
+static NSString *SSAltIcon_hook_alternateIconName(UIApplication *self, SEL cmd) {
+    return SSAltIconPersistedName();
+}
+
+static BOOL SSAltIcon_hook_supportsAlternateIcons(UIApplication *self, SEL cmd) {
+    return SSAltIconDeclarations().count > 0;
+}
+
+static void SSAltIcon_hook_setAlternateIconName(UIApplication *self, SEL cmd, NSString *iconName,
+                                                void (^completionHandler)(NSError *error)) {
+    void (^done)(NSError *) = ^(NSError *error) {
+        if (completionHandler) {
+            completionHandler(error);
+        }
+    };
+    NSDictionary *declared = SSAltIconDeclarations();
+    if (iconName && !declared[iconName]) {
+        ZCSSLog([NSString stringWithFormat:@"alternate icon: undeclared name %@ rejected", iconName]);
+        done(SSAltIconError(@"The requested alternate icon is not declared by SideStore."));
+        return;
+    }
+    UIImage *image = SSAltIconPreviewImage(iconName);
+    NSData *png = image ? UIImagePNGRepresentation(image) : nil;
+    if (iconName && !png) {
+        ZCSSLog([NSString stringWithFormat:@"alternate icon: preview image missing for %@", iconName]);
+        done(SSAltIconError(@"The requested alternate icon image could not be loaded."));
+        return;
+    }
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:SSAltIconDirectory() withIntermediateDirectories:YES attributes:nil error:nil];
+    BOOL ok = YES;
+    if (iconName) {
+        ok = [png writeToFile:SSAltIconPNGPath() atomically:YES];
+        ok = ok && [[iconName dataUsingEncoding:NSUTF8StringEncoding] writeToFile:SSAltIconNamePath() atomically:YES];
+    } else {
+        [fm removeItemAtPath:SSAltIconPNGPath() error:nil];
+        [fm removeItemAtPath:SSAltIconNamePath() error:nil];
+    }
+    ZCSSLog([NSString stringWithFormat:@"alternate icon: set %@ ok=%d dir=%@",
+        iconName ?: @"(original)", ok, SSAltIconDirectory()]);
+    done(ok ? nil : SSAltIconError(@"The alternate icon selection could not be saved."));
+}
+
+static void SSInstallAlternateIcons(void) {
+    if (SSAltIconDeclarations().count == 0) {
+        ZCSSLog(@"alternate icons: framework declares none, hooks skipped");
+        return;
+    }
+    Method nameMethod = class_getInstanceMethod(UIApplication.class, @selector(alternateIconName));
+    if (nameMethod) {
+        method_setImplementation(nameMethod, (IMP)SSAltIcon_hook_alternateIconName);
+    }
+    Method supportsMethod = class_getInstanceMethod(UIApplication.class, @selector(supportsAlternateIcons));
+    if (supportsMethod) {
+        method_setImplementation(supportsMethod, (IMP)SSAltIcon_hook_supportsAlternateIcons);
+    }
+    Method setMethod = class_getInstanceMethod(UIApplication.class, @selector(setAlternateIconName:completionHandler:));
+    if (setMethod) {
+        method_setImplementation(setMethod, (IMP)SSAltIcon_hook_setAlternateIconName);
+    }
+    ZCSSLog([NSString stringWithFormat:@"alternate icons hooks installed declared=%lu current=%@",
+        (unsigned long)SSAltIconDeclarations().count, SSAltIconPersistedName() ?: @"(original)"]);
 }
 
 void installSideStoreHooks(void) {
@@ -3050,6 +3418,7 @@ void installSideStoreHooks(void) {
     SSInstallAnisetteStatusHeader();
     SSInstallNewsTabRemoval();
     SSInstallIconFallback();
+    SSInstallAlternateIcons();
 
     if (!NSUserDefaults.isLiveProcess) {
         SSInstallPairingKeepalive();

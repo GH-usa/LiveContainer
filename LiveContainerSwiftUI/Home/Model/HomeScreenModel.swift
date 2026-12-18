@@ -152,6 +152,13 @@ final class HomeScreenModel {
     /// Whether the apps the multitask dock's plus offers show.
     var isAddingMultitaskApp = false
     @ObservationIgnored var launchZoomContinuation: CheckedContinuation<Void, Never>?
+    /// Whether the launch zoom has filled the screen and handed the
+    /// launch over: from then the zoom is the cover the process
+    /// switch happens behind, and nothing takes it down but the
+    /// switch itself or the watchdog (2.0.0.8: the scene resigning
+    /// active for the switch took the cover down first, flashing
+    /// the desktop and then SpringBoard).
+    @ObservationIgnored var launchZoomHandedOff = false
 
     /// The recent apps the iPad's dock keeps, as saved, including any that
     /// went into the dock since and don't show; `dockRecents` are those that do.

@@ -11,6 +11,7 @@
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
 #include <objc/runtime.h>
+#include <objc/message.h>
 #import <CommonCrypto/CommonDigest.h>
 
 #include <dlfcn.h>
@@ -673,6 +674,120 @@ static void ZCCleanupSideStoreTranslatorResiduals(NSString *docPath, NSString *t
     ZCSSLog(@"SideStoreTranslator one-time cleanup done");
 }
 
+// The guest launch cover window (2.0.0.8), held until it comes
+// down. See the install call in invokeAppMain.
+static id ZCGuestCoverWindow = nil;
+static BOOL ZCGuestCoverDown = NO;
+
+static void ZCRemoveGuestLaunchCover(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (ZCGuestCoverDown || !ZCGuestCoverWindow) {
+            return;
+        }
+        ZCGuestCoverDown = YES;
+        id window = ZCGuestCoverWindow;
+        ZCGuestCoverWindow = nil;
+        Class viewClass = NSClassFromString(@"UIView");
+        if (!viewClass) {
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), YES);
+            return;
+        }
+        ((void (*)(id, SEL, double, void (^)(void), void (^)(BOOL)))objc_msgSend)(
+            viewClass, @selector(animateWithDuration:animations:completion:), 0.15,
+            ^{
+                ((void (*)(id, SEL, double))objc_msgSend)(window, @selector(setAlpha:), 0.0);
+            },
+            ^(__unused BOOL finished) {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), YES);
+            });
+        ZCSSLog(@"[ZC] guest launch cover down");
+    });
+}
+
+static void ZCInstallGuestLaunchCover(void) {
+    // LiveProcess guests render inside the host's scene; there is
+    // no first frame of their own to cover.
+    if (isLiveProcess) {
+        return;
+    }
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneWillConnectNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
+        if (ZCGuestCoverWindow || ZCGuestCoverDown) {
+            return;
+        }
+        @try {
+            id scene = note.object;
+            id session = ((id (*)(id, SEL))objc_msgSend)(scene, @selector(session));
+            NSString *role = ((id (*)(id, SEL))objc_msgSend)(session, @selector(role));
+            if (![role isEqualToString:@"UIWindowSceneSessionRoleApplication"]) {
+                return;
+            }
+            Class windowClass = NSClassFromString(@"UIWindow");
+            Class viewControllerClass = NSClassFromString(@"UIViewController");
+            Class colorClass = NSClassFromString(@"UIColor");
+            if (!windowClass || !viewControllerClass || !colorClass) {
+                return;
+            }
+            id window = ((id (*)(id, SEL, id))objc_msgSend)([windowClass alloc], @selector(initWithWindowScene:), scene);
+            // Above the guest's own windows (alert level + 1, as
+            // the guest Home button's window stands), never key:
+            // the guest keeps the keyboard and first responder.
+            ((void (*)(id, SEL, double))objc_msgSend)(window, @selector(setWindowLevel:), 2001.0);
+            id black = ((id (*)(id, SEL))objc_msgSend)(colorClass, @selector(blackColor));
+            ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setBackgroundColor:), black);
+
+            id controller = ((id (*)(id, SEL))objc_msgSend)([viewControllerClass alloc], @selector(init));
+            id view = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(view));
+            ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setBackgroundColor:), black);
+            if (isSideStore) {
+                // SideStore's 变身 lands on the wallpaper launch
+                // screen, so its cover is the wallpaper: launch
+                // screen, cover and SideStore meet without a seam.
+                Class imageClass = NSClassFromString(@"UIImage");
+                Class imageViewClass = NSClassFromString(@"UIImageView");
+                Class deviceClass = NSClassFromString(@"UIDevice");
+                id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
+                long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
+                NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+                id image = imageClass ? ((id (*)(id, SEL, id, id, id))objc_msgSend)(
+                    imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, lcMainBundle, nil) : nil;
+                if (image && imageViewClass) {
+                    id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
+                    CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
+                    ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
+                    // ScaleAspectFill, flexible width and height.
+                    ((void (*)(id, SEL, long))objc_msgSend)(imageView, @selector(setContentMode:), 2);
+                    ((void (*)(id, SEL, unsigned long))objc_msgSend)(imageView, @selector(setAutoresizingMask:), 18);
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(imageView, @selector(setClipsToBounds:), YES);
+                    ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(addSubview:), imageView);
+                }
+            }
+            ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
+            ZCGuestCoverWindow = window;
+            ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover up sideStore=%d", isSideStore]);
+            // Hard cap: whatever the guest does, the cover is down
+            // in four seconds.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                ZCRemoveGuestLaunchCover();
+            });
+        } @catch (NSException *exception) {
+            ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover failed: %@", exception]);
+            ZCGuestCoverWindow = nil;
+            ZCGuestCoverDown = YES;
+        }
+    }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+        // The scene is live; give the guest a beat to put its own
+        // first content under the cover, then fade it out.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            ZCRemoveGuestLaunchCover();
+        });
+    }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+        ZCRemoveGuestLaunchCover();
+    }];
+}
+
 static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContainer, int argc, char *argv[]) {
     NSString *appError = nil;
     if([NSUserDefaults.lcSharedDefaults boolForKey:@"LCWaitForDebugger"]) {
@@ -1178,6 +1293,19 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
         ZCClearPreloadAttemptMarker();
     }];
+
+    // Cover the guest's first frames (2.0.0.8): the system launch
+    // screen (zContainer's wallpaper) lifts at the guest scene's
+    // first frame, which is often the guest's still-empty window —
+    // a black gap, with SpringBoard showing around it while the
+    // scene settles. A cover window put up as the scene connects
+    // is that first frame instead: the wallpaper for SideStore,
+    // whose 变身 lands on it, black for other guests, as their
+    // launch zooms end. It fades out just after the scene
+    // activates, and comes down on a hard cap whatever happens,
+    // so it can never stay over the guest. UIKit is reached only
+    // through the runtime: this framework must not link it.
+    ZCInstallGuestLaunchCover();
 
     // Go!
     NSLog(@"[LCBootstrap] jumping to main %p", appMain);

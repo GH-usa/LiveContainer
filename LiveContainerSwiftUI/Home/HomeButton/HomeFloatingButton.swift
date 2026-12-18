@@ -43,7 +43,7 @@ final class HomeFloatingButtonState: ObservableObject {
     /// Whether the button is on screen now, before its five seconds run out.
     @Published var isShown = true
     /// Set by the rendering site each pass: whether the button may show
-    /// at all (switch on or Settings-by-default, and not searching).
+    /// at all (the switch on, and not searching).
     var isAvailable = false
     /// The resting edge (0 left, 1 right, 2 top, 3 bottom, matching
     /// LCHomeButtonEdge) and how far along it the button rests.
@@ -57,6 +57,20 @@ final class HomeFloatingButtonState: ObservableObject {
     /// gesture report (2.0.0.7: the host button jittered and left
     /// ghost circles on the desktop and in Settings).
     var dragStartCenter: CGPoint?
+    /// Where the finger was when the current drag began, in global
+    /// coordinates (2.0.0.8): the drag reports the finger in global
+    /// space and the center is start center plus the finger's travel
+    /// from here, as the guest button's pan does with its fixed
+    /// offset from the finger. Measuring in the button's own local
+    /// space fed the button's own movement back into the next
+    /// report, which is what made it tremble and run around.
+    var dragStartLocation: CGPoint?
+    /// The last drag report's finger place and time, and the
+    /// finger's speed from the reports so far (points per second,
+    /// smoothed between reports), for the settle's fling.
+    var lastDragLocation: CGPoint?
+    var lastDragTime: Date?
+    var dragVelocity = CGVector.zero
     /// Set when a long press closes every app, so the press that follows
     /// it doesn't also step Home a second time.
     var didCloseAll = false
@@ -91,6 +105,9 @@ final class HomeFloatingButtonState: ObservableObject {
         hideTask = Task {
             try? await Task.sleep(for: Self.hideDelay)
             guard !Task.isCancelled else { return }
+            // Never fade out from under a finger mid-drag; the
+            // release pokes again and starts a fresh countdown.
+            guard dragStartCenter == nil else { return }
             isShown = false
         }
     }
@@ -173,16 +190,14 @@ extension UIApplication {
 /// frontmost (the desktop, or a screen presented over it). Pressing it
 /// does what Home does; holding it closes every app; dragging it moves
 /// it to another edge, as in guests. It hides after five seconds
-/// without a touch; tapping anywhere brings it back. On zContainer's
-/// own Settings screen it shows by default even with the switch off
-/// (Jonny, 2026-12-18); elsewhere the switch governs. Search keeps its
-/// own Home button, so the floating one stays out of search.
+/// without a touch; tapping anywhere brings it back. The Settings
+/// switch governs everywhere, zContainer's own Settings screen
+/// included (2.0.0.8: it showed there whatever the switch said).
+/// Search keeps its own Home button, so the floating one stays out
+/// of search.
 struct HomeFloatingButton: View {
     /// Where things go on this screen, for the button's resting area.
     let metrics: HomeMetrics
-    /// Show even when the Settings switch is off (zContainer's own
-    /// Settings screen).
-    var showsByDefault = false
     /// Whether this site is the one rendering the button now. The
     /// desktop site stands down while a screen is presented, so the
     /// button exists exactly once.
@@ -196,7 +211,7 @@ struct HomeFloatingButton: View {
     @ObservedObject private var state = HomeFloatingButtonState.shared
 
     var body: some View {
-        let isAvailable = rendersButton && (showsButton || showsByDefault) && !model.isSearching
+        let isAvailable = rendersButton && showsButton && !model.isSearching
 
         ZStack {
             if isAvailable {
@@ -235,6 +250,23 @@ struct HomeFloatingButton: View {
             state.isAvailable = isAvailable
             state.poke()
         }
+        .onDisappear {
+            // A drag cancelled by the view going away (screen
+            // switch, scene change) never reaches onEnded; settle
+            // from wherever the finger left it instead of leaving
+            // the button stranded mid-screen.
+            guard state.dragStartCenter != nil else { return }
+            if let center = state.dragCenter {
+                state.settle(near: center, in: restingArea)
+            }
+            state.dragCenter = nil
+            state.dragStartCenter = nil
+            state.dragStartLocation = nil
+            state.lastDragLocation = nil
+            state.lastDragTime = nil
+            state.dragVelocity = .zero
+            state.savePlacement()
+        }
         .onChange(of: isAvailable) {
             guard rendersButton else { return }
             state.isAvailable = isAvailable
@@ -267,35 +299,109 @@ struct HomeFloatingButton: View {
         return CGRect(x: reach, y: top, width: max(right - reach, 0), height: max(bottom - top, 0))
     }
 
+    /// Where the center may go while the finger is down: the whole
+    /// screen, as the guest button's pan allows — the resting area
+    /// only decides where it settles on release, so a drag can pass
+    /// over the dock and pill row instead of grinding along them.
+    private var dragArea: CGRect {
+        let reach = HomeDesign.homeButtonPadding + HomeDesign.homeButtonSize / 2
+        return CGRect(x: reach, y: reach,
+                      width: max(metrics.size.width - reach * 2, 0),
+                      height: max(metrics.size.height - reach * 2, 0))
+    }
+
     /// Dragging follows the finger freely from where it began;
     /// only on release does the button settle against the nearest
-    /// edge, with the guest button's spring (2.0.0.7). No snap or
-    /// edge logic runs while the finger is down.
+    /// edge. No snap or edge logic runs while the finger is down.
+    ///
+    /// The gesture measures in global coordinates and the center is
+    /// the drag's start center plus the finger's travel from its
+    /// start place — absolute positioning, as the guest button's
+    /// pan does (finger plus a fixed offset). Measuring in the
+    /// button's local space (2.0.0.7) fed the button's own movement
+    /// back into the next report: each move shifted the space the
+    /// translation was measured in, so the button trembled and ran
+    /// around under the finger on the desktop and in Settings,
+    /// while the guest button, measuring in its window, stayed put.
+    ///
+    /// On release the button settles against the edge nearest to
+    /// where the finger was heading — its center carried 0.18
+    /// seconds along its speed — and springs there over 0.5
+    /// seconds at 0.75 damping, starting at the finger's speed
+    /// along the way, as a fraction of the distance (the UIKit
+    /// spring's normalized initial velocity).
     private var drag: some Gesture {
-        DragGesture(minimumDistance: 8)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
                 let area = restingArea
                 if state.dragStartCenter == nil {
-                    state.dragStartCenter = state.restingCenter(in: area)
+                    state.dragStartCenter = state.dragCenter ?? state.restingCenter(in: area)
+                    state.dragStartLocation = value.startLocation
+                    state.lastDragLocation = value.location
+                    state.lastDragTime = value.time
+                    state.dragVelocity = .zero
                     state.didDrag = true
                     state.poke()
                 }
-                guard let start = state.dragStartCenter else { return }
-                let proposed = CGPoint(x: start.x + value.translation.width,
-                                       y: start.y + value.translation.height)
+                guard let start = state.dragStartCenter,
+                      let startLocation = state.dragStartLocation else { return }
+                if let lastLocation = state.lastDragLocation,
+                   let lastTime = state.lastDragTime {
+                    let elapsed = value.time.timeIntervalSince(lastTime)
+                    if elapsed > 0.001 {
+                        let segment = CGVector(dx: (value.location.x - lastLocation.x) / elapsed,
+                                               dy: (value.location.y - lastLocation.y) / elapsed)
+                        // Smoothed between reports, as a pan
+                        // recognizer's velocity is, so one jittery
+                        // report can't fling the button.
+                        state.dragVelocity = CGVector(
+                            dx: state.dragVelocity.dx * 0.5 + segment.dx * 0.5,
+                            dy: state.dragVelocity.dy * 0.5 + segment.dy * 0.5)
+                    }
+                }
+                state.lastDragLocation = value.location
+                state.lastDragTime = value.time
+                let proposed = CGPoint(x: start.x + value.location.x - startLocation.x,
+                                       y: start.y + value.location.y - startLocation.y)
+                let bounds = dragArea
                 state.dragCenter = CGPoint(
-                    x: min(max(proposed.x, area.minX), area.maxX),
-                    y: min(max(proposed.y, area.minY), area.maxY))
+                    x: min(max(proposed.x, bounds.minX), bounds.maxX),
+                    y: min(max(proposed.y, bounds.minY), bounds.maxY))
             }
             .onEnded { _ in
+                let velocity = state.dragVelocity
+                state.dragStartCenter = nil
+                state.dragStartLocation = nil
+                state.lastDragLocation = nil
+                state.lastDragTime = nil
+                state.dragVelocity = .zero
                 guard let center = state.dragCenter else {
-                    state.dragStartCenter = nil
                     return
                 }
-                state.settle(near: center, in: restingArea)
-                state.dragStartCenter = nil
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
-                    state.dragCenter = nil
+                let area = restingArea
+                let heading = CGPoint(x: center.x + velocity.dx * 0.18,
+                                      y: center.y + velocity.dy * 0.18)
+                state.settle(near: heading, in: area)
+                let target = state.restingCenter(in: area)
+                if reduceMotion {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        state.dragCenter = nil
+                    }
+                } else {
+                    // The spring's starting speed: the finger's
+                    // speed toward the resting place, as a fraction
+                    // of the distance there per second.
+                    let way = CGVector(dx: target.x - center.x, dy: target.y - center.y)
+                    let distance = hypot(way.dx, way.dy)
+                    let initialVelocity = distance > 0.5
+                        ? min(max((velocity.dx * way.dx + velocity.dy * way.dy) / (distance * distance), -4), 4)
+                        : 0.0
+                    // 0.5 second response at 0.75 damping, as
+                    // stiffness and damping: (2π/0.5)² and
+                    // 2 · 0.75 · (2π/0.5).
+                    withAnimation(.interpolatingSpring(mass: 1, stiffness: 157.91, damping: 18.85, initialVelocity: initialVelocity)) {
+                        state.dragCenter = nil
+                    }
                 }
                 state.poke()
             }

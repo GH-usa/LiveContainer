@@ -2,51 +2,57 @@
 //  TendiesRenderer.swift
 //  LiveContainerSwiftUI
 //
-//  Tendies wallpaper support (prototype): rendering an imported
-//  package on the Home Screen. Each bundle's CAML becomes a real
-//  CALayer tree scaled to fill the screen; PosterBoard's states map
-//  to the desktop's: Unlock when the desktop appears, Sleep when a
-//  guest covers it or zContainer backgrounds, Locked as the steady
-//  state in between (the desktop presentation only — lock-screen
-//  configuration in the package is ignored). State changes animate
-//  with the spring or timed animation the package declares for that
-//  property, or a short ease when it declares none. Emitter layers
-//  (the samples' shooting stars) run only while the desktop shows;
-//  Sleep stops them after its transition, so a covered wallpaper
-//  costs nothing.
+//  Tendies wallpaper support: rendering an imported package on
+//  the Home Screen. Each bundle's CAML (already filtered to the
+//  home presentation at load: home-state values baked in, lock
+//  and sleep layers pruned) becomes a real CALayer tree scaled
+//  to fill the screen. There is no state machine at render time:
+//  the desktop always shows the home presentation, and covering
+//  it only pauses emitters and frame sequences so a hidden
+//  wallpaper costs nothing.
 //
-//  Removal: delete the Tendies folder and revert the touch points
-//  listed in the prototype report.
+//  Coordinate handling: CAML is authored in Core Animation's
+//  y-up space (root geometryFlipped=0). A UIView's layer flips
+//  its sublayers to y-down, which would mirror authored
+//  positions, so the renderer's root layer flips back
+//  (isGeometryFlipped) and the CAML tree keeps its authored
+//  geometry. Image layers get a contentsScale derived from the
+//  image's pixel size over the layer's bounds, so a full-canvas
+//  background image maps 1:1 onto its layer and fills the
+//  screen under the animation layers.
+//
+//  Removal: delete the Tendies folder and revert the touch
+//  points listed in the prototype report.
 //
 
 import SwiftUI
 import UIKit
 
-/// The tendies wallpaper on the Home Screen: the package's layer
-/// trees filling the screen, animated between Unlock and Sleep as
-/// `isActive` changes (the same visibility signal the video
-/// wallpaper plays by).
+/// The tendies wallpaper on the Home Screen: the package's
+/// home-presentation layer trees filling the screen, animated
+/// (emitters, frames) only while `isActive` — the same
+/// visibility signal the video wallpaper plays by.
 struct TendiesWallpaperView: UIViewRepresentable {
     let package: TendiesPackage
     var isActive: Bool
 
     func makeUIView(context: Context) -> TendiesRenderView {
         let view = TendiesRenderView(package: package)
-        view.setActive(isActive, animated: false)
+        view.setActive(isActive)
         return view
     }
 
     func updateUIView(_ view: TendiesRenderView, context: Context) {
-        view.setActive(isActive, animated: true)
+        view.setActive(isActive)
     }
 }
 
-/// Hosts one package's layer trees. Layers are built once; state
-/// changes only animate property values on them.
+/// Hosts one package's layer trees. Layers are built once from
+/// the home-filtered documents; activity only starts and stops
+/// emitters and frame sequences.
 final class TendiesRenderView: UIView {
     private let package: TendiesPackage
     private var bundleRenderers: [TendiesBundleRenderer] = []
-    private var currentState: String?
     private var isActive = false
 
     init(package: TendiesPackage) {
@@ -54,8 +60,8 @@ final class TendiesRenderView: UIView {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         backgroundColor = .black
-        for bundle in package.bundles {
-            let renderer = TendiesBundleRenderer(bundle: bundle)
+        for (index, bundle) in package.bundles.enumerated() {
+            let renderer = TendiesBundleRenderer(bundle: bundle, isBackground: index == 0, canvasSize: package.canvasSize)
             bundleRenderers.append(renderer)
             layer.addSublayer(renderer.rootLayer)
         }
@@ -68,10 +74,10 @@ final class TendiesRenderView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // The poster fills the screen as PosterBoard fills it: the
-        // authored canvas scaled to cover, centered.
+        // The poster fills the screen as PosterBoard fills it:
+        // the authored canvas scaled to cover, centered.
         let canvas = package.canvasSize
-        guard canvas.width > 0, canvas.height > 0, bounds.width > 0 else { return }
+        guard canvas.width > 0, canvas.height > 0, bounds.width > 0, bounds.height > 0 else { return }
         let scale = max(bounds.width / canvas.width, bounds.height / canvas.height)
         for renderer in bundleRenderers {
             renderer.rootLayer.bounds = CGRect(origin: .zero, size: canvas)
@@ -80,31 +86,28 @@ final class TendiesRenderView: UIView {
         }
     }
 
-    /// Unlock when the desktop shows, Sleep when it doesn't. The
-    /// first call applies Unlock without animation so the wallpaper
-    /// is simply there, as a photo is.
-    func setActive(_ active: Bool, animated: Bool) {
-        guard active != isActive || currentState == nil else { return }
+    /// Emitters and frame sequences run only while the desktop
+    /// shows. The home presentation itself never changes: there
+    /// is no Sleep or Locked rendering to switch to.
+    func setActive(_ active: Bool) {
+        guard active != isActive else { return }
         isActive = active
-        let target = active ? "Unlock" : "Sleep"
         for renderer in bundleRenderers {
-            renderer.apply(state: target, from: currentState, animated: animated)
             renderer.setEmittersRunning(active)
             renderer.setFramesRunning(active)
         }
-        currentState = target
     }
 }
 
-/// One bundle's layer tree and its state machinery.
+/// One bundle's layer tree.
 final class TendiesBundleRenderer {
     let rootLayer: CALayer
     private let bundle: TendiesBundle
-    private var layersByID: [String: CALayer] = [:]
     private var emitterLayers: [CAEmitterLayer] = []
     private var frameLayer: CALayer?
+    private var imageLayerCount = 0
 
-    init(bundle: TendiesBundle) {
+    init(bundle: TendiesBundle, isBackground: Bool, canvasSize: CGSize) {
         self.bundle = bundle
         if bundle.isFrameSequence {
             let layer = CALayer()
@@ -115,11 +118,44 @@ final class TendiesBundleRenderer {
         } else if let document = bundle.document {
             rootLayer = CALayer()
             rootLayer.masksToBounds = true
+            // Cancel the UIView layer's y-down flip so the CAML
+            // tree renders in its authored y-up space: authored
+            // positions (parallax offsets, off-canvas parking)
+            // then land where the package put them. The root
+            // layer itself is centered by layout, so flipping
+            // its sublayer space does not move it.
+            rootLayer.isGeometryFlipped = true
             if let built = build(document.root) {
                 rootLayer.addSublayer(built)
             }
+            if isBackground {
+                verifyBackground(document: document, canvasSize: canvasSize)
+            }
         } else {
             rootLayer = CALayer()
+        }
+        NSLog("tendies: bundle %@ built imageLayers=%ld emitters=%ld frames=%ld",
+              bundle.directory.lastPathComponent, imageLayerCount, emitterLayers.count, bundle.frames.count)
+    }
+
+    /// The background bundle must contribute a full-canvas image
+    /// layer under everything else; without one the desktop is
+    /// black behind the animation layers. The home filter keeps
+    /// the home-visible bottom image layer, so a miss here means
+    /// the package's home presentation has no background image —
+    /// log it loudly instead of failing silently.
+    private func verifyBackground(document: TendiesDocument, canvasSize: CGSize) {
+        func hasFullCanvasImage(_ layer: TendiesLayer) -> Bool {
+            if layer.contentsSrc != nil,
+               let bounds = TendiesCAMLValue.rect(layer.attributes["bounds"]),
+               bounds.width >= canvasSize.width * 0.9, bounds.height >= canvasSize.height * 0.9 {
+                return true
+            }
+            return layer.sublayers.contains(where: hasFullCanvasImage)
+        }
+        if !hasFullCanvasImage(document.root) {
+            NSLog("tendies: WARNING background bundle %@ has no full-canvas home image layer; desktop background will be black",
+                  bundle.directory.lastPathComponent)
         }
     }
 
@@ -156,10 +192,32 @@ final class TendiesBundleRenderer {
             layer.isGeometryFlipped = flipped
         }
         layer.transform = TendiesCAMLValue.transform(attributes: attrs) { NSLog("%@", $0) }
-        if let src = model.contentsSrc, let image = image(named: src) {
-            layer.contents = image.cgImage
-            layer.contentsScale = image.scale
-            layer.contentsGravity = .resizeAspectFill
+        if let src = model.contentsSrc {
+            if let image = image(named: src), let cgImage = image.cgImage {
+                layer.contents = cgImage
+                // Scale from pixels, not the file's nominal
+                // scale: a 1170px-wide background on a 390pt
+                // layer is @3x content. With the nominal scale
+                // (1 for a suffix-less JPEG) Core Animation
+                // treats the image as 1170pt wide and the
+                // gravity math crops it to a sliver.
+                if layer.bounds.width > 0 {
+                    layer.contentsScale = CGFloat(cgImage.width) / layer.bounds.width
+                } else {
+                    layer.contentsScale = image.scale
+                }
+                layer.contentsGravity = TendiesCAMLValue.contentsGravity(attrs["contentsGravity"]) ?? .resizeAspectFill
+                if let rect = TendiesCAMLValue.rect(attrs["contentsRect"]) {
+                    layer.contentsRect = rect
+                }
+                imageLayerCount += 1
+                NSLog("tendies: image layer %@ src=%@ pixels=%ldx%ld bounds=%.0fx%.0f contentsScale=%.2f gravity=%@",
+                      model.id ?? "(no id)", src, cgImage.width, cgImage.height,
+                      layer.bounds.width, layer.bounds.height, layer.contentsScale,
+                      layer.contentsGravity.rawValue)
+            } else {
+                NSLog("tendies: WARNING image layer %@ src=%@ failed to load", model.id ?? "(no id)", src)
+            }
         }
         if let color = model.colorValue {
             layer.backgroundColor = UIColor(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha).cgColor
@@ -173,9 +231,6 @@ final class TendiesBundleRenderer {
         if let emitter = layer as? CAEmitterLayer {
             configure(emitter, model: model)
             emitterLayers.append(emitter)
-        }
-        if let id = model.id {
-            layersByID[id] = layer
         }
         for child in model.sublayers {
             if let built = build(child) {
@@ -223,6 +278,9 @@ final class TendiesBundleRenderer {
             if let src = cellModel.contentsSrc, let image = image(named: src) {
                 cell.contents = image.cgImage
             }
+            if let color = cellModel.colorValue {
+                cell.color = UIColor(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha).cgColor
+            }
             if let scale = TendiesCAMLValue.number(cellAttrs["contentsScale"]) {
                 cell.contentsScale = scale
             }
@@ -257,116 +315,10 @@ final class TendiesBundleRenderer {
         return UIImage(contentsOfFile: url.path(percentEncoded: false))
     }
 
-    // MARK: States
-
-    /// Applies a state's property targets, animated with each
-    /// property's declared transition animation when `animated`.
-    /// A state the document doesn't declare (a package with only
-    /// Unlock, say) leaves the layers as they are.
-    func apply(state: String, from previous: String?, animated: Bool) {
-        guard let document = bundle.document, let values = document.states[state] else {
-            return
-        }
-        for value in values {
-            guard let layer = layersByID[value.targetID] else {
-                NSLog("tendies: state \(state) targets unknown layer \(value.targetID)")
-                continue
-            }
-            apply(value, to: layer, spec: animated
-                ? document.animation(from: previous ?? "*", to: state, targetID: value.targetID, key: value.keyPath)
-                : nil, animated: animated)
-        }
-    }
-
-    private func apply(_ value: TendiesStateValue, to layer: CALayer, spec: TendiesAnimationSpec?, animated: Bool) {
-        if value.keyPath == "contents", let src = value.contentsSrc {
-            if let image = image(named: src) {
-                layer.contents = image.cgImage
-            }
-            return
-        }
-        guard let number = value.number else { return }
-        let keyPath = value.keyPath == "transform.scale.xy" ? "transform.scale" : value.keyPath
-        guard isSupportedKeyPath(keyPath, on: layer) else {
-            NSLog("tendies: unsupported state keyPath \(value.keyPath), skipped")
-            return
-        }
-        let from = currentValue(of: keyPath, on: layer)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        setValue(number, forKeyPath: keyPath, on: layer)
-        CATransaction.commit()
-        guard animated, let from else { return }
-        let animation: CABasicAnimation
-        if let spec, spec.isSpring {
-            let spring = CASpringAnimation(keyPath: keyPath)
-            spring.damping = spec.damping ?? 10
-            spring.mass = spec.mass ?? 1
-            spring.stiffness = spec.stiffness ?? 100
-            spring.initialVelocity = spec.velocity ?? 0
-            spring.duration = spec.duration ?? spring.settlingDuration
-            animation = spring
-        } else {
-            animation = CABasicAnimation(keyPath: keyPath)
-            animation.duration = spec?.duration ?? 0.5
-            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        }
-        animation.fromValue = from
-        animation.toValue = number
-        if let fillMode = spec?.fillMode {
-            animation.fillMode = CAMediaTimingFillMode(rawValue: fillMode)
-        }
-        layer.add(animation, forKey: "tendies-\(keyPath)")
-    }
-
-    /// Reads a supported keyPath's current value without KVC's
-    /// exception risk on paths CALayer doesn't decompose.
-    private func currentValue(of keyPath: String, on layer: CALayer) -> Double? {
-        switch keyPath {
-        case "opacity": return Double(layer.opacity)
-        case "position.x": return layer.position.x
-        case "position.y": return layer.position.y
-        case "cornerRadius": return layer.cornerRadius
-        case "transform.scale": return Double(layer.transform.m11)
-        case "birthRate": return (layer as? CAEmitterLayer).map { Double($0.birthRate) }
-        default: return nil
-        }
-    }
-
-    /// Writes a supported keyPath directly. transform.scale composes
-    /// into the layer's transform as a uniform scale, matching how
-    /// the samples pair it with their base transform.
-    private func setValue(_ number: Double, forKeyPath keyPath: String, on layer: CALayer) {
-        switch keyPath {
-        case "opacity": layer.opacity = Float(number)
-        case "position.x": layer.position.x = number
-        case "position.y": layer.position.y = number
-        case "cornerRadius": layer.cornerRadius = number
-        case "transform.scale":
-            let current = Double(layer.transform.m11)
-            if current != 0 {
-                layer.transform = CATransform3DScale(layer.transform, number / current, number / current, 1)
-            }
-        case "birthRate": (layer as? CAEmitterLayer)?.birthRate = Float(number)
-        default: break
-        }
-    }
-
-    private func isSupportedKeyPath(_ keyPath: String, on layer: CALayer) -> Bool {
-        switch keyPath {
-        case "opacity", "position.x", "position.y", "transform.scale", "cornerRadius":
-            return true
-        case "birthRate":
-            return layer is CAEmitterLayer
-        default:
-            return false
-        }
-    }
-
-    /// Emitters run only while the desktop shows. Stopping sets the
-    /// layer's speed to zero after birthRate reaches zero, so live
-    /// particles finish instead of vanishing, and a covered desktop
-    /// renders nothing.
+    /// Emitters run only while the desktop shows. Stopping sets
+    /// the layer's speed to zero after birthRate reaches zero,
+    /// so live particles finish instead of vanishing, and a
+    /// covered desktop renders nothing.
     func setEmittersRunning(_ running: Bool) {
         for emitter in emitterLayers {
             if running {
@@ -403,12 +355,13 @@ final class TendiesBundleRenderer {
 }
 
 extension TendiesRenderer {
-    /// Renders the package's Unlock state to a still, for the poster
-    /// jobs (preview, blur, brightness). Nil when nothing renders.
+    /// Renders the package's home presentation to a still, for
+    /// the poster jobs (preview, blur, brightness). Nil when
+    /// nothing renders.
     static func posterImage(for package: TendiesPackage) -> UIImage? {
         let view = TendiesRenderView(package: package)
         view.frame = CGRect(origin: .zero, size: package.canvasSize)
-        view.setActive(true, animated: false)
+        view.setActive(true)
         view.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3

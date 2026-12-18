@@ -28,6 +28,7 @@ struct WallpaperSettingsView: View {
                     .disabled(wallpaper.isPreparing)
                 if hasWallpaper {
                     Toggle("zc.settings.wallpaper.dim".loc, isOn: $wallpaper.dimsInDarkMode)
+                    Button("zc.settings.wallpaper.useDefault".loc, action: wallpaper.useDefault)
                 }
             } footer: {
                 if hasWallpaper {
@@ -90,12 +91,6 @@ struct WallpaperSettingsView: View {
                     }
                 }
                 .disabled(wallpaper.isPreparing)
-            }
-
-            if hasWallpaper {
-                Section {
-                    Button("zc.settings.wallpaper.useDefault".loc, action: wallpaper.useDefault)
-                }
             }
         }
         .navigationTitle("zc.settings.wallpaper".loc)

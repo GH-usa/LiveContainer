@@ -20,22 +20,64 @@ final class HomeSideStoreIconImage {
 
     private var light: UIImage?
     private var dark: UIImage?
-    @ObservationIgnored private var hasStartedLoading = false
+    @ObservationIgnored private var loadedSignature: String?
 
     func image(isDark: Bool) -> UIImage? {
         isDark ? dark : light
     }
 
     func load() {
-        guard !hasStartedLoading, ZCSideStoreSupport.isAvailable else {
+        guard ZCSideStoreSupport.isAvailable else {
             return
         }
-        hasStartedLoading = true
+        // SS 里换了备用图标后回到桌面，签名变了就重读；没变不重复绘制。
+        let signature = Self.altIconSignature()
+        guard signature != loadedSignature else {
+            return
+        }
+        loadedSignature = signature
         Task.detached(priority: .userInitiated) {
             let light = Self.icon(isDark: false)
             let dark = Self.icon(isDark: true)
             await self.show(light: light, dark: dark)
         }
+    }
+
+    /// SS 客体落盘的备用图标（SideStoreHooks 写进 App Group 的
+    /// ZCAltIcon/）：名称文件 + 渲染好的 PNG。选了备用图标时桌面
+    /// 显示它，选回原版（文件被删）则回到框架主图标。
+    nonisolated private static func altIconDirectory() -> URL? {
+        guard let groupID = LCSharedUtils.appGroupID(),
+              let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
+        else {
+            return nil
+        }
+        return groupURL.appendingPathComponent("ZCAltIcon", isDirectory: true)
+    }
+
+    nonisolated private static func altIconSignature() -> String {
+        guard let directory = altIconDirectory() else {
+            return "nogroup"
+        }
+        let name = (try? String(contentsOf: directory.appendingPathComponent("SideStoreAltIconName.txt"),
+                                encoding: .utf8)) ?? ""
+        let pngPath = directory.appendingPathComponent("SideStoreAltIcon.png").path
+        let modified = (try? FileManager.default.attributesOfItem(atPath: pngPath)[.modificationDate] as? Date)?
+            .timeIntervalSince1970 ?? 0
+        return "\(name.trimmingCharacters(in: .whitespacesAndNewlines))@\(modified)"
+    }
+
+    nonisolated private static func altIconImage() -> UIImage? {
+        guard let directory = altIconDirectory() else {
+            return nil
+        }
+        let namePath = directory.appendingPathComponent("SideStoreAltIconName.txt")
+        guard let name = try? String(contentsOf: namePath, encoding: .utf8),
+              !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
+        return UIImage(contentsOfFile: directory.appendingPathComponent("SideStoreAltIcon.png").path)
     }
 
     private func show(light: UIImage?, dark: UIImage?) {
@@ -44,6 +86,10 @@ final class HomeSideStoreIconImage {
     }
 
     nonisolated private static func icon(isDark: Bool) -> UIImage? {
+        // 备用图标是固定图面，浅色与深色共用同一张。
+        if let alt = altIconImage() {
+            return alt
+        }
         let saved = cacheURL(isDark: isDark)
         if let image = UIImage(contentsOfFile: saved.path(percentEncoded: false)) {
             return image
@@ -81,7 +127,10 @@ struct HomeSideStoreArtwork: View {
     var body: some View {
         Group {
             if let icon = HomeSideStoreIconImage.shared.image(isDark: isDark) {
-                Image(uiImage: icon)
+                // Masked like the apps' icons (2.0.0.8): the square
+                // canvas behind the artwork's rounded corners stays
+                // transparent instead of dark.
+                Image(uiImage: homeMaskedIcon(icon))
                     .resizable()
                     .scaledToFill()
             } else {

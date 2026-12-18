@@ -1,0 +1,27 @@
+/* Authentication.strings (zh-Hans) — generated from SideStore storyboard sources + SideStoreTranslator table. */
+
+"2N5-zd-fUj.normalTitle" = "登录";
+"4rk-ge-FSj.text" = "启用 LocalDevVPN，随时随地使用 SideStore。";
+"59N-O1-6bM.text" = "苹果账户";
+"5nk-NR-jtV.title" = "重新签名 SideStore";
+"6HP-Xh-sAH.text" = "让 SideStore 在设备后台保持运行。";
+"6ip-34-gmM.text" = "团队 1";
+"Ava-XY-7vs.text" = "密码";
+"DBu-vt-hlo.placeholder" = "name@email.com";
+"EI2-V3-zQZ.text" = "欢迎使用 SideStore。";
+"HU5-Hv-E3d.text" = "连接 SideStore VPN 时，应用会在后台自动刷新！";
+"JeJ-bk-UCA.text" = "下载应用";
+"M7T-9j-uyt.text" = "直接从 SideStore 浏览并下载应用。";
+"R77-TQ-lVT.placeholder" = "••••••••";
+"SNU-tv-8Au.text" = "请登录 Apple ID 以开始使用。";
+"XKD-XH-eB0.text" = "启动 SideStore";
+"bCq-Jq-gf1.title" = "工作原理";
+"esj-pD-D4A.text" = "连接 Wi-Fi 和 VPN";
+"knk-Wf-PKf.text" = "描述";
+"nDc-Zs-wnK.title" = "关闭";
+"nvb-Aq-sYa.text" = "应用自动刷新";
+"p9U-0q-Kn8.text" = "为什么需要这个？";
+"qZ9-AR-2zK.normalTitle" = "知道了";
+"qua-VA-asJ.normalTitle" = "稍后重新签名";
+"qxJ-Go-OPq.title" = "选择开发者团队";
+"xcg-hT-tDe.normalTitle" = "立即重新签名";

@@ -25,7 +25,11 @@ struct HomeSettingsArtwork: View {
     var body: some View {
         Group {
             if let icon = HomeSystemSettingsIcon.shared.image(isDark: isDark) {
-                Image(uiImage: icon)
+                // Masked like the apps' icons, so the square canvas
+                // IconServices returns can't show dark behind the
+                // gear's rounded corners, in the zoom snapshot
+                // included (2.0.0.8).
+                Image(uiImage: homeMaskedIcon(icon))
                     .resizable()
                     .scaledToFill()
             } else {

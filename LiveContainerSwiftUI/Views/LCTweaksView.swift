@@ -21,6 +21,18 @@ struct LCTweakItem : Hashable {
         return isEnabled ? name : String(name.dropLast(LCTweakItem.disabledSuffix.count))
     }
 
+    /// The name shown in the list when no settings declaration names the
+    /// module: the file name without its extension, so
+    /// SideStoreTranslator.dylib reads as SideStoreTranslator and fits
+    /// on one line.
+    var titleName: String {
+        var name = displayName
+        for suffix in [".dylib", ".framework"] where name.hasSuffix(suffix) {
+            name = String(name.dropLast(suffix.count))
+        }
+        return name
+    }
+
     static let disabledSuffix = ".disabled"
 }
 
@@ -59,58 +71,17 @@ struct LCTweakFolderView : View {
         List {
             Section {
                 ForEach(tweakItems, id:\.self) { tweakItem in
-                    HStack {
-                        Group {
-                            if tweakItem.isFolder && !tweakItem.isFramework {
-                                // hidden link so the row navigates without the toggle triggering it
-                                ZStack {
-                                    NavigationLink {
-                                        LCTweakFolderView(baseUrl: tweakItem.fileUrl, isRoot: false)
-                                    } label: {
-                                        EmptyView()
-                                    }
-                                    .opacity(0)
-                                    HStack {
-                                        Label(tweakItem.displayName, systemImage: "folder.fill")
-                                        Spacer()
-                                        Image(systemName: "chevron.forward")
-                                            .font(.footnote.weight(.semibold))
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-                            } else if tweakItem.isFramework {
-                                Label(tweakItem.displayName, systemImage: "shippingbox.fill")
-                                Spacer()
-                            } else if tweakItem.isTweak {
-                                if let declaration = declarations[tweakItem.displayName] {
-                                    NavigationLink {
-                                        ModuleSettingsView(declaration: declaration, itemURL: tweakItem.fileUrl)
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Label(tweakItem.displayName, systemImage: "building.columns.fill")
-                                            if updateVersions[tweakItem.displayName] != nil {
-                                                Circle()
-                                                    .fill(Color.orange)
-                                                    .frame(width: 8, height: 8)
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Label(tweakItem.displayName, systemImage: "building.columns.fill")
-                                }
-                                Spacer()
-                            } else {
-                                Label(tweakItem.displayName, systemImage: "document.fill")
-                                Spacer()
-                            }
-                        }
-                        .opacity(tweakItem.isEnabled ? 1 : 0.4)
+                    HStack(spacing: 10) {
+                        moduleRowContent(tweakItem)
                         if let declaration = declarations[tweakItem.displayName] {
                             NavigationLink {
                                 ModuleSettingsView(declaration: declaration, itemURL: tweakItem.fileUrl)
                             } label: {
                                 Image(systemName: "gearshape")
+                                    .font(.body)
                                     .foregroundStyle(.secondary)
+                                    .frame(width: 36, height: 36)
+                                    .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("模块设置")
@@ -121,6 +92,7 @@ struct LCTweakFolderView : View {
                                 set: { setTweakEnabled(tweakItem: tweakItem, enabled: $0) }
                             ))
                             .labelsHidden()
+                            .fixedSize()
                         }
                     }
                     .contextMenu {
@@ -258,6 +230,79 @@ struct LCTweakFolderView : View {
                 await autoSignScan()
             }
         }
+    }
+
+    /// A row's leading part: its symbol, its name on one line (the
+    /// declaration's name for a module that ships one, else the file
+    /// name without its extension), and a version line under a declared
+    /// module's name. Folders keep their hidden link so the row
+    /// navigates without the toggle triggering it.
+    @ViewBuilder
+    func moduleRowContent(_ tweakItem: LCTweakItem) -> some View {
+        if tweakItem.isFolder && !tweakItem.isFramework {
+            ZStack {
+                NavigationLink {
+                    LCTweakFolderView(baseUrl: tweakItem.fileUrl, isRoot: false)
+                } label: {
+                    EmptyView()
+                }
+                .opacity(0)
+                moduleRowLabel(tweakItem)
+            }
+        } else {
+            moduleRowLabel(tweakItem)
+        }
+    }
+
+    private func moduleRowLabel(_ tweakItem: LCTweakItem) -> some View {
+        let declaration = declarations[tweakItem.displayName]
+        let updateVersion = updateVersions[tweakItem.displayName]
+
+        return HStack(spacing: 10) {
+            Image(systemName: rowSymbol(tweakItem))
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(declaration?.name ?? tweakItem.titleName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let declaration {
+                    Text(updateVersion.map { "版本 \(declaration.version) · 有新版本 \($0)" } ?? "版本 \(declaration.version)")
+                        .font(.caption)
+                        .foregroundStyle(updateVersion == nil ? Color.secondary : Color.orange)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if updateVersion != nil {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 8, height: 8)
+                    .accessibilityLabel("有更新")
+            }
+            if tweakItem.isFolder && !tweakItem.isFramework {
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .opacity(tweakItem.isEnabled ? 1 : 0.4)
+    }
+
+    private func rowSymbol(_ tweakItem: LCTweakItem) -> String {
+        if tweakItem.isFolder && !tweakItem.isFramework {
+            return "folder.fill"
+        }
+        if tweakItem.isFramework {
+            return "shippingbox.fill"
+        }
+        if tweakItem.isTweak {
+            return "building.columns.fill"
+        }
+        return "document.fill"
     }
 
     /// Reads each module's settings declaration (2.0.0.7). The

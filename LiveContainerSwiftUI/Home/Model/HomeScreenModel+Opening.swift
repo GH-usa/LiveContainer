@@ -57,6 +57,7 @@ extension HomeScreenModel {
             // 单任务切换会退出 zContainer 进入 SideStore；还站在这里
             // 说明启动没发生，收回缩放卡。
             launchZoom = nil
+            launchZoomHandedOff = false
         }
     }
 
@@ -96,6 +97,7 @@ extension HomeScreenModel {
     private func playLaunchZoom(_ zoom: HomeLaunchZoom) async {
         launchZoomContinuation?.resume()
         launchZoomContinuation = nil
+        launchZoomHandedOff = false
         launchZoom = zoom
         // The watchdog is armed before awaiting (2.0.0.6, LC bounded
         // pattern): if the zoom animation's completion is lost
@@ -110,6 +112,7 @@ extension HomeScreenModel {
                 return
             }
             self.launchZoom = nil
+            self.launchZoomHandedOff = false
             self.launchZoomContinuation?.resume()
             self.launchZoomContinuation = nil
         }
@@ -118,11 +121,17 @@ extension HomeScreenModel {
         }
     }
 
-    /// Drops a launch zoom whose scene left the foreground, so
-    /// returning shows the desktop, never a stuck zoom cover. The
-    /// waiting launch is released to finish or fail on its own.
+    /// Drops a launch zoom whose scene left the foreground before
+    /// the zoom handed the launch over, so returning shows the
+    /// desktop, never a stuck zoom cover. The waiting launch is
+    /// released to finish or fail on its own. Once the zoom has
+    /// handed over it stays: the scene leaving the foreground is
+    /// the process switch itself, and taking the cover down then
+    /// flashes the desktop and SpringBoard behind it (2.0.0.8).
+    /// The watchdog still takes a handed-over zoom down if the
+    /// switch never happens.
     func cancelLaunchZoom() {
-        guard launchZoom != nil else {
+        guard launchZoom != nil, !launchZoomHandedOff else {
             return
         }
         launchZoom = nil
@@ -132,6 +141,7 @@ extension HomeScreenModel {
 
     /// Lets the launch go ahead once the zoom has filled the screen.
     func launchZoomDidFinish() {
+        launchZoomHandedOff = true
         launchZoomContinuation?.resume()
         launchZoomContinuation = nil
     }

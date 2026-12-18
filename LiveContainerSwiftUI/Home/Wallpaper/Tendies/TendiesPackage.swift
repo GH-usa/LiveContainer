@@ -2,24 +2,38 @@
 //  TendiesPackage.swift
 //  LiveContainerSwiftUI
 //
-//  Tendies wallpaper support (prototype): what a .tendies package is
-//  once imported, and importing one. A package is a ZIP holding a
+//  Tendies wallpaper support: what a .tendies package is once
+//  imported, and importing one. A package is a ZIP holding a
 //  PosterBoard descriptor: descriptors/<uuid>/versions/1/contents/
-//  <name>.wallpaper/Wallpaper.plist names the .ca bundles (background,
-//  foreground, floating) that make up the poster. Importing unpacks
-//  the ZIP into Application Support/Tendies/<id>/ and reads that
-//  structure; nothing here touches the system PosterBoard.
+//  <name>.wallpaper/Wallpaper.plist names the .ca bundles
+//  (background, foreground, floating) that make up the poster.
+//  Importing unpacks the ZIP into Application Support/Tendies/<id>/
+//  and reads that structure; nothing here touches the system
+//  PosterBoard.
+//
+//  Home-screen only (2.0.0.8): zContainer renders the desktop
+//  presentation, so only the home part of a package is kept. The
+//  home (Unlock) state's values are baked into each layer, layers
+//  the home state leaves invisible (lock-screen artwork, sleep
+//  dimmers) are pruned with the asset files only they referenced,
+//  and lock/sleep states are dropped. Package identity is a
+//  content hash, so importing the same package twice lands on the
+//  same folder instead of a duplicate row, and two different
+//  packages that share a display name stay distinguishable by
+//  their short hash.
 //
 //  Removal: delete the Tendies folder and revert the touch points
 //  listed in the prototype report.
 //
 
+import CryptoKit
 import Foundation
 import UIKit
 
-/// One .ca bundle of a poster: its parsed CAML, where its assets
-/// live, or a frame sequence when the bundle is numbered frames
-/// instead of layered states.
+/// One .ca bundle of a poster: its parsed CAML (already filtered
+/// to the home presentation), where its assets live, or a frame
+/// sequence when the bundle is numbered frames instead of layered
+/// states.
 struct TendiesBundle {
     /// The bundle folder (…/<name>.ca).
     var directory: URL
@@ -42,13 +56,33 @@ struct TendiesBundle {
 /// An imported .tendies wallpaper, ready to render: its bundles in
 /// back-to-front order and the canvas they were authored on.
 struct TendiesPackage {
-    /// Stable id: the descriptor UUID from the package, or a fresh
-    /// one when the package names none.
+    /// Stable id: derived from the package content hash, so the
+    /// same package always maps to the same folder and list row.
     var id: String
 
-    /// The poster's name (Wallpaper.plist's name), for the settings
-    /// list. Falls back to the imported file's name.
+    /// The descriptor UUID the package shipped with. Kept so a
+    /// selection stored by an earlier version (which used the
+    /// descriptor UUID as the id) still resolves.
+    var descriptorID: String
+
+    /// SHA-256 of the package content (hex). Two packages with
+    /// the same hash are the same wallpaper.
+    var contentHash: String
+
+    /// The poster's name (Wallpaper.plist's name). Falls back to
+    /// the imported file's name.
     var name: String
+
+    /// The name shown when another package shares `name`: the
+    /// name plus the short content hash. Equals `name` otherwise.
+    var displayName: String
+
+    /// The file the package was imported from, when known. The
+    /// settings grid shows thumbnails only; the source name
+    /// appears in the long-press menu so two packages with the
+    /// same internal name (both samples call themselves
+    /// "WWDC 2022") can be told apart.
+    var sourceName: String?
 
     /// Where the unpacked package lives.
     var directory: URL
@@ -60,16 +94,21 @@ struct TendiesPackage {
     /// document size, or the first bundle's root bounds).
     var canvasSize: CGSize
 
-    /// A still of the poster in its Unlock (desktop) state, for the
-    /// settings preview, the blurred search backdrop, and brightness
-    /// measurements — the same jobs a video's poster frame does.
+    /// A still of the poster in its home (Unlock) state, for the
+    /// settings preview, the blurred search backdrop, and
+    /// brightness measurements — the same jobs a video's poster
+    /// frame does.
     var posterImage: UIImage?
+
+    /// First six hex digits of the content hash, for telling
+    /// same-named packages apart.
+    var shortHash: String { String(contentHash.prefix(6)) }
 }
 
-/// Importing, listing, and deleting tendies packages. Packages live
-/// under Application Support/Tendies/<id>/, unpacked; the list is
-/// rebuilt from what's there, so deleting a folder deletes the
-/// wallpaper.
+/// Importing, listing, and deleting tendies packages. Packages
+/// live under Application Support/Tendies/<id>/, unpacked; the
+/// list is rebuilt from what's there, so deleting a folder
+/// deletes the wallpaper.
 enum TendiesStore {
     static var rootDirectory: URL {
         URL.applicationSupportDirectory.appending(path: "Tendies")
@@ -81,28 +120,60 @@ enum TendiesStore {
 
     /// Every imported package, by name. Packages whose folders no
     /// longer parse are skipped, not deleted: a later version may
-    /// read them.
+    /// read them. Folders holding identical content (an import
+    /// from before content-hash ids, say) collapse into one row.
     static func imported() -> [TendiesPackage] {
         let fm = FileManager.default
-        guard let folders = try? fm.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: nil) else {
+        guard let folders = try? fm.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: [.contentModificationDateKey]) else {
             return []
         }
-        return folders
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
-            .compactMap { load(directory: $0) }
-            .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        var byHash: [String: TendiesPackage] = [:]
+        for folder in folders {
+            guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true,
+                  let package = load(directory: folder) else {
+                continue
+            }
+            if let existing = byHash[package.contentHash] {
+                // Same content twice on disk: keep the folder the
+                // id names, else the newer one; the row count
+                // stays one either way.
+                let keepNew = package.directory.lastPathComponent == package.id
+                    || (existing.directory.lastPathComponent != existing.id
+                        && modificationDate(of: package.directory) > modificationDate(of: existing.directory))
+                log("tendies: duplicate content \(package.shortHash) in \(existing.directory.lastPathComponent) and \(package.directory.lastPathComponent), keeping \(keepNew ? package.directory.lastPathComponent : existing.directory.lastPathComponent)")
+                if keepNew {
+                    byHash[package.contentHash] = package
+                }
+            } else {
+                byHash[package.contentHash] = package
+            }
+        }
+        var packages = byHash.values.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        // Same display name, different content: suffix the short
+        // hash so the rows (and logs) can be told apart.
+        var nameCounts: [String: Int] = [:]
+        for package in packages {
+            nameCounts[package.name, default: 0] += 1
+        }
+        for index in packages.indices where nameCounts[packages[index].name, default: 0] > 1 {
+            packages[index].displayName = "\(packages[index].name) · \(packages[index].shortHash)"
+        }
+        return packages
     }
 
     /// The imported package with this id, when it still parses.
+    /// Accepts the descriptor UUID older versions stored.
     static func package(id: String) -> TendiesPackage? {
-        load(directory: rootDirectory.appending(path: id))
+        imported().first { $0.id == id || $0.descriptorID == id }
     }
 
     /// Imports a .tendies file: unpacks it, reads its descriptor,
-    /// renders its poster still, and returns the package. Throws
-    /// WallpaperError.unreadableMedia when the file isn't a package
-    /// this prototype can read, leaving any earlier import of the
-    /// same poster in place.
+    /// keeps only its home-screen part, and returns the package.
+    /// Importing content that is already imported replaces that
+    /// folder instead of adding a duplicate. Throws
+    /// WallpaperError.unreadableMedia when the file isn't a
+    /// package this build can read, leaving any earlier import of
+    /// the same poster in place.
     static func `import`(from source: URL) throws -> TendiesPackage {
         let fm = FileManager.default
         let staging = fm.temporaryDirectory.appending(path: "ZCTendiesImport-\(UUID().uuidString)")
@@ -112,41 +183,153 @@ enum TendiesStore {
         guard extract(source.path(percentEncoded: false), staging.path(percentEncoded: false), progress) == 0 else {
             throw WallpaperError.unreadableMedia
         }
-        guard var package = load(directory: staging) else {
+        guard var staged = load(directory: staging) else {
             throw WallpaperError.unreadableMedia
         }
+        staged.sourceName = source.lastPathComponent
         // The poster still renders on the main actor when the
-        // package is applied (WallpaperStore.setTendies), not here:
-        // importing stays off-main friendly.
-        let destination = rootDirectory.appending(path: package.id)
+        // package is applied (WallpaperStore.setTendies), not
+        // here: importing stays off-main friendly.
+        let destination = rootDirectory.appending(path: staged.id)
         try fm.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        // Collapse any earlier folder with the same content
+        // (including pre-hash descriptor-UUID folders).
+        if let folders = try? fm.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: nil) {
+            for folder in folders where folder != destination {
+                if contentHash(ofPackageAt: folder) == staged.contentHash {
+                    log("tendies: import replaces duplicate folder \(folder.lastPathComponent) for \(staged.displayName)")
+                    try? fm.removeItem(at: folder)
+                }
+            }
+        }
         try? fm.removeItem(at: destination)
         try fm.moveItem(at: staging, to: destination)
-        package.directory = destination
-        // Bundle URLs were built against the staging folder; rebuild
-        // them against the package's real home.
-        package.bundles = package.bundles.map { bundle in
-            var moved = bundle
-            moved.directory = destination.appending(path: relativePath(of: bundle.directory, under: staging))
-            moved.frames = bundle.frames.map { destination.appending(path: relativePath(of: $0, under: staging)) }
-            return moved
+        pruneNonHomeFiles(packageDirectory: destination, package: staged)
+        writeSidecar(packageDirectory: destination, package: staged)
+        guard let package = load(directory: destination) else {
+            throw WallpaperError.unreadableMedia
         }
+        log("tendies: imported \(package.displayName) id=\(package.id) bundles=\(package.bundles.count)")
         return package
     }
 
-    /// Deletes an imported package's folder.
+    /// Deletes an imported package's folder, plus any duplicate
+    /// folder holding the same content.
     static func delete(id: String) {
-        try? FileManager.default.removeItem(at: rootDirectory.appending(path: id))
+        let fm = FileManager.default
+        guard let package = package(id: id) else {
+            try? fm.removeItem(at: rootDirectory.appending(path: id))
+            return
+        }
+        if let folders = try? fm.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: nil) {
+            for folder in folders where contentHash(ofPackageAt: folder) == package.contentHash {
+                try? fm.removeItem(at: folder)
+            }
+        }
+        try? fm.removeItem(at: package.directory)
     }
 
-    private static func relativePath(of url: URL, under base: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        let basePath = base.path(percentEncoded: false)
-        return path.hasPrefix(basePath) ? String(path.dropFirst(basePath.count)) : url.lastPathComponent
+    // MARK: Poster cache
+
+    /// The cached poster still for a package, when one was
+    /// rendered before. Settings thumbnails read this first so
+    /// opening the page doesn't re-render every package.
+    static func cachedPoster(for package: TendiesPackage) -> UIImage? {
+        UIImage(contentsOfFile: posterCacheURL(for: package).path(percentEncoded: false))
     }
+
+    /// Stores a rendered poster still beside the package.
+    static func storePoster(_ image: UIImage, for package: TendiesPackage) {
+        guard let jpeg = image.jpegData(compressionQuality: 0.85) else { return }
+        try? jpeg.write(to: posterCacheURL(for: package), options: .atomic)
+    }
+
+    private static func posterCacheURL(for package: TendiesPackage) -> URL {
+        package.directory.appending(path: "poster.jpg")
+    }
+
+    // MARK: Identity
+
+    private static let sidecarName = "TendiesMeta.json"
+
+    private struct Sidecar: Codable {
+        var contentHash: String
+        var descriptorID: String
+        var name: String
+        var sourceName: String?
+    }
+
+    private static func sidecar(in directory: URL) -> Sidecar? {
+        guard let data = try? Data(contentsOf: directory.appending(path: sidecarName)) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(Sidecar.self, from: data)
+    }
+
+    private static func writeSidecar(packageDirectory: URL, package: TendiesPackage) {
+        let sidecar = Sidecar(contentHash: package.contentHash, descriptorID: package.descriptorID,
+                              name: package.name, sourceName: package.sourceName)
+        if let data = try? JSONEncoder().encode(sidecar) {
+            try? data.write(to: packageDirectory.appending(path: sidecarName), options: .atomic)
+        }
+    }
+
+    /// The content hash recorded for a package folder: the
+    /// sidecar's when present (it survives asset pruning), else
+    /// computed from the files still there.
+    private static func contentHash(ofPackageAt directory: URL) -> String? {
+        if let sidecar = sidecar(in: directory) {
+            return sidecar.contentHash
+        }
+        return computeContentHash(ofPackageAt: directory)
+    }
+
+    /// SHA-256 over every descriptor file (relative path, size,
+    /// bytes), so identical packages hash identically regardless
+    /// of the file name they were imported from.
+    private static func computeContentHash(ofPackageAt directory: URL) -> String? {
+        let fm = FileManager.default
+        let descriptors = directory.appending(path: "descriptors")
+        guard let enumerator = fm.enumerator(at: descriptors, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else {
+            return nil
+        }
+        var files: [(relative: String, url: URL, size: Int)] = []
+        let basePath = directory.path(percentEncoded: false)
+        for case let url as URL in enumerator {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+                  url.lastPathComponent != ".DS_Store" else {
+                continue
+            }
+            let path = url.path(percentEncoded: false)
+            let relative = path.hasPrefix(basePath) ? String(path.dropFirst(basePath.count)) : url.lastPathComponent
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            files.append((relative, url, size))
+        }
+        guard !files.isEmpty else { return nil }
+        var hasher = SHA256()
+        for file in files.sorted(by: { $0.relative < $1.relative }) {
+            hasher.update(data: Data(file.relative.utf8))
+            hasher.update(data: Data([0]))
+            hasher.update(data: Data("\(file.size)".utf8))
+            hasher.update(data: Data([0]))
+            if let handle = try? FileHandle(forReadingFrom: file.url) {
+                while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+                    hasher.update(data: chunk)
+                }
+                try? handle.close()
+            }
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func modificationDate(of url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+    }
+
+    // MARK: Loading
 
     /// Reads an unpacked package folder. Nil when it holds no
-    /// readable poster.
+    /// readable home-screen poster.
     static func load(directory: URL) -> TendiesPackage? {
         let fm = FileManager.default
         let descriptors = directory.appending(path: "descriptors")
@@ -177,18 +360,7 @@ enum TendiesStore {
             if let plistName = plist["name"] as? String, !plistName.isEmpty {
                 name = plistName
             }
-            // assets.lockAndHome.default names the bundles back to
-            // front. Lock-screen-only variants are ignored: ZC
-            // renders the desktop presentation only.
-            if let assets = plist["assets"] as? [String: Any],
-               let lockAndHome = assets["lockAndHome"] as? [String: Any],
-               let standard = lockAndHome["default"] as? [String: Any] {
-                for key in ["backgroundAnimationFileName", "foregroundAnimationFileName", "floatingAnimationFileNameKey"] {
-                    if let fileName = standard[key] as? String {
-                        bundleNames.append(fileName)
-                    }
-                }
-            }
+            bundleNames = homeBundleNames(from: plist)
         }
         if bundleNames.isEmpty {
             // No plist ordering: fall back to every .ca bundle,
@@ -216,8 +388,9 @@ enum TendiesStore {
                 continue
             }
             var bundle = TendiesBundle(directory: bundleDirectory)
-            if let caml = try? Data(contentsOf: bundleDirectory.appending(path: "main.caml")) {
-                bundle.document = TendiesCAMLParser.parse(caml, log: log)
+            if let caml = try? Data(contentsOf: bundleDirectory.appending(path: "main.caml")),
+               let document = TendiesCAMLParser.parse(caml, log: log) {
+                bundle.document = homeFiltered(document, bundleName: bundleName)
             }
             bundle.frames = frameAssets(in: bundleDirectory)
             if let size = documentSize(in: bundleDirectory) {
@@ -233,13 +406,201 @@ enum TendiesStore {
             }
         }
         guard !bundles.isEmpty else { return nil }
+        guard let hash = contentHash(ofPackageAt: packageDirectory) else {
+            log("tendies: cannot hash package in \(packageDirectory.lastPathComponent)")
+            return nil
+        }
         return TendiesPackage(
-            id: descriptorID,
+            id: "tendies-\(hash.prefix(16))",
+            descriptorID: descriptorID,
+            contentHash: hash,
             name: name,
+            displayName: name,
+            sourceName: sidecar(in: packageDirectory)?.sourceName,
             directory: packageDirectory,
             bundles: bundles,
             canvasSize: canvasSize
         )
+    }
+
+    /// The bundles of the home presentation, back to front. A
+    /// dedicated home asset set wins; otherwise the shared
+    /// lockAndHome default set is the home part (its lock-screen
+    /// behavior lives in CAML states, filtered later). Lock-only
+    /// asset sets are ignored entirely.
+    private static func homeBundleNames(from plist: [String: Any]) -> [String] {
+        guard let assets = plist["assets"] as? [String: Any] else { return [] }
+        let homeSet = (assets["home"] as? [String: Any])
+            ?? ((assets["lockAndHome"] as? [String: Any])?["default"] as? [String: Any])
+        guard let homeSet else {
+            log("tendies: package declares no home asset set, lock-only parts ignored")
+            return []
+        }
+        var names: [String] = []
+        for key in ["backgroundAnimationFileName", "foregroundAnimationFileName", "floatingAnimationFileNameKey"] {
+            if let fileName = homeSet[key] as? String {
+                names.append(fileName)
+            }
+        }
+        return names
+    }
+
+    // MARK: Home filtering
+
+    /// The PosterBoard state that presents the home screen.
+    /// Packages name it Unlock; Home spellings are accepted.
+    private static let homeStateNames = ["Unlock", "Home", "HomeScreen"]
+
+    /// Filters a parsed document to its home presentation: the
+    /// home state's values are baked into each layer's base
+    /// attributes, layers the home state leaves invisible (lock
+    /// artwork, sleep dimmers) are pruned, and every other state
+    /// and transition is dropped. The renderer then builds the
+    /// home presentation directly and never applies a lock or
+    /// sleep state.
+    private static func homeFiltered(_ document: TendiesDocument, bundleName: String) -> TendiesDocument {
+        let homeState = homeStateNames.first { document.states[$0] != nil }
+        var valuesByTarget: [String: [TendiesStateValue]] = [:]
+        if let homeState {
+            for value in document.states[homeState] ?? [] {
+                valuesByTarget[value.targetID, default: []].append(value)
+            }
+        }
+        var pruned: [String] = []
+        func filter(_ layer: TendiesLayer) -> TendiesLayer? {
+            var layer = layer
+            if let id = layer.id, let values = valuesByTarget[id] {
+                bake(values, into: &layer)
+            }
+            // A layer the home presentation leaves at opacity 0
+            // (or hidden) shows nothing on the desktop; its
+            // subtree goes with it.
+            let opacity = TendiesCAMLValue.number(layer.attributes["opacity"]) ?? 1
+            let hidden = TendiesCAMLValue.bool(layer.attributes["hidden"]) ?? false
+            if opacity <= 0 || hidden {
+                pruned.append(layer.id ?? layer.elementName)
+                return nil
+            }
+            layer.sublayers = layer.sublayers.compactMap(filter)
+            return layer
+        }
+        var filtered = document
+        if let root = filter(document.root) {
+            filtered.root = root
+        } else {
+            // The root itself is home-invisible (a lock-only
+            // bundle): keep an empty root so the bundle renders
+            // nothing instead of failing the package.
+            log("tendies: bundle \(bundleName) has no home-visible layers")
+            var empty = document.root
+            empty.sublayers = []
+            empty.contentsSrc = nil
+            empty.attributes["opacity"] = "0"
+            filtered.root = empty
+        }
+        filtered.states = [:]
+        filtered.transitions = []
+        if !pruned.isEmpty {
+            log("tendies: bundle \(bundleName) home-filter pruned \(pruned.joined(separator: ", "))")
+        }
+        return filtered
+    }
+
+    /// Writes home-state targets into a layer's base attributes:
+    /// opacity, position, scale, emitter birth rate, contents.
+    private static func bake(_ values: [TendiesStateValue], into layer: inout TendiesLayer) {
+        var positionX: Double?
+        var positionY: Double?
+        for value in values {
+            switch value.keyPath {
+            case "opacity":
+                if let number = value.number {
+                    layer.attributes["opacity"] = "\(number)"
+                }
+            case "position.x":
+                positionX = value.number
+            case "position.y":
+                positionY = value.number
+            case "position":
+                if let number = value.number {
+                    positionX = number
+                }
+            case "transform.scale.xy", "transform.scale":
+                if let number = value.number, number != 1 {
+                    let existing = layer.attributes["transform"] ?? ""
+                    layer.attributes["transform"] = (existing + " scale(\(number), \(number))")
+                        .trimmingCharacters(in: .whitespaces)
+                }
+            case "birthRate":
+                if let number = value.number {
+                    layer.attributes["birthRate"] = "\(number)"
+                }
+            case "contents":
+                if let src = value.contentsSrc {
+                    layer.contentsSrc = src
+                }
+            case "hidden":
+                if let number = value.number {
+                    layer.attributes["hidden"] = number != 0 ? "1" : "0"
+                }
+            default:
+                break
+            }
+        }
+        if positionX != nil || positionY != nil {
+            let base = TendiesCAMLValue.point(layer.attributes["position"]) ?? .zero
+            layer.attributes["position"] = "\(positionX ?? base.x) \(positionY ?? base.y)"
+        }
+    }
+
+    /// Deletes the files the home presentation doesn't use: asset
+    /// files referenced only by pruned lock/sleep layers, and
+    /// the lock-screen snapshot metadata. Runs once at import;
+    /// the sidecar preserves the original content hash.
+    private static func pruneNonHomeFiles(packageDirectory: URL, package: TendiesPackage) {
+        let fm = FileManager.default
+        var referenced = Set<String>()
+        func collect(_ layer: TendiesLayer, bundleDirectory: URL) {
+            if let src = layer.contentsSrc {
+                referenced.insert(bundleDirectory.appending(path: src).path(percentEncoded: false))
+            }
+            for cell in layer.emitterCells {
+                if let src = cell.contentsSrc {
+                    referenced.insert(bundleDirectory.appending(path: src).path(percentEncoded: false))
+                }
+            }
+            for child in layer.sublayers {
+                collect(child, bundleDirectory: bundleDirectory)
+            }
+        }
+        // `package` was loaded from staging; rebuild bundle paths
+        // against the destination by relative path.
+        let stagingBase = package.directory.path(percentEncoded: false)
+        for bundle in package.bundles {
+            let relative = String(bundle.directory.path(percentEncoded: false).dropFirst(stagingBase.count))
+            let destinationBundle = packageDirectory.appending(path: relative)
+            if let root = bundle.document?.root {
+                collect(root, bundleDirectory: destinationBundle)
+            }
+            for frame in bundle.frames {
+                let frameRelative = String(frame.path(percentEncoded: false).dropFirst(stagingBase.count))
+                referenced.insert(packageDirectory.appending(path: frameRelative).path(percentEncoded: false))
+            }
+            let assets = destinationBundle.appending(path: "assets")
+            guard let files = try? fm.contentsOfDirectory(at: assets, includingPropertiesForKeys: nil) else {
+                continue
+            }
+            for file in files where !referenced.contains(file.path(percentEncoded: false)) {
+                log("tendies: pruning non-home asset \(file.lastPathComponent) in \(destinationBundle.lastPathComponent)")
+                try? fm.removeItem(at: file)
+            }
+        }
+        if let enumerator = fm.enumerator(at: packageDirectory.appending(path: "descriptors"), includingPropertiesForKeys: nil) {
+            for case let url as URL in enumerator where url.lastPathComponent == "RuntimeSnapshotMetadata-lock.plist" {
+                log("tendies: pruning lock snapshot metadata")
+                try? fm.removeItem(at: url)
+            }
+        }
     }
 
     /// The canvas size index.xml declares, when it declares one.
@@ -254,9 +615,9 @@ enum TendiesStore {
         return CGSize(width: width, height: height)
     }
 
-    /// Numbered image assets in a bundle's assets folder, in number
-    /// order: the frame-sequence pattern. Fewer than eight numbered
-    /// images is not a sequence, just pictures.
+    /// Numbered image assets in a bundle's assets folder, in
+    /// number order: the frame-sequence pattern. Fewer than
+    /// eight numbered images is not a sequence, just pictures.
     private static func frameAssets(in bundleDirectory: URL) -> [URL] {
         let assets = bundleDirectory.appending(path: "assets")
         guard let files = try? FileManager.default.contentsOfDirectory(at: assets, includingPropertiesForKeys: nil) else {
