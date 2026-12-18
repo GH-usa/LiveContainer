@@ -1,6 +1,78 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Launch App": {
+      "comment": "Shortcuts action that launches an app in zContainer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch App"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动 App"
+          }
+        }
+      }
+    },
+    "Launch URL": {
+      "comment": "Shortcuts Launch App action: the launch URL parameter.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动链接"
+          }
+        }
+      }
+    },
+    "This action directly launches an app in normal mode in zContainer. To get the launch URL, open zContainer, hold the app, tap \"Add to Home Screen\" -> \"Copy Launch URL\"": {
+      "comment": "Shortcuts Launch App action: its description.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This action directly launches an app in normal mode in zContainer. To get the launch URL, open zContainer, hold the app, tap \"Add to Home Screen\" -> \"Copy Launch URL\""
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此操作会在 zContainer 中以普通模式直接启动 App。要获取启动链接，请打开 zContainer，长按 App，点按“添加到主屏幕” -> “复制启动链接”"
+          }
+        }
+      }
+    },
+    "add": {
+      "comment": "Tweaks page: button that adds a tweak.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
+          }
+        }
+      }
+    },
     "lc.about.acknowledgements": {
       "comment": "About page section header listing open source projects zContainer uses.",
       "extractionState": "manual",
@@ -1805,107 +1877,6 @@
         }
       }
     },
-    "lc.appList.installation": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "التثبيت"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installation"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installation"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instalación"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installation"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installazione"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "インストール"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "설치"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instalacja"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instalação"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Установка"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installation"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kurulum"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安裝"
-          }
-        }
-      }
-    },
     "lc.appList.installFromIpa": {
       "extractionState": "manual",
       "localizations": {
@@ -2205,6 +2176,107 @@
           "stringUnit": {
             "state": "translated",
             "value": "有一個具有相同捆綁識別符號的現有應用程式。 更換一個或安裝為新的。"
+          }
+        }
+      }
+    },
+    "lc.appList.installation": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التثبيت"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストール"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설치"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalacja"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalação"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝"
           }
         }
       }
@@ -3254,309 +3326,6 @@
         }
       }
     },
-    "lc.apppSettings.orientationLock": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "قُفْل الاتجاه"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ausrichtungssperre"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Orientation Lock"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bloqueo de orientación"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verrouillage de l'orientation"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Blocca rotazione"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "画面の向きをロック"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "화면 잠금"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Blokada orientacji"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Travar a Orientação da Tela"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Блокировка ориентации"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lås för orientering"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yön Kilidi"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Khóa Xoay màn hình"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "旋转锁定"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "方向鎖定"
-          }
-        }
-      }
-    },
-    "lc.apppSettings.orientationLock.landscape": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "افقي"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Querformat"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Landscape"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Horizontal"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paysage"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paesaggio"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "横画面"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "가로"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Poziomo"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Horizontal"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Альбомная"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liggande"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yatay"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ngang"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "横屏"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "橫向螢幕"
-          }
-        }
-      }
-    },
-    "lc.apppSettings.orientationLock.portrait": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "صوره عموديه"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hochformat"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Portrait"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vertical"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Portrait"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rotazione "
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ポートレート"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "세로"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pionowo"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vertical"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Портретная"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stående"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dikey"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dọc"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "竖屏"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "垂直螢幕"
-          }
-        }
-      }
-    },
     "lc.appSettings.addExternalNonLocalContainer": {
       "extractionState": "stale",
       "localizations": {
@@ -4167,103 +3936,25 @@
         }
       }
     },
-    "lc.appSettings.fixes": {
+    "lc.appSettings.fixBackgroundTaskIdentifiers": {
       "extractionState": "manual",
       "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أصلاحات"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fehlerbehebungen"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fixes"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Correcciones"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Correctifs"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Soluzioni"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修正"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "문제 해결"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Poprawki"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corrigir Erros"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Исправления"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fixar"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Düzeltmeler"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sửa lỗi"
+            "value": "Fix Background Processing Tasks"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "修复"
+            "value": "修复后台处理任务"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "修復"
+            "value": "修復后台處理任務"
           }
         }
       }
@@ -4566,29 +4257,6 @@
         }
       }
     },
-    "lc.appSettings.fixBackgroundTaskIdentifiers": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fix Background Processing Tasks"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修复后台处理任务"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修復后台處理任務"
-          }
-        }
-      }
-    },
     "lc.appSettings.fixLocalNotification": {
       "extractionState": "stale",
       "localizations": {
@@ -4680,6 +4348,107 @@
           "stringUnit": {
             "state": "translated",
             "value": "修復本地通知"
+          }
+        }
+      }
+    },
+    "lc.appSettings.fixes": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أصلاحات"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fehlerbehebungen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correcciones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correctifs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soluzioni"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修正"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "문제 해결"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poprawki"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrigir Erros"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исправления"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixar"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Düzeltmeler"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa lỗi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復"
           }
         }
       }
@@ -6247,23 +6016,6 @@
         }
       }
     },
-    "lc.appSettings.selected32BitEmulator": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "32-bit emulator"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "32 位模拟器"
-          }
-        }
-      }
-    },
     "lc.appSettings.selectExternalStorage": {
       "extractionState": "stale",
       "localizations": {
@@ -6343,6 +6095,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "選取外部資料夾"
+          }
+        }
+      }
+    },
+    "lc.appSettings.selected32BitEmulator": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "32-bit emulator"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "32 位模拟器"
           }
         }
       }
@@ -7246,6 +7015,309 @@
           "stringUnit": {
             "state": "translated",
             "value": "在覆蓋主捆綁包時，透過使用zContainer的捆綁包識別符號來修復這些問題。"
+          }
+        }
+      }
+    },
+    "lc.apppSettings.orientationLock": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قُفْل الاتجاه"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausrichtungssperre"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orientation Lock"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueo de orientación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillage de l'orientation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocca rotazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面の向きをロック"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화면 잠금"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blokada orientacji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Travar a Orientação da Tela"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Блокировка ориентации"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lås för orientering"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yön Kilidi"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khóa Xoay màn hình"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旋转锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向鎖定"
+          }
+        }
+      }
+    },
+    "lc.apppSettings.orientationLock.landscape": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افقي"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Querformat"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Landscape"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paysage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paesaggio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横画面"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "가로"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poziomo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Альбомная"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liggande"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yatay"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngang"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横屏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "橫向螢幕"
+          }
+        }
+      }
+    },
+    "lc.apppSettings.orientationLock.portrait": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صوره عموديه"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hochformat"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portrait"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portrait"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotazione "
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ポートレート"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세로"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pionowo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Портретная"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stående"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikey"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dọc"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "竖屏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "垂直螢幕"
           }
         }
       }
@@ -13953,6 +14025,285 @@
         }
       }
     },
+    "lc.jitlessDiag.certLastUpdate": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "موعد أخر تحديث للشهاده"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datum der letzten Aktualisierung des Zertifikats"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate Last Update Date"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fecha de última actualización del certificado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date de la dernière mise à jour du certificat"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data Ultimo Aggiornamento Del Certificato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "証明書の最終更新日"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "인증서 업데이트 날짜"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data ostatniej aktualizacji certyfikatu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data da Atualização Mais Recente do Certificado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дата последнего обновления сертификата"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certifikatets senaste uppdateringsdatum"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sertifika Son Güncelleme Tarihi"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần Cập nhật Cuối của Chứng chỉ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书上次更新时间"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "證書上次更新時間"
+          }
+        }
+      }
+    },
+    "lc.jitlessDiag.certPassFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتشف رمزًا للشهادة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zertifikatspasswort gefunden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate Password Found"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contraseña del certificado encontrada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mot de passe du certificat trouvé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password Del Certificato Trovata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "証明書のパスワードを検出"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "인증서 비밀번호"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znaleziono hasło certyfikatu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senha do Certificado Encontrada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обнаружен пароль сертификата"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certifikatets lösenord hittades"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sertifika Şifresi Bulundu"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm thấy Mật khẩu Chứng chỉ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到证书密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢測到證書密碼"
+          }
+        }
+      }
+    },
+    "lc.jitlessDiag.certTeamId": {
+      "extractionState": "stale",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "معرف فريق الشهادة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zertifikat Team-ID"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate Team ID"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID de equipo del certificado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID d’équipe du certificat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "証明書Team ID"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "예상 Team ID"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Team ID Certyfikatu"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сертифицировать ID команды"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sertifika Ekip Kimliği"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Team ID Chứng chỉ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书团队名"
+          }
+        }
+      }
+    },
     "lc.jitlessDiag.certificateRevoked": {
       "extractionState": "stale",
       "localizations": {
@@ -14354,285 +14705,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "證書無效時間"
-          }
-        }
-      }
-    },
-    "lc.jitlessDiag.certLastUpdate": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "موعد أخر تحديث للشهاده"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Datum der letzten Aktualisierung des Zertifikats"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certificate Last Update Date"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fecha de última actualización del certificado"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Date de la dernière mise à jour du certificat"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Data Ultimo Aggiornamento Del Certificato"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "証明書の最終更新日"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "인증서 업데이트 날짜"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Data ostatniej aktualizacji certyfikatu"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Data da Atualização Mais Recente do Certificado"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Дата последнего обновления сертификата"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certifikatets senaste uppdateringsdatum"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sertifika Son Güncelleme Tarihi"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lần Cập nhật Cuối của Chứng chỉ"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "证书上次更新时间"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "證書上次更新時間"
-          }
-        }
-      }
-    },
-    "lc.jitlessDiag.certPassFound": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اكتشف رمزًا للشهادة"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zertifikatspasswort gefunden"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certificate Password Found"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contraseña del certificado encontrada"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mot de passe du certificat trouvé"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Password Del Certificato Trovata"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "証明書のパスワードを検出"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "인증서 비밀번호"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Znaleziono hasło certyfikatu"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Senha do Certificado Encontrada"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Обнаружен пароль сертификата"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certifikatets lösenord hittades"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sertifika Şifresi Bulundu"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm thấy Mật khẩu Chứng chỉ"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "检测到证书密码"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "檢測到證書密碼"
-          }
-        }
-      }
-    },
-    "lc.jitlessDiag.certTeamId": {
-      "extractionState": "stale",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "معرف فريق الشهادة"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zertifikat Team-ID"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certificate Team ID"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ID de equipo del certificado"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ID d’équipe du certificat"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "証明書Team ID"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "예상 Team ID"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team ID Certyfikatu"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сертифицировать ID команды"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sertifika Ekip Kimliği"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team ID Chứng chỉ"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "证书团队名"
           }
         }
       }
@@ -15536,6 +15608,410 @@
           "stringUnit": {
             "state": "translated",
             "value": "此應用程式已被停止。"
+          }
+        }
+      }
+    },
+    "lc.settings.FrameIcon": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أيقونة الأختصار"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verknüpfungs-Icon einrahmen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frame Shortcut Icon"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enmarcar icono de acceso directo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encadrer les icônes de raccourci"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icona Collegamento"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリアイコンにフレームを追加"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer 아이콘 표시"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obramuj Ikonę Skrót"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enquadrar Ícone do Atalho"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Окантовать иконки блиц-приложений"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rama genvägsikon "
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frame Kısayol Simgesi"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng khung Icon Phím tắt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在App图标外加边框"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在App圖示加上邊框"
+          }
+        }
+      }
+    },
+    "lc.settings.JitAddress": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الموقع"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dirección"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indirizzo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アドレス"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "주소"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adres"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endereço"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адрес"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adress"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adres"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Địa chỉ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址"
+          }
+        }
+      }
+    },
+    "lc.settings.JitDesc": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أعد سيرفر SideJITServer/JITStreamer. أذن الشبكة المحلية مطلوب."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richten Sie Ihren JIT-aktiverer ein. Berechtigung für das lokale Netzwerk könnten erforderlich sein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up your JIT enabler. Local Network permission may be required."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura tu activador JIT. Puede requerirse el permiso de red local."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurez votre activateur JIT. Une autorisation réseau locale peut être requise."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imposta il tuo abilitatore JIT. Potrebbe essere richiesto il permesso di rete locale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JITを有効化するツールを設定してください。ローカルネットワークの許可が必要な場合があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT 활성화 도구를 설정해보세요. 로컬 네트워크 권한이 요구될 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aby skonfigurować program włączający JIT. Potrzebne będzie uprawnienie \"dostęp do sieci lokalnej\"."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure o seu habilitador JIT. Permissão da Conexão Local é necessário."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите свой включатель JIT. Может потребоваться разрешение на доступ к локальной сети."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfigurera din JIT-möjliggörare. Lokala nätverkstillstånd kan krävas."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT etkinleştiricinizi kurun. Yerel Ağ izni gerekebilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thiết lập công cụ bật JIT. Có thể cần yêu cầu quyền Mạng Cục bộ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置JIT启用工具。可能需要本地网络权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定JIT啟動器。可能需要本地網絡權限。"
+          }
+        }
+      }
+    },
+    "lc.settings.JitUDID": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDID"
           }
         }
       }
@@ -17695,6 +18171,22 @@
         }
       }
     },
+    "lc.settings.dockOpacity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut Bar Opacity"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷栏透明度"
+          }
+        }
+      }
+    },
     "lc.settings.dockWidth": {
       "extractionState": "stale",
       "localizations": {
@@ -18093,107 +18585,6 @@
         }
       }
     },
-    "lc.settings.FrameIcon": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أيقونة الأختصار"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verknüpfungs-Icon einrahmen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frame Shortcut Icon"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enmarcar icono de acceso directo"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Encadrer les icônes de raccourci"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Icona Collegamento"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アプリアイコンにフレームを追加"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "zContainer 아이콘 표시"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obramuj Ikonę Skrót"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enquadrar Ícone do Atalho"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Окантовать иконки блиц-приложений"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rama genvägsikon "
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frame Kısayol Simgesi"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đóng khung Icon Phím tắt"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在App图标外加边框"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在App圖示加上邊框"
-          }
-        }
-      }
-    },
     "lc.settings.importCertificate": {
       "extractionState": "manual",
       "localizations": {
@@ -18537,208 +18928,6 @@
         }
       }
     },
-    "lc.settings.JitAddress": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "الموقع"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adresse"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Address"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dirección"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adresse"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indirizzo"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アドレス"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "주소"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adres"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Endereço"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Адрес"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adress"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adres"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Địa chỉ"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "地址"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "地址"
-          }
-        }
-      }
-    },
-    "lc.settings.JitDesc": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أعد سيرفر SideJITServer/JITStreamer. أذن الشبكة المحلية مطلوب."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Richten Sie Ihren JIT-aktiverer ein. Berechtigung für das lokale Netzwerk könnten erforderlich sein."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set up your JIT enabler. Local Network permission may be required."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configura tu activador JIT. Puede requerirse el permiso de red local."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configurez votre activateur JIT. Une autorisation réseau locale peut être requise."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imposta il tuo abilitatore JIT. Potrebbe essere richiesto il permesso di rete locale."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JITを有効化するツールを設定してください。ローカルネットワークの許可が必要な場合があります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JIT 활성화 도구를 설정해보세요. 로컬 네트워크 권한이 요구될 수 있습니다."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aby skonfigurować program włączający JIT. Potrzebne będzie uprawnienie \"dostęp do sieci lokalnej\"."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configure o seu habilitador JIT. Permissão da Conexão Local é necessário."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Выберите свой включатель JIT. Может потребоваться разрешение на доступ к локальной сети."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Konfigurera din JIT-möjliggörare. Lokala nätverkstillstånd kan krävas."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JIT etkinleştiricinizi kurun. Yerel Ağ izni gerekebilir."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thiết lập công cụ bật JIT. Có thể cần yêu cầu quyền Mạng Cục bộ."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配置JIT启用工具。可能需要本地网络权限。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定JIT啟動器。可能需要本地網絡權限。"
-          }
-        }
-      }
-    },
     "lc.settings.jitEnabler": {
       "extractionState": "manual",
       "localizations": {
@@ -18941,6 +19130,23 @@
         }
       }
     },
+    "lc.settings.jitLessZeusDesc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install this app with Zeus and allow it to use Zeus's certificate, or import the certificate that signed it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Zeus 安装此应用并允许它使用 Zeus 的证书，或导入为它签名的证书。"
+          }
+        }
+      }
+    },
     "lc.settings.jitlessDiagnose": {
       "extractionState": "manual",
       "localizations": {
@@ -19038,124 +19244,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "免JIT模式診斷"
-          }
-        }
-      }
-    },
-    "lc.settings.jitLessZeusDesc": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install this app with Zeus and allow it to use Zeus's certificate, or import the certificate that signed it."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Zeus 安装此应用并允许它使用 Zeus 的证书，或导入为它签名的证书。"
-          }
-        }
-      }
-    },
-    "lc.settings.JitUDID": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDID"
           }
         }
       }
@@ -21033,6 +21121,71 @@
         }
       }
     },
+    "lc.settings.noTmpToClean": {
+      "extractionState": "stale",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد بيانات تخزين مؤقتة للحذف"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine temporären Dateien zu entfernen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No temporary files to remove."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay archivos temporales que eliminar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun fichier temporaire à supprimer."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brak plików tymczasowych do usunięcia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Временные файлы уже отсутствуют."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaldırılacak geçici dosya yok."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có tệp tạm để xoá."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可清理的 tmp 内容。"
+          }
+        }
+      }
+    },
     "lc.settings.notDevCert": {
       "extractionState": "stale",
       "localizations": {
@@ -21124,71 +21277,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "zContainer未使用開發證書簽名，因此無法正常運作。請使用開發證書簽名zContainer。"
-          }
-        }
-      }
-    },
-    "lc.settings.noTmpToClean": {
-      "extractionState": "stale",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لا توجد بيانات تخزين مؤقتة للحذف"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine temporären Dateien zu entfernen."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No temporary files to remove."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No hay archivos temporales que eliminar."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun fichier temporaire à supprimer."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Brak plików tymczasowych do usunięcia"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Временные файлы уже отсутствуют."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kaldırılacak geçici dosya yok."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không có tệp tạm để xoá."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有可清理的 tmp 内容。"
           }
         }
       }
@@ -23721,24 +23809,6 @@
         }
       }
     },
-    "lc.tweakView.autoSignFailed": {
-      "comment": "Tweaks: alert after importing or enabling a tweak whose automatic signing failed; the tweak was disabled again. %@ is the tweak name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatic signing failed, so the tweak was disabled: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动签名失败，模块已停用：%@"
-          }
-        }
-      }
-    },
     "lc.tweakView.appFolderDesc": {
       "extractionState": "manual",
       "localizations": {
@@ -23836,6 +23906,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "這是特定於應用程式的資料夾。 設定補丁資料夾，來賓應用程式將遞迴地拾取它們。"
+          }
+        }
+      }
+    },
+    "lc.tweakView.autoSignFailed": {
+      "comment": "Tweaks: alert after importing or enabling a tweak whose automatic signing failed; the tweak was disabled again. %@ is the tweak name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic signing failed, so the tweak was disabled: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动签名失败，模块已停用：%@"
           }
         }
       }
@@ -24950,6 +25038,484 @@
         }
       }
     },
+    "sign": {
+      "comment": "Tweaks page: button that signs the selected tweaks.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名"
+          }
+        }
+      }
+    },
+    "zc.apk.andariumMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andarium is not installed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有安装 Andarium。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒有安裝 Andarium。"
+          }
+        }
+      }
+    },
+    "zc.apk.clearData": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Data"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除数据"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除資料"
+          }
+        }
+      }
+    },
+    "zc.apk.clearDataMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app's data in zContainer will be deleted. The APK itself stays installed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用在 zContainer 里的数据会被删除，APK 本身保留。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應用在 zContainer 裡的資料會被刪除，APK 本身保留。"
+          }
+        }
+      }
+    },
+    "zc.apk.clearDataTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear this app's data?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除这个应用的数据？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除這個應用的資料？"
+          }
+        }
+      }
+    },
+    "zc.apk.dataSize": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据大小"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料大小"
+          }
+        }
+      }
+    },
+    "zc.apk.downloadHusk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Husk"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 Husk"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得 Husk"
+          }
+        }
+      }
+    },
+    "zc.apk.huskMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk is not installed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有安装 Husk。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒有安裝 Husk。"
+          }
+        }
+      }
+    },
+    "zc.apk.huskPromptMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK apps open through Husk, the Android runtime. Install Husk, then tap this app again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 应用通过安卓运行时 Husk 打开。安装 Husk 后，再点这个应用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 應用透過安卓執行環境 Husk 開啟。安裝 Husk 後，再點這個應用。"
+          }
+        }
+      }
+    },
+    "zc.apk.huskPromptTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk Needed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 Husk"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 Husk"
+          }
+        }
+      }
+    },
+    "zc.apk.noManifest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This APK has no AndroidManifest.xml."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 APK 缺少 AndroidManifest.xml。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個 APK 缺少 AndroidManifest.xml。"
+          }
+        }
+      }
+    },
+    "zc.apk.noPackageName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This APK has no package name."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 APK 没有包名。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個 APK 沒有套件名稱。"
+          }
+        }
+      }
+    },
+    "zc.apk.notAPackage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is not an APK."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是 APK 文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這不是 APK 檔案。"
+          }
+        }
+      }
+    },
+    "zc.apk.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟"
+          }
+        }
+      }
+    },
+    "zc.apk.openWith": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open With"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开方式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟方式"
+          }
+        }
+      }
+    },
+    "zc.apk.openWithAndarium": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with Andarium"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Andarium 打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Andarium 開啟"
+          }
+        }
+      }
+    },
+    "zc.apk.openWithFooter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk opens lightweight apps quickly; Andarium runs a full Android system for wider compatibility."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk 打开轻量应用更快；Andarium 运行完整安卓系统，兼容性更好。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk 開啟輕量應用更快；Andarium 執行完整安卓系統，相容性更好。"
+          }
+        }
+      }
+    },
+    "zc.apk.openWithHusk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with Husk"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Husk 打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Husk 開啟"
+          }
+        }
+      }
+    },
+    "zc.apk.package": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包名"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套件名稱"
+          }
+        }
+      }
+    },
+    "zc.apk.size": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 大小"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 大小"
+          }
+        }
+      }
+    },
+    "zc.apk.version": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本"
+          }
+        }
+      }
+    },
     "zc.appIcon.blue": {
       "comment": "Settings > Appearance: name of an icon color.",
       "extractionState": "manual",
@@ -25076,23 +25642,6 @@
         }
       }
     },
-    "zc.appIcon.red": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Red"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "红色"
-          }
-        }
-      }
-    },
     "zc.appIcon.purple": {
       "comment": "Settings > Appearance: name of an icon color.",
       "extractionState": "manual",
@@ -25107,6 +25656,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "紫色"
+          }
+        }
+      }
+    },
+    "zc.appIcon.red": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Red"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "红色"
           }
         }
       }
@@ -25399,6 +25965,24 @@
         }
       }
     },
+    "zc.home.alwaysOpenWithJIT": {
+      "comment": "Home Screen app menu: switch that has a plain tap open the app with JIT too, as its Launch with JIT setting does.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always Open with JIT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始终使用 JIT 打开"
+          }
+        }
+      }
+    },
     "zc.home.appSettings": {
       "comment": "Home Screen icon menu: opens the app's settings in zContainer.",
       "extractionState": "manual",
@@ -25413,6 +25997,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "App 设置"
+          }
+        }
+      }
+    },
+    "zc.home.clearFolderName": {
+      "comment": "Home Screen: the button that clears an open folder's name while it's being typed.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Name"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除名称"
           }
         }
       }
@@ -25435,6 +26037,24 @@
         }
       }
     },
+    "zc.home.closeFolder": {
+      "comment": "Home Screen: VoiceOver name of the dimmed Home Screen behind an open folder, which closes it.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭文件夹"
+          }
+        }
+      }
+    },
     "zc.home.containerName %lld": {
       "comment": "Name of a container made by Open in New Container. %lld is its number among the app's containers.",
       "extractionState": "manual",
@@ -25449,6 +26069,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "容器 %lld"
+          }
+        }
+      }
+    },
+    "zc.home.customize": {
+      "comment": "Home Screen edit mode's Edit menu: opens Customize, which picks the app theme.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Customize"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定"
           }
         }
       }
@@ -25597,6 +26235,24 @@
         }
       }
     },
+    "zc.home.edit": {
+      "comment": "Home Screen edit mode: the button at the top left that opens the Edit menu, as iOS's does.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑"
+          }
+        }
+      }
+    },
     "zc.home.editHomeScreen": {
       "comment": "Home Screen icon menu: starts edit mode, where icons jiggle and can be moved.",
       "extractionState": "manual",
@@ -25611,6 +26267,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "编辑主屏幕"
+          }
+        }
+      }
+    },
+    "zc.home.editWallpaper": {
+      "comment": "Home Screen edit mode's Edit menu: chooses a photo for the wallpaper.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Wallpaper"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑壁纸"
           }
         }
       }
@@ -25633,126 +26307,6 @@
         }
       }
     },
-    "zc.home.openInSplitScreen": {
-      "comment": "Home Screen app menu on iPhone: opens the app in the top half of a split screen, with the bottom half then offering the apps to open beside it.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open in Split Screen"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在分屏中打开"
-          }
-        }
-      }
-    },
-    "zc.home.openWithMultitasking": {
-      "comment": "Home Screen app menu on iPhone: switch that has the app open full screen over zContainer's Home Screen, able to run beside other apps and in a split screen, rather than taking over zContainer.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open with Multitasking"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以多任务方式打开"
-          }
-        }
-      }
-    },
-    "zc.home.ssMenu.installIPA": {
-      "comment": "SideStore's long-press menu: pick an IPA file for SideStore to sign and install.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install from File"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过文件安装"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "透過檔案安裝"
-          }
-        }
-      }
-    },
-    "zc.home.ssMenu.installLink": {
-      "comment": "SideStore's long-press menu: enter a link to an IPA for SideStore to sign and install.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install from Link"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过链接安装"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "透過連結安裝"
-          }
-        }
-      }
-    },
-    "zc.home.ssMenu.wallpaper": {
-      "comment": "SideStore's long-press menu: open zContainer's wallpaper settings.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wallpaper"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "壁纸"
-          }
-        }
-      }
-    },
-    "zc.home.renameFolder": {
-      "comment": "Home Screen: long-press menu item on a folder that lets the person change its name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rename"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重命名"
-          }
-        }
-      }
-    },
     "zc.home.folderNameField": {
       "comment": "Home Screen: the field an open folder's name is typed into in edit mode.",
       "extractionState": "manual",
@@ -25767,42 +26321,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件夹名称"
-          }
-        }
-      }
-    },
-    "zc.home.clearFolderName": {
-      "comment": "Home Screen: the button that clears an open folder's name while it's being typed.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear Name"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除名称"
-          }
-        }
-      }
-    },
-    "zc.home.closeFolder": {
-      "comment": "Home Screen: VoiceOver name of the dimmed Home Screen behind an open folder, which closes it.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close Folder"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭文件夹"
           }
         }
       }
@@ -25915,6 +26433,24 @@
         }
       }
     },
+    "zc.home.importTendies": {
+      "comment": "Settings icon long-press menu: imports a tendies interactive wallpaper package from Files.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Interactive Wallpaper"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入互动壁纸"
+          }
+        }
+      }
+    },
     "zc.home.installing": {
       "comment": "Home Screen: name under the icon of an app being unpacked and signed.",
       "extractionState": "manual",
@@ -26023,42 +26559,6 @@
         }
       }
     },
-    "zc.home.openWithJIT": {
-      "comment": "Home Screen app menu: opens the app with JIT, which the JIT tool chosen in Settings, Zeus at first, gives it.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open with JIT"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用 JIT 打开"
-          }
-        }
-      }
-    },
-    "zc.home.alwaysOpenWithJIT": {
-      "comment": "Home Screen app menu: switch that has a plain tap open the app with JIT too, as its Launch with JIT setting does.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Always Open with JIT"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "始终使用 JIT 打开"
-          }
-        }
-      }
-    },
     "zc.home.openInNewContainer": {
       "comment": "Home Screen icon menu: makes a new container for the app and opens the app in it.",
       "extractionState": "manual",
@@ -26077,6 +26577,24 @@
         }
       }
     },
+    "zc.home.openInSplitScreen": {
+      "comment": "Home Screen app menu on iPhone: opens the app in the top half of a split screen, with the bottom half then offering the apps to open beside it.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Split Screen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在分屏中打开"
+          }
+        }
+      }
+    },
     "zc.home.openInWindow": {
       "comment": "Home Screen app menu: switch that has the app open in a multitasking window over zContainer's Home Screen, rather than taking over zContainer.",
       "extractionState": "manual",
@@ -26091,6 +26609,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "在窗口中打开"
+          }
+        }
+      }
+    },
+    "zc.home.openWithJIT": {
+      "comment": "Home Screen app menu: opens the app with JIT, which the JIT tool chosen in Settings, Zeus at first, gives it.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with JIT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 JIT 打开"
+          }
+        }
+      }
+    },
+    "zc.home.openWithMultitasking": {
+      "comment": "Home Screen app menu on iPhone: switch that has the app open full screen over zContainer's Home Screen, able to run beside other apps and in a split screen, rather than taking over zContainer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with Multitasking"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以多任务方式打开"
           }
         }
       }
@@ -26145,6 +26699,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "移除 %@"
+          }
+        }
+      }
+    },
+    "zc.home.renameFolder": {
+      "comment": "Home Screen: long-press menu item on a folder that lets the person change its name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名"
           }
         }
       }
@@ -26329,6 +26901,72 @@
         }
       }
     },
+    "zc.home.ssMenu.installIPA": {
+      "comment": "SideStore's long-press menu: pick an IPA file for SideStore to sign and install.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install from File"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过文件安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過檔案安裝"
+          }
+        }
+      }
+    },
+    "zc.home.ssMenu.installLink": {
+      "comment": "SideStore's long-press menu: enter a link to an IPA for SideStore to sign and install.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install from Link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过链接安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過連結安裝"
+          }
+        }
+      }
+    },
+    "zc.home.ssMenu.wallpaper": {
+      "comment": "SideStore's long-press menu: open zContainer's wallpaper settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallpaper"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁纸"
+          }
+        }
+      }
+    },
     "zc.install.busy": {
       "comment": "Shown when an app or an install link arrives while zContainer is installing another app.",
       "extractionState": "manual",
@@ -26379,6 +27017,78 @@
           "stringUnit": {
             "state": "translated",
             "value": "所有可以多任务运行的 App 都已打开。"
+          }
+        }
+      }
+    },
+    "zc.multitask.closeApp %@": {
+      "comment": "Multitask dock: VoiceOver name of a window's close badge. %@ is the app's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭 %@"
+          }
+        }
+      }
+    },
+    "zc.multitask.minimized": {
+      "comment": "Multitask dock: VoiceOver value of a minimized window's icon.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimized"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已最小化"
+          }
+        }
+      }
+    },
+    "zc.multitask.open": {
+      "comment": "Multitask dock: VoiceOver value of an open window's icon.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已打开"
+          }
+        }
+      }
+    },
+    "zc.multitask.showDock": {
+      "comment": "Multitask dock: VoiceOver name of the tucked dock tab that shows the dock again.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Dock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示程序坞"
           }
         }
       }
@@ -27481,42 +28191,6 @@
         }
       }
     },
-    "zc.settings.advanced.tweakAutoSign": {
-      "comment": "Settings > Advanced: toggle that signs tweaks automatically when imported, enabled, or found unsigned.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign Tweaks Automatically"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模块自动签名"
-          }
-        }
-      }
-    },
-    "zc.settings.advanced.tweakAutoSignDesc": {
-      "comment": "Settings > Advanced: footer explaining the tweak auto-sign toggle.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tweaks are signed when imported or enabled, checked again before a guest app launches, and scanned at launch and on the Tweaks page, so modules copied in with the Files app work without the sign button. A tweak that still fails to sign is disabled and logged. Turn this off to sign tweaks only with the sign button."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模块在导入或启用时自动签名，客体启动前会再检查一遍，ZC 启动和打开模块页时也会扫描，用文件 App 手动拷进来的模块不用再点签名按钮。签名仍失败的模块会被停用并记录日志。关掉后只能用签名按钮手动签。"
-          }
-        }
-      }
-    },
     "zc.settings.advanced.emulator": {
       "comment": "Settings > Advanced: picker for the app that runs 32-bit apps.",
       "extractionState": "manual",
@@ -27607,6 +28281,96 @@
         }
       }
     },
+    "zc.settings.advanced.ssWindowMode": {
+      "comment": "Settings > Advanced: trial toggle that opens the built-in SideStore in a LiveProcess window instead of the classic process handoff.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Signing App in a Window"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以窗口打开签名应用"
+          }
+        }
+      }
+    },
+    "zc.settings.advanced.ssWindowModeDesc": {
+      "comment": "Settings > Advanced: footer explaining the SideStore window-mode trial toggle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trial: the signing app opens in a full-screen window, so opening and closing it no longer flashes the Home Screen. Turn off to go back to the classic launch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试验功能：签名应用以全屏窗口打开，打开和关闭都不再闪系统桌面。关闭后恢复经典启动。"
+          }
+        }
+      }
+    },
+    "zc.settings.advanced.tweakAutoSign": {
+      "comment": "Settings > Advanced: toggle that signs tweaks automatically when imported, enabled, or found unsigned.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign Tweaks Automatically"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块自动签名"
+          }
+        }
+      }
+    },
+    "zc.settings.advanced.tweakAutoSignDesc": {
+      "comment": "Settings > Advanced: footer explaining the tweak auto-sign toggle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tweaks are signed when imported or enabled, checked again before a guest app launches, and scanned at launch and on the Tweaks page, so modules copied in with the Files app work without the sign button. A tweak that still fails to sign is disabled and logged. Turn this off to sign tweaks only with the sign button."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块在导入或启用时自动签名，客体启动前会再检查一遍，ZC 启动和打开模块页时也会扫描，用文件 App 手动拷进来的模块不用再点签名按钮。签名仍失败的模块会被停用并记录日志。关掉后只能用签名按钮手动签。"
+          }
+        }
+      }
+    },
+    "zc.settings.app.detail": {
+      "comment": "Settings > Apps > an app: what the app's page is for, under the app's name in the card at the top, as the Settings app's page for each app says. %@ is the app's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage how %@ runs in zContainer, such as its data, tweaks, and more."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理 %@ 在 zContainer 中的运行方式，如它的数据、插件等。"
+          }
+        }
+      }
+    },
     "zc.settings.appIcon": {
       "comment": "Settings > Appearance: title of the choice of zContainer’s own icon on the iPhone’s Home Screen.",
       "extractionState": "manual",
@@ -27643,20 +28407,164 @@
         }
       }
     },
-    "zc.settings.apps.search": {
-      "comment": "Settings > Apps: the search field's placeholder, as the Settings app's Apps page has it.",
+    "zc.settings.appearance": {
+      "comment": "Settings: row and page title for how zContainer looks: the Home button over apps, the app icons, and zContainer’s own icon.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Search Apps"
+            "value": "Appearance"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索 App"
+            "value": "外观"
+          }
+        }
+      }
+    },
+    "zc.settings.appearance.dockRecents": {
+      "comment": "Settings > Appearance, on iPad: switch that shows the apps opened most recently at the end of the Home Screen's dock, as iPadOS's Show Suggested and Recent Apps in Dock does.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Recent Apps in Dock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在程序坞中显示最近使用的 App"
+          }
+        }
+      }
+    },
+    "zc.settings.appearance.dockRecentsFooter": {
+      "comment": "Settings > Appearance, on iPad: footer under the Show Recent Apps in Dock switch.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows the apps you opened most recently after a divider at the end of the dock."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在程序坞末尾的分隔线后显示你最近打开的 App。"
+          }
+        }
+      }
+    },
+    "zc.settings.appearance.homeButtonInApps": {
+      "comment": "Settings > Appearance: switch that shows the Home button over the apps zContainer opens.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Floating Screen Button"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕悬浮按钮"
+          }
+        }
+      }
+    },
+    "zc.settings.appearance.homeButtonInAppsFooter": {
+      "comment": "Settings > Appearance: footer under the Home Button in Apps switch.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows a floating button on the desktop and inside your apps. Tap it to return to the desktop, long-press to close all apps. It hides itself after 5 seconds; tap the screen to bring it back. Settings always keeps the button, and so does the built-in store."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在桌面与你的 App 内显示悬浮按钮。点按返回桌面，长按关闭所有应用。5 秒无操作自动隐藏，点按屏幕重新出现。设置始终保留悬浮按钮，内置商店同样。"
+          }
+        }
+      }
+    },
+    "zc.settings.appearance.theme": {
+      "comment": "Settings > Appearance: the section that picks whether zContainer, and the icons on its Home Screen, are light or dark.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Theme"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 主题"
+          }
+        }
+      }
+    },
+    "zc.settings.appearance.theme.automatic": {
+      "comment": "Settings > Appearance > App Theme: the switch that has zContainer follow iOS's Light and Dark Mode.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动"
+          }
+        }
+      }
+    },
+    "zc.settings.appearance.theme.dark": {
+      "comment": "Settings > Appearance > App Theme: the name under the picture of the dark Home Screen.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色"
+          }
+        }
+      }
+    },
+    "zc.settings.appearance.theme.light": {
+      "comment": "Settings > Appearance > App Theme: the name under the picture of the light Home Screen.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅色"
           }
         }
       }
@@ -27783,6 +28691,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "在“设置 > 外观”中打开“屏幕悬浮按钮”，才能在 App 上方显示它。"
+          }
+        }
+      }
+    },
+    "zc.settings.apps.search": {
+      "comment": "Settings > Apps: the search field's placeholder, as the Settings app's Apps page has it.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索 App"
           }
         }
       }
@@ -27949,6 +28875,24 @@
         }
       }
     },
+    "zc.settings.developer.exportFooter": {
+      "comment": "Settings > Advanced > Developer: footer under the export buttons.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exports go to zContainer’s Documents folder, which Files shows. The certificate from Zeus and its password are never exported."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出内容会保存到 zContainer 的“文件”文件夹，可在“文件”App 中查看。Zeus 的证书及其密码绝不会被导出。"
+          }
+        }
+      }
+    },
     "zc.settings.developer.exported %@": {
       "comment": "Settings > Advanced > Developer: message after an export. %@ is a list of file names.",
       "extractionState": "manual",
@@ -27981,24 +28925,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有可导出的内容。"
-          }
-        }
-      }
-    },
-    "zc.settings.developer.exportFooter": {
-      "comment": "Settings > Advanced > Developer: footer under the export buttons.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exports go to zContainer’s Documents folder, which Files shows. The certificate from Zeus and its password are never exported."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导出内容会保存到 zContainer 的“文件”文件夹，可在“文件”App 中查看。Zeus 的证书及其密码绝不会被导出。"
           }
         }
       }
@@ -28161,186 +29087,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "管理 zContainer 的整体设置与偏好，如存储空间、App 数据等。"
-          }
-        }
-      }
-    },
-    "zc.settings.app.detail": {
-      "comment": "Settings > Apps > an app: what the app's page is for, under the app's name in the card at the top, as the Settings app's page for each app says. %@ is the app's name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manage how %@ runs in zContainer, such as its data, tweaks, and more."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理 %@ 在 zContainer 中的运行方式，如它的数据、插件等。"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance": {
-      "comment": "Settings: row and page title for how zContainer looks: the Home button over apps, the app icons, and zContainer’s own icon.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appearance"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外观"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance.dockRecents": {
-      "comment": "Settings > Appearance, on iPad: switch that shows the apps opened most recently at the end of the Home Screen's dock, as iPadOS's Show Suggested and Recent Apps in Dock does.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show Recent Apps in Dock"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在程序坞中显示最近使用的 App"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance.dockRecentsFooter": {
-      "comment": "Settings > Appearance, on iPad: footer under the Show Recent Apps in Dock switch.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows the apps you opened most recently after a divider at the end of the dock."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在程序坞末尾的分隔线后显示你最近打开的 App。"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance.homeButtonInApps": {
-      "comment": "Settings > Appearance: switch that shows the Home button over the apps zContainer opens.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Floating Screen Button"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "屏幕悬浮按钮"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance.homeButtonInAppsFooter": {
-      "comment": "Settings > Appearance: footer under the Home Button in Apps switch.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows a floating button on the desktop and inside your apps. Tap it to return to the desktop, long-press to close all apps. It hides itself after 5 seconds; tap the screen to bring it back. Settings always keeps the button, and so does the built-in store."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在桌面与你的 App 内显示悬浮按钮。点按返回桌面，长按关闭所有应用。5 秒无操作自动隐藏，点按屏幕重新出现。设置始终保留悬浮按钮，内置商店同样。"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance.theme": {
-      "comment": "Settings > Appearance: the section that picks whether zContainer, and the icons on its Home Screen, are light or dark.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App Theme"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App 主题"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance.theme.automatic": {
-      "comment": "Settings > Appearance > App Theme: the switch that has zContainer follow iOS's Light and Dark Mode.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatic"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance.theme.light": {
-      "comment": "Settings > Appearance > App Theme: the name under the picture of the light Home Screen.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Light"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "浅色"
-          }
-        }
-      }
-    },
-    "zc.settings.appearance.theme.dark": {
-      "comment": "Settings > Appearance > App Theme: the name under the picture of the dark Home Screen.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dark"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "深色"
           }
         }
       }
@@ -28737,6 +29483,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "App 会用这张证书签名，无需 JIT 即可打开。"
+          }
+        }
+      }
+    },
+    "zc.settings.softwareUpdate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Software Update"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "軟體更新"
+          }
+        }
+      }
+    },
+    "zc.settings.softwareUpdate.upToDate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up to Date"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已是最新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已是最新"
+          }
+        }
+      }
+    },
+    "zc.settings.softwareUpdate.upToDateMessage %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer %@ is the latest version."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer %@ 已是最新版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer %@ 已是最新版本。"
           }
         }
       }
@@ -29551,6 +30366,312 @@
         }
       }
     },
+    "zc.shortcut.add": {
+      "comment": "The button that makes the icon in Add to Home Screen's sheet.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
+          }
+        }
+      }
+    },
+    "zc.shortcut.container": {
+      "comment": "Picker in Add to Home Screen's sheet: the container the icon opens the app in.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Container"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "容器"
+          }
+        }
+      }
+    },
+    "zc.shortcut.footer %@": {
+      "comment": "Under a built-in shortcut's Open button. %@ is the app's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This shortcut opens %@ on this iPhone. Once removed, it won't come back on its own, and resetting the Home Screen layout won't restore it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个快捷方式会打开 iPhone 上的%@。卸载后不会再自动出现，重置桌面布局也不会恢复。"
+          }
+        }
+      }
+    },
+    "zc.shortcut.installed": {
+      "comment": "A built-in shortcut's settings: its app is installed.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装"
+          }
+        }
+      }
+    },
+    "zc.shortcut.jitFooter": {
+      "comment": "Footer under Open with JIT in Add to Home Screen's sheet.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The icon opens the app with JIT each time, as Open with JIT does."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此图标每次都会以 JIT 方式打开 App，就像“使用 JIT 打开”一样。"
+          }
+        }
+      }
+    },
+    "zc.shortcut.jitFooter32bit": {
+      "comment": "Footer under Open with JIT in Add to Home Screen's sheet, for a 32-bit app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "32-bit apps always open with JIT, so the icon opens this one with JIT too."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "32 位 App 始终以 JIT 方式打开，因此此图标也会以 JIT 方式打开它。"
+          }
+        }
+      }
+    },
+    "zc.shortcut.jitFooterAlways": {
+      "comment": "Footer under Open with JIT in Add to Home Screen's sheet, for an app that always opens with JIT.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always Open with JIT is on for this app, so the icon opens it with JIT too."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 App 已开启“始终使用 JIT 打开”，因此此图标也会以 JIT 方式打开它。"
+          }
+        }
+      }
+    },
+    "zc.shortcut.name": {
+      "comment": "The name field in Add to Home Screen's sheet, for the name under the icon.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称"
+          }
+        }
+      }
+    },
+    "zc.shortcut.nextSteps": {
+      "comment": "Footer under the icon and name in Add to Home Screen's sheet.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you tap Add, allow the download, then install the profile from Profile Downloaded at the top of Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按“添加”后，允许下载，然后从“设置”顶部的“已下载描述文件”中安装描述文件。"
+          }
+        }
+      }
+    },
+    "zc.shortcut.notInstalled %@": {
+      "comment": "Shown when a built-in shortcut is tapped but its app isn't installed. %@ is the app's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ isn't installed on this iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 上还没有安装「%@」"
+          }
+        }
+      }
+    },
+    "zc.shortcut.notInstalledStatus": {
+      "comment": "A built-in shortcut's settings: its app isn't installed.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Installed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装"
+          }
+        }
+      }
+    },
+    "zc.shortcut.open": {
+      "comment": "A built-in shortcut's menu and settings: open the app it names.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开"
+          }
+        }
+      }
+    },
+    "zc.shortcut.opensIn %@": {
+      "comment": "Under the name in Add to Home Screen's sheet. %@ is the app's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens %@ in zContainer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 zContainer 中打开 %@"
+          }
+        }
+      }
+    },
+    "zc.shortcut.profileSummary %@": {
+      "comment": "The profile's description in Settings. %@ is the app's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens %@ in zContainer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 zContainer 中打开 %@。"
+          }
+        }
+      }
+    },
+    "zc.shortcut.profileSummaryJIT %@": {
+      "comment": "The profile's description in Settings, for an icon that opens the app with JIT. %@ is the app's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens %@ in zContainer with JIT."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 JIT 方式在 zContainer 中打开 %@。"
+          }
+        }
+      }
+    },
+    "zc.shortcut.status": {
+      "comment": "A built-in shortcut's settings row saying whether its app is installed.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态"
+          }
+        }
+      }
+    },
+    "zc.shortcut.targetApp": {
+      "comment": "A built-in shortcut's settings row naming the app it opens.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target App"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标应用"
+          }
+        }
+      }
+    },
     "zc.splitScreen.chooseApp": {
       "comment": "Title over the apps offered for the second half of an iPhone's split screen, while the first half holds an app.",
       "extractionState": "manual",
@@ -29785,24 +30906,6 @@
         }
       }
     },
-    "zc.wallpaper.unreadable": {
-      "comment": "Alert message when a picked photo can't be read.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This photo can’t be opened. Try another one."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这张照片无法打开。请换一张试试。"
-          }
-        }
-      }
-    },
     "zc.wallpaper.tooLarge": {
       "comment": "Alert message when a picked video is too big to keep as wallpaper.",
       "extractionState": "manual",
@@ -29817,6 +30920,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个视频太大了，无法用作壁纸。"
+          }
+        }
+      }
+    },
+    "zc.wallpaper.unreadable": {
+      "comment": "Alert message when a picked photo can't be read.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo can’t be opened. Try another one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张照片无法打开。请换一张试试。"
           }
         }
       }
@@ -29839,24 +30960,6 @@
         }
       }
     },
-    "zc.zeusRequest.expired": {
-      "comment": "Zeus sent an app or a certificate through the app group, but it waited too long to be picked up.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What Zeus sent has expired. Send it again from Zeus."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeus 发送的内容已过期。请从 Zeus 重新发送。"
-          }
-        }
-      }
-    },
     "zc.zeusRequest.deviceInfoUnavailable": {
       "comment": "A guest asked for the device UDID through the app group, but zContainer doesn't hold one yet (SideStore hasn't paired).",
       "extractionState": "manual",
@@ -29871,6 +30974,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "zContainer 尚未持有本机 UDID。请先完成配对，再重试。"
+          }
+        }
+      }
+    },
+    "zc.zeusRequest.expired": {
+      "comment": "Zeus sent an app or a certificate through the app group, but it waited too long to be picked up.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What Zeus sent has expired. Send it again from Zeus."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeus 发送的内容已过期。请从 Zeus 重新发送。"
           }
         }
       }
@@ -29925,1001 +31046,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "zContainer 无法读取 Zeus 发送的内容。请从 Zeus 重新发送。"
-          }
-        }
-      }
-    },
-    "zc.shortcut.name": {
-      "comment": "The name field in Add to Home Screen's sheet, for the name under the icon.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Name"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "名称"
-          }
-        }
-      }
-    },
-    "zc.shortcut.opensIn %@": {
-      "comment": "Under the name in Add to Home Screen's sheet. %@ is the app's name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opens %@ in zContainer"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 zContainer 中打开 %@"
-          }
-        }
-      }
-    },
-    "zc.shortcut.nextSteps": {
-      "comment": "Footer under the icon and name in Add to Home Screen's sheet.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When you tap Add, allow the download, then install the profile from Profile Downloaded at the top of Settings."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "点按“添加”后，允许下载，然后从“设置”顶部的“已下载描述文件”中安装描述文件。"
-          }
-        }
-      }
-    },
-    "zc.shortcut.jitFooter": {
-      "comment": "Footer under Open with JIT in Add to Home Screen's sheet.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The icon opens the app with JIT each time, as Open with JIT does."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此图标每次都会以 JIT 方式打开 App，就像“使用 JIT 打开”一样。"
-          }
-        }
-      }
-    },
-    "zc.shortcut.jitFooterAlways": {
-      "comment": "Footer under Open with JIT in Add to Home Screen's sheet, for an app that always opens with JIT.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Always Open with JIT is on for this app, so the icon opens it with JIT too."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此 App 已开启“始终使用 JIT 打开”，因此此图标也会以 JIT 方式打开它。"
-          }
-        }
-      }
-    },
-    "zc.shortcut.jitFooter32bit": {
-      "comment": "Footer under Open with JIT in Add to Home Screen's sheet, for a 32-bit app.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "32-bit apps always open with JIT, so the icon opens this one with JIT too."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "32 位 App 始终以 JIT 方式打开，因此此图标也会以 JIT 方式打开它。"
-          }
-        }
-      }
-    },
-    "zc.shortcut.container": {
-      "comment": "Picker in Add to Home Screen's sheet: the container the icon opens the app in.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Container"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "容器"
-          }
-        }
-      }
-    },
-    "zc.shortcut.add": {
-      "comment": "The button that makes the icon in Add to Home Screen's sheet.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "添加"
-          }
-        }
-      }
-    },
-    "zc.shortcut.profileSummary %@": {
-      "comment": "The profile's description in Settings. %@ is the app's name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opens %@ in zContainer."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 zContainer 中打开 %@。"
-          }
-        }
-      }
-    },
-    "zc.shortcut.profileSummaryJIT %@": {
-      "comment": "The profile's description in Settings, for an icon that opens the app with JIT. %@ is the app's name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opens %@ in zContainer with JIT."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以 JIT 方式在 zContainer 中打开 %@。"
-          }
-        }
-      }
-    },
-    "zc.home.edit": {
-      "comment": "Home Screen edit mode: the button at the top left that opens the Edit menu, as iOS's does.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "编辑"
-          }
-        }
-      }
-    },
-    "zc.home.customize": {
-      "comment": "Home Screen edit mode's Edit menu: opens Customize, which picks the app theme.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Customize"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自定"
-          }
-        }
-      }
-    },
-    "zc.home.importTendies": {
-      "comment": "Settings icon long-press menu: imports a tendies interactive wallpaper package from Files.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Interactive Wallpaper"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入互动壁纸"
-          }
-        }
-      }
-    },
-    "zc.home.editWallpaper": {
-      "comment": "Home Screen edit mode's Edit menu: chooses a photo for the wallpaper.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit Wallpaper"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "编辑壁纸"
-          }
-        }
-      }
-    },
-    "zc.multitask.showDock": {
-      "comment": "Multitask dock: VoiceOver name of the tucked dock tab that shows the dock again.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show Dock"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示程序坞"
-          }
-        }
-      }
-    },
-    "zc.multitask.closeApp %@": {
-      "comment": "Multitask dock: VoiceOver name of a window's close badge. %@ is the app's name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭 %@"
-          }
-        }
-      }
-    },
-    "zc.multitask.minimized": {
-      "comment": "Multitask dock: VoiceOver value of a minimized window's icon.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Minimized"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已最小化"
-          }
-        }
-      }
-    },
-    "zc.multitask.open": {
-      "comment": "Multitask dock: VoiceOver value of an open window's icon.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已打开"
-          }
-        }
-      }
-    },
-    "sign": {
-      "comment": "Tweaks page: button that signs the selected tweaks.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "签名"
-          }
-        }
-      }
-    },
-    "add": {
-      "comment": "Tweaks page: button that adds a tweak.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "添加"
-          }
-        }
-      }
-    },
-    "Launch App": {
-      "comment": "Shortcuts action that launches an app in zContainer.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Launch App"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "启动 App"
-          }
-        }
-      }
-    },
-    "Launch URL": {
-      "comment": "Shortcuts Launch App action: the launch URL parameter.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Launch URL"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "启动链接"
-          }
-        }
-      }
-    },
-    "This action directly launches an app in normal mode in zContainer. To get the launch URL, open zContainer, hold the app, tap \"Add to Home Screen\" -> \"Copy Launch URL\"": {
-      "comment": "Shortcuts Launch App action: its description.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This action directly launches an app in normal mode in zContainer. To get the launch URL, open zContainer, hold the app, tap \"Add to Home Screen\" -> \"Copy Launch URL\""
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此操作会在 zContainer 中以普通模式直接启动 App。要获取启动链接，请打开 zContainer，长按 App，点按“添加到主屏幕” -> “复制启动链接”"
-          }
-        }
-      }
-    },
-    "lc.settings.dockOpacity": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcut Bar Opacity"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "快捷栏透明度"
-          }
-        }
-      }
-    },
-    "zc.apk.notAPackage": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file is not an APK."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这不是 APK 文件。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這不是 APK 檔案。"
-          }
-        }
-      }
-    },
-    "zc.apk.noManifest": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This APK has no AndroidManifest.xml."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这个 APK 缺少 AndroidManifest.xml。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這個 APK 缺少 AndroidManifest.xml。"
-          }
-        }
-      }
-    },
-    "zc.apk.noPackageName": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This APK has no package name."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这个 APK 没有包名。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這個 APK 沒有套件名稱。"
-          }
-        }
-      }
-    },
-    "zc.apk.huskMissing": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Husk is not installed."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还没有安装 Husk。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "還沒有安裝 Husk。"
-          }
-        }
-      }
-    },
-    "zc.apk.andariumMissing": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Andarium is not installed."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还没有安装 Andarium。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "還沒有安裝 Andarium。"
-          }
-        }
-      }
-    },
-    "zc.apk.package": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Package"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "包名"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "套件名稱"
-          }
-        }
-      }
-    },
-    "zc.apk.version": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Version"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "版本"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "版本"
-          }
-        }
-      }
-    },
-    "zc.apk.size": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "APK Size"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "APK 大小"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "APK 大小"
-          }
-        }
-      }
-    },
-    "zc.apk.dataSize": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Data Size"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "数据大小"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "資料大小"
-          }
-        }
-      }
-    },
-    "zc.apk.openWith": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open With"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开方式"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開啟方式"
-          }
-        }
-      }
-    },
-    "zc.apk.open": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開啟"
-          }
-        }
-      }
-    },
-    "zc.apk.openWithFooter": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Husk opens lightweight apps quickly; Andarium runs a full Android system for wider compatibility."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Husk 打开轻量应用更快；Andarium 运行完整安卓系统，兼容性更好。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Husk 開啟輕量應用更快；Andarium 執行完整安卓系統，相容性更好。"
-          }
-        }
-      }
-    },
-    "zc.apk.clearData": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear Data"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除数据"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除資料"
-          }
-        }
-      }
-    },
-    "zc.apk.clearDataTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear this app's data?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除这个应用的数据？"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除這個應用的資料？"
-          }
-        }
-      }
-    },
-    "zc.apk.clearDataMessage": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The app's data in zContainer will be deleted. The APK itself stays installed."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "应用在 zContainer 里的数据会被删除，APK 本身保留。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "應用在 zContainer 裡的資料會被刪除，APK 本身保留。"
-          }
-        }
-      }
-    },
-    "zc.apk.huskPromptTitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Husk Needed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需要 Husk"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需要 Husk"
-          }
-        }
-      }
-    },
-    "zc.apk.huskPromptMessage": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "APK apps open through Husk, the Android runtime. Install Husk, then tap this app again."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "APK 应用通过安卓运行时 Husk 打开。安装 Husk 后，再点这个应用。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "APK 應用透過安卓執行環境 Husk 開啟。安裝 Husk 後，再點這個應用。"
-          }
-        }
-      }
-    },
-    "zc.apk.downloadHusk": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Get Husk"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "获取 Husk"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取得 Husk"
-          }
-        }
-      }
-    },
-    "zc.apk.openWithHusk": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open with Husk"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Husk 打开"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Husk 開啟"
-          }
-        }
-      }
-    },
-    "zc.apk.openWithAndarium": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open with Andarium"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Andarium 打开"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Andarium 開啟"
-          }
-        }
-      }
-    },
-    "zc.settings.softwareUpdate": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Software Update"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "软件更新"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "軟體更新"
-          }
-        }
-      }
-    },
-    "zc.settings.softwareUpdate.upToDate": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Up to Date"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已是最新"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已是最新"
-          }
-        }
-      }
-    },
-    "zc.settings.softwareUpdate.upToDateMessage %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "zContainer %@ is the latest version."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "zContainer %@ 已是最新版本。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "zContainer %@ 已是最新版本。"
-          }
-        }
-      }
-    },
-    "zc.settings.advanced.ssWindowMode": {
-      "comment": "Settings > Advanced: trial toggle that opens the built-in SideStore in a LiveProcess window instead of the classic process handoff.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open the Signing App in a Window"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "以窗口打开签名应用"
-          }
-        }
-      }
-    },
-    "zc.settings.advanced.ssWindowModeDesc": {
-      "comment": "Settings > Advanced: footer explaining the SideStore window-mode trial toggle.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trial: the signing app opens in a full-screen window, so opening and closing it no longer flashes the Home Screen. Turn off to go back to the classic launch."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "试验功能：签名应用以全屏窗口打开，打开和关闭都不再闪系统桌面。关闭后恢复经典启动。"
           }
         }
       }

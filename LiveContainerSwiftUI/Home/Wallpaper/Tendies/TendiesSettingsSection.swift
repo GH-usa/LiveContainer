@@ -29,9 +29,15 @@ struct TendiesSettingsSection: View {
 
     var body: some View {
         Section {
-            Button("导入 tendies") {
+            Button {
                 isImporting = true
+            } label: {
+                Text("导入 Tendies 文件")
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color(UIColor.tertiarySystemFill)))
             }
+            .buttonStyle(.plain)
             .disabled(wallpaper.isPreparing)
 
             if !packages.isEmpty {
@@ -53,7 +59,7 @@ struct TendiesSettingsSection: View {
                             isEditing.toggle()
                         }
                     }
-                    .font(.subheadline)
+                    .font(.body.weight(.semibold))
                     .textCase(nil)
                 }
             }

@@ -202,16 +202,20 @@ final class HomeScreenModel {
         self.coordinator = coordinator
         sharedModel = coordinator.sharedModel
         let apps = coordinator.sharedModel.apps
-        if let saved = HomeLayoutStorage.load() {
+        let saved = HomeLayoutStorage.load()
+        if let saved {
             layout = saved
         } else {
-            layout = .firstLaunch(apps: apps, customOrder: HomeLayoutStorage.legacyCustomOrder())
+            layout = .firstLaunch(apps: apps)
             HomeLayoutStorage.save(layout)
         }
         let returnPage = min(HomeLayoutStorage.takeReturnPage(), max(layout.pages.count - 1, 0))
         page = returnPage
         builtPages = (returnPage - 1)...(returnPage + 1)
         syncApps(apps)
+        if saved != nil, ShortcutSeeder.seededThisLaunch {
+            placeSeededShortcutsInDock()
+        }
         loadDockRecents()
         prerenderReturnPageIcons(returnPage: returnPage)
     }
@@ -406,4 +410,26 @@ final class HomeScreenModel {
             showHomeScreen()
         }
     }
+    /// Puts the shortcuts this launch seeded into the dock
+    /// of a layout saved before they existed, as a first
+    /// launch starts with them there.
+    private func placeSeededShortcutsInDock() {
+        // In the combined build the Muse shortcut starts on
+        // the pages, as a first launch lays it out; reconcile
+        // has already placed it there by name order's end.
+        let definitions = ShortcutDefinition.dockOrder.filter {
+            !ZCSideStoreSupport.isAvailable || $0.id != "muse"
+        }
+        let keys = definitions.compactMap { definition in
+            apps.values.first { $0.appInfo.shortcutID == definition.id }?.homeKey
+        }
+        guard !keys.isEmpty else {
+            return
+        }
+        var updated = layout
+        updated.placeShortcutsInDock(keys)
+        layout = updated
+        HomeLayoutStorage.save(updated)
+    }
+
 }

@@ -244,6 +244,11 @@ class LCAppModel: ObservableObject, Hashable {
             // never as a guest; the coordinator routes it.
             return
         }
+        if uiIsShortcutApp {
+            // A shortcut opens its app outside zContainer;
+            // the coordinator routes it.
+            return
+        }
         
         await MainActor.run {
             if uiContainers.isEmpty {

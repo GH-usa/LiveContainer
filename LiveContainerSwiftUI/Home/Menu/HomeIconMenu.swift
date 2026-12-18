@@ -44,15 +44,11 @@ struct HomeIconMenu: View {
                     .disabled(coordinator.isInstalling)
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             case .sidestore:
-                Button("zc.home.ssMenu.wallpaper".loc, systemImage: "photo.on.rectangle") {
-                    model.openWallpaperSettings()
-                }
-                Button("zc.home.ssMenu.installIPA".loc, systemImage: "doc.badge.plus") {
-                    model.chooseSideStoreIPA()
-                }
-                Button("zc.home.ssMenu.installLink".loc, systemImage: "link") {
-                    model.askForSideStoreInstallURL()
-                }
+                // No custom menu (2.0.0.18): SideStore's icon
+                // long-presses like any app's, with only Edit
+                // Home Screen. Installing goes through the
+                // edit menu, Settings' long-press, or
+                // Settings > Add App.
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             }
         }

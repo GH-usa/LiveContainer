@@ -6,50 +6,58 @@
 import Foundation
 
 extension HomeLayout {
-    /// The layout the Home Screen starts with when none is saved: Settings
-    /// (and SideStore, in the combined build) in the dock, and the apps on
-    /// the pages in LiveContainer's custom order when one was saved, then in
-    /// the order they were installed.
+    /// The layout the Home Screen starts with when none is saved, and
+    /// the one Reset Home Screen Layout lays out again. The dock
+    /// starts with Settings and the built-in shortcuts that are
+    /// still installed, in their fixed order; in the combined
+    /// build SideStore takes the second dock slot and the Muse
+    /// shortcut joins the pages instead. Everything else is on
+    /// the pages sorted by name.
     @MainActor
-    static func firstLaunch(apps: [LCAppModel], customOrder: [String]) -> HomeLayout {
-        var layout = HomeLayout(dock: ZCSideStoreSupport.isAvailable ? [.settings, .sidestore] : [.settings])
-        for key in firstLaunchOrder(of: apps, customOrder: customOrder) {
-            layout.append(.app(key))
+    static func firstLaunch(apps: [LCAppModel]) -> HomeLayout {
+        let combined = ZCSideStoreSupport.isAvailable
+        var dock: [HomeItem] = [.settings]
+        if combined {
+            dock.append(.sidestore)
+        }
+        var dockedKeys = Set<String>()
+        for definition in ShortcutDefinition.dockOrder {
+            if combined, definition.id == "muse" {
+                continue
+            }
+            guard let app = apps.first(where: { $0.appInfo.shortcutID == definition.id }),
+                  let key = app.homeKey else {
+                continue
+            }
+            dock.append(.app(key))
+            dockedKeys.insert(key)
+        }
+        var layout = HomeLayout(dock: dock)
+
+        // The pages hold the rest sorted by name the way iOS
+        // sorts: localized, so Chinese names order by their
+        // pinyin reading. The key breaks a tie between apps
+        // that share a name, so the order is steady.
+        var pageItems: [(name: String, tiebreak: String, item: HomeItem)] = []
+        var seenKeys = dockedKeys
+        for app in apps {
+            guard let key = app.homeKey, seenKeys.insert(key).inserted else {
+                continue
+            }
+            pageItems.append((app.displayName, key, .app(key)))
+        }
+        // SideStore is in the combined build's dock above, so
+        // it never joins the pages here.
+        pageItems.sort { first, second in
+            let order = first.name.localizedStandardCompare(second.name)
+            if order != .orderedSame {
+                return order == .orderedAscending
+            }
+            return first.tiebreak.localizedStandardCompare(second.tiebreak) == .orderedAscending
+        }
+        for entry in pageItems {
+            layout.append(entry.item)
         }
         return layout
-    }
-
-    /// The apps' keys in first-launch order: those in the custom order first,
-    /// as it lists them, then the rest from the oldest install to the newest.
-    /// Apps without an install date come first among the rest, by name, since
-    /// they were installed before LiveContainer recorded the date.
-    @MainActor
-    private static func firstLaunchOrder(of apps: [LCAppModel], customOrder: [String]) -> [String] {
-        var remaining: [String: LCAppModel] = [:]
-        for app in apps {
-            if let key = app.homeKey, remaining[key] == nil {
-                remaining[key] = app
-            }
-        }
-
-        var order: [String] = []
-        for key in customOrder where remaining.removeValue(forKey: key) != nil {
-            order.append(key)
-        }
-
-        let rest = remaining.values.sorted { first, second in
-            switch (first.appInfo.installationDate, second.appInfo.installationDate) {
-            case let (firstDate?, secondDate?):
-                firstDate < secondDate
-            case (nil, _?):
-                true
-            case (_?, nil):
-                false
-            case (nil, nil):
-                first.displayName.localizedStandardCompare(second.displayName) == .orderedAscending
-            }
-        }
-        order += rest.compactMap(\.homeKey)
-        return order
     }
 }

@@ -93,6 +93,18 @@ extension HomeScreenModel {
         let frame = startFrame ?? item.flatMap(iconFrame(of:)) ?? centeredIconFrame()
         let returnPage = page ?? 0
         let opened = app.homeKey.map(HomeItem.app)
+        // A shortcut opens its app outside zContainer, which
+        // animates the switch itself: no zoom, and the page
+        // is saved now for the way back.
+        if app.uiIsShortcutApp {
+            HomeLayoutStorage.saveReturnPage(returnPage)
+            Task {
+                if await coordinator.open(app), let opened {
+                    noteOpened(opened)
+                }
+            }
+            return
+        }
         // An app that needs JIT goes to it without the zoom, so its page is
         // saved now. Any other app saves it as zContainer quits into it.
         if app.appInfo.isJITNeeded || app.appInfo.is32bit {

@@ -114,7 +114,9 @@ LICENSE_FILE = re.compile(r'fileName:\s*"([^"]+)"')
 # the entitlements ask for the base name and the installer adds the team. The URL
 # scheme is ZC_URL_SCHEME (--url-scheme), and the app queries it (canOpenURL on
 # itself) and Zeus's.
-OTHER_QUERIED_SCHEMES = ['zeus']
+# The built-in shortcuts query their apps' schemes (WeChat,
+# AltStore Classic, Muse) so they can tell installed from not.
+OTHER_QUERIED_SCHEMES = ['zeus', 'weixin', 'altstore-classic', 'hatch']
 NAME = 'zContainer'
 KEYCHAIN_GROUP = 'app.reiko.zcontainer.shared'
 KEYCHAIN_GROUP_COUNT = 128
@@ -326,13 +328,20 @@ class Checker:
                         'SideStore refresh intents point at SideStoreSupport', ', '.join(str(r) for r in renamed))
         stores = [rel for rel, _ in self.files() if STORES.search(rel)
                   and not rel.startswith(('Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreSupport.framework/'))
-                  and rel != 'SideStoreTranslator.dylib']
+                  and rel != 'SideStoreTranslator.dylib'
+                  # The built-in AltStore shortcut's official icon.
+                  and rel != 'shortcut-altstore.png']
         for rel, path in self.files():
             if want_ss and rel.startswith('Frameworks/SideStoreSupport.framework/'):
                 continue
             if os.path.basename(rel) == 'Info.plist' and not rel.startswith(PREBUILT):
                 with open(path, 'rb') as f:
                     info = plistlib.load(f)
+                if rel == 'Info.plist':
+                    # Both builds query the built-in shortcuts'
+                    # apps (altstore-classic among them) on
+                    # purpose; identity() checks the list.
+                    info = {k: v for k, v in info.items() if k != 'LSApplicationQueriesSchemes'}
                 if want_ss and rel == 'Info.plist':
                     # The combined build declares the sidestore URL
                     # schemes on purpose; identity() checks them. It also

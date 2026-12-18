@@ -362,6 +362,32 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// Moves a page's overflow onto the following pages: as many of its last
     /// items as it takes for it to fit, and on from there while the next page
     /// overflows in turn.
+    /// Puts the built-in shortcuts in the dock after
+    /// Settings, in the order given, for a layout saved
+    /// before they existed. Icons the dock then overflows
+    /// move to the front of the first page, in their order.
+    mutating func placeShortcutsInDock(_ keys: [String]) {
+        let items = keys.map(HomeItem.app)
+        for item in items {
+            remove(item)
+        }
+        // After SideStore where the combined build docks it,
+        // else after Settings.
+        let anchor = dock.firstIndex(of: .sidestore) ?? dock.firstIndex(of: .settings) ?? -1
+        dock.insert(contentsOf: items, at: anchor + 1)
+        var evicted: [HomeItem] = []
+        while dock.count > Self.dockCapacity {
+            guard let index = dock.lastIndex(where: { $0 != .settings && !items.contains($0) }) else {
+                break
+            }
+            evicted.append(dock.remove(at: index))
+        }
+        for item in evicted {
+            insert(item, at: .page(0, index: 0))
+        }
+        removeEmptyPages()
+    }
+
     private mutating func spill(from page: Int) {
         var page = page
         while page < pages.count, !fits(pages[page]) {

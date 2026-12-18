@@ -105,9 +105,4 @@ enum HomeLayoutStorage {
         return max(page, 0)
     }
 
-    /// The custom order LiveContainer's app list saved, which a first launch
-    /// starts from. Empty when there is none.
-    static func legacyCustomOrder() -> [String] {
-        defaults.array(forKey: customOrderKey) as? [String] ?? []
-    }
 }

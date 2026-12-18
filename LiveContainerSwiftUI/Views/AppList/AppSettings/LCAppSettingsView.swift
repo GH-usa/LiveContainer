@@ -49,7 +49,9 @@ struct LCAppSettingsView: View {
     }
     
     var body: some View {
-        if model.uiIsAPKApp {
+        if model.uiIsShortcutApp {
+            ShortcutSettingsView(model: model)
+        } else if model.uiIsAPKApp {
             APKSettingsView(model: model)
         } else {
             guestSettings

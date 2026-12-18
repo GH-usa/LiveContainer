@@ -25,6 +25,8 @@ struct HomeAppMenu: View {
     var body: some View {
         if app.uiIsAPKApp {
             apkSections
+        } else if app.uiIsShortcutApp {
+            shortcutSections
         } else {
         if app.uiContainers.count > 1 {
             Picker(selection: $app.uiSelectedContainer) {
@@ -69,6 +71,30 @@ struct HomeAppMenu: View {
                 Button("zc.home.removeApp".loc, systemImage: "minus.circle", role: .destructive, action: requestRemoval)
             }
         }
+        }
+    }
+
+    /// A shortcut's menu: open its app, its settings, then
+    /// locking, Edit Home Screen and Remove App as any
+    /// app's menu ends. The guest actions (JIT,
+    /// multitasking, containers) don't apply.
+    @ViewBuilder
+    private var shortcutSections: some View {
+        Section {
+            Button("zc.shortcut.open".loc, systemImage: "arrow.up.forward.app") {
+                model.launch(app)
+            }
+            Button("zc.home.appSettings".loc, systemImage: "gearshape", action: showSettings)
+        }
+
+        Section {
+            HomeLockMenu(app: app)
+            if showsEditHomeScreen {
+                Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
+            }
+            if !app.uiIsShared {
+                Button("zc.home.removeApp".loc, systemImage: "minus.circle", role: .destructive, action: requestRemoval)
+            }
         }
     }
 

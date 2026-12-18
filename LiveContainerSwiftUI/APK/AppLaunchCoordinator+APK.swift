@@ -116,6 +116,14 @@ extension AppLaunchCoordinator {
         installProgress = 1
 
         let newAppModel = LCAppModel(appInfo: finalNewApp, delegate: self)
+        // Pre-import into the runtime's library now, off the
+        // install's path, so the first open starts the game
+        // instead of waiting on the copy (2.0.0.18).
+        if let runtimeApp = APKRuntimeSupport.runtimeApp(for: newAppModel, in: sharedModel) {
+            Task { @MainActor in
+                APKRuntimeSupport.stageAPK(of: newAppModel, for: runtimeApp)
+            }
+        }
         if let appToReplace {
             if appToReplace.uiIsHidden {
                 Self.replaceAPK(appToReplace, with: newAppModel, in: &sharedModel.hiddenApps)

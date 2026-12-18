@@ -80,6 +80,44 @@ int LiveProcessMain(int argc, char *argv[]) {
         if(access && bookmarkedUrls.count > 0) {
             [lcUserDefaults setObject:bookmarkedUrls.firstObject.path forKey:@"specifiedSideStoreContainerPath"];
         }
+        // The translator module arms its hooks from the
+        // classic-launch context: it must be loaded while
+        // `selected` still names the built-in SideStore,
+        // before LiveContainerMain consumes it. The classic
+        // launch preloads it in the host for the same
+        // reason; a window launch has no host preload, so
+        // load it here, under the same attempt marker the
+        // bootstrap quarantine uses (kept in the guest home,
+        // which this process can write). The bootstrap's
+        // later dlopen then finds it already loaded.
+        {
+            const char *lcHome = getenv("LC_HOME_PATH");
+            NSString *guestHome = bookmarkedUrls.firstObject.path;
+            if (lcHome && guestHome.length) {
+                NSString *modulePath = [NSString stringWithFormat:@"%s/Documents/Tweaks/SideStoreTranslator.dylib", lcHome];
+                NSString *disabledPath = [modulePath stringByAppendingString:@".disabled"];
+                NSFileManager *fm = NSFileManager.defaultManager;
+                if ([fm fileExistsAtPath:modulePath] && ![fm fileExistsAtPath:disabledPath]) {
+                    NSDictionary *attrs = [fm attributesOfItemAtPath:modulePath error:nil];
+                    NSString *identity = attrs ? [NSString stringWithFormat:@"%llu:%.3f", attrs.fileSize, attrs.fileModificationDate.timeIntervalSince1970] : nil;
+                    NSString *markerPath = [guestHome stringByAppendingPathComponent:@"Library/moduleAttempt-SideStoreTranslator.txt"];
+                    NSString *attempted = [NSString stringWithContentsOfFile:markerPath encoding:NSUTF8StringEncoding error:nil];
+                    if (identity && attempted && [attempted isEqualToString:identity]) {
+                        NSLog(@"[ZC] module quarantine: skipped SideStoreTranslator.dylib (LiveProcess preload)");
+                    } else {
+                        if (identity) {
+                            [fm createDirectoryAtPath:markerPath.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+                            [identity writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                        }
+                        void *handle = dlopen(modulePath.fileSystemRepresentation, RTLD_LAZY|RTLD_GLOBAL);
+                        NSLog(@"[ZC] module preload (LiveProcess) SideStoreTranslator.dylib dlopen=%@", handle ? @"ok" : @"failed");
+                        if (!handle) {
+                            [fm removeItemAtPath:markerPath error:nil];
+                        }
+                    }
+                }
+            }
+        }
         NSXPCListenerEndpoint* endpoint = appInfo[@"endpoint"];
         if(endpoint) {
             NSXPCConnection* connection = [[NSXPCConnection alloc] initWithListenerEndpoint:endpoint];

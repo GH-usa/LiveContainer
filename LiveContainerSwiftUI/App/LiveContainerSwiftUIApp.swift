@@ -27,6 +27,9 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         var tempHiddenApps: [LCAppModel] = []
         var tempURLSchemes: Set<String>? = DataManager.shared.model.multiLCStatus != 2 ? Set() : nil
         Self.moveGuestSettingsToAppGroup()
+        // The built-in shortcuts are made before the apps are
+        // loaded, so the Home Screen finds them installed.
+        ShortcutSeeder.seedIfNeeded()
 
         do {
             // load apps

@@ -904,6 +904,10 @@ final class AppLaunchCoordinator {
             }
         }
 
+        if app.uiIsShortcutApp {
+            return await openShortcutApp(app)
+        }
+
         if app.uiIsAPKApp {
             return await openAPKApp(app, willLaunch: willLaunch)
         }
@@ -961,7 +965,7 @@ final class AppLaunchCoordinator {
             return
         }
 
-        if appFound.uiIsAPKApp {
+        if appFound.uiIsAPKApp || appFound.uiIsShortcutApp {
             _ = await open(appFound)
             return
         }
