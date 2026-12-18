@@ -23,7 +23,10 @@ struct HomeScreenPresentation: ViewModifier {
             }
         } else if SharedModel.isPhone {
             content.sheet(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
-                HomePresentedScreenView(screen: screen)
+                ZStack {
+                    HomePresentedScreenView(screen: screen)
+                    presentedFloatingButton(screen)
+                }
             }
         } else {
             content.fullScreenCover(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
@@ -43,14 +46,35 @@ struct HomeScreenPresentation: ViewModifier {
     /// under the covered Home Screen.
     private func coveredScreen(_ screen: HomePresentedScreen) -> some View {
         ZStack {
-            HomeWallpaperImage(playsVideo: false)
+            // Poster only: these copies of the wallpaper never
+            // play, so they build no player for a video nobody
+            // is watching (the desktop's own player is paused
+            // under the screen meanwhile).
+            HomeWallpaperImage(playsVideo: false, buildsPlayerWhenPaused: false)
             HomePresentedScreenView(screen: screen)
+            presentedFloatingButton(screen)
         }
         // The presentation's own background is what shows around the
         // scaling screen during the zoom, so it is the wallpaper too:
         // the zoom snapshot alone can't cover its own corners.
         .presentationBackground {
-            HomeWallpaperImage(playsVideo: false)
+            HomeWallpaperImage(playsVideo: false, buildsPlayerWhenPaused: false)
+        }
+    }
+
+    /// The floating Home button over a presented screen: pressing it
+    /// dismisses the screen back to the desktop (goHome closes the
+    /// presented screen first), holding it closes every app. On
+    /// zContainer's own Settings it shows by default even with the
+    /// 屏幕悬浮按钮 switch off; app settings follow the switch.
+    @ViewBuilder
+    private func presentedFloatingButton(_ screen: HomePresentedScreen) -> some View {
+        if let metrics = model.metrics {
+            let isSettings: Bool = {
+                if case .settings = screen { return true }
+                return false
+            }()
+            HomeFloatingButton(metrics: metrics, showsByDefault: isSettings)
         }
     }
 

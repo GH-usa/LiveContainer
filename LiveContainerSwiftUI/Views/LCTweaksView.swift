@@ -43,6 +43,8 @@ struct LCTweakFolderView : View {
 
     @State private var hasLoaded = false
 
+    @Environment(\.scenePhase) private var scenePhase
+
     init(baseUrl: URL, isRoot: Bool = false) {
         _baseUrl = State(initialValue: baseUrl)
         self.isRoot = isRoot
@@ -203,6 +205,58 @@ struct LCTweakFolderView : View {
             guard !hasLoaded else { return }
             hasLoaded = true
             loadItems()
+            Task { await autoSignScan() }
+        }
+        // Modules copied in with the Files app while zContainer was
+        // in the background show up (and get signed) on return.
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active, hasLoaded else { return }
+            loadItems()
+            Task { await autoSignScan() }
+        }
+    }
+
+    /// Page scan: sign enabled modules in this folder tree whose
+    /// signature is invalid (manual copies included), so they work
+    /// without the force-sign button. Failures disable the module
+    /// and land in ZCSS.log; the list refreshes only when signing
+    /// changed something.
+    func autoSignScan() async {
+        guard LCUtils.tweakAutoSignEnabled, !isTweakSigning else {
+            return
+        }
+        isTweakSigning = true
+        defer {
+            isTweakSigning = false
+        }
+        do {
+            let signed = try await LCUtils.signTweaks(tweakFolderUrl: baseUrl, recursive: true, includeDisabled: false, disableOnFailure: true)
+            if !signed.isEmpty {
+                loadItems()
+            }
+        } catch {
+            LCUtils.zcLog("tweak-autosign: page scan \(baseUrl.lastPathComponent): \(error.localizedDescription)")
+            loadItems()
+        }
+    }
+
+    /// Sign one just-enabled or just-imported module. On failure
+    /// the module is disabled again (fail-closed) and the error
+    /// surfaces; without a certificate it stays enabled and the
+    /// launch preflight signs it once a certificate exists.
+    func autoSignItem(_ itemURL: URL) async {
+        guard LCUtils.tweakAutoSignEnabled else {
+            return
+        }
+        isTweakSigning = true
+        defer {
+            isTweakSigning = false
+        }
+        let result = await LCUtils.signTweakItems([itemURL], disableOnFailure: true)
+        if !result.failedItems.isEmpty {
+            loadItems()
+            errorInfo = "lc.tweakView.autoSignFailed".localizeWithFormat(result.failedItems.map { $0.lastPathComponent }.joined(separator: ", "))
+            errorShow = true
         }
     }
 
@@ -248,6 +302,10 @@ struct LCTweakFolderView : View {
             return
         }
         tweakItems[index] = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: enabled)
+        // Enabling signs just this module right away.
+        if enabled {
+            Task { await autoSignItem(newUrl) }
+        }
     }
 
     func deleteTweakItem(indexSet: IndexSet) {
@@ -385,10 +443,10 @@ struct LCTweakFolderView : View {
     }
     
     func startInstallTweak(_ urls: [URL]) async {
+        var importedUrls: [URL] = []
         do {
             let fm = FileManager()
-            // we will sign later before app launch
-            
+
             for fileUrl in urls {
                 // handle deb file
                 if(!fileUrl.isFileURL) {
@@ -396,18 +454,34 @@ struct LCTweakFolderView : View {
                 }
                 let toPath = self.baseUrl.appendingPathComponent(fileUrl.lastPathComponent)
                 try fm.moveItem(at: fileUrl, to: toPath)
-                LCParseMachO((toPath.path as NSString).utf8String, false) { path, header, _, _ in
+                LCParseMachO((toPath.path as NSString).utf8String, false) { path, header, _, _, _ in
                     LCPatchAddRPath(path, header);
                 }
 
                 let isFramework = toPath.lastPathComponent.hasSuffix(".framework")
                 let isTweak = toPath.lastPathComponent.hasSuffix(".dylib")
                 self.tweakItems.append(LCTweakItem(fileUrl: toPath, isFolder: false, isFramework: isFramework, isTweak: isTweak, isEnabled: true))
+                importedUrls.append(toPath)
             }
         } catch {
             errorInfo = error.localizedDescription
-            errorShow = true            
+            errorShow = true
             return
+        }
+
+        // Sign just the imported modules right away; a module that
+        // won't sign is disabled again instead of failing silently
+        // at guest launch.
+        guard LCUtils.tweakAutoSignEnabled, !importedUrls.isEmpty else {
+            return
+        }
+        isTweakSigning = true
+        let result = await LCUtils.signTweakItems(importedUrls, disableOnFailure: true)
+        isTweakSigning = false
+        if !result.failedItems.isEmpty {
+            loadItems()
+            errorInfo = "lc.tweakView.autoSignFailed".localizeWithFormat(result.failedItems.map { $0.lastPathComponent }.joined(separator: ", "))
+            errorShow = true
         }
     }
 }

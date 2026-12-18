@@ -52,7 +52,11 @@ bool hookedDlopen = false;
 // 「JITLess dlopen 重签重试」一节）。
 static NSString *zcGuestBundlePath;
 static NSString *zcGuestHomePath;
+static NSString *zcTweakRootPath;
+static BOOL zcTweakAutoSignEnabled = YES;
 static NSString *zcSignCachePath;
+static NSString *zcStandardizedResolvedPath(NSString *path);
+extern void ZCWriteDiagnosticLog(NSString *message);
 static NSMutableSet<NSString *> *zcSignAttemptedPaths;
 static int zcSignAttemptsThisLaunch;
 static int zcDlopenFailureLogsThisLaunch;
@@ -433,6 +437,16 @@ void DyldHooksInit(bool hideLiveContainer, bool hookDlopen, uint32_t spoofSDKVer
             zcGuestHomePath = [@(home).stringByResolvingSymlinksInPath stringByStandardizingPath];
             zcSignCachePath = [zcGuestHomePath stringByAppendingPathComponent:@"Library/Caches/ZCJitlessSignCache.plist"];
         }
+        // 模块目录（LCBootstrap 在钩子初始化前已 setenv）也是重签
+        // 允许范围：模块 dlopen 失败时同样重签重试。模块自动签名
+        // 开关关掉时只跳过模块目录，客体包内文件不受影响。
+        const char *tweakRoot = getenv("LC_GLOBAL_TWEAKS_FOLDER");
+        if (tweakRoot) {
+            zcTweakRootPath = zcStandardizedResolvedPath(@(tweakRoot));
+        }
+        id autoSignValue = [NSUserDefaults.lcSharedDefaults objectForKey:@"ZCTweakAutoSign"];
+        zcTweakAutoSignEnabled = autoSignValue ? [autoSignValue boolValue] : YES;
+        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: tweakRoot=%@ tweakAutoSign=%d", zcTweakRootPath ?: @"(nil)", zcTweakAutoSignEnabled]);
         zcSignAttemptedPaths = [NSMutableSet set];
         litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, dlopen, jitless_hook_dlopen, nil);
     }
@@ -675,10 +689,14 @@ static NSString *zcStandardizedResolvedPath(NSString *path) {
     return [path.stringByResolvingSymlinksInPath stringByStandardizingPath];
 }
 
+static BOOL zcPathInsideRoot(NSString *path, NSString *root) {
+    if (!root.length) return NO;
+    return [path isEqualToString:root] || [path hasPrefix:[root stringByAppendingString:@"/"]];
+}
+
 static BOOL zcPathInsideAllowedRoots(NSString *path) {
-    for (NSString *root in @[zcGuestBundlePath ?: @"", zcGuestHomePath ?: @""]) {
-        if (!root.length) continue;
-        if ([path isEqualToString:root] || [path hasPrefix:[root stringByAppendingString:@"/"]]) {
+    for (NSString *root in @[zcGuestBundlePath ?: @"", zcGuestHomePath ?: @"", zcTweakRootPath ?: @""]) {
+        if (zcPathInsideRoot(path, root)) {
             return YES;
         }
     }
@@ -1001,6 +1019,10 @@ void* jitless_hook_dlopen(const char *path, int mode) {
         ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign skipped (outside guest bundle/container) path=%@", candidate]);
         return NULL;
     }
+    if (!zcTweakAutoSignEnabled && zcPathInsideRoot(candidate, zcTweakRootPath)) {
+        ZCWriteDiagnosticLog([NSString stringWithFormat:@"jitless: resign skipped (tweak auto-sign off) path=%@", candidate]);
+        return NULL;
+    }
     os_unfair_lock_lock(&zcSignLock);
     __atomic_store_n(&zcSignInProgress, 1, __ATOMIC_RELEASE);
     result = zcResignAndRetry(candidate, mode, callerAddr, errorCopy);
@@ -1027,10 +1049,14 @@ void* jitless_hook_mmap(void *addr, size_t len, int prot, int flags, int fd, off
 }
 
 static void *machOChainedFixupsValidLinkedit;
+static void *machOHeaderValidLinkeditStructure;
 static void *machoErrorCtor;
 
-void bypass_seg_count_check(void (^block)(void)) {
+void bypass_linkedit_checks(void (^block)(void)) {
     void *validLinkedit = findDyldSymbolWithCache(@"__ZNK6mach_o13ChainedFixups13validLinkeditEybNSt3__14spanIKNS_13MappedSegmentELm18446744073709551615EEEb", &machOChainedFixupsValidLinkedit);
+    // #1743：除 chained fixups 的 linkedit 检查外，iOS 27 还查
+    // Header 的 linkedit 结构（字符串池对齐等），一并下断点绕过。
+    void *validLinkeditStructure = findDyldSymbolWithCache(@"__ZNK6mach_o6Header22validStructureLinkeditERKNS_6PolicyEy", &machOHeaderValidLinkeditStructure);
     arm_debug_state64_t origValidLinkeditDebugState = {0};
     exception_mask_t validLinkeditMask = EXC_MASK_BREAKPOINT;
     mach_msg_type_number_t validLinkeditMasksCnt = 1;
@@ -1048,6 +1074,10 @@ void bypass_seg_count_check(void (^block)(void)) {
         arm_debug_state64_t hookDebugState = origValidLinkeditDebugState;
         hookDebugState.__bvr[1] = (uint64_t)validLinkedit;
         hookDebugState.__bcr[1] = 0x1e5;
+        if (validLinkeditStructure) {
+            hookDebugState.__bvr[2] = (uint64_t)validLinkeditStructure;
+            hookDebugState.__bcr[2] = 0x1e5;
+        }
         thread_set_state(thread, ARM_DEBUG_STATE64, (thread_state_t)&hookDebugState, ARM_DEBUG_STATE64_COUNT);
     }
 
@@ -1097,7 +1127,7 @@ kern_return_t catch_mach_exception_raise_state( mach_port_t exception_port, exce
         *new_stateCnt = old_stateCnt;
         arm_thread_state64_set_pc_fptr(*new, jitless_hook_mmap);
         return KERN_SUCCESS;
-    } else if (pc == (uint64_t)machOChainedFixupsValidLinkedit) {
+    } else if (pc == (uint64_t)machOChainedFixupsValidLinkedit || pc == (uint64_t)machOHeaderValidLinkeditStructure) {
         *new = *old;
         *new_stateCnt = old_stateCnt;
         static char emptyValidLinkeditBuffer[100] = "Create an issue on LiveContainer GitHub if you see this.";

@@ -12,6 +12,9 @@ import UIKit
 enum WallpaperMediaType: String {
     case image
     case video
+    // Tendies prototype touch point: a .tendies package, kept unpacked
+    // under Application Support/Tendies with its poster as the JPEG.
+    case tendies
 }
 
 /// A saved wallpaper, loaded: its picture (the photo, or
@@ -23,6 +26,8 @@ struct WallpaperLoaded {
     let videoURL: URL?
     var sourceFPS: Int?
     var sourcePixelSize: CGSize?
+    // Tendies prototype touch point.
+    var tendiesID: String?
 }
 
 /// The wallpaper's files: the halo zContainer comes with, in its bundle, and
@@ -36,6 +41,9 @@ enum WallpaperFile {
     /// is under. A wallpaper saved before videos existed
     /// has no value here, and is a photo.
     static let mediaTypeKey = "ZCWallpaperMediaType"
+
+    // Tendies prototype touch point: the current tendies package's id.
+    static let tendiesIDKey = "ZCWallpaperTendiesID"
 
     /// The defaults key the video resolution choice (480,
     /// 720, or 1080) is under.
@@ -203,6 +211,14 @@ enum WallpaperFile {
         }
         let savedType = UserDefaults.standard.string(forKey: mediaTypeKey)
             .flatMap(WallpaperMediaType.init(rawValue:))
+        // Tendies prototype touch point: the JPEG is the package's
+        // poster; the package id rides along for the renderer. A
+        // package that no longer parses falls back to its poster as
+        // a photo, as a missing video does.
+        if savedType == .tendies {
+            let id = UserDefaults.standard.string(forKey: tendiesIDKey)
+            return WallpaperLoaded(image: image, videoURL: nil, tendiesID: id.flatMap { TendiesStore.package(id: $0) != nil ? $0 : nil })
+        }
         guard savedType == .video, let video = savedVideoURL else {
             return WallpaperLoaded(image: image, videoURL: nil)
         }
@@ -444,5 +460,8 @@ enum WallpaperFile {
         try? FileManager.default.removeItem(at: url)
         removeVideo()
         removeOriginal()
+        // Tendies prototype touch point: the selection goes, the
+        // imported packages stay (they're deleted from settings).
+        UserDefaults.standard.removeObject(forKey: tendiesIDKey)
     }
 }

@@ -10,6 +10,7 @@
 #import "../../MultitaskSupport/DecoratedAppSceneViewController.h"
 #import "../../MultitaskSupport/LCWindowSnapManager.h"
 #import "../../ZSign/zsigner.h"
+#import "../../LiveContainer/LCMachOUtils.h"
 #import "LiveContainerSwiftUI-Swift.h"
 
 // make SFSafariView happy and open data: URLs
@@ -46,7 +47,10 @@
     if(![ownBundleID isEqualToString:@"app.reiko.zcontainer"] && ![ownBundleID hasPrefix:@"app.reiko.zcontainer."]) {
         return nil;
     }
-    NSString *bundleID = [NSString stringWithFormat:@"app.reiko.zcontainer.%@.LiveProcess", LCSharedUtils.teamIdentifier];
+    // teamIdentifier 可能为 nil（SecTask 读不到权益时）；用路径拼接代替
+    // 格式化，避免拼出 "(null)" 的假 bundle ID。
+    NSString *bundleID = [[@"app.reiko.zcontainer" stringByAppendingPathExtension:LCSharedUtils.teamIdentifier]
+                          stringByAppendingPathExtension:@"LiveProcess"];
     if([NSExtension extensionWithIdentifier:bundleID error:nil]) {
         return bundleID;
     }
@@ -116,6 +120,23 @@
     loaded = YES;
 }
 
+// #1794：个别 Mach-O 的 LC_CODE_SIGNATURE 没指到文件尾，签名器会
+// 拒绝或写出坏签名。签名前把 datasize 修正到切片末尾。
+static void LCFixMachOCodeSignatureSize(NSURL *file) {
+    LCParseMachO(file.fileSystemRepresentation, NO, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t sliceSize) {
+        struct load_command *command = (struct load_command *)((uint8_t*)header + sizeof(struct mach_header_64));
+        for(int i = 0; i < header->ncmds; i++) {
+            if (command->cmd == LC_CODE_SIGNATURE) {
+                struct linkedit_data_command* csCmd = (struct linkedit_data_command* )command;
+                if(csCmd->dataoff + csCmd->datasize < sliceSize - 7 || csCmd->dataoff + csCmd->datasize > sliceSize) {
+                    csCmd->datasize = (uint32_t)sliceSize - csCmd->dataoff;
+                }
+            }
+            command = (struct load_command *)((void *)command + command->cmdsize);
+        }
+    });
+}
+
 + (NSProgress *)signAppBundleWithZSign:(NSURL *)path completionHandler:(void (^)(BOOL success, NSError *error))completionHandler {
     NSError *error;
 
@@ -126,6 +147,16 @@
     if (error) {
         completionHandler(NO, error);
         return nil;
+    }
+
+    // ZSign 在包内逐个签 Mach-O，签名前先把包里每个 Mach-O 的
+    // LC_CODE_SIGNATURE 尺寸修正一遍（非 Mach-O 文件会被解析器跳过）。
+    NSDirectoryEnumerator *enumerator = [NSFileManager.defaultManager enumeratorAtURL:path includingPropertiesForKeys:@[NSURLIsRegularFileKey] options:0 errorHandler:nil];
+    for (NSURL *fileURL in enumerator) {
+        NSNumber *isRegularFile = nil;
+        if ([fileURL getResourceValue:&isRegularFile forKey:NSURLIsRegularFileKey error:nil] && isRegularFile.boolValue) {
+            LCFixMachOCodeSignatureSize(fileURL);
+        }
     }
 
     NSLog(@"[LC] starting signing...");
@@ -144,6 +175,7 @@
     }
     NSMutableArray *paths = [NSMutableArray arrayWithCapacity:[urls count]];
     for (NSURL *url in urls) {
+        LCFixMachOCodeSignatureSize(url);
         [paths addObject:url.path];
     }
     

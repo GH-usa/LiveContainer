@@ -15,6 +15,7 @@
 
 #include <dlfcn.h>
 #include <execinfo.h>
+#include <sys/stat.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -274,28 +275,137 @@ static void *getAppEntryPoint(void *handle) {
 
 // 内置 SideStore 诊断日志：Documents/ZCSS.log（256KB 轮转）。
 // 内嵌启动的每一步都留痕，真机失败时一份日志定位。
-static void ZCSSLog(NSString *message) {
+// 批量写（功耗审计 P2）：常驻 O_APPEND fd + 串行队列 + formatter
+// 单例，攒满 4KB 或 1 秒 flush，进后台/终止强制 flush；连续重复
+// 行合并计数；不再逐行 NSLog 双写（无 LC_HOME_PATH 时才走 NSLog，
+// 那时没有文件可写）。与宿主 Swift 写者共用同一文件靠 O_APPEND
+// 保证追加不交错。
+static dispatch_queue_t ZCSSLogQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("zc.zcsslog", DISPATCH_QUEUE_SERIAL);
+    });
+    return queue;
+}
+static int ZCSSLogFD = -1;
+static NSMutableData *ZCSSLogBuffer = nil;
+static NSString *ZCSSLogLastMessage = nil;
+static NSUInteger ZCSSLogRepeatCount = 0;
+static NSUInteger ZCSSLogFlushGeneration = 0;
+static BOOL ZCSSLogObserversInstalled = NO;
+
+static NSString *ZCSSLogPath(void) {
     const char *lcHome = getenv("LC_HOME_PATH");
     if (!lcHome) {
+        return nil;
+    }
+    return [[@(lcHome) stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"ZCSS.log"];
+}
+
+static void ZCSSLogFlushLocked(void) {
+    if (!ZCSSLogBuffer.length) {
+        return;
+    }
+    NSString *path = ZCSSLogPath();
+    if (!path) {
+        [ZCSSLogBuffer setLength:0];
+        return;
+    }
+    if (ZCSSLogFD >= 0) {
+        struct stat info;
+        if (fstat(ZCSSLogFD, &info) != 0 || info.st_nlink == 0 || info.st_size > 256 * 1024) {
+            close(ZCSSLogFD);
+            ZCSSLogFD = -1;
+            if (info.st_size > 256 * 1024) {
+                unlink(path.fileSystemRepresentation);
+            }
+        }
+    }
+    if (ZCSSLogFD < 0) {
+        ZCSSLogFD = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (ZCSSLogFD < 0) {
+            [ZCSSLogBuffer setLength:0];
+            return;
+        }
+    }
+    const uint8_t *bytes = ZCSSLogBuffer.bytes;
+    NSUInteger remaining = ZCSSLogBuffer.length;
+    while (remaining > 0) {
+        ssize_t written = write(ZCSSLogFD, bytes, remaining);
+        if (written <= 0) {
+            break;
+        }
+        bytes += written;
+        remaining -= (NSUInteger)written;
+    }
+    [ZCSSLogBuffer setLength:0];
+}
+
+static void ZCSSLogAppendLineLocked(NSString *message) {
+    static NSISO8601DateFormatter *formatter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        formatter = [NSISO8601DateFormatter new];
+    });
+    if (!ZCSSLogBuffer) {
+        ZCSSLogBuffer = [NSMutableData data];
+    }
+    NSString *line = [NSString stringWithFormat:@"%@ [LCBootstrap] %@\n", [formatter stringFromDate:[NSDate date]], message];
+    [ZCSSLogBuffer appendData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+}
+
+static void ZCSSLogScheduleFlushLocked(void) {
+    NSUInteger generation = ++ZCSSLogFlushGeneration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), ZCSSLogQueue(), ^{
+        if (generation == ZCSSLogFlushGeneration) {
+            ZCSSLogFlushLocked();
+        }
+    });
+}
+
+static void ZCSSLog(NSString *message) {
+    if (!ZCSSLogPath()) {
         NSLog(@"[ZCSS] %@", message);
         return;
     }
-    NSString *path = [[@(lcHome) stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"ZCSS.log"];
-    NSNumber *size = nil;
-    [[NSURL fileURLWithPath:path] getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-    if (size.longLongValue > 256 * 1024) {
-        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-    }
-    NSString *line = [NSString stringWithFormat:@"%@ [LCBootstrap] %@\n", [[NSISO8601DateFormatter new] stringFromDate:[NSDate date]], message];
-    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
-    if (handle) {
-        [handle seekToEndOfFile];
-        [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-        [handle closeFile];
-    } else {
-        [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    }
-    NSLog(@"[ZCSS] %@", message);
+    dispatch_async(ZCSSLogQueue(), ^{
+        if (!ZCSSLogObserversInstalled) {
+            ZCSSLogObserversInstalled = YES;
+            // Notification names as literals: LiveContainerShared must
+            // not link UIKit (it loads at guest launch), so the
+            // UIApplication* symbols stay unreferenced.
+            for (NSNotificationName name in @[@"UIApplicationDidEnterBackgroundNotification", @"UIApplicationWillTerminateNotification"]) {
+                [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+                    dispatch_sync(ZCSSLogQueue(), ^{
+                        ZCSSLogFlushLocked();
+                    });
+                }];
+            }
+        }
+        // 连续重复行只计数，下一条不同行（或攒满 100 条）时补
+        // 一行汇总，心跳类高频行不再刷满文件。
+        if ([message isEqualToString:ZCSSLogLastMessage]) {
+            ZCSSLogRepeatCount++;
+            if (ZCSSLogRepeatCount >= 100) {
+                ZCSSLogAppendLineLocked([NSString stringWithFormat:@"(previous line repeated %lu times)", (unsigned long)ZCSSLogRepeatCount]);
+                ZCSSLogRepeatCount = 0;
+                ZCSSLogFlushLocked();
+            }
+            return;
+        }
+        if (ZCSSLogRepeatCount > 0) {
+            ZCSSLogAppendLineLocked([NSString stringWithFormat:@"(previous line repeated %lu times)", (unsigned long)ZCSSLogRepeatCount]);
+            ZCSSLogRepeatCount = 0;
+        }
+        ZCSSLogLastMessage = [message copy];
+        ZCSSLogAppendLineLocked(message);
+        if (ZCSSLogBuffer.length >= 4096) {
+            ZCSSLogFlushLocked();
+        } else {
+            ZCSSLogScheduleFlushLocked();
+        }
+    });
 }
 
 // 供 Dyld.m 的客体诊断共用同一份 ZCSS.log。
@@ -944,7 +1054,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     BOOL is27up = false;
     if(@available(iOS 27, *)) { is27up = true; }
     if(is27up && [guestAppInfo[@"segCountMismatch"] boolValue]) {
-        bypass_seg_count_check(dlopenBlock);
+        bypass_linkedit_checks(dlopenBlock);
     } else {
         dlopenBlock();
     }

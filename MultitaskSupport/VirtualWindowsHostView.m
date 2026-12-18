@@ -9,6 +9,7 @@
 #import "LCWindowSnapManager.h"
 
 NSNotificationName const LCVirtualWindowsTouchedOutsideNotification = @"LCVirtualWindowsTouchedOutsideNotification";
+NSNotificationName const LCVirtualWindowsChangedNotification = @"LCVirtualWindowsChangedNotification";
 
 @implementation VirtualWindowsHostView {
     /// The size the windows were last laid out for.
@@ -39,6 +40,7 @@ NSNotificationName const LCVirtualWindowsTouchedOutsideNotification = @"LCVirtua
             [window restash];
         }
     }
+    [NSNotificationCenter.defaultCenter postNotificationName:LCVirtualWindowsChangedNotification object:self];
 }
 
 - (void)bringSubviewToFront:(UIView *)view {
@@ -54,12 +56,23 @@ NSNotificationName const LCVirtualWindowsTouchedOutsideNotification = @"LCVirtua
 - (void)raiseSubview:(UIView *)view {
     [super bringSubviewToFront:view];
     [LCWindowSnapManager.shared keepDividerOnTopInView:self];
+    [NSNotificationCenter.defaultCenter postNotificationName:LCVirtualWindowsChangedNotification object:self];
 }
 
 /// A window that opens goes under the divider between snapped windows.
 - (void)didAddSubview:(UIView *)subview {
     [super didAddSubview:subview];
     [LCWindowSnapManager.shared keepDividerOnTopInView:self];
+    [NSNotificationCenter.defaultCenter postNotificationName:LCVirtualWindowsChangedNotification object:self];
+}
+
+- (void)willRemoveSubview:(UIView *)subview {
+    [super willRemoveSubview:subview];
+    // Posted after the removal lands, so a coverage re-read sees
+    // the windows that remain, not the one leaving.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:LCVirtualWindowsChangedNotification object:self];
+    });
 }
 
 - (BOOL)handleStatusBarTapAction:(UIAction *)action {

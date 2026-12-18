@@ -37,6 +37,10 @@ struct WallpaperSettingsView: View {
                 }
             }
 
+            // Tendies prototype touch point: its own section below
+            // the wallpaper choices (Jonny 14:16 CST).
+            TendiesSettingsSection()
+
             if hasWallpaper, wallpaper.mediaType == .video, !wallpaper.sourceIsLivePhoto {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -66,6 +70,12 @@ struct WallpaperSettingsView: View {
                 } footer: {
                     if wallpaper.videoRetranscodeFailed {
                         Text("zc.settings.wallpaper.videoRetranscodeFailed".loc)
+                    } else if wallpaper.videoFPS == 120 {
+                        // 120Hz decoding behind the glass
+                        // desktop is the most expensive
+                        // wallpaper setting; say so where
+                        // it's chosen.
+                        Text("zc.settings.wallpaper.videoFPS120PowerWarning".loc)
                     } else if let effective = wallpaper.effectiveVideoFPS,
                               let source = wallpaper.videoSourceFPS,
                               effective != wallpaper.videoFPS {

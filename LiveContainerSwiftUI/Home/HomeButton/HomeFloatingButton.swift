@@ -33,13 +33,20 @@ enum HomeButtonSetting {
 /// without a touch, as the guest button does; moving between pages, folders
 /// and modes brings it back, and so does tapping the place where it rests.
 /// Pressing it does what Home does on the desktop; holding it closes every
-/// app, as holding the guest button does. While a screen (Settings, an
-/// app's settings) or search is open it stays out of the way — those show
-/// their own Home button. With the switch off it isn't there at all, and
+/// app, as holding the guest button does. The same button also rides over
+/// screens presented above the desktop (Settings, an app's settings):
+/// pressing it there dismisses the screen back to the desktop. On
+/// zContainer's own Settings screen it shows by default even with the
+/// switch off (Jonny, 2026-12-18); elsewhere the switch governs. Search
+/// keeps its own Home button, so the floating one stays out of search.
+/// With the switch off (and not on Settings) it isn't there at all, and
 /// the pill row and edge button behave as they always have.
 struct HomeFloatingButton: View {
     /// Where things go on this screen, for the button's resting place.
     let metrics: HomeMetrics
+    /// Show even when the Settings switch is off (zContainer's own
+    /// Settings screen).
+    var showsByDefault = false
 
     @Environment(HomeScreenModel.self) private var model
     @Environment(\.homeButtonEdge) private var homeButtonEdge
@@ -62,7 +69,7 @@ struct HomeFloatingButton: View {
     private static let hideDelay: Duration = .seconds(5)
 
     var body: some View {
-        let isAvailable = showsButton && model.presentedScreen == nil && !model.isSearching
+        let isAvailable = (showsButton || showsByDefault) && !model.isSearching
 
         ZStack {
             if isAvailable {
@@ -94,7 +101,12 @@ struct HomeFloatingButton: View {
         .onChange(of: model.isSearching) { poke() }
         .onChange(of: model.isEditing) { poke() }
         .onChange(of: model.page) { poke() }
-        .onChange(of: model.drag) { poke() }
+        // A drag reports its position at gesture rate;
+        // poking on every report would cancel and
+        // rebuild the hide countdown just as often.
+        // The drag's start and end are what bring the
+        // button back.
+        .onChange(of: model.drag == nil) { poke() }
         .onChange(of: scenePhase) {
             if scenePhase == .active {
                 poke()

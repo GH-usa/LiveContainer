@@ -6,17 +6,34 @@
 import SwiftUI
 
 /// What the Home Screen shows behind everything: its wallpaper filling the
-/// screen, on black until it has loaded. A video wallpaper plays muted on
-/// a loop over its poster frame, and only while it can actually be seen:
-/// this view on screen, the scene active, and `playsVideo` saying the
-/// caller isn't covered. While Dark Mode is on a chosen wallpaper is
-/// dimmed, unless that's turned off. As search comes in on iPhone, the
-/// blurred copy fades in over it.
+/// screen, on black until it has loaded. A video wallpaper plays muted
+/// over its poster frame — a plain video on a loop, a Live Photo once,
+/// holding its last frame — and only while it can actually be seen: this
+/// view on screen, the scene active, `playsVideo` saying the caller isn't
+/// covered, and guest windows not covering most of the desktop
+/// (WallpaperCoverageMonitor). The tendies layers animate by the same
+/// signal, so a covered desktop stills both. While Dark Mode is on a
+/// chosen wallpaper is dimmed, unless that's turned off. As search comes
+/// in on iPhone, the blurred copy fades in over it.
 struct HomeWallpaperImage: View {
     /// Whether a video wallpaper may play here. The Home Screen passes
-    /// false while a screen covers it; the settings preview passes its
-    /// play toggle. Visibility and the scene gate playback either way.
+    /// false while a screen, search, a folder, or onboarding covers it;
+    /// the settings preview passes its play toggle. Visibility, the
+    /// scene, and guest-window coverage gate playback either way.
     var playsVideo = true
+
+    /// Whether the player is built (and kept) while playback is off.
+    /// The desktop keeps its player across pauses, so resuming is
+    /// instant and flash-free; a screen covering the desktop and the
+    /// settings preview only ever show the poster until playback is
+    /// asked for, so they build no player — and hold no decoder — for
+    /// a video nobody is watching.
+    var buildsPlayerWhenPaused = true
+
+    /// Whether guest-window coverage pauses playback here. The
+    /// settings preview is watched inside Settings, not on the
+    /// desktop the guests cover, so it opts out.
+    var gatedByCoverage = true
 
     @Environment(WallpaperStore.self) private var wallpaper
     @Environment(SystemAppearance.self) private var system
@@ -36,28 +53,47 @@ struct HomeWallpaperImage: View {
     /// a video that never stopped.
     @State private var isPosterHidden = false
 
+    /// Bumped when the wallpaper is long-pressed, to
+    /// replay a Live Photo from its start.
+    @State private var replayToken = 0
+
     var body: some View {
         let isDimmed = wallpaper.isCustom && wallpaper.dimsInDarkMode && system.isDark
-        let isPlaying = playsVideo && isVisible && scenePhase == .active
+        let isCovered = gatedByCoverage && WallpaperCoverageMonitor.shared.isCovered
+        let isPlaying = playsVideo && isVisible && scenePhase == .active && !isCovered
+        // The player exists while playback is on, and on
+        // the desktop also while it's paused; elsewhere
+        // the poster alone shows until playback starts.
+        let buildsPlayer = buildsPlayerWhenPaused || isPlaying
 
         Color.black
             .overlay {
                 if let image = wallpaper.image {
                     ZStack {
-                        if wallpaper.videoURL == nil || !isPosterHidden {
+                        if wallpaper.videoURL == nil || !isPosterHidden || !buildsPlayer {
                             Image(uiImage: image)
                                 .resizable()
                                 .scaledToFill()
                         }
 
-                        if let videoURL = wallpaper.videoURL {
+                        if let videoURL = wallpaper.videoURL, buildsPlayer {
                             WallpaperVideoView(
                                 url: videoURL,
                                 isPlaying: isPlaying,
-                                revision: wallpaper.videoRevision
+                                revision: wallpaper.videoRevision,
+                                loops: !wallpaper.sourceIsLivePhoto,
+                                replayToken: replayToken
                             ) {
                                 isPosterHidden = true
                             }
+                        }
+
+                        // Tendies prototype touch point: the package's
+                        // layers over its poster, active exactly when
+                        // a video would play — guest coverage and
+                        // search included, through `isPlaying`.
+                        if let tendiesPackage = wallpaper.tendiesPackage {
+                            TendiesWallpaperView(package: tendiesPackage, isActive: isPlaying)
                         }
 
                         if let blurred = wallpaper.blurredImage {
@@ -80,13 +116,60 @@ struct HomeWallpaperImage: View {
             .animation(HomeDesign.modeChange, value: isDimmed)
             .ignoresSafeArea()
             .accessibilityHidden(true)
-            .onAppear { isVisible = true }
-            .onDisappear { isVisible = false }
+            .background { WallpaperWindowProbe() }
+            .onAppear {
+                isVisible = true
+                WallpaperCoverageMonitor.shared.retain(window: nil)
+            }
+            .onDisappear {
+                isVisible = false
+                WallpaperCoverageMonitor.shared.release()
+            }
             .onChange(of: wallpaper.videoURL) { _, _ in
                 isPosterHidden = false
             }
             .onChange(of: wallpaper.videoRevision) { _, _ in
                 isPosterHidden = false
             }
+            .onChange(of: model.livePhotoReplayRequests) { _, _ in
+                replayToken += 1
+            }
+    }
+}
+
+/// Reports the window the wallpaper lives in to the
+/// coverage monitor, which measures guest windows
+/// against it. Invisible and touch-transparent; the
+/// report lands when the view moves into its window.
+private struct WallpaperWindowProbe: UIViewRepresentable {
+    func makeUIView(context: Context) -> ProbeView {
+        ProbeView()
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.report()
+    }
+
+    final class ProbeView: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        func report() {
+            if let window {
+                WallpaperCoverageMonitor.shared.register(window: window)
+            }
+        }
     }
 }

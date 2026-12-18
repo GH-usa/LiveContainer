@@ -23,81 +23,218 @@ extension LCUtils {
         )
     }
 
-    public static func signTweaks(tweakFolderUrl: URL, force : Bool = false, progressHandler : ((Progress) -> Void)? = nil) async throws {
-        guard LCSharedUtils.certificatePassword() != nil else {
+    /// 模块自动签名的开关（应用组 defaults，客体侧 Dyld/TweakLoader
+    /// 读同一键）。默认开：registerDefaults 只登记默认值，不覆盖
+    /// 用户已选的值；读不到时按开处理，与客体侧一致。
+    public static let tweakAutoSignDefaultsKey = "ZCTweakAutoSign"
+
+    public static var tweakAutoSignEnabled: Bool {
+        (appGroupUserDefault.object(forKey: tweakAutoSignDefaultsKey) as? Bool) ?? true
+    }
+
+    public static func registerTweakAutoSignDefault() {
+        appGroupUserDefault.register(defaults: [tweakAutoSignDefaultsKey: true])
+    }
+
+    /// 自动签名日志进 Documents/ZCSS.log，与客体诊断同一份。
+    public static func zcLog(_ message: String) {
+        ZCSideStoreSupport.log(message)
+    }
+
+    public static var hasSigningCertificate: Bool {
+        LCSharedUtils.certificatePassword() != nil
+    }
+
+    /// 一次模块签名的结果：signedItems/failedItems 是模块条目
+    /// （.dylib 文件或 .framework 目录），不是框架内二进制。
+    public struct TweakSignResult {
+        public var signedItems: [URL] = []
+        public var failedItems: [URL] = []
+        public var skippedNoCertificate = false
+    }
+
+    private struct TweakSignCandidate {
+        let itemURL: URL
+        let executableURL: URL
+    }
+
+    /// 收集可签的模块：.dylib 文件与 .framework 的主二进制。
+    /// TweakLoader.dylib 是包内文件随宿主签名的符号链接，永不签。
+    private static func collectTweakCandidates(items: [URL], recursive: Bool, includeDisabled: Bool) -> [TweakSignCandidate] {
+        let fm = FileManager.default
+        var result: [TweakSignCandidate] = []
+        for item in items {
+            let name = item.lastPathComponent
+            if name == "TweakLoader.dylib" {
+                continue
+            }
+            let disabled = name.hasSuffix(".disabled")
+            if disabled && !includeDisabled {
+                continue
+            }
+            let baseName = disabled ? String(name.dropLast(".disabled".count)) : name
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: item.path, isDirectory: &isDirectory) else {
+                continue
+            }
+            if isDirectory.boolValue {
+                if baseName.hasSuffix(".framework") {
+                    if let frameworkBundle = Bundle(url: item), let executableURL = frameworkBundle.executableURL {
+                        result.append(TweakSignCandidate(itemURL: item, executableURL: executableURL))
+                    }
+                } else if recursive {
+                    if let children = try? fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil) {
+                        result += collectTweakCandidates(items: children, recursive: true, includeDisabled: includeDisabled)
+                    }
+                }
+            } else if baseName.hasSuffix(".dylib") {
+                result.append(TweakSignCandidate(itemURL: item, executableURL: item))
+            }
+        }
+        return result
+    }
+
+    /// 签名失败的模块改名 .disabled 停用（fail-closed）：不载入、
+    /// 不反复弹 dlerr，日志留痕，用户可重新启用触发再签。
+    private static func disableTweakItem(_ itemURL: URL) {
+        let fm = FileManager.default
+        guard !itemURL.lastPathComponent.hasSuffix(".disabled") else {
             return
+        }
+        let disabledURL = URL(fileURLWithPath: itemURL.path + ".disabled")
+        do {
+            if fm.fileExists(atPath: disabledURL.path) {
+                try fm.removeItem(at: disabledURL)
+            }
+            try fm.moveItem(at: itemURL, to: disabledURL)
+            zcLog("tweak-autosign: disabled after sign failure \(itemURL.lastPathComponent)")
+        } catch {
+            zcLog("tweak-autosign: disable failed \(itemURL.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+
+    /// 签一批候选：签名有效的跳过（force 除外），签完逐个复验
+    /// 库验证，仍无效的记失败。返回结果与 ZSign 的原始错误。
+    private static func signCandidates(_ candidates: [TweakSignCandidate], force: Bool, disableOnFailure: Bool, context: String, progressHandler: ((Progress) -> Void)?) async -> (result: TweakSignResult, error: Error?) {
+        var result = TweakSignResult()
+        let toSign = candidates.filter { candidate in
+            force || !checkCodeSignature((candidate.executableURL.path as NSString).utf8String)
+        }
+        if toSign.isEmpty {
+            return (result, nil)
+        }
+
+        for candidate in toSign {
+            LCPatchAppBundleFixupARM64eSlice(candidate.executableURL)
+        }
+
+        var signError: Error? = nil
+        do {
+            try await withUnsafeThrowingContinuation({ c in
+                let progress = signFilesWithZSign(with: toSign.map { $0.executableURL }) { success, error in
+                    if(success) {
+                        c.resume()
+                        return
+                    }
+
+                    guard let error else {
+                        c.resume()
+                        return
+                    }
+                    c.resume(throwing: error)
+                }
+                if let progress {
+                    progressHandler?(progress)
+                }
+            })
+        } catch {
+            signError = error
+        }
+
+        for candidate in toSign {
+            if checkCodeSignature((candidate.executableURL.path as NSString).utf8String) {
+                result.signedItems.append(candidate.itemURL)
+            } else {
+                result.failedItems.append(candidate.itemURL)
+                zcLog("tweak-autosign: sign failed (\(context)) \(candidate.itemURL.lastPathComponent)\(signError.map { ": \($0.localizedDescription)" } ?? "")")
+                if disableOnFailure {
+                    disableTweakItem(candidate.itemURL)
+                }
+            }
+        }
+        if !result.signedItems.isEmpty {
+            let names = result.signedItems.map { $0.lastPathComponent }.joined(separator: ", ")
+            zcLog("tweak-autosign: signed \(result.signedItems.count) (\(context)): \(names)")
+        }
+        return (result, signError)
+    }
+
+    /// 签指定模块条目（导入/启用时只签这一个）。无证书时跳过
+    /// 不算失败，模块保持启用，等证书就绪后由启动预检补签。
+    @discardableResult
+    public static func signTweakItems(_ items: [URL], force: Bool = false, disableOnFailure: Bool = false, progressHandler: ((Progress) -> Void)? = nil) async -> TweakSignResult {
+        guard hasSigningCertificate else {
+            zcLog("tweak-autosign: skipped (no certificate) \(items.map { $0.lastPathComponent }.joined(separator: ", "))")
+            var result = TweakSignResult()
+            result.skippedNoCertificate = true
+            return result
+        }
+        let candidates = collectTweakCandidates(items: items, recursive: true, includeDisabled: true)
+        let (result, _) = await signCandidates(candidates, force: force, disableOnFailure: disableOnFailure, context: "items", progressHandler: progressHandler)
+        return result
+    }
+
+    /// 签一个模块文件夹。recursive 深入子文件夹（客体专属文件夹
+    /// 是递归载入的）；includeDisabled=false 时只签启用的模块。
+    /// 返回本次实际签好的模块条目；有模块签完仍无效时抛错。
+    @discardableResult
+    public static func signTweaks(tweakFolderUrl: URL, force: Bool = false, recursive: Bool = false, includeDisabled: Bool = true, disableOnFailure: Bool = false, progressHandler: ((Progress) -> Void)? = nil) async throws -> [URL] {
+        guard hasSigningCertificate else {
+            return []
         }
         let fm = FileManager.default
         // Nothing to sign in a folder that isn't there: a disabled one, renamed
         // to .disabled and signed again once it's back, or one renamed or
         // deleted in Tweaks, which mustn't keep the apps set to it from opening.
-        guard fm.fileExists(atPath: tweakFolderUrl.path) else {
-            return
+        var isFolder: ObjCBool = false
+        guard fm.fileExists(atPath: tweakFolderUrl.path, isDirectory: &isFolder), isFolder.boolValue else {
+            return []
         }
-        var isFolder :ObjCBool = false
-        if(fm.fileExists(atPath: tweakFolderUrl.path, isDirectory: &isFolder) && !isFolder.boolValue) {
-            return
-        }
-        
-        // check if re-sign is needed
-        // if signature is invalid, we need to re-sign. dylib and framework's main binary are supported
-        let fileURLs = try fm.contentsOfDirectory(at: tweakFolderUrl, includingPropertiesForKeys: nil)
 
-        var filesToSign: [URL] = []
-        
-        for fileURL in fileURLs {
-            var fileURL = fileURL
-            let attributes = try fm.attributesOfItem(atPath: fileURL.path)
-            let fileType = attributes[.type] as? FileAttributeType
-            if(fileType != FileAttributeType.typeDirectory && fileType != FileAttributeType.typeRegular) {
-                continue
-            }
-            let name = fileURL.lastPathComponent
-            let baseName = name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name
-            if(fileType == FileAttributeType.typeDirectory) {
-                if(!baseName.hasSuffix(".framework")) {
-                    continue
-                }
-                guard let frameworkBundle = Bundle(url: fileURL), let executableURL = frameworkBundle.executableURL else {
-                    continue
-                }
-                fileURL = executableURL
-            } else if (fileType == FileAttributeType.typeRegular && !baseName.hasSuffix(".dylib")) {
-                continue
-            }
-
-            if !force, checkCodeSignature((fileURL.path as NSString).utf8String) {
-                continue;
-            }
-            
-            filesToSign.append(fileURL)
+        let items = try fm.contentsOfDirectory(at: tweakFolderUrl, includingPropertiesForKeys: nil)
+        let candidates = collectTweakCandidates(items: items, recursive: recursive, includeDisabled: includeDisabled)
+        let (result, signError) = await signCandidates(candidates, force: force, disableOnFailure: disableOnFailure, context: tweakFolderUrl.lastPathComponent, progressHandler: progressHandler)
+        if let signError {
+            throw signError
         }
-        
-        if filesToSign.isEmpty {
+        if !result.failedItems.isEmpty {
+            throw "tweak-autosign: \(result.failedItems.count) tweak(s) still invalid after signing"
+        }
+        return result.signedItems
+    }
+
+    /// 全量扫描：本地与应用组两个模块根，递归签所有启用的无效
+    /// 模块。ZC 启动与模块页打开时调用，手动拷进来的模块靠它
+    /// 免点强制签名。只记日志，不抛错。
+    public static func autoSignScanTweaks(reason: String) async {
+        guard tweakAutoSignEnabled else {
             return
         }
-        
-        for fileURL in filesToSign {
-            LCPatchAppBundleFixupARM64eSlice(fileURL)
+        guard hasSigningCertificate else {
+            zcLog("tweak-autosign: scan (\(reason)) skipped (no certificate)")
+            return
         }
-        
-        try await withUnsafeThrowingContinuation({ c in
-            let progress = signFilesWithZSign(with: filesToSign) { success, error in
-                if(success) {
-                    c.resume()
-                    return
-                }
-                
-                guard let error else {
-                    c.resume()
-                    return
-                }
-                c.resume(throwing: error)
+        var folders = [LCPath.tweakPath]
+        if LCPath.lcGroupTweakPath.standardizedFileURL != LCPath.tweakPath.standardizedFileURL {
+            folders.append(LCPath.lcGroupTweakPath)
+        }
+        for folder in folders {
+            do {
+                _ = try await signTweaks(tweakFolderUrl: folder, recursive: true, includeDisabled: false, disableOnFailure: true)
+            } catch {
+                zcLog("tweak-autosign: scan (\(reason)) \(folder.lastPathComponent): \(error.localizedDescription)")
             }
-            if let progress {
-                progressHandler?(progress)
-            }
-        })
+        }
     }
         
     private static func authenticateUser(completion: @escaping (Bool, Error?) -> Void) {
@@ -560,7 +697,7 @@ extension LCUtils {
     /// 打开内置 SideStore（桌面图标与 sidestore:// 链接共用）。
     /// `willLaunch` 在进程切换前跑，给桌面缩放动画留位置。
     @MainActor
-    static func openSideStore(urlStr: String? = nil, willLaunch: (@MainActor () async -> Void)? = nil) async {
+    static func openSideStore(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil, willLaunch: (@MainActor () async -> Void)? = nil) async {
         guard ZCSideStoreSupport.isAvailable else {
             ZCSideStoreSupport.log("openSideStore: framework missing (standalone build)")
             return
@@ -571,7 +708,9 @@ extension LCUtils {
         // 在客体里直接 dlopen，签名不对会被 dyld 拒绝。内置客体没有
         // 自己的模块文件夹，signApp 的全局签名段会被跳过，这里补上。
         try? await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath)
-        let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
+        // 带上 delegate：没有它，SideStore 客体的安装中状态、JIT 与
+        // 多任务询问都无人应答，分享 IPA 进 SideStore 会静默失败。
+        let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: delegate)
         do {
             try await sideStoreApp.runApp(multitask: false, bundleIdOverride: "builtinSideStore", urlStr: urlStr, willLaunch: willLaunch)
         } catch {

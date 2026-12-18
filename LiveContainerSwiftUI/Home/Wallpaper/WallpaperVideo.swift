@@ -74,6 +74,20 @@ enum WallpaperVideo {
     }
 
     static func frameRate(of track: AVAssetTrack, in asset: AVAsset) -> Int? {
+        frameRate(of: track, in: asset, counted: true)
+    }
+
+    /// The track's frame rate from its header fields
+    /// alone — nominal rate and minimum frame
+    /// duration, no sample counting. For the playback
+    /// cap check, which runs on the main thread when
+    /// a wallpaper loads and only needs to know
+    /// whether the rate exceeds the cap.
+    private static func headerFrameRate(of track: AVAssetTrack) -> Int? {
+        frameRate(of: track, in: nil, counted: false)
+    }
+
+    private static func frameRate(of track: AVAssetTrack, in asset: AVAsset?, counted: Bool) -> Int? {
         var candidates: [Double] = []
         if track.nominalFrameRate > 0 {
             candidates.append(Double(track.nominalFrameRate))
@@ -82,8 +96,8 @@ enum WallpaperVideo {
         if minDuration.isValid, minDuration.seconds > 0 {
             candidates.append(1 / minDuration.seconds)
         }
-        if let counted = countedFrameRate(of: track, in: asset) {
-            candidates.append(counted)
+        if counted, let asset, let countedRate = countedFrameRate(of: track, in: asset) {
+            candidates.append(countedRate)
         }
         guard let best = candidates.max(), best > 0 else {
             return nil
@@ -258,13 +272,58 @@ enum WallpaperVideo {
         return output
     }
 
+    /// The most picture the player may decode for a
+    /// wallpaper video: the asset's displayed size
+    /// scaled to the saved resolution cap, never grown.
+    /// The transcode already bounds its output to this,
+    /// so for a transcoded file this only restates its
+    /// size; for a kept original (transcoding failed)
+    /// it is the bound the file itself never got. The
+    /// screen at twice its points stands in when the
+    /// track can't be read, so playback is never left
+    /// unbounded.
+    static func playbackMaxResolution(for asset: AVAsset) -> CGSize {
+        let screenCap = CGSize(
+            width: UIScreen.main.bounds.width * 2,
+            height: UIScreen.main.bounds.height * 2
+        )
+        guard let track = asset.tracks(withMediaType: .video).first else {
+            return screenCap
+        }
+        let displayed = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform)
+        let displayedSize = CGSize(width: abs(displayed.width), height: abs(displayed.height))
+        let longSide = max(displayedSize.width, displayedSize.height)
+        guard longSide > 0 else {
+            return screenCap
+        }
+        let scale = min(1, CGFloat(currentSettings().longEdgeCap) / longSide)
+        return CGSize(
+            width: max(2, (displayedSize.width * scale / 2).rounded(.down) * 2),
+            height: max(2, (displayedSize.height * scale / 2).rounded(.down) * 2)
+        )
+    }
+
+    /// A composition holding a wallpaper video to the
+    /// saved caps at playback, for a file that exceeds
+    /// them — a kept original whose transcode failed,
+    /// which would otherwise play at its full size and
+    /// rate (a 4K120 original behind the icons). Nil
+    /// when the file is already within the caps, as a
+    /// transcoded one is, so ordinary playback pays no
+    /// per-frame composition cost.
+    static func playbackComposition(for asset: AVAsset) -> AVMutableVideoComposition? {
+        makeVideoComposition(asset: asset, settings: currentSettings(), onlyWhenExceedingCaps: true)
+    }
+
     /// A video composition that shows the asset's video
     /// at the settings' caps: scaled so its longest side
     /// is at most the cap (never grown), at the slower of
     /// its own frame rate and the cap. Nil when the
     /// video's size can't be read, which leaves the
-    /// plain preset export to bound it.
-    private static func makeVideoComposition(asset: AVAsset, settings: Settings) -> AVMutableVideoComposition? {
+    /// plain preset export to bound it. With
+    /// `onlyWhenExceedingCaps`, also nil when the video
+    /// is already within the caps.
+    private static func makeVideoComposition(asset: AVAsset, settings: Settings, onlyWhenExceedingCaps: Bool = false) -> AVMutableVideoComposition? {
         guard let track = asset.tracks(withMediaType: .video).first else {
             return nil
         }
@@ -279,6 +338,19 @@ enum WallpaperVideo {
             return nil
         }
         let scale = min(1, CGFloat(settings.longEdgeCap) / longSide)
+        // The playback check reads header rates only:
+        // it runs on the main thread, and the minimum
+        // frame duration already exposes a high-rate
+        // track whose nominal rate understates it.
+        let measuredFPS = onlyWhenExceedingCaps
+            ? headerFrameRate(of: track)
+            : frameRate(of: track, in: asset)
+        if onlyWhenExceedingCaps {
+            let sourceFPS = measuredFPS.map(Double.init) ?? Double(settings.fpsCap)
+            if scale >= 1, sourceFPS <= Double(settings.fpsCap) {
+                return nil
+            }
+        }
         // H.264 wants even sides; round down to them.
         func even(_ side: CGFloat) -> CGFloat {
             max(2, (side / 2).rounded(.down) * 2)
@@ -303,7 +375,7 @@ enum WallpaperVideo {
         composition.instructions = [instruction]
         composition.renderSize = renderSize
         composition.renderScale = 1
-        let sourceFPS = frameRate(of: track, in: asset).map(Double.init) ?? Double(settings.fpsCap)
+        let sourceFPS = measuredFPS.map(Double.init) ?? Double(settings.fpsCap)
         let fps = max(1, Int(min(sourceFPS, Double(settings.fpsCap)).rounded()))
         composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
         return composition

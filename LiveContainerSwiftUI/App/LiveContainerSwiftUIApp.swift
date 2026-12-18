@@ -17,10 +17,11 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     @State private var systemAppearance = SystemAppearance()
     
     init() {
+        // Module auto-sign defaults on; registerDefaults keeps any
+        // value the user already chose.
+        LCUtils.registerTweakAutoSignDefault()
         let fm = FileManager()
-        var tempAppDataFolderNames : [String] = []
-        var tempTweakFolderNames : [String] = []
-        
+
         var tempApps: [LCAppModel] = []
         var tempArm32EmuApps: [LCAppModel] = []
         var tempHiddenApps: [LCAppModel] = []
@@ -79,37 +80,17 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     }
                 }
             }
-            // load document folders
-            try fm.createDirectory(at: LCPath.dataPath, withIntermediateDirectories: true)
-            let dataDirs = try fm.contentsOfDirectory(atPath: LCPath.dataPath.path)
-            for dataDir in dataDirs {
-                let dataDirUrl = LCPath.dataPath.appendingPathComponent(dataDir)
-                if !dataDirUrl.hasDirectoryPath {
-                    continue
-                }
-                tempAppDataFolderNames.append(dataDir)
-            }
-            
-            // load tweak folders
-            try fm.createDirectory(at: LCPath.tweakPath, withIntermediateDirectories: true)
-            let tweakDirs = try fm.contentsOfDirectory(atPath: LCPath.tweakPath.path)
-            for tweakDir in tweakDirs {
-                let tweakDirUrl = LCPath.tweakPath.appendingPathComponent(tweakDir)
-                if !tweakDirUrl.hasDirectoryPath {
-                    continue
-                }
-                let folderName = tweakDir.hasSuffix(".disabled") ? String(tweakDir.dropLast(".disabled".count)) : tweakDir
-                tempTweakFolderNames.append(folderName)
-            }
         } catch {
             NSLog("[LC] error:\(error)")
         }
-        
+
         DataManager.shared.model.apps = tempApps
         DataManager.shared.model.arm32EmuApps = tempArm32EmuApps
         DataManager.shared.model.hiddenApps = tempHiddenApps
-        DataManager.shared.model.appDataFolderNames = tempAppDataFolderNames
-        DataManager.shared.model.tweakFolderNames = tempTweakFolderNames
+        // 数据/模块文件夹名单只在设置页用得到，挪到后台扫，不挡启动。
+        Task {
+            await Self.initMiscellaneous()
+        }
         if let tempURLSchemes {
             UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
         }
@@ -127,7 +108,47 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         _router = State(initialValue: HomeRouter(coordinator: coordinator, onboarding: onboarding))
         _home = State(initialValue: HomeScreenModel(coordinator: coordinator))
     }
-    
+
+    /// Scans the data and tweak folder names off the launch path; only the
+    /// settings screens read them.
+    private static func initMiscellaneous() async {
+        let fm = FileManager()
+        var tempAppDataFolderNames : [String] = []
+        var tempTweakFolderNames : [String] = []
+
+        do {
+            // load document folders
+            try fm.createDirectory(at: LCPath.dataPath, withIntermediateDirectories: true)
+            let dataDirs = try fm.contentsOfDirectory(atPath: LCPath.dataPath.path)
+            for dataDir in dataDirs {
+                let dataDirUrl = LCPath.dataPath.appendingPathComponent(dataDir)
+                if !dataDirUrl.hasDirectoryPath {
+                    continue
+                }
+                tempAppDataFolderNames.append(dataDir)
+            }
+
+            // load tweak folders
+            try fm.createDirectory(at: LCPath.tweakPath, withIntermediateDirectories: true)
+            let tweakDirs = try fm.contentsOfDirectory(atPath: LCPath.tweakPath.path)
+            for tweakDir in tweakDirs {
+                let tweakDirUrl = LCPath.tweakPath.appendingPathComponent(tweakDir)
+                if !tweakDirUrl.hasDirectoryPath {
+                    continue
+                }
+                let folderName = tweakDir.hasSuffix(".disabled") ? String(tweakDir.dropLast(".disabled".count)) : tweakDir
+                tempTweakFolderNames.append(folderName)
+            }
+        } catch {
+            NSLog("[LC] error:\(error)")
+        }
+
+        await MainActor.run {
+            DataManager.shared.model.appDataFolderNames = tempAppDataFolderNames
+            DataManager.shared.model.tweakFolderNames = tempTweakFolderNames
+        }
+    }
+
     var body: some Scene {
         WindowGroup(id: "Main") {
             AppRootView()

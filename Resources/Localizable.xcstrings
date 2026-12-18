@@ -4566,6 +4566,29 @@
         }
       }
     },
+    "lc.appSettings.fixBackgroundTaskIdentifiers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fix Background Processing Tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修复后台处理任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修復后台處理任務"
+          }
+        }
+      }
+    },
     "lc.appSettings.fixLocalNotification": {
       "extractionState": "stale",
       "localizations": {
@@ -23698,6 +23721,24 @@
         }
       }
     },
+  "lc.tweakView.autoSignFailed": {
+    "comment": "Tweaks: alert after importing or enabling a tweak whose automatic signing failed; the tweak was disabled again. %@ is the tweak name.",
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Automatic signing failed, so the tweak was disabled: %@"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "自动签名失败，模块已停用：%@"
+        }
+      }
+    }
+  },
     "lc.tweakView.appFolderDesc": {
       "extractionState": "manual",
       "localizations": {
@@ -27374,6 +27415,42 @@
         }
       }
     },
+  "zc.settings.advanced.tweakAutoSign": {
+    "comment": "Settings > Advanced: toggle that signs tweaks automatically when imported, enabled, or found unsigned.",
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Sign Tweaks Automatically"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "模块自动签名"
+        }
+      }
+    }
+  },
+  "zc.settings.advanced.tweakAutoSignDesc": {
+    "comment": "Settings > Advanced: footer explaining the tweak auto-sign toggle.",
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Tweaks are signed when imported or enabled, checked again before a guest app launches, and scanned at launch and on the Tweaks page, so modules copied in with the Files app work without the sign button. A tweak that still fails to sign is disabled and logged. Turn this off to sign tweaks only with the sign button."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "模块在导入或启用时自动签名，客体启动前会再检查一遍，ZC 启动和打开模块页时也会扫描，用文件 App 手动拷进来的模块不用再点签名按钮。签名仍失败的模块会被停用并记录日志。关掉后只能用签名按钮手动签。"
+        }
+      }
+    }
+  },
     "zc.settings.advanced.emulator": {
       "comment": "Settings > Advanced: picker for the app that runs 32-bit apps.",
       "extractionState": "manual",
@@ -28774,6 +28851,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "视频帧率"
+          }
+        }
+      }
+    },
+    "zc.settings.wallpaper.videoFPS120PowerWarning": {
+      "comment": "Settings > Wallpaper: footer under the video options when 120Hz is chosen, warning about power use.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "120Hz keeps the video decoding at full rate behind the Home Screen and uses noticeably more power. 60Hz is easier on the battery."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "120Hz 会让视频在桌面后持续满帧解码，耗电明显更高。60Hz 更省电。"
           }
         }
       }

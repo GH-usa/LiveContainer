@@ -105,8 +105,12 @@ static void NSFMGuestHooksInit() {
 - (void)hook_setHostIdentifier:(NSString *)ignored {
     CFErrorRef error = NULL;
     void* taskSelf = SecTaskCreateFromSelf(NULL);
-    CFTypeRef value = SecTaskCopyValueForEntitlement(taskSelf, CFSTR("application-identifier"), &error);
-    CFRelease(taskSelf);
+    CFTypeRef value = taskSelf ? SecTaskCopyValueForEntitlement(taskSelf, CFSTR("application-identifier"), &error) : NULL;
+    if (taskSelf) CFRelease(taskSelf);
+    if (value && CFGetTypeID(value) != CFStringGetTypeID()) {
+        CFRelease(value);
+        value = NULL;
+    }
     if (value) {
         NSString *entStr = (__bridge NSString *)value;
         CFRelease(value);

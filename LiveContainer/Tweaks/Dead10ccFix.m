@@ -21,6 +21,9 @@
 @interface Dead10ccFix : NSObject
 @property(nonatomic) BOOL methodInited;
 @property(nonatomic) int deboundeToken;
+/// Consecutive background scans that found no locked file; the
+/// rescan loop stops after two (power audit P3).
+@property(nonatomic) int emptyScanCount;
 - (void)handleAppDidEnterBackground:(NSNotification *)notification;
 - (void)_handleTaskCompletionAndTerminate:(id)arg1;
 @end
@@ -48,13 +51,14 @@ void initDead10ccFix(void) {
 
 @implementation Dead10ccFix
 
-- (void)handleAppDidEnterBackgroundReal {
+- (NSUInteger)handleAppDidEnterBackgroundReal {
     NSSet* locks = [self _lock_lockedFilePathsIgnoring:[NSMutableSet set]];
     for(NSString* path in locks) {
         unsigned char value = 0x01;
 
         setxattr([path UTF8String], "com.apple.runningboard.can-suspend-locked", &value, sizeof(value),0,0);
     }
+    return locks.count;
 }
 
 // https://gist.github.com/JJTech0130/07e2458df592faad1d2ba72283a0ca50
@@ -205,18 +209,29 @@ void initDead10ccFix(void) {
         class_addMethod(Dead10ccFix.class, sel, method_getImplementation(method), method_getTypeEncoding(method));
     }
     // this will call _UIApplicationCallWhenBackgroundTaskCountReachesZero which calls _terminateWithStatus: when no background tasks are left
+    self.emptyScanCount = 0;
     [self _handleTaskCompletionAndTerminate:self];
 }
 
 - (void)_terminateWithStatus:(int)status {
     // Fake implementation from UIApplication
 //    NSLog(@"[LC] _handleTaskCompletionAndTerminate");
-    [self handleAppDidEnterBackgroundReal];
+    NSUInteger lockCount = [self handleAppDidEnterBackgroundReal];
     //    NSLog(@"Backtrace: %@", [NSThread performSelector:@selector(ams_symbolicatedCallStackSymbols)]);
     if([[NSClassFromString(@"UIApplication") sharedApplication] applicationState] != 0) {
+        // Rescan every 20s while backgrounded, and stop after
+        // two consecutive scans find no locked file (power
+        // audit P3): the xattr a scan sets persists, and a
+        // guest that stops locking files needs no more scans.
+        // A scan that finds locks resets the count, so a guest
+        // still writing databases keeps being rescanned.
+        self.emptyScanCount = lockCount == 0 ? self.emptyScanCount + 1 : 0;
+        if (self.emptyScanCount >= 2) {
+            return;
+        }
         self.deboundeToken += 1;
         int curToken = self.deboundeToken;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if(self.deboundeToken != curToken) {
                 return;
             }

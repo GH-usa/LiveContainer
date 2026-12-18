@@ -20,7 +20,11 @@ struct HomeJiggle: ViewModifier {
     var anchor = UnitPoint.center
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(minimumInterval: nil, paused: !isActive)) { timeline in
+        // The swings take about a second each way, so
+        // 30 steps a second draw them as smoothly as
+        // the display's full rate, at a quarter of the
+        // per-icon body work on a 120Hz screen.
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isActive)) { timeline in
             let motion = isActive
                 ? HomeJiggleMotion(time: timeline.date.timeIntervalSinceReferenceDate, seed: seed)
                 : .rest

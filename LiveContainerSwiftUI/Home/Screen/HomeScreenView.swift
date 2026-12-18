@@ -85,9 +85,17 @@ struct HomeScreenView: View {
         .animation(HomeDesign.modeChange, value: model.isPickingSplitApp)
         .background {
             // A video wallpaper pauses while a screen (Settings, an
-            // app's settings) covers the Home Screen; the player
-            // itself also pauses under a guest window.
-            HomeWallpaperImage(playsVideo: model.presentedScreen == nil && !model.isCoveredByScreen)
+            // app's settings) covers the Home Screen, while search
+            // is in (its blurred backdrop and dimming leave the
+            // video nothing to show), while a folder is open over
+            // its material, and while onboarding covers the Home
+            // Screen; guest windows covering the desktop pause it
+            // through the coverage monitor.
+            HomeWallpaperImage(playsVideo: model.presentedScreen == nil
+                && !model.isCoveredByScreen
+                && model.searchPresence <= 0.9
+                && !model.isFolderShown
+                && !onboarding.coversHomeScreen)
         }
         // The Home Screen is drawn for a dark wallpaper, whatever the
         // appearance setting. Screens opened over it keep the setting.

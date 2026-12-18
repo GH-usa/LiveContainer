@@ -93,7 +93,12 @@ struct HomeIconCell: View {
                     .position(x: iconLeft + HomeDesign.minusBadgeInset * contentScale, y: HomeDesign.minusBadgeInset * contentScale)
             }
         }
-        .homeJiggle(isActive: model.isEditing && isOnScreen && !reduceMotion && !isLifted, seed: jiggleSeed, anchor: iconAnchor)
+        // The jiggle rests while the icon can't be seen:
+        // search or a folder over it, or guest windows
+        // covering the desktop.
+        .homeJiggle(isActive: model.isEditing && isOnScreen && !reduceMotion && !isLifted
+            && !model.isSearching && !model.isFolderShown
+            && !WallpaperCoverageMonitor.shared.isCovered, seed: jiggleSeed, anchor: iconAnchor)
         .opacity(isLifted || isOpenFolder ? 0 : 1)
         // HomeLiftedIcon's copy takes the icon's place in the same spot and
         // look, and an open folder's view zooms out of its icon and back into

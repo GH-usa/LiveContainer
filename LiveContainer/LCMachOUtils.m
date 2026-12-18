@@ -109,7 +109,7 @@ void LCPatchAddRPath(const char *path, struct mach_header_64 *header) {
     insertRPathCommand("@loader_path", header);
 }
 
-int LCPatchExecSlice(const char *path, struct mach_header_64 *header, bool doInject) {
+int LCPatchExecSlice(const char *path, struct mach_header_64 *header, uint64_t sliceSize, bool doInject) {
     uint8_t *imageHeaderPtr = (uint8_t*)header + sizeof(struct mach_header_64);
     int ans = 0;
     // Literally convert an executable to a dylib
@@ -166,6 +166,13 @@ int LCPatchExecSlice(const char *path, struct mach_header_64 *header, bool doInj
         } else if (command->cmd == LC_DYLD_CHAINED_FIXUPS) {
             if(loadCommandSegCount != get_chained_fixups_seg_count((void*)header, (struct linkedit_data_command *)command)) {
                 ans |= PATCH_EXEC_RESULT_SEG_COUNT_MISMATCH;
+            }
+        } else if (command->cmd == LC_SYMTAB) {
+            // #1743：符号表字符串池未 8 字节对齐时，iOS 27 dyld 的
+            // linkedit 结构检查会拒载，需要和段数不匹配一样走绕过路径。
+            struct symtab_command* symtabCmd = (struct symtab_command* )command;
+            if (symtabCmd->stroff & 7) {
+                ans |= PATCH_EXEC_RESULT_MISALIGNED_LINKEDIT_STRING_POOL;
             }
         }
         
@@ -256,12 +263,13 @@ NSString *LCParseMachO(const char *path, bool readOnly, LCParseMachOCallback cal
         for (int i = 0; i < OSSwapInt32(header->nfat_arch); i++) {
             int cputype = OSSwapInt32(arch->cputype);
             if (cputype == CPU_TYPE_ARM64 || cputype == CPU_TYPE_ARM) {
-                callback(path, (struct mach_header_64 *)(map + OSSwapInt32(arch->offset)), fd, map);
+                // fat_arch 的字段是大端存储，size 也要换字节序（上游漏了这步）。
+                callback(path, (struct mach_header_64 *)(map + OSSwapInt32(arch->offset)), fd, map, OSSwapInt32(arch->size));
             }
             arch = (struct fat_arch *)((void *)arch + sizeof(struct fat_arch));
         }
     } else if (magic == MH_MAGIC_64 || magic == MH_MAGIC) {
-        callback(path, (struct mach_header_64 *)map, fd, map);
+        callback(path, (struct mach_header_64 *)map, fd, map, s.st_size);
     } else {
         munmap(map, s.st_size);
         close(fd);
@@ -389,7 +397,7 @@ uint64_t LCFindSymbolOffset(const char *basePath, const char *symbol) {
     snprintf(path, sizeof(path), "%s%s", rootPath, basePath);
 #endif
     __block uint64_t offset = 0;
-    LCParseMachO(path, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr) {
+    LCParseMachO(path, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t size) {
         if(header->cputype != CPU_TYPE_ARM64) return;
         void *result = litehook_find_symbol_file(header, symbol);
         if(result) {
@@ -427,7 +435,7 @@ void *getDyldBase(void) {
     static void *dyldSimBase = NULL;
     if(!dyldSimBase) {
         __block size_t textSize = 0;
-        LCParseMachO("/usr/lib/dyld", true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr) {
+        LCParseMachO("/usr/lib/dyld", true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t size) {
             if(header->cputype != CPU_TYPE_ARM64) return;
             getsegmentdata(header, SEG_TEXT, &textSize);
         });
@@ -535,7 +543,7 @@ NSString* getEntitlementXML(struct mach_header_64* header, void** entitlementXML
 bool checkCodeSignature(const char* path) {
     __block bool checked = false;
     __block bool ans = false;
-    LCParseMachO(path, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr) {
+    LCParseMachO(path, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t size) {
         if(checked || header->cputype != CPU_TYPE_ARM64) {
             return;
         }
@@ -578,7 +586,7 @@ bool checkCodeSignature(const char* path) {
 NSString* getExecutableEntitlementXML(NSString* path) {
     __block NSString* ans = @"Failed to find main executable?";
     // it seems the debug build messes the code signature region up, so we search the executable file on the disk instead.
-    LCParseMachO(path.UTF8String, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr) {
+    LCParseMachO(path.UTF8String, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t size) {
         ans = getEntitlementXML(header, 0);
     });
     return ans;

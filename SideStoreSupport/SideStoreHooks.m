@@ -17,31 +17,139 @@
 @import CoreData;
 @import AVFoundation;
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 
 // 诊断日志：Documents/ZCSS.log（与 LCBootstrap 的 ZCSSLog 同路径、
 // 同格式），真机失败时一份日志定位内嵌启动问题。256KB 轮转。
-static void ZCSSLog(NSString *message) {
+// 批量写（功耗审计 P2）：常驻 O_APPEND fd + 串行队列 + formatter
+// 单例，攒满 4KB 或 1 秒 flush，进后台/终止强制 flush；连续重复
+// 行合并计数。SS 日志汇入后行量大（心跳、刷新期），逐行
+// open/seek/write/close + NSLog 双写（还要多付一趟管道往返）是
+// 纯浪费；无 LC_HOME_PATH 时才走 NSLog，那时没有文件可写。
+static dispatch_queue_t ZCSSLogQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("zc.zcsslog", DISPATCH_QUEUE_SERIAL);
+    });
+    return queue;
+}
+static int ZCSSLogFD = -1;
+static NSMutableData *ZCSSLogBuffer = nil;
+static NSString *ZCSSLogLastMessage = nil;
+static NSUInteger ZCSSLogRepeatCount = 0;
+static NSUInteger ZCSSLogFlushGeneration = 0;
+static BOOL ZCSSLogObserversInstalled = NO;
+
+static NSString *ZCSSLogPath(void) {
     const char *lcHome = getenv("LC_HOME_PATH");
     if (!lcHome) {
+        return nil;
+    }
+    return [[@(lcHome) stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"ZCSS.log"];
+}
+
+static void ZCSSLogFlushLocked(void) {
+    if (!ZCSSLogBuffer.length) {
+        return;
+    }
+    NSString *path = ZCSSLogPath();
+    if (!path) {
+        [ZCSSLogBuffer setLength:0];
+        return;
+    }
+    if (ZCSSLogFD >= 0) {
+        struct stat info;
+        if (fstat(ZCSSLogFD, &info) != 0 || info.st_nlink == 0 || info.st_size > 256 * 1024) {
+            close(ZCSSLogFD);
+            ZCSSLogFD = -1;
+            if (info.st_size > 256 * 1024) {
+                unlink(path.fileSystemRepresentation);
+            }
+        }
+    }
+    if (ZCSSLogFD < 0) {
+        ZCSSLogFD = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (ZCSSLogFD < 0) {
+            [ZCSSLogBuffer setLength:0];
+            return;
+        }
+    }
+    const uint8_t *bytes = ZCSSLogBuffer.bytes;
+    NSUInteger remaining = ZCSSLogBuffer.length;
+    while (remaining > 0) {
+        ssize_t written = write(ZCSSLogFD, bytes, remaining);
+        if (written <= 0) {
+            break;
+        }
+        bytes += written;
+        remaining -= (NSUInteger)written;
+    }
+    [ZCSSLogBuffer setLength:0];
+}
+
+static void ZCSSLogAppendLineLocked(NSString *message) {
+    static NSISO8601DateFormatter *formatter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        formatter = [NSISO8601DateFormatter new];
+    });
+    if (!ZCSSLogBuffer) {
+        ZCSSLogBuffer = [NSMutableData data];
+    }
+    NSString *line = [NSString stringWithFormat:@"%@ [SideStoreHooks] %@\n", [formatter stringFromDate:[NSDate date]], message];
+    [ZCSSLogBuffer appendData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+}
+
+static void ZCSSLogScheduleFlushLocked(void) {
+    NSUInteger generation = ++ZCSSLogFlushGeneration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), ZCSSLogQueue(), ^{
+        if (generation == ZCSSLogFlushGeneration) {
+            ZCSSLogFlushLocked();
+        }
+    });
+}
+
+static void ZCSSLog(NSString *message) {
+    if (!ZCSSLogPath()) {
         NSLog(@"[ZCSS] %@", message);
         return;
     }
-    NSString *path = [[@(lcHome) stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"ZCSS.log"];
-    NSNumber *size = nil;
-    [[NSURL fileURLWithPath:path] getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-    if (size.longLongValue > 256 * 1024) {
-        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-    }
-    NSString *line = [NSString stringWithFormat:@"%@ [SideStoreHooks] %@\n", [[NSISO8601DateFormatter new] stringFromDate:[NSDate date]], message];
-    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
-    if (handle) {
-        [handle seekToEndOfFile];
-        [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-        [handle closeFile];
-    } else {
-        [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    }
-    NSLog(@"[ZCSS] %@", message);
+    dispatch_async(ZCSSLogQueue(), ^{
+        if (!ZCSSLogObserversInstalled) {
+            ZCSSLogObserversInstalled = YES;
+            for (NSNotificationName name in @[UIApplicationDidEnterBackgroundNotification, UIApplicationWillTerminateNotification]) {
+                [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+                    dispatch_sync(ZCSSLogQueue(), ^{
+                        ZCSSLogFlushLocked();
+                    });
+                }];
+            }
+        }
+        // 连续重复行只计数，下一条不同行（或攒满 100 条）时补
+        // 一行汇总，心跳类高频行不再刷满文件。
+        if ([message isEqualToString:ZCSSLogLastMessage]) {
+            ZCSSLogRepeatCount++;
+            if (ZCSSLogRepeatCount >= 100) {
+                ZCSSLogAppendLineLocked([NSString stringWithFormat:@"(previous line repeated %lu times)", (unsigned long)ZCSSLogRepeatCount]);
+                ZCSSLogRepeatCount = 0;
+                ZCSSLogFlushLocked();
+            }
+            return;
+        }
+        if (ZCSSLogRepeatCount > 0) {
+            ZCSSLogAppendLineLocked([NSString stringWithFormat:@"(previous line repeated %lu times)", (unsigned long)ZCSSLogRepeatCount]);
+            ZCSSLogRepeatCount = 0;
+        }
+        ZCSSLogLastMessage = [message copy];
+        ZCSSLogAppendLineLocked(message);
+        if (ZCSSLogBuffer.length >= 4096) {
+            ZCSSLogFlushLocked();
+        } else {
+            ZCSSLogScheduleFlushLocked();
+        }
+    });
 }
 
 @interface LCAuthorizedNotificationSettings : UNNotificationSettings
@@ -317,10 +425,16 @@ static void SSInstallVersionWindow(UIWindowScene *windowScene)
 
 
 
+// 配对是否还需要保活级待遇（配对文件缺失或 isPairingReset）：
+// 定义在保活一节，VPN 探针的拉起门控与保活共用同一判断。
+static BOOL SSPairingNeedsKeepalive(void);
+
 // LocalDevVPN 隧道探针：SS 的 minimuxer 经隧道向设备 lockdownd
 // （10.7.0.1:62078）建会话。先枚举 utun 接口，再直连 62078；
 // 两者都不过才拉起 LocalDevVPN。探针在 SS 场景激活后跑，不占
-// 变身启动前置的同步时间。
+// 变身启动前置的同步时间。拉起只服务配对（功耗审计 P3）：配对
+// 已完成时隧道断了靠 SS 自身报错兜底，不把用户拽去 LocalDevVPN
+// 再顺带触发后台保活。
 #include <ifaddrs.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -380,6 +494,10 @@ static void ZCProbeLocalDevVPNLoopback(void) {
     }
     if (reachable) {
         ZCSSLog([NSString stringWithFormat:@"vpn probe 10.7.0.1:62078 reachable utun=%d", hasUTun]);
+        return;
+    }
+    if (!SSPairingNeedsKeepalive()) {
+        ZCSSLog(@"vpn probe unreachable, pairing complete, not opening LocalDevVPN (SS surfaces its own error)");
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -881,19 +999,27 @@ static void SSPreflightStoreCheck(void) {
 /// A connection status header for SideStore's Anisette Servers page,
 /// in the spirit of AltStore's Remote AltServer page: a colored dot,
 /// the state, and a line saying what it means. SideStore itself is
-/// untouched; the header lives in the hosting controller's safe area
-/// band and probes the selected server's /v3/client_info, the same
+/// untouched; the header lives inside the list's scroll content,
+/// above "Available Servers", and probes the selected server's
+/// /v3/client_info, the same
 /// lightweight endpoint SideStore's own Client Config page uses.
 
 static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
 
+/// AltStore's Remote AltServer status section, ported 1:1 from
+/// RemoteAltServerView.swift (Jonny-Zhou/AltStore, classic):
+/// an inset-grouped card row — LabeledContent("Status") with the
+/// state text and a caption-size circle.fill dot on the right —
+/// and the section footer line below it. No Retry button:
+/// AltStore refreshes on appear and on selection change only.
 @interface SSAnisetteStatusHeader : UIView
+@property (nonatomic) UIView *card;
 @property (nonatomic) UIView *dot;
 @property (nonatomic) UILabel *stateLabel;
 @property (nonatomic) UILabel *detailLabel;
-@property (nonatomic) UIButton *retryButton;
-@property (nonatomic) UIActivityIndicatorView *spinner;
 @property (nonatomic, copy) NSString *probedURL;
+@property (nonatomic, copy) void (^heightChanged)(void);
+- (CGFloat)preferredHeightForWidth:(CGFloat)width;
 @end
 
 @implementation SSAnisetteStatusHeader
@@ -901,81 +1027,85 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
 - (instancetype)init {
     self = [super initWithFrame:CGRectZero];
     if (!self) return nil;
-    self.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.backgroundColor = UIColor.clearColor;
+
+    // Inset-grouped card: secondary grouped background, 10pt
+    // continuous corners, 16pt section margins, 44pt row.
+    self.card = [[UIView alloc] init];
+    self.card.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    self.card.layer.cornerRadius = 10;
+    self.card.layer.cornerCurve = kCACornerCurveContinuous;
+    self.card.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:self.card];
+
+    UILabel *statusLabel = [[UILabel alloc] init];
+    statusLabel.text = @"Status";
+    statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    statusLabel.textColor = UIColor.labelColor;
+    statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.card addSubview:statusLabel];
+
+    // LabeledContent value: body text in secondary color, then
+    // circle.fill at caption size (12pt), 8pt HStack spacing.
+    self.stateLabel = [[UILabel alloc] init];
+    self.stateLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    self.stateLabel.textColor = UIColor.secondaryLabelColor;
+    self.stateLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.card addSubview:self.stateLabel];
 
     self.dot = [[UIView alloc] init];
-    self.dot.layer.cornerRadius = 5;
+    self.dot.layer.cornerRadius = 6;
     self.dot.backgroundColor = UIColor.systemGrayColor;
     self.dot.translatesAutoresizingMaskIntoConstraints = NO;
-    [self addSubview:self.dot];
+    [self.card addSubview:self.dot];
 
-    // AltStore Remote AltServer 式样：小写大写感的 STATUS 标题行，
-    // 下面一行圆点 + 醒目的状态词，再下面一行说明。
-    UILabel *caption = [[UILabel alloc] init];
-    caption.text = @"STATUS";
-    caption.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-    caption.textColor = UIColor.secondaryLabelColor;
-    caption.translatesAutoresizingMaskIntoConstraints = NO;
-    [self addSubview:caption];
-
-    self.stateLabel = [[UILabel alloc] init];
-    self.stateLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-    self.stateLabel.textColor = UIColor.labelColor;
-    self.stateLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [self addSubview:self.stateLabel];
-
+    // Section footer: footnote, secondary, aligned with the
+    // card's text inset (16 section margin + 16 row inset).
     self.detailLabel = [[UILabel alloc] init];
     self.detailLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     self.detailLabel.textColor = UIColor.secondaryLabelColor;
-    self.detailLabel.numberOfLines = 1;
-    self.detailLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.detailLabel.numberOfLines = 0;
     self.detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:self.detailLabel];
 
-    self.retryButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.retryButton setTitle:@"Retry" forState:UIControlStateNormal];
-    self.retryButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.retryButton addTarget:self action:@selector(retryTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self addSubview:self.retryButton];
-
-    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
-    self.spinner.hidesWhenStopped = YES;
-    [self addSubview:self.spinner];
-
-    UILayoutGuide *margins = self.layoutMarginsGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [caption.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
-        [caption.topAnchor constraintEqualToAnchor:margins.topAnchor],
-        [self.dot.widthAnchor constraintEqualToConstant:10],
-        [self.dot.heightAnchor constraintEqualToConstant:10],
-        [self.dot.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
-        [self.dot.centerYAnchor constraintEqualToAnchor:self.stateLabel.centerYAnchor],
-        [self.stateLabel.leadingAnchor constraintEqualToAnchor:self.dot.trailingAnchor constant:8],
-        [self.stateLabel.topAnchor constraintEqualToAnchor:caption.bottomAnchor constant:1],
-        [self.detailLabel.leadingAnchor constraintEqualToAnchor:self.stateLabel.leadingAnchor],
-        [self.detailLabel.topAnchor constraintEqualToAnchor:self.stateLabel.bottomAnchor constant:1],
-        [self.detailLabel.bottomAnchor constraintEqualToAnchor:margins.bottomAnchor],
-        [self.detailLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.retryButton.leadingAnchor constant:-8],
-        [self.stateLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.retryButton.leadingAnchor constant:-8],
-        [self.retryButton.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
-        [self.retryButton.centerYAnchor constraintEqualToAnchor:self.stateLabel.centerYAnchor],
-        [self.spinner.centerXAnchor constraintEqualToAnchor:self.retryButton.centerXAnchor],
-        [self.spinner.centerYAnchor constraintEqualToAnchor:self.stateLabel.centerYAnchor],
+        [self.card.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16],
+        [self.card.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16],
+        [self.card.topAnchor constraintEqualToAnchor:self.topAnchor constant:12],
+        [self.card.heightAnchor constraintEqualToConstant:44],
+        [statusLabel.leadingAnchor constraintEqualToAnchor:self.card.leadingAnchor constant:16],
+        [statusLabel.centerYAnchor constraintEqualToAnchor:self.card.centerYAnchor],
+        [self.dot.widthAnchor constraintEqualToConstant:12],
+        [self.dot.heightAnchor constraintEqualToConstant:12],
+        [self.dot.trailingAnchor constraintEqualToAnchor:self.card.trailingAnchor constant:-16],
+        [self.dot.centerYAnchor constraintEqualToAnchor:self.card.centerYAnchor],
+        [self.stateLabel.trailingAnchor constraintEqualToAnchor:self.dot.leadingAnchor constant:-8],
+        [self.stateLabel.centerYAnchor constraintEqualToAnchor:self.card.centerYAnchor],
+        [self.stateLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:statusLabel.trailingAnchor constant:8],
+        [self.detailLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:32],
+        [self.detailLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-32],
+        [self.detailLabel.topAnchor constraintEqualToAnchor:self.card.bottomAnchor constant:6],
     ]];
     return self;
+}
+
+- (CGFloat)preferredHeightForWidth:(CGFloat)width {
+    CGFloat footerWidth = MAX(width - 64, 1);
+    CGRect footerRect = [self.detailLabel.text ?: @"" boundingRectWithSize:CGSizeMake(footerWidth, CGFLOAT_MAX)
+                                                                    options:NSStringDrawingUsesLineFragmentOrigin
+                                                                 attributes:@{NSFontAttributeName: self.detailLabel.font}
+                                                                    context:nil];
+    // 12 top + 44 card + 6 footer gap + footer + 10 section spacing
+    return 12 + 44 + 6 + ceil(footerRect.size.height) + 10;
 }
 
 - (void)setState:(NSString *)state color:(UIColor *)color detail:(NSString *)detail checking:(BOOL)checking {
     self.stateLabel.text = state;
     self.dot.backgroundColor = color;
     self.detailLabel.text = detail;
-    self.retryButton.hidden = checking;
-    if (checking) [self.spinner startAnimating]; else [self.spinner stopAnimating];
-}
-
-- (void)retryTapped {
-    [self probe];
+    if (self.heightChanged) {
+        self.heightChanged();
+    }
 }
 
 - (void)probe {
@@ -983,25 +1113,38 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
     if ([defaults boolForKey:@"useOnDeviceAnisette"]) {
         self.probedURL = nil;
         [self setState:@"On-Device" color:UIColor.systemBlueColor
-                detail:@"Generated on this device; no server contacted." checking:NO];
+                detail:@"Anisette data is generated on this device." checking:NO];
         return;
     }
     NSString *server = [defaults stringForKey:@"menuAnisetteURL"] ?: @"";
     if (server.length == 0) {
         self.probedURL = nil;
-        [self setState:@"No Server Selected" color:UIColor.systemGrayColor
+        [self setState:@"Not Connected" color:UIColor.systemRedColor
                 detail:@"Pick a server below to fetch anisette data." checking:NO];
         return;
     }
     self.probedURL = server;
     NSString *host = [NSURL URLWithString:server].host ?: server;
-    [self setState:@"Checking…" color:UIColor.systemGrayColor
+    // 同一服务器 5 分钟内的探针结果直接复用（功耗审计 P3）：
+    // 切页回来不再重复发请求。无 Retry 按钮（AltStore 同样
+    // 没有），状态只在进页与切换服务器时刷新。
+    static NSMutableDictionary<NSString *, NSDictionary *> *probeCache = nil;
+    if (!probeCache) {
+        probeCache = [NSMutableDictionary dictionary];
+    }
+    NSDictionary *cached = probeCache[server];
+    if (cached && [[NSDate date] timeIntervalSinceDate:cached[@"date"]] < 300) {
+        [self setState:cached[@"state"] color:cached[@"color"] detail:cached[@"detail"] checking:NO];
+        ZCSSLog([NSString stringWithFormat:@"anisette probe %@ cached", host]);
+        return;
+    }
+    [self setState:@"Checking" color:UIColor.systemGrayColor
             detail:[NSString stringWithFormat:@"Contacting %@…", host] checking:YES];
 
     NSString *probeString = [server stringByAppendingString:@"/v3/client_info"];
     NSURL *probeURL = [NSURL URLWithString:probeString];
     if (!probeURL) {
-        [self setState:@"Unreachable" color:UIColor.systemOrangeColor
+        [self setState:@"Not Connected" color:UIColor.systemRedColor
                 detail:[NSString stringWithFormat:@"%@ is not a valid server address.", server] checking:NO];
         return;
     }
@@ -1013,23 +1156,33 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) self = weakSelf;
             if (!self || ![self.probedURL isEqualToString:server]) return;
+            NSString *state = nil;
+            UIColor *color = nil;
+            NSString *detail = nil;
+            NSString *logLine = nil;
             if (error) {
-                [self setState:@"Unreachable" color:UIColor.systemOrangeColor
-                        detail:[NSString stringWithFormat:@"Can't reach %@ — sign-in may fail.", host] checking:NO];
-                ZCSSLog([NSString stringWithFormat:@"anisette probe %@ failed: %@", host, error.localizedDescription]);
-                return;
-            }
-            NSInteger status = [(NSHTTPURLResponse *)response statusCode];
-            BOOL json = data.length > 0 && [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] != nil;
-            if (status >= 200 && status < 300 && json) {
-                [self setState:@"Connected" color:UIColor.systemGreenColor
-                        detail:[NSString stringWithFormat:@"%@ answers anisette requests.", host] checking:NO];
-                ZCSSLog([NSString stringWithFormat:@"anisette probe %@ connected", host]);
+                state = @"Not Connected";
+                color = UIColor.systemRedColor;
+                detail = @"Turn on Wi-Fi and LocalDevVPN to connect.";
+                logLine = [NSString stringWithFormat:@"anisette probe %@ failed: %@", host, error.localizedDescription];
             } else {
-                [self setState:@"Unreachable" color:UIColor.systemOrangeColor
-                        detail:[NSString stringWithFormat:@"%@ answered with HTTP %ld instead of anisette data.", host, (long)status] checking:NO];
-                ZCSSLog([NSString stringWithFormat:@"anisette probe %@ HTTP %ld", host, (long)status]);
+                NSInteger status = [(NSHTTPURLResponse *)response statusCode];
+                BOOL json = data.length > 0 && [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] != nil;
+                if (status >= 200 && status < 300 && json) {
+                    state = @"Connected";
+                    color = UIColor.systemGreenColor;
+                    detail = @"The Anisette server is ready to sign apps.";
+                    logLine = [NSString stringWithFormat:@"anisette probe %@ connected", host];
+                } else {
+                    state = @"Not Connected";
+                    color = UIColor.systemRedColor;
+                    detail = [NSString stringWithFormat:@"%@ answered with HTTP %ld instead of anisette data.", host, (long)status];
+                    logLine = [NSString stringWithFormat:@"anisette probe %@ HTTP %ld", host, (long)status];
+                }
             }
+            [self setState:state color:color detail:detail checking:NO];
+            probeCache[server] = @{@"date": [NSDate date], @"state": state, @"color": color, @"detail": detail};
+            ZCSSLog(logLine);
         });
     }] resume];
 }
@@ -1068,33 +1221,65 @@ static BOOL SSIsAnisetteServersPage(UIViewController *vc, BOOL logDiagnostics) {
     // shows an Anisette title. Label signals require a hosting
     // controller so unrelated pages mentioning servers in passing
     // stay untouched.
+    //
+    // Cheap signals first (功耗审计 P3): this runs on every
+    // viewWillAppear/viewDidAppear of every view controller, and
+    // the full page label walk is the expensive part. Title and
+    // navigation bar (a small tree) settle most pages; a hosting
+    // page already walked and missed is negative-cached for ten
+    // minutes under its class/title/navigation identity, so
+    // returning to it doesn't re-walk. The Anisette page itself
+    // names Anisette in its navigation bar, so it never sits in
+    // the negative cache.
     NSString *className = NSStringFromClass(vc.class);
     BOOL isHosting = [className containsString:@"HostingController"];
     NSString *title = vc.navigationItem.title ?: vc.title;
     BOOL titleHit = title && [title containsString:@"Anisette"];
-    NSMutableArray<NSString *> *labels = [NSMutableArray array];
-    if (vc.isViewLoaded) {
-        SSCollectLabelTexts(vc.view, 0, labels);
-    }
     NSMutableArray<NSString *> *navLabels = [NSMutableArray array];
     if (vc.navigationController.navigationBar) {
         SSCollectLabelTexts(vc.navigationController.navigationBar, 0, navLabels);
     }
-    BOOL labelHit = NO;
     BOOL navHit = NO;
-    for (NSString *text in labels) {
-        if ([text containsString:@"Anisette Servers"] || [text containsString:@"Available Servers"]) {
-            labelHit = YES;
-            break;
-        }
-    }
     for (NSString *text in navLabels) {
         if ([text containsString:@"Anisette"]) {
             navHit = YES;
             break;
         }
     }
-    BOOL matched = titleHit || navHit || (isHosting && labelHit);
+    if (titleHit || navHit) {
+        return YES;
+    }
+    if (!isHosting) {
+        return NO;
+    }
+    static NSMutableDictionary<NSString *, NSDate *> *negativeCache = nil;
+    if (!negativeCache) {
+        negativeCache = [NSMutableDictionary dictionary];
+    }
+    NSString *cacheKey = [NSString stringWithFormat:@"%@|%@|%@", className, title ?: @"(nil)",
+        [navLabels componentsJoinedByString:@"|"]];
+    NSDate *missedAt = negativeCache[cacheKey];
+    if (missedAt && [[NSDate date] timeIntervalSinceDate:missedAt] < 600) {
+        return NO;
+    }
+    NSMutableArray<NSString *> *labels = [NSMutableArray array];
+    if (vc.isViewLoaded) {
+        SSCollectLabelTexts(vc.view, 0, labels);
+    }
+    BOOL labelHit = NO;
+    for (NSString *text in labels) {
+        if ([text containsString:@"Anisette Servers"] || [text containsString:@"Available Servers"]) {
+            labelHit = YES;
+            break;
+        }
+    }
+    BOOL matched = labelHit;
+    if (!matched) {
+        if (negativeCache.count > 64) {
+            [negativeCache removeAllObjects];
+        }
+        negativeCache[cacheKey] = [NSDate date];
+    }
     if (!matched && logDiagnostics && isHosting) {
         if (!SSAnisetteDiagLogged) {
             SSAnisetteDiagLogged = [NSMutableSet set];
@@ -1112,44 +1297,132 @@ static BOOL SSIsAnisetteServersPage(UIViewController *vc, BOOL logDiagnostics) {
     return matched;
 }
 
+static const CGFloat SSAnisetteHeaderHeight = 64;
+static const void *SSAnisetteBaseInsetKey = &SSAnisetteBaseInsetKey;
+static const void *SSAnisetteInsetObserverKey = &SSAnisetteInsetObserverKey;
+
+/// Keeps the header's space reserved: SwiftUI resets a list's
+/// contentInset during its own layout passes, which would slide
+/// the header under the first rows. Re-assert our top inset
+/// whenever it shrinks below base + header height.
+@interface SSAnisetteInsetObserver : NSObject
+@property (nonatomic, weak) UIScrollView *scrollView;
+@property (nonatomic) CGFloat requiredTopInset;
+@property (nonatomic) BOOL applying;
+@end
+
+@implementation SSAnisetteInsetObserver
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    if (self.applying || !self.scrollView) {
+        return;
+    }
+    UIEdgeInsets inset = self.scrollView.contentInset;
+    if (inset.top < self.requiredTopInset - 0.5) {
+        self.applying = YES;
+        inset.top = self.requiredTopInset;
+        self.scrollView.contentInset = inset;
+        self.applying = NO;
+    }
+}
+@end
+
+static UIScrollView *SSFindListScrollView(UIView *root) {
+    UIScrollView *best = nil;
+    CGFloat bestArea = 0;
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    while (queue.count > 0) {
+        UIView *view = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        if ([view isKindOfClass:UIScrollView.class] && view != root) {
+            CGFloat area = view.bounds.size.width * view.bounds.size.height;
+            if (area > bestArea) {
+                bestArea = area;
+                best = (UIScrollView *)view;
+            }
+        }
+        [queue addObjectsFromArray:view.subviews];
+    }
+    return best;
+}
+
 static void SSAnisetteInstallOrUpdate(UIViewController *vc, BOOL probe) {
     if (!SSIsAnisetteServersPage(vc, probe)) {
         return;
     }
-    SSAnisetteStatusHeader *header = (SSAnisetteStatusHeader *)[vc.view viewWithTag:SSAnisetteHeaderTag];
-    // The band above the list: from the top of the view to 58pt past
-    // the original safe area. The header spans it (its background runs
-    // under the navigation bar) and the extra safe area inset pushes
-    // the list below it. Recomputed on every appearance so rotation
-    // and bar changes land right.
-    CGFloat safeTop = vc.view.safeAreaInsets.top - vc.additionalSafeAreaInsets.top;
-    if (safeTop < 0) {
-        safeTop = 0;
+    // The header lives inside the list's scroll content, above
+    // "Available Servers", and scrolls with it. The 2.0.0.4
+    // overlay pinned to the hosting view detached from the
+    // SwiftUI list (additionalSafeAreaInsets does not move it),
+    // leaving the dot and Retry floating over rows.
+    UIScrollView *scrollView = SSFindListScrollView(vc.view);
+    if (!scrollView) {
+        if (probe) {
+            NSMutableArray<NSString *> *classes = [NSMutableArray array];
+            for (UIView *sub in vc.view.subviews) {
+                [classes addObject:NSStringFromClass(sub.class)];
+            }
+            ZCSSLog([NSString stringWithFormat:@"anisette status header: no scroll view found, subviews=%@", [classes componentsJoinedByString:@","]]);
+        }
+        return;
+    }
+    SSAnisetteStatusHeader *header = (SSAnisetteStatusHeader *)[scrollView viewWithTag:SSAnisetteHeaderTag];
+    NSNumber *baseInsetNum = objc_getAssociatedObject(scrollView, SSAnisetteBaseInsetKey);
+    CGFloat baseTopInset = baseInsetNum ? baseInsetNum.doubleValue : scrollView.contentInset.top;
+    if (!baseInsetNum) {
+        objc_setAssociatedObject(scrollView, SSAnisetteBaseInsetKey, @(baseTopInset), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (!header) {
         header = [[SSAnisetteStatusHeader alloc] init];
         header.tag = SSAnisetteHeaderTag;
         header.translatesAutoresizingMaskIntoConstraints = NO;
-        [vc.view addSubview:header];
+        [scrollView addSubview:header];
+        NSLayoutConstraint *heightConstraint = [header.heightAnchor constraintEqualToConstant:SSAnisetteHeaderHeight];
         [NSLayoutConstraint activateConstraints:@[
-            [header.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor],
-            [header.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor],
-            [header.topAnchor constraintEqualToAnchor:vc.view.topAnchor],
-            [header.heightAnchor constraintEqualToConstant:safeTop + 58],
+            [header.leadingAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.leadingAnchor],
+            [header.trailingAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.trailingAnchor],
+            [header.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
+            heightConstraint,
         ]];
+        SSAnisetteInsetObserver *observer = [[SSAnisetteInsetObserver alloc] init];
+        observer.scrollView = scrollView;
+        observer.requiredTopInset = baseTopInset + SSAnisetteHeaderHeight;
+        [scrollView addObserver:observer forKeyPath:@"contentInset" options:NSKeyValueObservingOptionNew context:NULL];
+        objc_setAssociatedObject(scrollView, SSAnisetteInsetObserverKey, observer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        __weak UIScrollView *weakScrollView = scrollView;
+        __weak SSAnisetteStatusHeader *weakHeader = header;
+        header.heightChanged = ^{
+            UIScrollView *sv = weakScrollView;
+            SSAnisetteStatusHeader *h = weakHeader;
+            if (!sv || !h) return;
+            CGFloat width = sv.bounds.size.width;
+            if (width <= 0) return;
+            CGFloat height = [h preferredHeightForWidth:width];
+            if (fabs(heightConstraint.constant - height) < 0.5) return;
+            heightConstraint.constant = height;
+            SSAnisetteInsetObserver *obs = objc_getAssociatedObject(sv, SSAnisetteInsetObserverKey);
+            CGFloat required = baseTopInset + height;
+            obs.requiredTopInset = required;
+            UIEdgeInsets inset = sv.contentInset;
+            inset.top = required;
+            sv.contentInset = inset;
+        };
         if (!SSAnisetteHeaders) {
             SSAnisetteHeaders = [NSHashTable weakObjectsHashTable];
         }
         [SSAnisetteHeaders addObject:header];
-        ZCSSLog([NSString stringWithFormat:@"anisette status header installed class=%@ safeTop=%.1f", NSStringFromClass(vc.class), safeTop]);
+        ZCSSLog([NSString stringWithFormat:@"anisette status header installed in scroll content class=%@ scroll=%@ baseInset=%.1f", NSStringFromClass(vc.class), NSStringFromClass(scrollView.class), baseTopInset]);
     }
-    for (NSLayoutConstraint *constraint in header.constraints) {
-        if (constraint.firstAttribute == NSLayoutAttributeHeight) constraint.constant = safeTop + 58;
+    if (header.heightChanged) {
+        header.heightChanged();
     }
-    header.layoutMargins = UIEdgeInsetsMake(safeTop + 5, 20, 3, 20);
-    header.layer.zPosition = 1000;
-    [vc.view bringSubviewToFront:header];
-    vc.additionalSafeAreaInsets = UIEdgeInsetsMake(58, 0, 0, 0);
+    CGFloat requiredTopInset = baseTopInset + [header preferredHeightForWidth:scrollView.bounds.size.width];
+    SSAnisetteInsetObserver *observer = objc_getAssociatedObject(scrollView, SSAnisetteInsetObserverKey);
+    observer.requiredTopInset = requiredTopInset;
+    UIEdgeInsets inset = scrollView.contentInset;
+    if (inset.top < requiredTopInset - 0.5) {
+        inset.top = requiredTopInset;
+        scrollView.contentInset = inset;
+    }
     if (probe) {
         [header probe];
     }
@@ -1209,77 +1482,115 @@ static void SSInstallAnisetteStatusHeader(void) {
 #pragma mark - News tab removal
 
 /// SideStore's News tab is dead weight in zContainer (Jonny,
-/// 2026-12-18): remove it host-side. SS's tab bar is a UIKit
-/// TabBarController (verified in the embedded binary), so filtering
-/// the viewControllers array is enough. Identification is by tab
-/// title and by class (NewsViewController), including when the tab
-/// wraps the page in a navigation controller. No match leaves the
-/// tabs untouched and logs what was seen.
+/// 2026-12-18): remove it host-side. SS's tab bar is a storyboard
+/// UITabBarController (verified in the embedded binary:
+/// NewsViewController / MyAppsViewController in Main.storyboardc),
+/// so filtering the viewControllers array is enough.
+///
+/// The 2.0.0.4 attempt failed on device. Two holes, both fixed
+/// here: (1) storyboard/KVC assigns tabs through the plain
+/// `setViewControllers:` setter, bypassing a swizzle of only
+/// `setViewControllers:animated:`; (2) the scene-activation walk
+/// only checked window.rootViewController, but the guest root
+/// wraps the tab controller deeper in the hierarchy. This version
+/// swizzles both setters, deep-walks every window's VC tree,
+/// retries briefly while storyboard stacks settle, and matches
+/// News by several signals (any nav-stack class containing
+/// "News", tab title News/新闻， accessibility identifier).
+/// No match leaves tabs untouched and logs what was seen.
 
-static void (*SSUITabBarController_orig_setViewControllers)(UITabBarController *self, SEL cmd, NSArray<UIViewController *> *viewControllers, BOOL animated) = NULL;
+static void (*SSUITabBarController_orig_setViewControllersAnimated)(UITabBarController *self, SEL cmd, NSArray<UIViewController *> *viewControllers, BOOL animated) = NULL;
+static void (*SSUITabBarController_orig_setViewControllers)(UITabBarController *self, SEL cmd, NSArray<UIViewController *> *viewControllers) = NULL;
 static const void *SSNewsLandingFixedKey = &SSNewsLandingFixedKey;
-static const void *SSNewsTabsLoggedKey = &SSNewsTabsLoggedKey;
+static const void *SSNewsRemovedKey = &SSNewsRemovedKey;
+static const void *SSNewsAttemptsKey = &SSNewsAttemptsKey;
 
-static BOOL SSViewControllerIsNews(UIViewController *vc) {
-    NSString *title = vc.tabBarItem.title;
-    if (title && [title caseInsensitiveCompare:@"News"] == NSOrderedSame) {
-        return YES;
-    }
-    if ([NSStringFromClass(vc.class) containsString:@"News"]) {
-        return YES;
-    }
-    UIViewController *inner = vc;
+static NSArray<UIViewController *> *SSNavStack(UIViewController *vc) {
     if ([vc isKindOfClass:UINavigationController.class]) {
-        inner = ((UINavigationController *)vc).topViewController ?: vc;
+        return ((UINavigationController *)vc).viewControllers ?: @[];
     }
-    if ([NSStringFromClass(inner.class) containsString:@"News"]) {
+    return vc ? @[vc] : @[];
+}
+
+static BOOL SSClassContains(UIViewController *vc, NSString *needle) {
+    return [NSStringFromClass(vc.class) containsString:needle];
+}
+
+static BOOL SSViewControllerIsNews(UIViewController *vc, NSString **signalOut) {
+    for (UIViewController *inner in SSNavStack(vc)) {
+        if (SSClassContains(inner, @"News")) {
+            if (signalOut) *signalOut = [NSString stringWithFormat:@"class %@", NSStringFromClass(inner.class)];
+            return YES;
+        }
+    }
+    NSString *title = vc.tabBarItem.title;
+    if (title && ([title caseInsensitiveCompare:@"News"] == NSOrderedSame || [title containsString:@"新闻"])) {
+        if (signalOut) *signalOut = [NSString stringWithFormat:@"title %@", title];
         return YES;
     }
-    NSString *innerTitle = inner.navigationItem.title ?: inner.title;
-    return innerTitle && [innerTitle caseInsensitiveCompare:@"News"] == NSOrderedSame;
+    NSString *aid = vc.tabBarItem.accessibilityIdentifier;
+    if (aid && [aid rangeOfString:@"news" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+        if (signalOut) *signalOut = [NSString stringWithFormat:@"accessibility %@", aid];
+        return YES;
+    }
+    for (UIViewController *inner in SSNavStack(vc)) {
+        NSString *innerTitle = inner.navigationItem.title ?: inner.title;
+        if (innerTitle && ([innerTitle caseInsensitiveCompare:@"News"] == NSOrderedSame || [innerTitle containsString:@"新闻"])) {
+            if (signalOut) *signalOut = [NSString stringWithFormat:@"inner title %@", innerTitle];
+            return YES;
+        }
+    }
+    return NO;
 }
 
 static BOOL SSViewControllerIsMyApps(UIViewController *vc) {
+    for (UIViewController *inner in SSNavStack(vc)) {
+        if (SSClassContains(inner, @"MyApps")) {
+            return YES;
+        }
+    }
     NSString *title = vc.tabBarItem.title;
-    if (title && [title caseInsensitiveCompare:@"My Apps"] == NSOrderedSame) {
-        return YES;
-    }
-    if ([NSStringFromClass(vc.class) containsString:@"MyApps"]) {
-        return YES;
-    }
-    if ([vc isKindOfClass:UINavigationController.class]) {
-        UIViewController *inner = ((UINavigationController *)vc).topViewController;
-        return inner && [NSStringFromClass(inner.class) containsString:@"MyApps"];
-    }
-    return NO;
+    return title && ([title caseInsensitiveCompare:@"My Apps"] == NSOrderedSame || [title containsString:@"我的应用"]);
 }
 
 static NSString *SSTabSummary(NSArray<UIViewController *> *viewControllers) {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     for (UIViewController *vc in viewControllers) {
-        [parts addObject:[NSString stringWithFormat:@"%@(%@)", vc.tabBarItem.title ?: @"(untitled)", NSStringFromClass(vc.class)]];
+        NSMutableArray<NSString *> *stack = [NSMutableArray array];
+        for (UIViewController *inner in SSNavStack(vc)) {
+            [stack addObject:NSStringFromClass(inner.class)];
+        }
+        [parts addObject:[NSString stringWithFormat:@"%@(%@)", vc.tabBarItem.title ?: @"(untitled)", [stack componentsJoinedByString:@">"]]];
     }
     return [parts componentsJoinedByString:@", "];
 }
 
 static void SSRemoveNewsTabIfNeeded(UITabBarController *tabController) {
+    if (objc_getAssociatedObject(tabController, SSNewsRemovedKey)) {
+        return;
+    }
     NSArray<UIViewController *> *tabs = tabController.viewControllers;
     if (tabs.count == 0) {
         return;
     }
     NSMutableArray<UIViewController *> *kept = [NSMutableArray array];
+    NSString *signal = nil;
     BOOL removed = NO;
     for (UIViewController *vc in tabs) {
-        if (SSViewControllerIsNews(vc)) {
+        NSString *sig = nil;
+        if (SSViewControllerIsNews(vc, &sig)) {
             removed = YES;
+            signal = sig;
         } else {
             [kept addObject:vc];
         }
     }
     if (!removed) {
-        if (!objc_getAssociatedObject(tabController, SSNewsTabsLoggedKey)) {
-            objc_setAssociatedObject(tabController, SSNewsTabsLoggedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            ZCSSLog([NSString stringWithFormat:@"news tab: no News tab matched, tabs left untouched: %@", SSTabSummary(tabs)]);
+        NSNumber *attempts = objc_getAssociatedObject(tabController, SSNewsAttemptsKey);
+        NSUInteger n = attempts ? attempts.unsignedIntegerValue + 1 : 1;
+        objc_setAssociatedObject(tabController, SSNewsAttemptsKey, @(n), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (n <= 6) {
+            ZCSSLog([NSString stringWithFormat:@"news tab: attempt %lu no match, tabs: %@", (unsigned long)n, SSTabSummary(tabs)]);
         }
         return;
     }
@@ -1287,14 +1598,17 @@ static void SSRemoveNewsTabIfNeeded(UITabBarController *tabController) {
         ZCSSLog(@"news tab: removal would leave zero tabs, leaving untouched");
         return;
     }
+    objc_setAssociatedObject(tabController, SSNewsRemovedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIViewController *selectedBefore = tabController.selectedViewController;
-    BOOL selectionRemoved = selectedBefore && SSViewControllerIsNews(selectedBefore);
-    if (SSUITabBarController_orig_setViewControllers) {
-        SSUITabBarController_orig_setViewControllers(tabController, @selector(setViewControllers:animated:), kept, NO);
+    BOOL selectionRemoved = selectedBefore && SSViewControllerIsNews(selectedBefore, NULL);
+    if (SSUITabBarController_orig_setViewControllersAnimated) {
+        SSUITabBarController_orig_setViewControllersAnimated(tabController, @selector(setViewControllers:animated:), kept, NO);
+    } else if (SSUITabBarController_orig_setViewControllers) {
+        SSUITabBarController_orig_setViewControllers(tabController, @selector(setViewControllers:), kept);
     } else {
         tabController.viewControllers = kept;
     }
-    ZCSSLog([NSString stringWithFormat:@"news tab removed, remaining: %@", SSTabSummary(kept)]);
+    ZCSSLog([NSString stringWithFormat:@"news tab removed (signal: %@), remaining: %@", signal ?: @"?", SSTabSummary(kept)]);
     // Land on My Apps once, when SS had selected News (or the
     // default first tab). Later user choices are left alone.
     if (!objc_getAssociatedObject(tabController, SSNewsLandingFixedKey)) {
@@ -1311,36 +1625,84 @@ static void SSRemoveNewsTabIfNeeded(UITabBarController *tabController) {
     }
 }
 
-static void SSUITabBarController_hook_setViewControllers(UITabBarController *self, SEL cmd, NSArray<UIViewController *> *viewControllers, BOOL animated) {
-    if (SSUITabBarController_orig_setViewControllers) {
-        SSUITabBarController_orig_setViewControllers(self, cmd, viewControllers, animated);
+static void SSCollectTabControllers(UIViewController *vc, NSMutableArray<UITabBarController *> *out, NSUInteger depth) {
+    if (!vc || depth > 8) {
+        return;
+    }
+    if ([vc isKindOfClass:UITabBarController.class] && ![out containsObject:(UITabBarController *)vc]) {
+        [out addObject:(UITabBarController *)vc];
+    }
+    for (UIViewController *child in vc.childViewControllers) {
+        SSCollectTabControllers(child, out, depth + 1);
+    }
+    if (vc.presentedViewController) {
+        SSCollectTabControllers(vc.presentedViewController, out, depth + 1);
+    }
+}
+
+static void SSSweepNewsTabs(void) {
+    NSMutableArray<UITabBarController *> *found = [NSMutableArray array];
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) {
+            continue;
+        }
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            SSCollectTabControllers(window.rootViewController, found, 0);
+        }
+    }
+    for (UITabBarController *tabController in found) {
+        SSRemoveNewsTabIfNeeded(tabController);
+    }
+}
+
+static void SSScheduleNewsSweeps(void) {
+    // Storyboard stacks and tab items settle over the first
+    // runloops; sweep a few times, bounded. Removal marks the
+    // controller, so later sweeps are no-ops.
+    dispatch_async(dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); });
+}
+
+static void SSUITabBarController_hook_setViewControllersAnimated(UITabBarController *self, SEL cmd, NSArray<UIViewController *> *viewControllers, BOOL animated) {
+    if (SSUITabBarController_orig_setViewControllersAnimated) {
+        SSUITabBarController_orig_setViewControllersAnimated(self, cmd, viewControllers, animated);
     }
     SSRemoveNewsTabIfNeeded(self);
+    SSScheduleNewsSweeps();
+}
+
+static void SSUITabBarController_hook_setViewControllers(UITabBarController *self, SEL cmd, NSArray<UIViewController *> *viewControllers) {
+    if (SSUITabBarController_orig_setViewControllers) {
+        SSUITabBarController_orig_setViewControllers(self, cmd, viewControllers);
+    }
+    SSRemoveNewsTabIfNeeded(self);
+    SSScheduleNewsSweeps();
 }
 
 static void SSInstallNewsTabRemoval(void) {
-    Method method = class_getInstanceMethod(UITabBarController.class, @selector(setViewControllers:animated:));
-    if (!method) {
+    Method animatedMethod = class_getInstanceMethod(UITabBarController.class, @selector(setViewControllers:animated:));
+    Method plainMethod = class_getInstanceMethod(UITabBarController.class, @selector(setViewControllers:));
+    if (!animatedMethod && !plainMethod) {
         ZCSSLog(@"UITabBarController.setViewControllers missing, news tab removal skipped");
         return;
     }
-    SSUITabBarController_orig_setViewControllers = (void (*)(UITabBarController *, SEL, NSArray<UIViewController *> *, BOOL))method_getImplementation(method);
-    method_setImplementation(method, (IMP)SSUITabBarController_hook_setViewControllers);
-    // Tabs set before this hook landed (or via a path that skips
-    // the setter) are caught on first appearance.
+    if (animatedMethod) {
+        SSUITabBarController_orig_setViewControllersAnimated = (void (*)(UITabBarController *, SEL, NSArray<UIViewController *> *, BOOL))method_getImplementation(animatedMethod);
+        method_setImplementation(animatedMethod, (IMP)SSUITabBarController_hook_setViewControllersAnimated);
+    }
+    if (plainMethod) {
+        SSUITabBarController_orig_setViewControllers = (void (*)(UITabBarController *, SEL, NSArray<UIViewController *> *))method_getImplementation(plainMethod);
+        method_setImplementation(plainMethod, (IMP)SSUITabBarController_hook_setViewControllers);
+    }
+    // Tabs set before this hook landed, or assigned through a
+    // path that skips both setters, are caught by sweeping the
+    // whole VC tree whenever a scene activates.
     [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-        UIScene *scene = note.object;
-        if (![scene isKindOfClass:UIWindowScene.class]) {
-            return;
-        }
-        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            UIViewController *root = window.rootViewController;
-            if ([root isKindOfClass:UITabBarController.class]) {
-                SSRemoveNewsTabIfNeeded((UITabBarController *)root);
-            }
-        }
+        SSScheduleNewsSweeps();
     }];
-    ZCSSLog(@"news tab removal hooks installed");
+    SSScheduleNewsSweeps();
+    ZCSSLog(@"news tab removal hooks installed (both setters + tree sweep)");
 }
 
 #pragma mark - Installed-app icon fallback
@@ -1420,6 +1782,10 @@ static void SSIconMergeSourceJSON(NSData *data, NSString *sourceName) {
     ZCSSLog([NSString stringWithFormat:@"icon fallback: merged %@ icons=%lu total=%lu", sourceName, (unsigned long)added, (unsigned long)SSIconURLByBundleID.count]);
 }
 
+static NSString *SSIconSourceCachePath(NSString *name) {
+    return [SSIconCacheDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"source-%@.json", name]];
+}
+
 static void SSIconPrefetchSources(void) {
     if (SSIconSourcesFetched || SSIconSourcesFetching) {
         return;
@@ -1432,6 +1798,20 @@ static void SSIconPrefetchSources(void) {
     };
     dispatch_group_t group = dispatch_group_create();
     for (NSString *name in sources) {
+        // 源 JSON 落盘缓存 12 小时（功耗审计 P3）：图标映射变得
+        // 慢，没必要每次进 SS 都与 SS 自身的源拉取重复一遍网络。
+        // 缓存过期或读不出才走网络，成功后回写缓存。调用点都在
+        // 主线程（MyApps viewDidLoad、图标兜底），落盘合并直接做。
+        NSString *cachePath = SSIconSourceCachePath(name);
+        NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:cachePath error:nil];
+        if (attrs && [[NSDate date] timeIntervalSinceDate:[attrs fileModificationDate]] < 12 * 3600) {
+            NSData *cached = [NSData dataWithContentsOfFile:cachePath];
+            if (cached.length) {
+                ZCSSLog([NSString stringWithFormat:@"icon fallback: source %@ from disk cache", name]);
+                SSIconMergeSourceJSON(cached, name);
+                continue;
+            }
+        }
         NSURL *url = [NSURL URLWithString:sources[name]];
         if (!url) {
             continue;
@@ -1444,6 +1824,7 @@ static void SSIconPrefetchSources(void) {
                 if (error) {
                     ZCSSLog([NSString stringWithFormat:@"icon fallback: source %@ fetch failed: %@", name, error.localizedDescription]);
                 } else {
+                    [data writeToFile:cachePath atomically:YES];
                     SSIconMergeSourceJSON(data, name);
                 }
                 dispatch_group_leave(group);
@@ -1503,14 +1884,21 @@ static void SSApplyIconFallback(UIImageView *iconView) {
     } @catch (NSException *exception) {
         bundleID = nil;
     }
-    NSMutableArray<NSString *> *labels = [NSMutableArray array];
-    SSCollectLabelTexts(cell, 0, labels);
+    // 负缓存（功耗审计 P3）：源已拉完仍匹配不上的 bundleID 记下，
+    // cell 每次出现不再重复遍历层级找标签。
+    static NSMutableSet<NSString *> *unmatchedBundleIDs = nil;
+    if (SSIconSourcesFetched && bundleID.length && [unmatchedBundleIDs containsObject:bundleID]) {
+        return;
+    }
     NSString *iconURL = nil;
     NSString *matchedName = nil;
     if (bundleID.length) {
         iconURL = SSIconURLByBundleID[bundleID];
     }
+    NSMutableArray<NSString *> *labels = [NSMutableArray array];
     if (!iconURL) {
+        // 名字匹配才需要标签文本；bundleID 命中时不遍历层级。
+        SSCollectLabelTexts(cell, 0, labels);
         for (NSString *text in labels) {
             NSString *candidate = SSIconURLByName[text];
             if (candidate) {
@@ -1521,6 +1909,15 @@ static void SSApplyIconFallback(UIImageView *iconView) {
         }
     }
     if (!iconURL) {
+        if (SSIconSourcesFetched && bundleID.length) {
+            if (!unmatchedBundleIDs) {
+                unmatchedBundleIDs = [NSMutableSet set];
+            }
+            if (unmatchedBundleIDs.count > 256) {
+                [unmatchedBundleIDs removeAllObjects];
+            }
+            [unmatchedBundleIDs addObject:bundleID];
+        }
         if (!SSIconUnmatchedLogged) {
             SSIconUnmatchedLogged = [NSMutableSet set];
         }

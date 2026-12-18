@@ -102,6 +102,11 @@ final class HomeScreenModel {
     @ObservationIgnored var pageTurnDirection = 0
     @ObservationIgnored var pageTurnTask: Task<Void, Never>?
 
+    /// Counts long presses on the wallpaper, each of
+    /// which replays a Live Photo wallpaper from its
+    /// start, as iOS's does.
+    var livePhotoReplayRequests = 0
+
     /// Whether search is open over the Home Screen.
     var isSearching = false
     /// How far a pull down on the pages has brought search in, from 0 to 1,

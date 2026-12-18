@@ -29,7 +29,11 @@ struct WallpaperPreview: View {
         let screen = screenSize
         let width = screen.height > 0 ? height * screen.width / screen.height : height / 2
 
-        HomeWallpaperImage(playsVideo: isPlayingPreview)
+        // The preview builds its player only while playing
+        // (browsing Settings holds no decoder for a paused
+        // video), and guest windows covering the desktop
+        // don't pause a preview being watched in Settings.
+        HomeWallpaperImage(playsVideo: isPlayingPreview, buildsPlayerWhenPaused: false, gatedByCoverage: false)
             .frame(width: width, height: height)
             .overlay(alignment: .topLeading) {
                 // The stored media's pixel size, for every

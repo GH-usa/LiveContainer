@@ -10,6 +10,14 @@ extension ZeusGroup {
     /// before it, so an older list never lands after a newer one.
     @MainActor private static var manifestWrite: Task<Void, Never>?
 
+    /// The signature of the list the last write carried (the apps, the
+    /// withheld ones, and the host — everything but the write time). The
+    /// window leaving the foreground reports both inactive and
+    /// background, and the list is asked for at each; an unchanged
+    /// signature skips the second full pass of reading every app's
+    /// Info.plist and rewriting the file.
+    @MainActor private static var manifestSignature: String?
+
     /// Writes Apps.json, the apps zContainer holds, for Zeus to read the next
     /// time it becomes active. Hidden and locked apps are left out, counted,
     /// and named only by bundle ID, as are apps Zeus couldn't use and any
@@ -51,11 +59,55 @@ extension ZeusGroup {
         let host = currentHost()
         let writtenAt = Date.now
 
+        // The same list again — as the inactive and background
+        // reports of one departure both ask for — writes nothing:
+        // Zeus already holds it. An app replaced in place moves
+        // its Info.plist's stamp, which the signature carries, so
+        // a version change is never skipped.
+        let newSignature = signature(of: apps, withheld: withheld, withheldCount: withheldCount, host: host)
+        guard newSignature != manifestSignature else {
+            return
+        }
+        manifestSignature = newSignature
+
         let previous = manifestWrite
         manifestWrite = Task { [apps, withheld] in
             await previous?.value
             await saveManifest(apps, host: host, withheldCount: withheldCount, withheld: withheld, writtenAt: writtenAt, in: root)
         }
+    }
+
+    /// Everything Apps.json would carry but its write time, as one
+    /// string: each listed app (with its Info.plist's size and
+    /// modification time, so an in-place replacement counts as a
+    /// change), the withheld bundle IDs and count, and the host.
+    /// Two lists with the same signature encode to the same file
+    /// but for the timestamp.
+    @MainActor
+    private static func signature(
+        of apps: [(bundlePath: String?, app: ZeusManifestApp)],
+        withheld: [String],
+        withheldCount: Int,
+        host: ZeusManifestHost
+    ) -> String {
+        var parts: [String] = [
+            "\(host.bundleIdentifier)|\(host.version ?? "")|\(host.build ?? "")|\(host.teamIdentifier)|\(host.groupIdentifier)",
+            "withheld:\(withheldCount):\(withheld.joined(separator: ","))",
+        ]
+        for entry in apps {
+            let app = entry.app
+            var stamp = ""
+            if let bundlePath = entry.bundlePath {
+                let plist = URL(filePath: bundlePath, directoryHint: .isDirectory)
+                    .appending(path: "Info.plist", directoryHint: .notDirectory)
+                if let values = try? plist.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
+                    stamp = "\(values.fileSize ?? 0)@\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+                }
+            }
+            let installed = app.installedAt.map { "\($0.timeIntervalSince1970)" } ?? ""
+            parts.append("\(app.bundleIdentifier)|\(app.folder)|\(app.name)|\(app.isShared)|\(installed)|\(stamp)")
+        }
+        return parts.joined(separator: "\n")
     }
 
     /// The version and build in the Info.plist of the app at a bundle path,

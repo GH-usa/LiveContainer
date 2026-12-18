@@ -48,6 +48,9 @@ static NSString * const LCZeusGroupBase = @"group.app.reiko.zeus";
                 (__bridge NSString *)kSecAttrAccount : tempAccountName,
                 (__bridge NSString *)kSecAttrService : @"",
                 (__bridge NSString *)kSecReturnAttributes: (__bridge NSNumber *)kCFBooleanTrue,
+                // 默认 WhenUnlocked 时锁屏下钥匙串查询/添加会失败，team ID 读不到；
+                // AfterFirstUnlock 让锁屏下（快捷指令刷新等）也能读。
+                (__bridge NSString *)kSecAttrAccessible : (__bridge NSString *)kSecAttrAccessibleAfterFirstUnlock,
             };
             CFDictionaryRef result = nil;
             OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, (CFTypeRef *)&result);

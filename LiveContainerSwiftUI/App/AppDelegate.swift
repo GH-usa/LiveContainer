@@ -15,6 +15,10 @@ import SwiftUI
             }
         }
         
+        // Sign modules copied in manually (Files app) since the
+        // last run, off the launch path.
+        Task { await LCUtils.autoSignScanTweaks(reason: "launch") }
+
         // allow new scene pop up as a new fullscreen window
         method_exchangeImplementations(
             class_getInstanceMethod(UIApplication.self, #selector(UIApplication.requestSceneSessionActivation(_ :userActivity:options:errorHandler:)))!,

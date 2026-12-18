@@ -7,7 +7,9 @@
 //  数据容器固定为 Documents/SideStore。独立版不带框架，本类不被使用。
 //
 
+import Darwin
 import Foundation
+import UIKit
 
 /// 内置 SideStore 是否随包内嵌（独立版没有框架，桌面不出现其图标）。
 enum ZCSideStoreSupport {
@@ -27,20 +29,129 @@ enum ZCSideStoreSupport {
     }
 
     /// 诊断日志 Documents/ZCSS.log，与 LCBootstrap 的 ZCSSLog 同路径同格式。
+    /// 批量写：常驻 O_APPEND 文件描述符 + 串行队列 + 共享 formatter，
+    /// 攒满 4KB 或 1 秒 flush 一次，进后台/终止时强制 flush；与
+    /// LCBootstrap 的写者共用同一文件靠 O_APPEND 保证追加不交错。
+    /// 连续重复行合并计数，不再逐行 NSLog 双写（SS 活跃期日志量大，
+    /// 逐行 open/seek/write/close 是纯浪费）。
     static func log(_ message: String) {
-        let path = LCPath.docPath.appendingPathComponent("ZCSS.log")
-        if let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 256 * 1024 {
-            try? FileManager.default.removeItem(at: path)
+        LogWriter.shared.append(message)
+    }
+
+    /// ZCSS.log 的批量写者。所有状态只在串行队列上碰。
+    private final class LogWriter: @unchecked Sendable {
+        static let shared = LogWriter()
+
+        private let queue = DispatchQueue(label: "zc.zcsslog")
+        private let formatter = ISO8601DateFormatter()
+        private var buffer = Data()
+        private var fileDescriptor: Int32 = -1
+        private var flushWork: DispatchWorkItem?
+        private var lastMessage: String?
+        private var repeatCount = 0
+        private var observersInstalled = false
+
+        private var path: String {
+            LCPath.docPath.appendingPathComponent("ZCSS.log").path
         }
-        let line = "\(ISO8601DateFormatter().string(from: Date())) [ZC] \(message)\n"
-        if let handle = try? FileHandle(forWritingTo: path) {
-            defer { try? handle.close() }
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: Data(line.utf8))
-        } else {
-            try? Data(line.utf8).write(to: path)
+
+        func append(_ message: String) {
+            queue.async { [self] in
+                installObserversIfNeeded()
+                // 连续重复行只计数，下一条不同行（或攒满 100 条）
+                // 时补一行汇总，心跳类高频行不再刷满文件。
+                if message == lastMessage {
+                    repeatCount += 1
+                    if repeatCount >= 100 {
+                        appendLine("(previous line repeated \(repeatCount) times)")
+                        repeatCount = 0
+                        flush()
+                    }
+                    return
+                }
+                if repeatCount > 0 {
+                    appendLine("(previous line repeated \(repeatCount) times)")
+                    repeatCount = 0
+                }
+                lastMessage = message
+                appendLine(message)
+                if buffer.count >= 4096 {
+                    flush()
+                } else {
+                    scheduleFlush()
+                }
+            }
         }
-        NSLog("[ZCSS] %@", message)
+
+        private func appendLine(_ message: String) {
+            buffer.append(Data("\(formatter.string(from: Date())) [ZC] \(message)\n".utf8))
+        }
+
+        private func scheduleFlush() {
+            flushWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.flush()
+            }
+            flushWork = work
+            queue.asyncAfter(deadline: .now() + 1, execute: work)
+        }
+
+        /// 把攒下的行一次写出。256KB 轮转在这里做：文件超限就关
+        /// 掉删掉重开；被别的写者轮转掉（nlink 为 0）也重开，
+        /// 不往已删的 inode 里写。
+        private func flush() {
+            flushWork?.cancel()
+            flushWork = nil
+            guard !buffer.isEmpty else {
+                return
+            }
+            if fileDescriptor >= 0 {
+                var info = stat()
+                if fstat(fileDescriptor, &info) != 0 || info.st_nlink == 0 || info.st_size > 256 * 1024 {
+                    close(fileDescriptor)
+                    fileDescriptor = -1
+                    if info.st_size > 256 * 1024 {
+                        unlink(path)
+                    }
+                }
+            }
+            if fileDescriptor < 0 {
+                fileDescriptor = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+                guard fileDescriptor >= 0 else {
+                    buffer.removeAll(keepingCapacity: true)
+                    return
+                }
+            }
+            buffer.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else {
+                    return
+                }
+                var written = 0
+                while written < raw.count {
+                    let count = write(fileDescriptor, base.advanced(by: written), raw.count - written)
+                    if count <= 0 {
+                        break
+                    }
+                    written += count
+                }
+            }
+            buffer.removeAll(keepingCapacity: true)
+        }
+
+        /// 进后台/终止前把最后一批落盘，崩溃排查不丢尾巴。
+        private func installObserversIfNeeded() {
+            guard !observersInstalled else {
+                return
+            }
+            observersInstalled = true
+            for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                    self?.queue.sync {
+                        self?.flush()
+                    }
+                }
+            }
+        }
     }
 
     /// 进 SideStore 前的宿主 team 核对：内置框架随宿主包一起被安装器

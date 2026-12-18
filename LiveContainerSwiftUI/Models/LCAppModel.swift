@@ -73,6 +73,11 @@ class LCAppModel: ObservableObject, Hashable {
             appInfo.fixLocalNotification = uiFixLocalNotification
         }
     }
+    @Published var uiFixBackgroundTaskIdentifiers : Bool {
+        didSet {
+            appInfo.fixBackgroundTaskIdentifiers = uiFixBackgroundTaskIdentifiers
+        }
+    }
     
     @Published var uiHideLiveContainer : Bool {
         didSet {
@@ -199,6 +204,7 @@ class LCAppModel: ObservableObject, Hashable {
         self.uiUseLCBundleId = appInfo.doUseLCBundleId
         self.uiFixFilePickerNew = appInfo.fixFilePickerNew
         self.uiFixLocalNotification = appInfo.fixLocalNotification
+        self.uiFixBackgroundTaskIdentifiers = appInfo.fixBackgroundTaskIdentifiers
         self.uiHideLiveContainer = appInfo.hideLiveContainer
         self.uiShowsHomeButton = !appInfo.hideHomeButton
         self.uiDontInjectTweakLoader = appInfo.dontInjectTweakLoader
@@ -470,28 +476,37 @@ class LCAppModel: ObservableObject, Hashable {
             }
         }
         
-        // sign its tweak
-        guard let tweakFolder = appInfo.tweakFolder else {
-            return
-        }
-        
-        let tweakFolderUrl : URL
-        if(appInfo.isShared) {
-            tweakFolderUrl = LCPath.lcGroupTweakPath.appendingPathComponent(tweakFolder)
-        } else {
-            tweakFolderUrl = LCPath.tweakPath.appendingPathComponent(tweakFolder)
-        }
-        try await LCUtils.signTweaks(tweakFolderUrl: tweakFolderUrl, force: force) { p in
-            Task{ await MainActor.run {
-                self.isSigningInProgress = true
-            }}
-        }
-        
-        // sign global tweak
-        try await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath, force: force) { p in
-            Task{ await MainActor.run {
-                self.isSigningInProgress = true
-            }}
+        // Guest-launch preflight for tweaks: verify the enabled
+        // modules this guest will load and re-sign only the invalid
+        // ones, before launch proceeds. Manual force-resign always
+        // signs; a plain launch signs only with module auto-sign on.
+        // Global tweaks load into every guest, with or without a
+        // dedicated folder, so they are signed either way.
+        if force || LCUtils.tweakAutoSignEnabled {
+            do {
+                let tweakBase = appInfo.isShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
+                if let tweakFolder = appInfo.tweakFolder {
+                    // Dedicated folders load recursively.
+                    try await LCUtils.signTweaks(tweakFolderUrl: tweakBase.appendingPathComponent(tweakFolder), force: force, recursive: true, includeDisabled: force, disableOnFailure: !force) { p in
+                        Task{ await MainActor.run {
+                            self.isSigningInProgress = true
+                        }}
+                    }
+                }
+                try await LCUtils.signTweaks(tweakFolderUrl: tweakBase, force: force, includeDisabled: force, disableOnFailure: !force) { p in
+                    Task{ await MainActor.run {
+                        self.isSigningInProgress = true
+                    }}
+                }
+            } catch {
+                if force {
+                    throw error
+                }
+                // A module that won't sign stays unloaded (and is
+                // disabled by the signing pass); it must not keep
+                // the guest from launching.
+                LCUtils.zcLog("tweak-autosign: preflight failed for \(appInfo.displayName()): \(error.localizedDescription)")
+            }
         }
     }
 

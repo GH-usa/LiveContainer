@@ -839,7 +839,7 @@ final class AppLaunchCoordinator {
             errorMessage = "zc.install.busy".loc
             return
         }
-        await LCUtils.openSideStore(urlStr: urlStr, willLaunch: willLaunch)
+        await LCUtils.openSideStore(delegate: self, urlStr: urlStr, willLaunch: willLaunch)
     }
 
     /// Launches the app installed in the folder `bundleId`, as launch links and

@@ -37,6 +37,12 @@ final class WallpaperStore {
     /// halo zContainer comes with.
     private(set) var isCustom = false
 
+    // Tendies prototype touch point: the current tendies package,
+    // when the wallpaper is one. Its poster is `image`, as a video's
+    // poster is.
+    private(set) var tendiesPackage: TendiesPackage?
+    var tendiesPackageID: String? { tendiesPackage?.id }
+
     /// Whether the current video wallpaper came from a
     /// Live Photo (kept as its paired video). A Live Photo
     /// has no resolution or frame rate choices — those
@@ -254,6 +260,7 @@ final class WallpaperStore {
         try WallpaperFile.save(jpeg)
         WallpaperFile.removeVideo()
         WallpaperFile.removeOriginal()
+        UserDefaults.standard.removeObject(forKey: WallpaperFile.tendiesIDKey)
         UserDefaults.standard.set(WallpaperMediaType.image.rawValue, forKey: WallpaperFile.mediaTypeKey)
         UserDefaults.standard.set(false, forKey: WallpaperFile.sourceIsLivePhotoKey)
         UserDefaults.standard.removeObject(forKey: WallpaperFile.videoSourceFPSKey)
@@ -263,6 +270,56 @@ final class WallpaperStore {
         blurredImage = blurred
         videoURL = nil
         mediaType = .image
+        tendiesPackage = nil
+        sourceIsLivePhoto = false
+        isCustom = true
+        hasVideoOriginal = false
+        videoRetranscodeFailed = false
+        videoSourceFPS = nil
+        sourcePixelSize = nil
+    }
+
+    // Tendies prototype touch point: makes an imported tendies
+    // package the wallpaper. Its poster becomes the wallpaper JPEG,
+    // so the preview, blurred backdrop, and brightness keep working
+    // exactly as they do for a video.
+    func setTendies(_ package: TendiesPackage) async throws {
+        generation += 1
+        let setting = generation
+        isPreparing = true
+        prepareProgress = nil
+        defer {
+            if setting == generation {
+                isPreparing = false
+                prepareProgress = nil
+            }
+        }
+        // The poster renders layer trees, so it renders here on the
+        // main actor; encoding and blurring go off it.
+        guard let poster = package.posterImage ?? TendiesRenderer.posterImage(for: package) else {
+            throw WallpaperError.unreadableMedia
+        }
+        let prepared = await Task.detached(priority: .userInitiated) { () -> (UIImage, Data, UIImage?)? in
+            guard let jpeg = poster.jpegData(compressionQuality: 0.9) else {
+                return nil
+            }
+            return (poster, jpeg, WallpaperFile.blurred(poster))
+        }.value
+        guard setting == generation else { return }
+        guard let prepared else {
+            throw WallpaperError.unreadableMedia
+        }
+        try WallpaperFile.save(prepared.1)
+        WallpaperFile.removeVideo()
+        WallpaperFile.removeOriginal()
+        UserDefaults.standard.set(WallpaperMediaType.tendies.rawValue, forKey: WallpaperFile.mediaTypeKey)
+        UserDefaults.standard.set(package.id, forKey: WallpaperFile.tendiesIDKey)
+        UserDefaults.standard.set(false, forKey: WallpaperFile.sourceIsLivePhotoKey)
+        image = prepared.0
+        blurredImage = prepared.2
+        videoURL = nil
+        mediaType = .tendies
+        tendiesPackage = package
         sourceIsLivePhoto = false
         isCustom = true
         hasVideoOriginal = false
@@ -353,6 +410,7 @@ final class WallpaperStore {
                 UserDefaults.standard.removeObject(forKey: WallpaperFile.sourcePixelHeightKey)
             }
             UserDefaults.standard.set(WallpaperMediaType.video.rawValue, forKey: WallpaperFile.mediaTypeKey)
+            UserDefaults.standard.removeObject(forKey: WallpaperFile.tendiesIDKey)
             UserDefaults.standard.set(isLivePhoto, forKey: WallpaperFile.sourceIsLivePhotoKey)
             videoSourceFPS = sourceFPS
             sourcePixelSize = sourceSize
@@ -362,6 +420,7 @@ final class WallpaperStore {
             videoURL = url
             videoRevision += 1
             mediaType = .video
+            tendiesPackage = nil
             sourceIsLivePhoto = isLivePhoto
             isCustom = true
             hasVideoOriginal = WallpaperFile.savedOriginalURL != nil
@@ -504,6 +563,7 @@ final class WallpaperStore {
         UserDefaults.standard.removeObject(forKey: WallpaperFile.sourcePixelHeightKey)
         videoURL = nil
         mediaType = .image
+        tendiesPackage = nil
         sourceIsLivePhoto = false
         videoSourceFPS = nil
         sourcePixelSize = nil
@@ -545,7 +605,9 @@ final class WallpaperStore {
                     sourcePixelSize = nil
                     sourceIsLivePhoto = false
                 }
-                mediaType = loaded.videoURL == nil ? .image : .video
+                // Tendies prototype touch point.
+                tendiesPackage = loaded.tendiesID.flatMap { TendiesStore.package(id: $0) }
+                mediaType = tendiesPackage != nil ? .tendies : (loaded.videoURL == nil ? .image : .video)
                 isCustom = true
                 hasVideoOriginal = WallpaperFile.savedOriginalURL != nil
             } else {

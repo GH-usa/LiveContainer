@@ -21,6 +21,7 @@ struct AdvancedSettingsView: View {
     @AppStorage("LCSwitchAppWithoutAsking", store: LCUtils.appGroupUserDefault) private var silentSwitchApp = true
     @AppStorage("LCOpenWebPageWithoutAsking", store: LCUtils.appGroupUserDefault) private var silentOpenWebPage = false
     @AppStorage("LCFrameShortcutIcons") private var frameShortcutIcons = false
+    @AppStorage("ZCTweakAutoSign", store: LCUtils.appGroupUserDefault) private var tweakAutoSign = true
 
     var body: some View {
         List {
@@ -33,6 +34,9 @@ struct AdvancedSettingsView: View {
                     } label: {
                         Text("lc.tabView.tweaks".loc)
                     }
+                    Toggle("zc.settings.advanced.tweakAutoSign".loc, isOn: $tweakAutoSign)
+                } footer: {
+                    Text("zc.settings.advanced.tweakAutoSignDesc".loc)
                 }
             }
 

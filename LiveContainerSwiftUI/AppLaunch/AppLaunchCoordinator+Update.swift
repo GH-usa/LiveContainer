@@ -165,6 +165,7 @@ extension AppLaunchCoordinator {
         newApp.doUseLCBundleId = old.doUseLCBundleId
         newApp.fixFilePickerNew = old.fixFilePickerNew
         newApp.fixLocalNotification = old.fixLocalNotification
+        newApp.fixBackgroundTaskIdentifiers = old.fixBackgroundTaskIdentifiers
         newApp.lastLaunched = old.lastLaunched
         newApp.jitLaunchScriptJs = old.jitLaunchScriptJs
         newApp.multitaskSpecified = old.multitaskSpecified

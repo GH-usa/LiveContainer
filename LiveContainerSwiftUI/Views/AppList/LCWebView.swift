@@ -92,10 +92,12 @@ struct LCWebView: View {
             webView
         }
         .onAppear(){
-            webView.loadURL(url: url)
+            // 只在首次出现时加载：视图重现（弹窗关闭、切回）时重载会
+            // 把页面刷回初始 URL，丢掉当前浏览位置。
             if !didAppear {
                 onViewAppear()
                 didAppear = true
+                webView.loadURL(url: url)
             }
 
         }
@@ -262,22 +264,18 @@ struct LCWebView: View {
 }
 
 class WebViewLoadObserver : NSObject {
-    private var loadStatus: Binding<Double>
-    private var webView: WKWebView
-    
+    private var observations: [NSKeyValueObservation] = []
+
     init(loadStatus: Binding<Double>, webView: WKWebView) {
-        self.loadStatus = loadStatus
-        self.webView = webView
         super.init()
-        self.webView.addObserver(self, forKeyPath: "estimatedProgress", options: .new, context: nil);
+        // 用 token 式 KVO：旧的 addObserver 从不移除，观察者先释放时
+        // webView 仍持有野指针，进度变化即崩。
+        observations = [
+            webView.observe(\.estimatedProgress, options: [.initial, .new]) { webView, _ in
+                loadStatus.wrappedValue = webView.estimatedProgress
+            }
+        ]
     }
-    
-    override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
-        if keyPath == "estimatedProgress" {
-            loadStatus.wrappedValue = self.webView.estimatedProgress
-        }
-    }
-    
 
 }
 
@@ -318,7 +316,7 @@ class WebViewDelegate : NSObject,WKNavigationDelegate {
     }
     
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        self.pageTitle.wrappedValue = webView.title!
+        self.pageTitle.wrappedValue = webView.title ?? ""
     }
     
     
