@@ -599,19 +599,28 @@ static BOOL SSSeedPairingDefaults(NSString *ssDocs) {
 // 纯属风险面。键缺失时播种为开启（跳过启动发现）；用户在 SS
 // 设置里明确关过的不覆盖。签名链不碰，只写客体 defaults。
 static void SSSeedSideJITDefaults(void) {
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    // SS 的设置键走共享 App Group 域（AltStoreCore 的
+    // UserDefaults.shared），只写标准域它读不到（2.0.0.12
+    // 真机 Bonjour 照跑）。两个域都补：任一域已有键（用户
+    // 在 SS 设置里明确选过）就不覆盖。
+    NSUserDefaults *standard = NSUserDefaults.standardUserDefaults;
+    NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
     BOOL seeded = NO;
     for (NSString *key in @[@"isSideJITServerEnabled", @"sidejitenable"]) {
-        if ([defaults objectForKey:key] == nil) {
-            [defaults setBool:YES forKey:key];
+        if ([standard objectForKey:key] == nil && [shared objectForKey:key] == nil) {
+            [standard setBool:YES forKey:key];
+            [shared setBool:YES forKey:key];
             seeded = YES;
         }
     }
     if (seeded) {
-        [defaults synchronize];
+        [standard synchronize];
+        [shared synchronize];
     }
-    ZCSSLog([NSString stringWithFormat:@"sidejit defaults seeded=%d enabled=%d",
-        seeded ? 1 : 0, [defaults boolForKey:@"isSideJITServerEnabled"] ? 1 : 0]);
+    ZCSSLog([NSString stringWithFormat:@"sidejit defaults seeded=%d shared=%d standard=%d",
+        seeded ? 1 : 0,
+        [shared boolForKey:@"isSideJITServerEnabled"] ? 1 : 0,
+        [standard boolForKey:@"isSideJITServerEnabled"] ? 1 : 0]);
 }
 
 // 配对文件签名：两个配对文件的存在/大小/修改时间拼成一串，驻留
@@ -1802,22 +1811,29 @@ static void SSLatencyCancelProbes(void) {
 @implementation SSLatencyStatusView
 
 - (instancetype)init {
-    self = [super initWithFrame:CGRectMake(0, 0, 76, 20)];
+    self = [super initWithFrame:CGRectMake(0, 0, 84, 22)];
     if (!self) return nil;
-    self.backgroundColor = UIColor.clearColor;
-    self.dot = [[UIView alloc] initWithFrame:CGRectMake(0, 6, 8, 8)];
-    self.dot.layer.cornerRadius = 4;
+    // Capsule chip (2.0.0.13): a fixed-width pill with the
+    // state dot and value inside, so every row's status
+    // column shares one right edge instead of ragged text
+    // widths (超时 / 255ms / 1.1s).
+    self.backgroundColor = UIColor.secondarySystemFillColor;
+    self.layer.cornerRadius = 11;
+    self.layer.masksToBounds = YES;
+    self.dot = [[UIView alloc] initWithFrame:CGRectMake(10, 7.5, 7, 7)];
+    self.dot.layer.cornerRadius = 3.5;
     self.dot.backgroundColor = UIColor.systemGrayColor;
     [self addSubview:self.dot];
-    self.label = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, 64, 20)];
+    self.label = [[UILabel alloc] initWithFrame:CGRectMake(21, 0, 58, 22)];
     // caption2 with monospaced digits, as vaeann renders it.
     self.label.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightRegular];
-    self.label.textColor = UIColor.secondaryLabelColor;
+    self.label.textColor = UIColor.labelColor;
+    self.label.textAlignment = NSTextAlignmentCenter;
     self.label.text = @"…";
     [self addSubview:self.label];
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    self.spinner.frame = CGRectMake(0, 0, 20, 20);
-    self.spinner.transform = CGAffineTransformMakeScale(0.6, 0.6);
+    self.spinner.frame = CGRectMake(4, 4, 14, 14);
+    self.spinner.transform = CGAffineTransformMakeScale(0.55, 0.55);
     self.spinner.hidden = YES;
     [self addSubview:self.spinner];
     // The status is a readout, not a control (2.0.0.10): it
@@ -1836,6 +1852,7 @@ static void SSLatencyCancelProbes(void) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    self.layer.cornerRadius = self.bounds.size.height / 2;
     // Row reuse re-lays the row out with new content; re-align
     // the address this view reports so a recycled row never
     // shows the previous server's latency.
@@ -2214,8 +2231,8 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
             [content addSubview:status];
             status.centerYConstraint = [status.centerYAnchor constraintEqualToAnchor:content.centerYAnchor constant:centerYOffset];
             [NSLayoutConstraint activateConstraints:@[
-                [status.widthAnchor constraintEqualToConstant:76],
-                [status.heightAnchor constraintEqualToConstant:20],
+                [status.widthAnchor constraintEqualToConstant:84],
+                [status.heightAnchor constraintEqualToConstant:22],
                 // 16pt row padding + 20pt checkmark slot + 8pt
                 // gap: the selected row's check stays clear.
                 [status.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-44],
@@ -3571,16 +3588,22 @@ static void SSInstallAlternateIcons(void) {
 // 并在 SS 场景激活后 +3/+6/+10s 打存活面包屑（带内存占用），
 // 下次死亡能区分代码崩溃与 jetsam。诊断只写日志，不改变
 // 任何崩溃语义：异常链回原 handler，信号恢复默认后重抛。
-static int ZCCrashLogFD = -1;
+static char ZCCrashLogPathBuffer[1024];
 static NSUncaughtExceptionHandler *ZCPreviousExceptionHandler = NULL;
 
 static void ZCCrashSignalHandler(int signalNumber) {
-    if (ZCCrashLogFD >= 0) {
+    // Open per crash: the batched logger unlinks ZCSS.log
+    // past 256KB, which would strand a long-lived FD on a
+    // deleted inode and lose the crash line (2.0.0.12 logs
+    // showed no crash line for exactly this class of death).
+    int fd = ZCCrashLogPathBuffer[0] ? open(ZCCrashLogPathBuffer, O_WRONLY | O_APPEND | O_CREAT, 0644) : -1;
+    if (fd >= 0) {
         char buffer[64];
         int length = snprintf(buffer, sizeof(buffer), "[ZC] crash signal=%d\n", signalNumber);
         if (length > 0) {
-            write(ZCCrashLogFD, buffer, (size_t)length);
+            write(fd, buffer, (size_t)length);
         }
+        close(fd);
     }
     signal(signalNumber, SIG_DFL);
     raise(signalNumber);
@@ -3598,7 +3621,7 @@ static void ZCInstallCrashDiagnostics(void) {
     dispatch_once(&once, ^{
         NSString *path = ZCSSLogPath();
         if (path.length) {
-            ZCCrashLogFD = open(path.fileSystemRepresentation, O_WRONLY | O_APPEND | O_CREAT, 0644);
+            strlcpy(ZCCrashLogPathBuffer, path.fileSystemRepresentation, sizeof(ZCCrashLogPathBuffer));
         }
         ZCPreviousExceptionHandler = NSGetUncaughtExceptionHandler();
         NSSetUncaughtExceptionHandler(ZCCrashExceptionHandler);
@@ -3618,8 +3641,14 @@ static void ZCSSBootWatchdog(void) {
                 mach_task_basic_info_data_t info;
                 mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
                 kern_return_t result = task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count);
-                double footprintMB = result == KERN_SUCCESS ? (double)info.resident_size / 1048576.0 : -1;
-                ZCSSLog([NSString stringWithFormat:@"ss watchdog alive t=+%gs footprint=%.0fMB", delay.doubleValue, footprintMB]);
+                double residentMB = result == KERN_SUCCESS ? (double)info.resident_size / 1048576.0 : -1;
+                // phys_footprint is the jetsam metric; resident
+                // alone understates compressed memory.
+                task_vm_info_data_t vmInfo;
+                mach_msg_type_number_t vmCount = TASK_VM_INFO_COUNT;
+                kern_return_t vmResult = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vmInfo, &vmCount);
+                double physMB = vmResult == KERN_SUCCESS ? (double)vmInfo.phys_footprint / 1048576.0 : -1;
+                ZCSSLog([NSString stringWithFormat:@"ss watchdog alive t=+%gs resident=%.0fMB phys=%.0fMB", delay.doubleValue, residentMB, physMB]);
             });
         }
     });

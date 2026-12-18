@@ -37,11 +37,9 @@ final class BackgroundSessionRouter {
 
     private static let ownersKey = "LCBackgroundSessionOwners"
     private static let finishedKey = "LCBackgroundSessionFinished"
-    private static let relaunchKey = "LCBackgroundSessionRelaunchAt"
     private static let finishedNotification = "com.kdt.livecontainer.backgroundSessionEventsFinished"
     private static let hostDownloadPrefix = "com.livecontainer.download."
     private static let wakeTimeout: TimeInterval = 25
-    private static let relaunchGuardWindow: TimeInterval = 120
 
     private init() {}
 
@@ -94,30 +92,22 @@ final class BackgroundSessionRouter {
             return
         }
 
-        // Classic guest. In the foreground the person is using
-        // zContainer; re-entering the guest would yank them into
-        // it, so the courier preserves the files instead. In the
-        // background the process re-enters the guest the classic
-        // way — write the launch keys and die, and the system
-        // relaunches zContainer for the still-pending events,
-        // which bootstrap then routes into the guest. A guard
-        // keeps a crashing guest from looping the relaunch.
-        if UIApplication.shared.applicationState == .active {
-            LCUtils.zcLog("[ZC] background session id=\(sessionID) owner=\(owner.folder) foreground, host courier takes it")
-            courier(sessionID: sessionID, completionHandler: completionHandler)
-            return
-        }
-        if relaunchGuardTripped(sessionID: sessionID) {
-            LCUtils.zcLog("[ZC] background session id=\(sessionID) owner=\(owner.folder) relaunch guard tripped, host courier takes it")
-            courier(sessionID: sessionID, completionHandler: completionHandler)
-            return
-        }
-        markRelaunch(sessionID: sessionID)
-        UserDefaults.standard.set(owner.folder, forKey: "selected")
-        UserDefaults.standard.set(owner.container, forKey: "selectedContainer")
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "selectedWrittenAt")
-        LCUtils.zcLog("[ZC] background session id=\(sessionID) re-entering classic guest \(owner.folder) for download events")
-        raise(SIGKILL)
+        // Classic guest. The host courier always takes the
+        // events. The 2.0.0.10 route — write the launch keys
+        // and raise(SIGKILL) so the system relaunches the app
+        // into the guest — also fired on transient .inactive
+        // windows during guest scene transitions and on
+        // ordinary background wakes, taking the whole process
+        // down seconds after a guest launch (the 2.0.0.10–12
+        // SideStore deaths: SourceBox's background session
+        // delivers events when guests switch or the app
+        // backgrounds, and SIGKILL leaves no crash trace).
+        // The courier preserves finished downloads in the
+        // shared inbox and the guest consumes them on its
+        // next launch, so no relaunch is needed.
+        LCUtils.zcLog("[ZC] background session id=\(sessionID) owner=\(owner.folder) classic guest, host courier takes it")
+        courier(sessionID: sessionID, completionHandler: completionHandler)
+        return
     }
 
     // MARK: Owners
@@ -136,18 +126,6 @@ final class BackgroundSessionRouter {
             return nil
         }
         return Owner(folder: folder, container: container, liveProcess: record["liveProcess"] as? Bool ?? false)
-    }
-
-    private func relaunchGuardTripped(sessionID: String) -> Bool {
-        let marks = LCUtils.appGroupUserDefault.dictionary(forKey: Self.relaunchKey) ?? [:]
-        guard let last = marks[sessionID] as? Double else { return false }
-        return Date().timeIntervalSince1970 - last < Self.relaunchGuardWindow
-    }
-
-    private func markRelaunch(sessionID: String) {
-        var marks = LCUtils.appGroupUserDefault.dictionary(forKey: Self.relaunchKey) ?? [:]
-        marks[sessionID] = Date().timeIntervalSince1970
-        LCUtils.appGroupUserDefault.set(marks, forKey: Self.relaunchKey)
     }
 
     // MARK: Multitask wake
