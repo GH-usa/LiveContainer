@@ -68,7 +68,7 @@ Scripts/zc/build.sh
 
 zContainer 基于 [LiveContainer](https://github.com/LiveContainer/LiveContainer)（作者 [Duy Tran (khanhduytran0)](https://github.com/khanhduytran0)、[Huge_Black (hugeBlack)](https://github.com/hugeBlack) 及其贡献者），桌面形态来自 Zeus 的 zContainer（[getzeusapp/LiveContainer](https://github.com/getzeusapp/LiveContainer)）；二合一版内置的 [SideStore](https://github.com/SideStore/SideStore) 由 SideStore 团队制作。感谢以上作者与项目。
 
-本项目采用 [GNU Affero 通用公共许可证 v3.0](LICENSE)，许可证文件与版权声明保持原样。完整源码位于 <https://github.com/Jonny-Zhou/zContainer>。本软件不提供任何担保。
+本项目采用 [GNU Affero 通用公共许可证 v3.0（AGPL-3.0）](LICENSE)，许可证文件与版权声明保持原样。完整源码位于 <https://github.com/Jonny-Zhou/zContainer>。本软件不提供任何担保。
 
 内置开源组件（应用内「设置 > 关于」附有各许可证全文）：
 
