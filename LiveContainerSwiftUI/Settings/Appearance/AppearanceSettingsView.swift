@@ -7,8 +7,8 @@ import SwiftUI
 
 /// Settings > Appearance: zContainer's app theme, Light, Dark or Automatic as
 /// iOS is, which apps' icons follow too; whether the Home button floats over
-/// the apps you open, which it doesn't until it's turned on here, while
-/// zContainer's own screens always show it; on iPad, whether the dock shows
+/// the apps you open and over the Home Screen, which it doesn't until it's
+/// turned on here; on iPad, whether the dock shows
 /// the apps opened most recently after its icons, as iPadOS's Show Suggested
 /// and Recent Apps in Dock does, on until it's turned off; and zContainer's
 /// own icon on the iPhone's Home Screen, which a second zContainer doesn't
@@ -17,9 +17,11 @@ struct AppearanceSettingsView: View {
     @AppStorage(AppAppearance.storageKey, store: LCUtils.appGroupUserDefault) private var appearance = AppAppearance.automatic
 
     /// Whether apps show the Home button, which TweakLoader reads as
-    /// "LCShowHomeButtonInApps" before it draws the button over an app. Off
-    /// until it's turned on.
-    @AppStorage("LCShowHomeButtonInApps") private var showsHomeButtonInApps = false
+    /// "LCShowHomeButtonInApps" before it draws the button over an app. It
+    /// lives in the app group's defaults, where guests can read it; the
+    /// Home Screen shows the floating button too while it's on. Off until
+    /// it's turned on.
+    @AppStorage(HomeButtonSetting.key, store: LCUtils.appGroupUserDefault) private var showsHomeButtonInApps = false
 
     /// Whether the iPad's dock shows recent apps, which the Home Screen
     /// follows.
@@ -59,5 +61,9 @@ struct AppearanceSettingsView: View {
         }
         .navigationTitle("zc.settings.appearance".loc)
         .navigationBarTitleDisplayMode(.inline)
+        // The Home button switch used to live in the standard defaults,
+        // where guests couldn't read it; carry a value set there into the
+        // app group's, once.
+        .onAppear(perform: HomeButtonSetting.migrateIfNeeded)
     }
 }

@@ -23,12 +23,17 @@ struct HomePillRow: View {
     @Environment(HomeScreenModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.homeButtonEdge) private var homeButtonEdge
+    /// Whether the floating Home button is on, which takes this row's
+    /// button's place so the desktop doesn't show two.
+    @AppStorage(HomeButtonSetting.key, store: LCUtils.appGroupUserDefault) private var showsFloatingButton = false
     @GestureState private var isScrubbing = false
 
     var body: some View {
         // On an iPad turned so its Home button isn't below the screen, the
-        // button stands beside the screen instead, as HomeEdgeButton.
-        let content = model.pillContent(homeButtonInRow: homeButtonEdge == .bottom)
+        // button stands beside the screen instead, as HomeEdgeButton. With
+        // the floating button on, it stands at the screen's edge instead,
+        // and this row keeps the search pill and page dots.
+        let content = model.pillContent(homeButtonInRow: homeButtonEdge == .bottom && !showsFloatingButton)
 
         ZStack {
             if content == .homeButton {

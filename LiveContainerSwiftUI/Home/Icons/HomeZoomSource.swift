@@ -12,15 +12,23 @@ import SwiftUI
 struct HomeZoomSource: ViewModifier {
     /// The icon's item ID, which the screen's zoom names as its source.
     let id: String
-    /// The namespace the zoom is matched in, or nil when nothing zooms out of
-    /// this icon.
+    /// The namespace the zoom is matched in, or nil when nothing zooms out
+    /// of this icon.
     let namespace: Namespace.ID?
+    /// The icon's corner radius, which the source is clipped to so the
+    /// zoom's snapshot hugs the icon's squircle and its corners stay
+    /// transparent instead of carrying a square mask.
+    let cornerRadius: Double
 
     func body(content: Content) -> some View {
+        // The clip goes on last, after the artwork's own clip, its rim and
+        // any overlays, so everything the zoom snapshots is inside the
+        // squircle. It matches the artwork's clip, so at rest nothing moves.
+        let clipped = content.clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
         if #available(iOS 18.0, *), let namespace {
-            content.matchedTransitionSource(id: id, in: namespace)
+            clipped.matchedTransitionSource(id: id, in: namespace)
         } else {
-            content
+            clipped
         }
     }
 }

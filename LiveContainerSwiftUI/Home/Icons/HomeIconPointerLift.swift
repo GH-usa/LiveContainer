@@ -15,7 +15,7 @@ struct HomeIconPointerLift: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .contentShape(.hoverEffect, .rect(cornerRadius: cornerRadius))
+            .contentShape(.hoverEffect, .rect(cornerRadius: cornerRadius, style: .continuous))
             .hoverEffect(.lift)
     }
 }

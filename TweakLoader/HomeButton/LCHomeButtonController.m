@@ -48,8 +48,10 @@ static const NSTimeInterval LCHomeButtonLeaveTimeout = 4;
 // A touch anywhere on screen brings the hidden button back. The
 // button's own window passes touches through, so the touches are
 // watched where the app receives them: UIApplication's sendEvent,
-// exchanged once. This runs only in classic guests, where no other
-// sendEvent hook is installed.
+// exchanged once. In LiveProcess guests UIKit+GuestHooks swizzles
+// sendEvent too; the two chain either way round — this hook keeps
+// the implementation it found and calls through to it, and an
+// exchange after it lands on this implementation the same way.
 static void (*LCHomeButtonOrigSendEvent)(UIApplication *, SEL, UIEvent *) = NULL;
 
 static void LCHomeButtonSendEvent(UIApplication *app, SEL cmd, UIEvent *event) {
@@ -222,15 +224,23 @@ static void LCHomeButtonSendEvent(UIApplication *app, SEL cmd, UIEvent *event) {
 
 // Shows the Home button in apps zContainer runs itself, once Settings >
 // Appearance turns it on for apps, which it isn't until then, unless the app's
-// settings turn it off. TweakLoader also loads into zContainer's own screens
-// when tweaks are set to load there, which have no app chosen and keep their
-// own Home button.
+// settings turn it off. Classic and LiveProcess guests alike: lcGuestAppId
+// is set for both before TweakLoader loads, and it alone keeps the button
+// out of zContainer's own screens, which have no app chosen and draw their
+// own Home button. The switch lives in the shared (app group) defaults so
+// guests can read what Settings wrote; builds before it moved there wrote
+// the host's standard defaults, which are read as a fallback until the
+// shared value exists.
 __attribute__((constructor))
 static void LCHomeButtonInit(void) {
-    if (!NSUserDefaults.lcGuestAppId || NSUserDefaults.isLiveProcess) {
+    if (!NSUserDefaults.lcGuestAppId) {
         return;
     }
-    if (![NSUserDefaults.lcUserDefaults boolForKey:@"LCShowHomeButtonInApps"]) {
+    NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+    BOOL showsButton = [shared objectForKey:@"LCShowHomeButtonInApps"]
+        ? [shared boolForKey:@"LCShowHomeButtonInApps"]
+        : [NSUserDefaults.lcUserDefaults boolForKey:@"LCShowHomeButtonInApps"];
+    if (!showsButton) {
         return;
     }
     if ([NSUserDefaults.guestAppInfo[@"hideHomeButton"] boolValue]) {

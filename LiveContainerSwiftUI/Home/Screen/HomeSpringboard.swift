@@ -71,6 +71,11 @@ struct HomeSpringboard: View {
                     .transition(.opacity)
             }
 
+            // The floating Home button, while Settings has it on for apps:
+            // over the pages, dock and folder, under the icon being dragged
+            // and the launch zoom.
+            HomeFloatingButton(metrics: metrics)
+
             HomeLiftedIcon(metrics: metrics)
 
             if let zoom = model.launchZoom {

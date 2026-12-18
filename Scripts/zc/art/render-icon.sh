@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
-# Renders zContainer's icon from AppIcon.svg into every PNG the app uses, so the
-# SVG stays the only source. Run it after changing the SVG, then commit the PNGs:
+# Renders zContainer's alternate icons from AppIcon.svg. Run it after changing
+# the SVG, then commit the PNGs:
 #
 #   Scripts/zc/art/render-icon.sh
 #
 # Writes:
-# - Resources/Assets.xcassets/ZCAppIcon.appiconset: the icon (the pink grid on white),
-#   its dark variant (the grid on black, the Mono alternate's colors) and its
-#   tinted variant (white tiles on black, which iOS tints). iOS picks the
-#   variant by appearance from Assets.car; the Linux build resizes the first
-#   one into the loose AppIcon PNGs and ships the prebuilt car beside them
-#   (Scripts/zc/Assets.car, rebuilt with xtool from this catalog).
 # - Resources/Assets.xcassets/AppIconGrey.appiconset and Resources/AppIconGrey*.png:
 #   the grey icon LiveContainer gives a second copy of the app, in grey.
 # - Resources/AppIcons/AppIcon<Name><size>.png: the icons Settings > Home Screen
 #   offers instead, OG (AppIconOG.svg) and the grid on other colors.
 # - Scripts/zc/art/icon-preview.png: the icon masked the way iOS shows it, for review.
+#
+# NOT written here: Resources/Assets.xcassets/ZCAppIcon.appiconset. Since
+# 2.0.0.4 it holds zContainer's original upstream artwork byte-for-byte
+# (baseline commit d0804ad, Resources/Assets.xcassets/AppIcon.appiconset:
+# AppIcon1024.png and AppIconDark1024.png are the same pink-grid original,
+# "AppIconDark1024 1.png" is the tinted variant). Do NOT regenerate it from
+# AppIcon.svg — the re-rendered version shipped in 2.0.0.3 differed in detail
+# from the original and was reverted. After touching ZCAppIcon.appiconset,
+# rebuild Scripts/zc/Assets.car via the zc-assets GitHub Actions workflow
+# (.github/workflows/zc-assets.yml); the Linux build resizes the set's
+# any-appearance PNG into the loose AppIcon PNGs and ships the prebuilt car
+# beside them.
 #
 # Needs rsvg-convert (librsvg) and ImageMagick.
 set -euo pipefail
@@ -53,15 +59,10 @@ render() {
 
 TINTED="s/$LIGHT/#000000/g; s/$DARK/#000000/g"
 GREYED="s/$LIGHT/#8E8E93/g; s/$DARK/#5A5A5E/g"
-# The icon's own colors: the Light alternate's (white ground, pink
-# tiles) in Light Mode, black (Mono's) in Dark Mode. The tiles are
-# recolored first so the white ground doesn't turn pink too.
-PRIMARY_LIGHT="s/#FFFFFF/#DB2C99/g; s/$LIGHT/#FFFFFF/g; s/$DARK/#E9E9EE/g"
-BLACK="s/$LIGHT/#48484A/g; s/$DARK/#0C0C0D/g"
 
-render 1024 "$ICONS/AppIcon1024.png" "$PRIMARY_LIGHT"
-render 1024 "$ICONS/AppIconDark1024.png" "$BLACK"
-render 1024 "$ICONS/AppIconTinted1024.png" "$TINTED"
+# ZCAppIcon.appiconset is upstream original artwork (see header) — never
+# render into it from the SVG. The lines that used to write it are gone on
+# purpose; restoring them would reintroduce the 2.0.0.3 re-render.
 render 1024 "$GREY/AppIconGrey1024.png" "$GREYED"
 render 1024 "$GREY/AppIconGreyDark1024.png" "$GREYED"
 render 1024 "$GREY/AppIconGreyTinted1024.png" "$TINTED"
@@ -106,11 +107,11 @@ Mono   #48484A #0C0C0D #FFFFFF
 Light  #FFFFFF #E9E9EE #DB2C99
 ICONS
 
-# The preview: the icon inside the shape iOS masks it to (continuous corners).
+# The preview: the shipped icon (the upstream original in ZCAppIcon.appiconset)
+# inside the shape iOS masks it to (continuous corners).
 MASK='<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><path fill="#fff" d="M281.3 0 L742.7 0 C823.7 0 864.2 0 907.8 13.8 C955.4 31.1 992.9 68.6 1010.2 116.2 C1024 159.8 1024 200.3 1024 281.3 L1024 742.7 C1024 823.7 1024 864.2 1010.2 907.8 C992.9 955.4 955.4 992.9 907.8 1010.2 C864.2 1024 823.7 1024 742.7 1024 L281.3 1024 C200.3 1024 159.8 1024 116.2 1010.2 C68.6 992.9 31.1 955.4 13.8 907.8 C0 864.2 0 823.7 0 742.7 L0 281.3 C0 200.3 0 159.8 13.8 116.2 C31.1 68.6 68.6 31.1 116.2 13.8 C159.8 0 200.3 0 281.3 0 Z"/></svg>'
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-sed -e "$PRIMARY_LIGHT" "$SVG" | svg2png 1024 "$tmp/icon.png"
 printf '%s' "$MASK" | svg2png 1024 "$tmp/mask.png"
-python3 -c 'from PIL import Image; import sys; icon=Image.open(sys.argv[1]).convert("RGBA"); mask=Image.open(sys.argv[2]).convert("L"); icon.putalpha(mask); icon.save(sys.argv[3])' "$tmp/icon.png" "$tmp/mask.png" "$ART/icon-preview.png"
-echo "Rendered the icon from $SVG"
+python3 -c 'from PIL import Image; import sys; icon=Image.open(sys.argv[1]).convert("RGBA"); mask=Image.open(sys.argv[2]).convert("L"); icon.putalpha(mask); icon.save(sys.argv[3])' "$ICONS/AppIcon1024.png" "$tmp/mask.png" "$ART/icon-preview.png"
+echo "Rendered the alternate icons from $SVG (ZCAppIcon.appiconset untouched: upstream original)"

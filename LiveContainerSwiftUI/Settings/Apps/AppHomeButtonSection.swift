@@ -15,8 +15,9 @@ struct AppHomeButtonSection: View {
     @ObservedObject var model: LCAppModel
 
     /// Whether Settings > Appearance lets apps show the Home button, which it
-    /// doesn't until it's turned on there.
-    @AppStorage("LCShowHomeButtonInApps") private var showsHomeButtonInApps = false
+    /// doesn't until it's turned on there. Read from the app group's
+    /// defaults, where Appearance writes it and guests read it.
+    @AppStorage(HomeButtonSetting.key, store: LCUtils.appGroupUserDefault) private var showsHomeButtonInApps = false
 
     var body: some View {
         let isTweakLoaderOff = model.uiDontInjectTweakLoader && model.uiDontLoadTweakLoader
@@ -27,6 +28,10 @@ struct AppHomeButtonSection: View {
         } footer: {
             Text(footer(isTweakLoaderOff: isTweakLoaderOff))
         }
+        // Carry a switch set before it moved to the app group's defaults
+        // over, once, so this section doesn't read it as off until
+        // Appearance has been opened.
+        .onAppear(perform: HomeButtonSetting.migrateIfNeeded)
     }
 
     /// Why the switch can't be used, when it can't, or else what it does.

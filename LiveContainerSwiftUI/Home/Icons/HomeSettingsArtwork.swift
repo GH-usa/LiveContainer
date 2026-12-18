@@ -33,7 +33,7 @@ struct HomeSettingsArtwork: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(.rect(cornerRadius: cornerRadius))
+        .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
         .homeIconRim(cornerRadius: cornerRadius)
         .accessibilityHidden(true)
         .task {

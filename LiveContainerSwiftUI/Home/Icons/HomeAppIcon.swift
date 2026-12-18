@@ -35,7 +35,7 @@ struct HomeAppIcon: View {
                         HomeJITRibbon(iconSize: metrics.iconSize)
                     }
                 }
-                .clipShape(.rect(cornerRadius: metrics.iconCornerRadius))
+                .clipShape(.rect(cornerRadius: metrics.iconCornerRadius, style: .continuous))
                 .homeIconRim(cornerRadius: metrics.iconCornerRadius)
                 .overlay {
                     if app.isSigningInProgress {

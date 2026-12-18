@@ -6,9 +6,10 @@
 import Foundation
 
 /// zContainer's own icon on the iPhone's Home Screen, chosen in Settings > Home
-/// Screen. zContainer starts with its own, the pink grid on white, which iOS
-/// shows on black in Dark Mode. OG is the icon it had before, and the rest
-/// are the grid on the colors Zeus offers.
+/// Screen. zContainer starts with its own, the upstream original artwork (the
+/// pink grid on its pink ground, the same in Dark Mode, as upstream ships it).
+/// OG is the icon it had before, and the rest are the grid on the colors Zeus
+/// offers.
 ///
 /// Every one but zContainer's own is an alternate icon iOS switches to by name,
 /// which the build lists under CFBundleAlternateIcons from the files

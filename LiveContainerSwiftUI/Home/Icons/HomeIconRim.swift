@@ -16,9 +16,9 @@ struct HomeIconRim: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             ZStack {
-                RoundedRectangle(cornerRadius: cornerRadius)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(.white.opacity(HomeDesign.iconRimOpacity), lineWidth: HomeDesign.iconRimWidth)
-                RoundedRectangle(cornerRadius: cornerRadius)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(.white.opacity(HomeDesign.iconRimOpacity), lineWidth: HomeDesign.iconRimWidth / 2)
             }
             .blendMode(.plusLighter)

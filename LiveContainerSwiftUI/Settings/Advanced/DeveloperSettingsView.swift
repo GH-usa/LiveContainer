@@ -10,9 +10,11 @@ import SwiftUI
 /// that can be copied out for debugging, and the symbol cache and FLEX.
 struct DeveloperSettingsView: View {
     @AppStorage("LCLoadTweaksToSelf") private var injectToLCItself = true
-    @AppStorage("LCIgnoreJITOnLaunch") private var ignoreJITOnLaunch = true
+    // 忽略 JIT / 等待调试器要被 LiveProcess 客体读到，存 App
+    // Group shared defaults（standard defaults 客体读不到）。
+    @AppStorage("LCIgnoreJITOnLaunch", store: LCUtils.appGroupUserDefault) private var ignoreJITOnLaunch = true
     @AppStorage("LCKeepSelectedWhenQuit") private var keepSelectedWhenQuit = false
-    @AppStorage("LCWaitForDebugger") private var waitForDebugger = false
+    @AppStorage("LCWaitForDebugger", store: LCUtils.appGroupUserDefault) private var waitForDebugger = false
     @AppStorage("LCSharePrivateDataWithLiveProcess") private var sharePrivateDataWithLiveProcess = false
     @AppStorage("BKNoWatchdogs") private var disableLiveProcessWatchdog = false
 

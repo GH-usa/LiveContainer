@@ -48,9 +48,11 @@ import os
 import plistlib
 import re
 import shutil
+import struct
 import sys
 import tempfile
 import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
@@ -145,6 +147,85 @@ def strings_in(value):
     elif isinstance(value, list):
         for v in value:
             yield from strings_in(v)
+
+
+# zContainer's icon is its original upstream artwork, restored byte-for-byte
+# in 2.0.0.4 (baseline commit d0804ad, AppIcon.appiconset/AppIcon1024.png):
+# the pink grid on its pink gradient ground. The loose ZCAppIcon.png is that
+# file resized 1024 -> 1024, so these sampled pixels must match it (the
+# 2.0.0.3 re-render had a white corner (255, 255, 255) and must not return).
+ICON_PIXELS = {(0, 0): (230, 75, 174), (1023, 0): (197, 48, 143),
+               (512, 512): (196, 48, 142), (256, 256): (253, 246, 250)}
+
+
+def png_pixels(path, points):
+    """{(x, y): (r, g, b)} sampled from a non-interlaced 8/16-bit PNG."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        raise ValueError('not a PNG')
+    pos, idat, plte, ihdr = 8, b'', None, None
+    while pos < len(data):
+        length, kind = struct.unpack('>I4s', data[pos:pos + 8])
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b'IHDR':
+            ihdr = struct.unpack('>IIBBBBB', chunk)
+        elif kind == b'PLTE':
+            plte = chunk
+        elif kind == b'IDAT':
+            idat += chunk
+        elif kind == b'IEND':
+            break
+    width, height, depth, color_type, _, _, interlace = ihdr
+    if interlace:
+        raise ValueError('interlaced PNG')
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
+    step = depth // 8
+    bpp = channels * step
+    stride = width * bpp
+    raw = zlib.decompress(idat)
+    wanted = {}
+    for x, y in points:
+        wanted.setdefault(y, []).append(x)
+    sampled = {}
+    previous = bytearray(stride)
+    offset = 0
+    for y in range(height):
+        filter_type = raw[offset]
+        line = bytearray(raw[offset + 1:offset + 1 + stride])
+        offset += 1 + stride
+        if filter_type == 1:
+            for i in range(bpp, stride):
+                line[i] = (line[i] + line[i - bpp]) & 0xff
+        elif filter_type == 2:
+            for i in range(stride):
+                line[i] = (line[i] + previous[i]) & 0xff
+        elif filter_type == 3:
+            for i in range(stride):
+                left = line[i - bpp] if i >= bpp else 0
+                line[i] = (line[i] + ((left + previous[i]) >> 1)) & 0xff
+        elif filter_type == 4:
+            for i in range(stride):
+                left = line[i - bpp] if i >= bpp else 0
+                up = previous[i]
+                up_left = previous[i - bpp] if i >= bpp else 0
+                estimate = left + up - up_left
+                distances = (abs(estimate - left), abs(estimate - up), abs(estimate - up_left))
+                predictor = left if distances[0] <= distances[1] and distances[0] <= distances[2] \
+                    else (up if distances[1] <= distances[2] else up_left)
+                line[i] = (line[i] + predictor) & 0xff
+        previous = line
+        for x in wanted.get(y, []):
+            i = x * bpp
+            if color_type == 3:
+                j = line[i] * 3
+                sampled[(x, y)] = tuple(plte[j:j + 3])
+            elif color_type == 0:
+                sampled[(x, y)] = (line[i], line[i], line[i])
+            else:
+                sampled[(x, y)] = (line[i], line[i + step], line[i + 2 * step])
+    return sampled
 
 
 class Checker:
@@ -428,14 +509,26 @@ class Checker:
         lacking = [i for i in icons if not any(n.startswith(i) and n.endswith('.png') for n in names)]
         self.expect(icons and not lacking,
                     f'icons {sorted(set(icons))} are loose PNGs', ', '.join(lacking))
-        # The icon's dark variant (the black icon in Dark Mode) lives in the
-        # prebuilt Assets.car, which the primary icon names in both icon
-        # dictionaries, as actool lists it.
+        # The icon's dark and tinted variants live in the prebuilt
+        # Assets.car, which the primary icon names in both icon
+        # dictionaries, as actool lists it. Upstream's dark variant is the
+        # same pink-grid original as the light one; the tinted variant is
+        # its greyscale-on-black counterpart.
         icon_names = [app_info.get(key, {}).get('CFBundlePrimaryIcon', {}).get('CFBundleIconName')
                       for key in ('CFBundleIcons', 'CFBundleIcons~ipad')]
         self.expect(icon_names == ['ZCAppIcon', 'ZCAppIcon'] and 'Assets.car' in names,
                     'Assets.car holds the icon variants (ZCAppIcon named for iPhone and iPad)',
                     f'names {icon_names}, car {"Assets.car" in names}')
+        # The loose 1024 icon (and with it the picker's preview) must be the
+        # upstream original artwork, not a re-render.
+        try:
+            sampled = png_pixels(os.path.join(self.app, 'ZCAppIcon.png'), ICON_PIXELS)
+            off = [f'{point} is {sampled.get(point)}, expected {want}' for point, want in ICON_PIXELS.items()
+                   if sampled.get(point) is None or any(abs(got - expected) > 10
+                                                        for got, expected in zip(sampled[point], want))]
+            self.expect(not off, 'ZCAppIcon.png is the upstream original icon (sampled pixels)', ', '.join(off))
+        except Exception as e:  # noqa: BLE001
+            self.fail(f'ZCAppIcon.png pixels: {e}')
         # The icons Settings > Home Screen offers, which iOS finds by these names.
         alternates = {}
         for key in ('CFBundleIcons', 'CFBundleIcons~ipad'):

@@ -18,9 +18,12 @@ struct HomeEdgeButton: View {
 
     @Environment(HomeScreenModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Whether the floating Home button is on, which stands at this edge
+    /// instead, so this one stays away.
+    @AppStorage(HomeButtonSetting.key, store: LCUtils.appGroupUserDefault) private var showsFloatingButton = false
 
     var body: some View {
-        let isShown = model.homeButtonDoesSomething
+        let isShown = model.homeButtonDoesSomething && !showsFloatingButton
 
         ZStack {
             if isShown {

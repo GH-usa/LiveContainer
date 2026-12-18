@@ -8,7 +8,10 @@
 #include <mach/mach.h>
 #include <mach-o/dyld.h>
 #include <mach-o/dyld_images.h>
+#include <mach-o/fat.h>
+#include <mach-o/loader.h>
 #include <objc/runtime.h>
+#import <CommonCrypto/CommonDigest.h>
 
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -88,22 +91,36 @@ bool sideStoreExist = false;
 }
 @end
 
-static BOOL checkJITEnabled() {
+// 原始 JIT 能力：只看进程本身（越狱或 CS_DEBUGGED），与「忽略
+// JIT」开关无关。库验证绕过与 32 位模拟的门控用它——开关开着
+// 时调试器真附着了，JIT 就是可用的，不该被开关一票否决。
+static BOOL rawJITDebugged(void) {
 #if TARGET_OS_MACCATALYST || TARGET_OS_SIMULATOR
     return YES;
 #else
-    if([lcUserDefaults boolForKey:@"LCIgnoreJITOnLaunch"]) {
-        return NO;
-    }
     // check if jailbroken
     if (access("/usr/lib/systemhook.dylib", R_OK) == 0) {
         return YES;
     }
-    
+
     // check csflags
-    int flags;
+    int flags = 0;
     csops(getpid(), 0, &flags, sizeof(flags));
     return (flags & CS_DEBUGGED) != 0;
+#endif
+}
+
+static BOOL checkJITEnabled() {
+#if TARGET_OS_MACCATALYST || TARGET_OS_SIMULATOR
+    return YES;
+#else
+    // 开关存 App Group shared defaults：宿主设置页写的就是这份，
+    // LiveProcess 客体也读得到（standard defaults 在客体里是
+    // appex 自己的域，读不到宿主的开关）。
+    if([NSUserDefaults.lcSharedDefaults boolForKey:@"LCIgnoreJITOnLaunch"]) {
+        return NO;
+    }
+    return rawJITDebugged();
 #endif
 }
 
@@ -281,32 +298,237 @@ static void ZCSSLog(NSString *message) {
     NSLog(@"[ZCSS] %@", message);
 }
 
-// SideStore 不做汉化（原版英文）。旧版二合一曾内置翻译模块并播种
-// 进 Tweaks，残留副本会继续把 SS 界面译成中文；进 SS 前清掉播种
-// 副本（含 .disabled 形态）与模块数据目录，之后不再播种、不再
-// 载入。用户自装的同名模块一并清掉——SS 保持原版是既定决定。
-static void ZCCleanupSideStoreTranslatorResiduals(NSString *docPath, NSString *tweakFolder) {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *sstTweaks = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
-    for (NSString *path in @[sstTweaks, [sstTweaks stringByAppendingString:@".disabled"],
-                             [sstTweaks stringByAppendingString:@".staging"],
-                             [docPath stringByAppendingPathComponent:@"SideStoreTranslator"]]) {
-        if ([fm fileExistsAtPath:path]) {
-            NSError *removeError = nil;
-            if ([fm removeItemAtPath:path error:&removeError]) {
-                ZCSSLog([NSString stringWithFormat:@"removed SideStoreTranslator residual: %@", path.lastPathComponent]);
-            } else {
-                ZCSSLog([NSString stringWithFormat:@"remove SideStoreTranslator residual failed %@: %@", path.lastPathComponent, removeError.localizedDescription ?: @"unknown"]);
+// 供 Dyld.m 的客体诊断共用同一份 ZCSS.log。
+void ZCWriteDiagnosticLog(NSString *message) {
+    ZCSSLog(message);
+}
+
+// SideStore 默认原版英文，不再内置播种翻译模块。但用户自己放进
+// Tweaks 的模块永远不许删——清理只做一次（升级后首次启动，
+// ZCSSTCleanupDone 标记存 shared defaults，宿主与客体共用），且
+// 只删哈希核对为旧版播种构建（1.1.0 / 1.1.1）的副本；哈希对不
+// 上的一律按用户自装保留。播种副本在设备上被安装签名改过字节
+// （整文件哈希与仓库原文件不同），所以除整文件哈希外再算一份
+// 签名无关的归一化哈希：截掉 LC_CODE_SIGNATURE 指向的签名区，
+// 抹掉签名引入的字段（ncmds/sizeofcmds、签名 load command、
+// __LINKEDIT 的 vmsize/filesize）与尾部填充。两份哈希任一命中
+// 已知播种构建才删。数据目录只在播种副本确被删掉时一并清。
+static NSString *ZCSHA256Hex(NSData *data) {
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
+        [hex appendFormat:@"%02x", digest[i]];
+    }
+    return hex;
+}
+
+// 单个瘦 Mach-O 切片的归一化哈希；解析不了返回 nil。
+static NSString *ZCNormalizedThinMachOHashHex(NSData *data) {
+    const uint8_t *bytes = data.bytes;
+    if (data.length < sizeof(struct mach_header_64)) return nil;
+    uint32_t magic = 0;
+    memcpy(&magic, bytes, sizeof(magic));
+    BOOL is64 = (magic == MH_MAGIC_64);
+    if (!is64 && magic != MH_MAGIC) return nil;
+    size_t headerSize = is64 ? sizeof(struct mach_header_64) : sizeof(struct mach_header);
+    uint32_t ncmds = 0;
+    memcpy(&ncmds, bytes + offsetof(struct mach_header, ncmds), sizeof(ncmds));
+    if (ncmds > 1024) return nil;
+    size_t offset = headerSize;
+    size_t sigOffset = data.length;
+    size_t sigCommandOffset = 0, sigCommandSize = 0;
+    size_t linkeditOffset = 0;
+    BOOL hasLinkedit = NO;
+    for (uint32_t i = 0; i < ncmds; i++) {
+        if (offset + sizeof(struct load_command) > data.length) return nil;
+        struct load_command command;
+        memcpy(&command, bytes + offset, sizeof(command));
+        if (command.cmdsize < sizeof(struct load_command) || offset + command.cmdsize > data.length) return nil;
+        if (command.cmd == LC_CODE_SIGNATURE) {
+            if (command.cmdsize < sizeof(struct linkedit_data_command)) return nil;
+            struct linkedit_data_command sigCommand;
+            memcpy(&sigCommand, bytes + offset, sizeof(sigCommand));
+            if (sigCommand.dataoff > data.length) return nil;
+            sigOffset = sigCommand.dataoff;
+            sigCommandOffset = offset;
+            sigCommandSize = command.cmdsize;
+        } else if (command.cmd == LC_SEGMENT_64 || command.cmd == LC_SEGMENT) {
+            char segname[17] = {0};
+            memcpy(segname, bytes + offset + offsetof(struct segment_command_64, segname), 16);
+            if (strcmp(segname, "__LINKEDIT") == 0) {
+                linkeditOffset = offset;
+                hasLinkedit = YES;
             }
         }
+        offset += command.cmdsize;
     }
+    // 签名区必须在全部 load command 之后，否则抹字段会越界。
+    if (sigOffset < offset) return nil;
+    NSMutableData *normalized = [NSMutableData dataWithBytes:bytes length:sigOffset];
+    uint8_t *normBytes = normalized.mutableBytes;
+    // ncmds / sizeofcmds：加签名命令时两者都会变。
+    memset(normBytes + offsetof(struct mach_header, ncmds), 0, sizeof(uint32_t) * 2);
+    if (sigCommandSize) {
+        memset(normBytes + sigCommandOffset, 0, sigCommandSize);
+    }
+    if (hasLinkedit) {
+        if (is64) {
+            memset(normBytes + linkeditOffset + offsetof(struct segment_command_64, vmsize), 0, sizeof(uint64_t));
+            memset(normBytes + linkeditOffset + offsetof(struct segment_command_64, filesize), 0, sizeof(uint64_t));
+        } else {
+            memset(normBytes + linkeditOffset + offsetof(struct segment_command, vmsize), 0, sizeof(uint32_t));
+            memset(normBytes + linkeditOffset + offsetof(struct segment_command, filesize), 0, sizeof(uint32_t));
+        }
+    }
+    // 签名区对齐填充的尾部零字节不算代码本体。
+    NSUInteger length = normalized.length;
+    while (length > 0 && normBytes[length - 1] == 0) length--;
+    normalized.length = length;
+    return ZCSHA256Hex(normalized);
+}
+
+// 整文件归一化哈希（支持 fat：逐切片归一化后按 CPU 组合）。
+static NSString *ZCNormalizedMachOHashHex(NSData *data) {
+    const uint8_t *bytes = data.bytes;
+    if (data.length < sizeof(uint32_t)) return nil;
+    uint32_t magic = 0;
+    memcpy(&magic, bytes, sizeof(magic));
+    if (magic == MH_MAGIC_64 || magic == MH_MAGIC) {
+        return ZCNormalizedThinMachOHashHex(data);
+    }
+    if (magic != FAT_CIGAM && magic != FAT_CIGAM_64) return nil;
+    BOOL is64 = (magic == FAT_CIGAM_64);
+    if (data.length < sizeof(struct fat_header)) return nil;
+    struct fat_header header;
+    memcpy(&header, bytes, sizeof(header));
+    uint32_t archCount = OSSwapBigToHostInt32(header.nfat_arch);
+    if (archCount == 0 || archCount > 16) return nil;
+    size_t entrySize = is64 ? sizeof(struct fat_arch_64) : sizeof(struct fat_arch);
+    if (sizeof(header) + archCount * entrySize > data.length) return nil;
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (uint32_t i = 0; i < archCount; i++) {
+        const uint8_t *entry = bytes + sizeof(header) + i * entrySize;
+        uint32_t cputype = 0, cpusubtype = 0;
+        uint64_t sliceOffset = 0, sliceSize = 0;
+        if (is64) {
+            struct fat_arch_64 arch;
+            memcpy(&arch, entry, sizeof(arch));
+            cputype = OSSwapBigToHostInt32(arch.cputype);
+            cpusubtype = OSSwapBigToHostInt32(arch.cpusubtype);
+            sliceOffset = OSSwapBigToHostInt64(arch.offset);
+            sliceSize = OSSwapBigToHostInt64(arch.size);
+        } else {
+            struct fat_arch arch;
+            memcpy(&arch, entry, sizeof(arch));
+            cputype = OSSwapBigToHostInt32(arch.cputype);
+            cpusubtype = OSSwapBigToHostInt32(arch.cpusubtype);
+            sliceOffset = OSSwapBigToHostInt32(arch.offset);
+            sliceSize = OSSwapBigToHostInt32(arch.size);
+        }
+        if (sliceOffset + sliceSize > data.length || sliceSize == 0) return nil;
+        NSData *slice = [NSData dataWithBytes:bytes + sliceOffset length:(NSUInteger)sliceSize];
+        NSString *sliceHash = ZCNormalizedThinMachOHashHex(slice);
+        if (!sliceHash) return nil;
+        [parts addObject:[NSString stringWithFormat:@"%08x:%08x:%@", cputype, cpusubtype, sliceHash]];
+    }
+    [parts sortUsingSelector:@selector(compare:)];
+    return ZCSHA256Hex([[parts componentsJoinedByString:@";"] dataUsingEncoding:NSUTF8StringEncoding]);
+}
+
+// 已知播种构建的哈希（仓库历史核对：1.1.0 = e30109a^ 的
+// Resources/Frameworks/SideStoreTranslator.dylib，176560 B；
+// 1.1.1 = f8f6aa0^ 同路径，176568 B。归一化哈希已用 2.0.0.2
+// IPA 内 ad-hoc 签名副本验证与源文件一致）。
+static BOOL ZCIsSeededSideStoreTranslatorCopy(NSString *path, NSString **detail) {
+    static NSArray<NSString *> *seededFullHashes;
+    static NSArray<NSString *> *seededNormalizedHashes;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        seededFullHashes = @[
+            @"01889e416c35868221f78e20eca7e2c517a26ddbac50a82989f71a62b3430c7c", // 1.1.0
+            @"8564101af4040d3719a211b3a7700e02e654d4f22ec70dd33f2c2003e73a5ec9", // 1.1.1
+        ];
+        seededNormalizedHashes = @[
+            @"062cf2a7bbe01be3bd420af9c475897e450310c17666d9a4038cec396d587d74", // 1.1.0
+            @"2bf10fb3f29685fb40e7204eac5841678b17f342c68f3b81b6a71629ff6c9cab", // 1.1.1
+        ];
+    });
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (!attrs || attrs.fileSize > 8 * 1024 * 1024) {
+        if (detail) *detail = @"unreadable or oversized";
+        return NO;
+    }
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) {
+        if (detail) *detail = @"empty";
+        return NO;
+    }
+    NSString *fullHash = ZCSHA256Hex(data);
+    if ([seededFullHashes containsObject:fullHash]) {
+        if (detail) *detail = [NSString stringWithFormat:@"full sha256 %@", fullHash];
+        return YES;
+    }
+    NSString *normalizedHash = ZCNormalizedMachOHashHex(data);
+    if (normalizedHash && [seededNormalizedHashes containsObject:normalizedHash]) {
+        if (detail) *detail = [NSString stringWithFormat:@"normalized sha256 %@", normalizedHash];
+        return YES;
+    }
+    if (detail) *detail = [NSString stringWithFormat:@"full sha256 %@ normalized %@", fullHash, normalizedHash ?: @"(unparseable)"];
+    return NO;
+}
+
+static void ZCCleanupSideStoreTranslatorResiduals(NSString *docPath, NSString *tweakFolder) {
     unsetenv("LC_SST_DATA_DIR");
     unsetenv("LC_SST_TWEAKS_DIR");
+    if (!docPath.length || !tweakFolder.length) {
+        ZCSSLog(@"SideStoreTranslator cleanup skipped (paths unavailable)");
+        return;
+    }
+    NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+    if ([shared boolForKey:@"ZCSSTCleanupDone"]) {
+        ZCSSLog(@"SideStoreTranslator cleanup skipped (one-time cleanup already done)");
+        return;
+    }
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *sstTweaks = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
+    BOOL seededRemoved = NO;
+    for (NSString *path in @[sstTweaks, [sstTweaks stringByAppendingString:@".disabled"],
+                             [sstTweaks stringByAppendingString:@".staging"]]) {
+        if (![fm fileExistsAtPath:path]) continue;
+        NSString *detail = nil;
+        if (!ZCIsSeededSideStoreTranslatorCopy(path, &detail)) {
+            ZCSSLog([NSString stringWithFormat:@"kept user-placed SideStoreTranslator %@: %@", path.lastPathComponent, detail]);
+            continue;
+        }
+        NSError *removeError = nil;
+        if ([fm removeItemAtPath:path error:&removeError]) {
+            seededRemoved = YES;
+            ZCSSLog([NSString stringWithFormat:@"removed seeded SideStoreTranslator %@: %@", path.lastPathComponent, detail]);
+        } else {
+            ZCSSLog([NSString stringWithFormat:@"remove seeded SideStoreTranslator failed %@: %@", path.lastPathComponent, removeError.localizedDescription ?: @"unknown"]);
+        }
+    }
+    NSString *sstDataDir = [docPath stringByAppendingPathComponent:@"SideStoreTranslator"];
+    if ([fm fileExistsAtPath:sstDataDir]) {
+        if (seededRemoved) {
+            NSError *removeError = nil;
+            if ([fm removeItemAtPath:sstDataDir error:&removeError]) {
+                ZCSSLog(@"removed SideStoreTranslator data dir (seeded copy was removed)");
+            } else {
+                ZCSSLog([NSString stringWithFormat:@"remove SideStoreTranslator data dir failed: %@", removeError.localizedDescription ?: @"unknown"]);
+            }
+        } else {
+            ZCSSLog(@"kept SideStoreTranslator data dir (no seeded copy removed)");
+        }
+    }
+    [shared setBool:YES forKey:@"ZCSSTCleanupDone"];
+    ZCSSLog(@"SideStoreTranslator one-time cleanup done");
 }
 
 static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContainer, int argc, char *argv[]) {
     NSString *appError = nil;
-    if([[lcUserDefaults objectForKey:@"LCWaitForDebugger"] boolValue]) {
+    if([NSUserDefaults.lcSharedDefaults boolForKey:@"LCWaitForDebugger"]) {
         sleep(100);
     }
     if (!LCSharedUtils.certificatePassword && !isSideStore) {
@@ -426,9 +648,12 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         symlink(target.UTF8String, tweakLoaderPath.UTF8String);
     }
 
-    // If JIT is enabled, bypass library validation so we can load arbitrary binaries
+    // 库验证绕过只看原始 CS_DEBUGGED：调试器附着时进程本就能载
+    // 任意代码，绕过与「忽略 JIT」开关无关（开关只决定要不要等
+    // JIT）。iOS 26+ 绕过内部直接返回，门控仍按原始标志走。
     bool isJitEnabled = checkJITEnabled();
-    if (isJitEnabled) {
+    bool rawJit = rawJITDebugged();
+    if (rawJit) {
         init_bypassDyldLibValidation();
     }
 
@@ -656,6 +881,14 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     BOOL hookDlopen = !isSideStore && !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
     DyldHooksInit([guestAppInfo[@"hideLiveContainer"] boolValue], hookDlopen, [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue]);
+    // 客体启动诊断一行：开关取值（shared）、原始调试标志与
+    // dlopen 钩子状态，真机排查先看这行。
+    ZCSSLog([NSString stringWithFormat:@"guest launch diag bundle=%@ liveProcess=%d sideStore=%d hookDlopen=%d cert=%d ignoreJIT(shared)=%d waitDebugger(shared)=%d csDebugged=%d jitEnabled=%d",
+        lcGuestAppId ?: selectedApp ?: @"(unknown)", isLiveProcess, isSideStore, hookDlopen,
+        LCSharedUtils.certificatePassword != nil,
+        [NSUserDefaults.lcSharedDefaults boolForKey:@"LCIgnoreJITOnLaunch"],
+        [NSUserDefaults.lcSharedDefaults boolForKey:@"LCWaitForDebugger"],
+        rawJit, isJitEnabled]);
     
     if([guestContainerInfo[@"spoofIdentifierForVendor"] boolValue]) {
         NSString* idForVendorStr = guestContainerInfo[@"spoofedIdentifierForVendor"];
@@ -670,7 +903,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     bool is32bit = [guestAppInfo[@"is32bit"] boolValue];
     if(is32bit) {
         [lcUserDefaults removeObjectForKey:@"LC32BitTranslationLayerLogFile"];
-        if (!isJitEnabled) {
+        // 32 位模拟真需要 JIT 能力，按原始调试标志判，不受
+        // 「忽略 JIT」开关影响（开关开着但调试器附着时可用）。
+        if (!rawJit) {
             return @"JIT is required to run 32-bit apps.";
         }
         
@@ -800,13 +1035,6 @@ static void exceptionHandler(NSException *exception) {
 int LiveContainerMain(int argc, char *argv[]) {
     lcMainBundle = [NSBundle mainBundle];
     lcUserDefaults = NSUserDefaults.standardUserDefaults;
-    // 开发者选项默认开启：向 ZC 加载模块、启动 app 时忽略 JIT。
-    // registerDefaults 只填未存储的键，用户改过的选择不受影响。
-    [lcUserDefaults registerDefaults:@{
-        @"LCLoadTweaksToSelf": @YES,
-        @"LCIgnoreJITOnLaunch": @YES,
-    }];
-    
     lcSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName: [LCSharedUtils appGroupID]];
     lcAppUrlScheme = NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"][0][@"CFBundleURLSchemes"][0];
     lcAppGroupPath = [[NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[NSClassFromString(@"LCSharedUtils") appGroupID]] path];
@@ -817,6 +1045,49 @@ int LiveContainerMain(int argc, char *argv[]) {
     if(!isLiveProcess) {
         [LCSharedUtils migrateSharedDefaultsIfNeeded];
     }
+    // 开发者开关（忽略 JIT / 等待调试器）存 App Group shared
+    // defaults，宿主设置页与 LiveProcess 客体读同一份。旧版存
+    // 在宿主 standard defaults 里，客体读不到：宿主启动时把已存
+    // 储的值迁过去一次（shared 已有存储值则不覆盖；迁移在
+    // registerDefaults 之前做，objectForKey 读到的才是真存储值，
+    // 不是注册默认值）。
+    if(!isLiveProcess) {
+        for (NSString *key in @[@"LCIgnoreJITOnLaunch", @"LCWaitForDebugger"]) {
+            id stored = [lcUserDefaults objectForKey:key];
+            if (stored && ![lcSharedDefaults objectForKey:key]) {
+                [lcSharedDefaults setObject:stored forKey:key];
+            }
+        }
+    }
+    // 开发者选项默认开启：启动 app 时忽略 JIT（shared，客体同
+    // 读）、向 ZC 加载模块（standard，仅宿主自用）。registerDefaults
+    // 只填未存储的键，用户改过的选择不受影响。
+    [lcSharedDefaults registerDefaults:@{
+        @"LCIgnoreJITOnLaunch": @YES,
+        @"LCWaitForDebugger": @NO,
+    }];
+    [lcUserDefaults registerDefaults:@{
+        @"LCLoadTweaksToSelf": @YES,
+    }];
+    // 多任务与静默切换默认开启（Jonny 2026-12-18）：单窗口模式、
+    // 自动结束画中画、跳过终止提示、终止后自动重新启动、静默切
+    // 换 app 默认开；默认以多任务模式启动、默认最大化多任务窗口
+    // 默认开（宿主 standard，设置页同域）；快捷栏宽度默认 75。
+    // 底部窗口栏与重定向 URL 保持默认关。registerDefaults 只填
+    // 未存储的键，用户已改过的选择不受影响。
+    [lcSharedDefaults registerDefaults:@{
+        @"LCMaxOneAppOnStage": @YES,
+        @"LCAutoEndPiP": @YES,
+        @"LCSkipTerminatedScreen": @YES,
+        @"LCRestartTerminatedApp": @YES,
+        @"LCSwitchAppWithoutAsking": @YES,
+        @"LCDockWidth": @75,
+    }];
+    [lcUserDefaults registerDefaults:@{
+        @"LCLaunchInMultitaskMode": @YES,
+        @"LCLaunchMultitaskMaximized": @YES,
+        @"LCSwitchAppWithoutAsking": @YES,
+    }];
     setenv("LC_HOME_PATH", getenv("HOME"), 0);
 
     NSString *selectedApp = [lcUserDefaults stringForKey:@"selected"];

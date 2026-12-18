@@ -18,7 +18,7 @@ struct HomeScreenPresentation: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.fullScreenCover(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
-                HomePresentedScreenView(screen: screen)
+                coveredScreen(screen)
                     .navigationTransition(.zoom(sourceID: screen.id, in: zoomNamespace))
             }
         } else if SharedModel.isPhone {
@@ -27,8 +27,30 @@ struct HomeScreenPresentation: ViewModifier {
             }
         } else {
             content.fullScreenCover(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
-                HomePresentedScreenView(screen: screen)
+                coveredScreen(screen)
             }
+        }
+    }
+
+    /// A screen covering the Home Screen, over the wallpaper. While the zoom
+    /// scales the screen, the parts it doesn't cover yet — its corners
+    /// rounding out of the icon's squircle, and the frame around it while it
+    /// shrinks back — show the wallpaper, in both directions, instead of the
+    /// cover window's own white or black. The screen keeps its own
+    /// grouped-list background for the area it covers, so it reads light or
+    /// dark as the appearance setting says; only the uncovered area changes.
+    /// A video wallpaper stays paused here, on its poster frame, as it does
+    /// under the covered Home Screen.
+    private func coveredScreen(_ screen: HomePresentedScreen) -> some View {
+        ZStack {
+            HomeWallpaperImage(playsVideo: false)
+            HomePresentedScreenView(screen: screen)
+        }
+        // The presentation's own background is what shows around the
+        // scaling screen during the zoom, so it is the wallpaper too:
+        // the zoom snapshot alone can't cover its own corners.
+        .presentationBackground {
+            HomeWallpaperImage(playsVideo: false)
         }
     }
 
