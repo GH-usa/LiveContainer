@@ -487,32 +487,32 @@ static void ZCRemovePreLaunchCover(void) {
     LSApplicationWorkspace* workspace = [PrivClass(LSApplicationWorkspace) defaultWorkspace];
     NSString *bundleIdentifier = NSUserDefaults.lcMainBundle.bundleIdentifier;
 
-    // One open, retried once only when it reports failure
-    // (2.0.0.10): the old double-fire raced two opens and two
-    // kills, and FrontBoard read the death as a crash. The
-    // kill stays in the completion, so the relaunch is
-    // already under way when this process dies.
-    __block BOOL retried = NO;
-    __block void (^openOnce)(void) = ^{
-        ZCClassicLaunchLog([NSString stringWithFormat:@"LS open sent attempt=%d", retried ? 2 : 1]);
+    // Double-fire, restored from 2.0.0.9 (2.0.0.15). The
+    // guest boot only happens at process start
+    // (LCBootstrap consumes `selected` and invokeAppMain
+    // runs the guest), so a classic launch must hand over
+    // to a fresh process: the LS open asks FrontBoard to
+    // launch this bundle, and this process then dies so
+    // the fresh one can boot the guest. A single open is
+    // satisfied by foregrounding the already-running
+    // process; killing it afterwards leaves no launch
+    // pending and FrontBoard drops to the Home Screen —
+    // the 2.0.0.10–14 "tap SideStore, crash to desktop"
+    // deaths (log ZCSS-7b299349: heartbeat healthy, then
+    // "LS open completion success=1, killing process" as
+    // the last line). Firing the open twice keeps the
+    // second launch pending when the first completion
+    // kills this process, so FrontBoard relaunches into
+    // the guest. 2.0.0.9 device-verified this exact shape.
+    for (int i = 0; i < 2; i++) {
+        ZCClassicLaunchLog([NSString stringWithFormat:@"LS open sent attempt=%d", i + 1]);
         [workspace openApplicationWithBundleIdentifier:bundleIdentifier
                                          configuration:configuration
                                      completionHandler:^(BOOL success, NSError* error) {
             ZCClassicLaunchLog([NSString stringWithFormat:@"LS open completion success=%d error=%@", success, error]);
-            if (success) {
-                completionHandler(YES);
-            } else if (!retried) {
-                retried = YES;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    openOnce();
-                });
-            } else {
-                ZCClassicLaunchLog(@"LS open failed twice, staying on the desktop");
-                ZCRemovePreLaunchCover();
-            }
+            completionHandler(success);
         }];
-    };
-    openOnce();
+    }
     return YES;
 }
 
