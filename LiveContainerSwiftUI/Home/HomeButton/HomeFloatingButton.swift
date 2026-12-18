@@ -51,6 +51,12 @@ final class HomeFloatingButtonState: ObservableObject {
     @Published var fraction: CGFloat
     /// Live center while dragging; nil when resting.
     @Published var dragCenter: CGPoint?
+    /// Center where the current drag began, captured once so the
+    /// button follows the finger from a fixed origin instead of
+    /// re-deriving its start from the resting place on every
+    /// gesture report (2.0.0.7: the host button jittered and left
+    /// ghost circles on the desktop and in Settings).
+    var dragStartCenter: CGPoint?
     /// Set when a long press closes every app, so the press that follows
     /// it doesn't also step Home a second time.
     var didCloseAll = false
@@ -212,13 +218,25 @@ struct HomeFloatingButton: View {
             }
         }
         .position(state.dragCenter ?? state.restingCenter(in: restingArea))
+        // While dragging, position changes land in the same frame
+        // the finger reports them: an animated position trails the
+        // finger and paints ghost circles along the path (2.0.0.7).
+        .transaction { transaction in
+            if state.dragCenter != nil {
+                transaction.animation = nil
+            }
+        }
         .animation(HomeDesign.modeChange, value: isAvailable)
         .animation(HomeDesign.modeChange, value: state.isShown)
         .onAppear {
+            // Only the rendering site speaks for the shared state;
+            // the stood-down site must not fight it (2.0.0.7).
+            guard rendersButton else { return }
             state.isAvailable = isAvailable
             state.poke()
         }
         .onChange(of: isAvailable) {
+            guard rendersButton else { return }
             state.isAvailable = isAvailable
             state.poke()
         }
@@ -249,29 +267,33 @@ struct HomeFloatingButton: View {
         return CGRect(x: reach, y: top, width: max(right - reach, 0), height: max(bottom - top, 0))
     }
 
-    /// Dragging follows the finger, then settles against the edge
-    /// nearest to where the button was heading when let go, with the
-    /// guest button's fling carry (0.12) and spring.
+    /// Dragging follows the finger freely from where it began;
+    /// only on release does the button settle against the nearest
+    /// edge, with the guest button's spring (2.0.0.7). No snap or
+    /// edge logic runs while the finger is down.
     private var drag: some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
-                if state.dragCenter == nil {
+                let area = restingArea
+                if state.dragStartCenter == nil {
+                    state.dragStartCenter = state.restingCenter(in: area)
                     state.didDrag = true
                     state.poke()
                 }
-                let area = restingArea
-                let start = state.restingCenter(in: area)
+                guard let start = state.dragStartCenter else { return }
                 let proposed = CGPoint(x: start.x + value.translation.width,
                                        y: start.y + value.translation.height)
                 state.dragCenter = CGPoint(
                     x: min(max(proposed.x, area.minX), area.maxX),
                     y: min(max(proposed.y, area.minY), area.maxY))
             }
-            .onEnded { value in
-                guard let center = state.dragCenter else { return }
-                let heading = CGPoint(x: center.x + value.velocity.width * 0.12,
-                                      y: center.y + value.velocity.height * 0.12)
-                state.settle(near: heading, in: restingArea)
+            .onEnded { _ in
+                guard let center = state.dragCenter else {
+                    state.dragStartCenter = nil
+                    return
+                }
+                state.settle(near: center, in: restingArea)
+                state.dragStartCenter = nil
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
                     state.dragCenter = nil
                 }
@@ -299,10 +321,13 @@ struct HomeFloatingButton: View {
             .onEnded { _ in
                 state.didCloseAll = true
                 state.longPresses += 1
+                // Land on the desktop first, then close the windows
+                // behind it (2.0.0.7): terminating guests while a
+                // guest still covers the screen flashes SpringBoard.
+                model.goHome()
                 if #available(iOS 16.0, *) {
                     MultitaskDockManager.shared.closeAllWindows()
                 }
-                model.goHome()
                 state.poke()
             }
     }

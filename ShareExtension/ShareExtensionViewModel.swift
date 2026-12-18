@@ -93,7 +93,15 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     func suggestedApps() -> [ShareApp] {
-        recommendedApps()
+        var apps = recommendedApps()
+        // 分享 IPA 时，推荐区在「安装」旁带上 SideStore：
+        // 点它把 IPA 交给内置 SideStore 签名安装到主屏幕。
+        if shouldShowInstallAction(),
+           let sideStoreApp = visibleApps.first(where: { $0.isBuiltInSideStore }),
+           !apps.contains(where: { $0.id == sideStoreApp.id }) {
+            apps.append(sideStoreApp)
+        }
+        return apps
     }
 
     func regularApps() -> [ShareApp] {
@@ -153,6 +161,9 @@ final class ShareExtensionViewModel: ObservableObject {
         if let appGroupRootURL {
             apps.append(contentsOf: loadApps(root: appGroupRootURL, isShared: true))
         }
+        if let builtInSideStore = loadBuiltInSideStoreApp() {
+            apps.append(builtInSideStore)
+        }
 
         allApps = apps
         rebuildVisibleApps()
@@ -165,16 +176,19 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     private func sortApps(_ apps: [ShareApp]) -> [ShareApp] {
+        // SideStore 不参与排序，固定排在普通应用之后（照 LC）。
+        let regularApps = apps.filter { !$0.isBuiltInSideStore }
+        let sideStoreApps = apps.filter { $0.isBuiltInSideStore }
         let sortType = sharedDefaults?.string(forKey: "LCAppSortType") ?? "default"
         let sorted: [ShareApp]
 
         switch sortType {
         case "alphabetical":
-            sorted = apps.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+            sorted = regularApps.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
         case "reverse_alphabetical":
-            sorted = apps.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedDescending }
+            sorted = regularApps.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedDescending }
         case "last_launched":
-            let dated = apps.compactMap { app -> (ShareApp, Date)? in
+            let dated = regularApps.compactMap { app -> (ShareApp, Date)? in
                 guard let lastLaunched = app.lastLaunched else {
                     return nil
                 }
@@ -182,10 +196,10 @@ final class ShareExtensionViewModel: ObservableObject {
             }
             .sorted { $0.1 > $1.1 }
             .map { $0.0 }
-            let undated = apps.filter { $0.lastLaunched == nil }
+            let undated = regularApps.filter { $0.lastLaunched == nil }
             sorted = dated + undated
         case "installationDate":
-            let dated = apps.compactMap { app -> (ShareApp, Date)? in
+            let dated = regularApps.compactMap { app -> (ShareApp, Date)? in
                 guard let installationDate = app.installationDate else {
                     return nil
                 }
@@ -193,15 +207,15 @@ final class ShareExtensionViewModel: ObservableObject {
             }
             .sorted { $0.1 > $1.1 }
             .map { $0.0 }
-            let undated = apps.filter { $0.installationDate == nil }
+            let undated = regularApps.filter { $0.installationDate == nil }
             sorted = dated + undated
         case "custom":
-            sorted = sortByCustomOrder(apps)
+            sorted = sortByCustomOrder(regularApps)
         default:
-            sorted = apps
+            sorted = regularApps
         }
 
-        return sorted
+        return sorted + sideStoreApps
     }
 
     private func sortByCustomOrder(_ apps: [ShareApp]) -> [ShareApp] {
@@ -278,8 +292,54 @@ final class ShareExtensionViewModel: ObservableObject {
             containers: usableContainers,
             iconURL: iconURL(for: appURL),
             lastLaunched: appInfo["lastLaunched"] as? Date,
-            installationDate: appInfo["installationDate"] as? Date
+            installationDate: appInfo["installationDate"] as? Date,
+            isBuiltInSideStore: false
         )
+    }
+
+    /// 二合一包才有 SideStore 框架；独立版直接返回 nil，面板不出现 SS 入口。
+    private func loadBuiltInSideStoreApp() -> ShareApp? {
+        let sideStoreFrameworkURL = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Frameworks/SideStoreApp.framework")
+        guard FileManager.default.fileExists(atPath: sideStoreFrameworkURL.path) else {
+            return nil
+        }
+
+        let container = ShareContainer(
+            id: "builtinSideStore",
+            folderName: "builtinSideStore",
+            name: "SideStore",
+            isShared: false
+        )
+
+        return ShareApp(
+            id: "builtinSideStore",
+            relativeBundlePath: "builtinSideStore",
+            displayName: "SideStore",
+            bundleIdentifier: "builtinSideStore",
+            isShared: false,
+            isHidden: false,
+            isLocked: false,
+            isJITNeeded: false,
+            containers: [container],
+            iconURL: builtInSideStoreIconURL(),
+            lastLaunched: nil,
+            installationDate: nil,
+            isBuiltInSideStore: true
+        )
+    }
+
+    private func builtInSideStoreIconURL() -> URL? {
+        guard let privateDocURL else {
+            return nil
+        }
+        // 与宿主 BuiltInSideStoreAppInfo 的图标缓存同路径。
+        let iconCacheURL = privateDocURL
+            .appendingPathComponent("SideStore/Library/Caches", isDirectory: true)
+            .appendingPathComponent("BuiltInSideStoreIconCache", isDirectory: true)
+        return preferredIconURL(in: iconCacheURL)
     }
 
     private func iconURL(for appURL: URL) -> URL? {
@@ -363,6 +423,11 @@ final class ShareExtensionViewModel: ObservableObject {
                 }
             }
 
+            if app.isBuiltInSideStore {
+                try launchBuiltInSideStore(context: context)
+                return
+            }
+
             let item = ShareLaunchItem(app: app, container: container)
             let launchURLString = try preparePayloadForLaunch()
             guard let launchURL = buildLaunchURL(for: item, launchURLString: launchURLString) else {
@@ -428,6 +493,40 @@ final class ShareExtensionViewModel: ObservableObject {
         case .failed(let message):
             throw ShareExtensionError(message)
         }
+    }
+
+    /// 把分享内容交给内置 SideStore：文件先存安全书签（客体侧解析授权），
+    /// 再用 livecontainer-launch 打开 SS 客体并带上 open-url，
+    /// SS 收到文件后走自己的签名安装流程，签名链不经宿主。
+    private func launchBuiltInSideStore(context: NSExtensionContext?) throws {
+        let launchURLString = try preparePayloadForLaunch()
+        let ownScheme: String = LCSharedUtils.hostAppUrlScheme()
+
+        sharedDefaults?.set(ownScheme, forKey: "LCLaunchExtensionScheme")
+        sharedDefaults?.set("builtinSideStore", forKey: "LCLaunchExtensionBundleID")
+        if let launchURLString {
+            sharedDefaults?.set(launchURLString, forKey: "LCLaunchExtensionLaunchURL")
+        } else {
+            sharedDefaults?.removeObject(forKey: "LCLaunchExtensionLaunchURL")
+        }
+        sharedDefaults?.set(Date(), forKey: "LCLaunchExtensionLaunchDate")
+
+        var components = URLComponents()
+        components.scheme = ownScheme
+        components.host = "livecontainer-launch"
+        var queryItems = [
+            URLQueryItem(name: "bundle-name", value: "builtinSideStore")
+        ]
+        if let launchURLString {
+            queryItems.append(URLQueryItem(name: "open-url", value: Data(launchURLString.utf8).base64EncodedString()))
+        }
+        components.queryItems = queryItems
+        guard let launchURL = components.url else {
+            throw ShareExtensionError("Unable to build SideStore URL.")
+        }
+
+        LCShareExtensionLauncher.openURL(fromShareExtension: launchURL)
+        (context ?? currentContext)?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
     private func storeBookmark(for fileURL: URL) throws {

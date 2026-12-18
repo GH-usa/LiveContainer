@@ -1,0 +1,29 @@
+name: ZC Release Upload
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_ref:
+        description: Branch holding release assets under assets/
+        required: true
+        default: zc-2007-assets
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.staging_ref }}
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -la assets/zc assets/zcss
+          gh release upload zc-2.0.0.7 assets/zc/zContainer.ipa assets/zc/apps.json --clobber
+          gh release upload zc assets/zc/zContainer.ipa assets/zc/apps.json --clobber
+          gh release upload zc-ss-2.0.0.7 "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json --clobber
+          gh release upload zc-ss "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json --clobber

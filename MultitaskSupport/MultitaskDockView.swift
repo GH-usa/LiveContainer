@@ -827,9 +827,27 @@ class AppInfoProvider {
     /// Darwin notification.
     @objc public func closeAllWindows() {
         DispatchQueue.main.async {
+            // Bring the host scene forward before any guest is
+            // terminated (2.0.0.7): killing guests while one still
+            // covers the screen flashes SpringBoard on the way to
+            // the desktop.
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene,
+                      windowScene.activationState == .foregroundActive ||
+                      windowScene.activationState == .foregroundInactive else { continue }
+                for window in windowScene.windows where !window.isHidden {
+                    window.makeKeyAndVisible()
+                }
+            }
             self.apps.forEach { app in
                 (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
             }
+            // Tell a classic guest waiting on this that the windows
+            // are closed and it may relaunch to the desktop.
+            CFNotificationCenterPostNotification(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                CFNotificationName("com.kdt.livecontainer.closeAllAck" as CFString),
+                nil, nil, true)
         }
     }
 

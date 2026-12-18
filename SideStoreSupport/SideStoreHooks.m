@@ -1289,6 +1289,10 @@ static void (*SSUIViewController_orig_viewWillAppear)(UIViewController *self, SE
 static void (*SSUIViewController_orig_viewDidAppear)(UIViewController *self, SEL cmd, BOOL animated) = NULL;
 static NSHashTable<SSAnisetteStatusHeader *> *SSAnisetteHeaders = nil;
 static NSMutableSet<NSString *> *SSAnisetteDiagLogged = nil;
+static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force);
+static void SSHideDisplaySection(UIViewController *vc);
+static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SEL cmd, BOOL animated);
+static void (*SSUIViewController_orig_viewWillDisappear)(UIViewController *self, SEL cmd, BOOL animated);
 
 // 递归收集视图层级里的 UILabel 文本（深度与数量封顶），供
 // Anisette 页识别与失败诊断用。SwiftUI 的 navigationTitle 只
@@ -1526,7 +1530,11 @@ static void SSAnisetteInstallOrUpdate(UIViewController *vc, BOOL probe) {
 
 static void SSUIViewController_hook_viewWillAppear(UIViewController *self, SEL cmd, BOOL animated) {
     if (SSUIViewController_orig_viewWillAppear) SSUIViewController_orig_viewWillAppear(self, cmd, animated);
+    // Hide the dead Display section before the settings page's
+    // first frame settles (2.0.0.7).
+    SSHideDisplaySection(self);
     SSAnisetteInstallOrUpdate(self, NO);
+    SSAnisetteLatencySweep(self, NO, NO);
     // SwiftUI may set its title only after viewWillAppear; re-check
     // once the runloop settles, and again in viewDidAppear.
     __weak UIViewController *weakSelf = self;
@@ -1541,6 +1549,25 @@ static void SSUIViewController_hook_viewWillAppear(UIViewController *self, SEL c
 static void SSUIViewController_hook_viewDidAppear(UIViewController *self, SEL cmd, BOOL animated) {
     if (SSUIViewController_orig_viewDidAppear) SSUIViewController_orig_viewDidAppear(self, cmd, animated);
     SSAnisetteInstallOrUpdate(self, YES);
+    SSAnisetteLatencySweep(self, YES, NO);
+    SSHideDisplaySection(self);
+    // SwiftUI rows materialize and re-layout after appear;
+    // re-apply both sweeps once the list settles.
+    __weak UIViewController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIViewController *vc = weakSelf;
+        if (vc && vc.view.window) {
+            SSAnisetteLatencySweep(vc, YES, NO);
+            SSHideDisplaySection(vc);
+        }
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIViewController *vc = weakSelf;
+        if (vc && vc.view.window) {
+            SSAnisetteLatencySweep(vc, NO, NO);
+            SSHideDisplaySection(vc);
+        }
+    });
 }
 
 static void SSInstallAnisetteStatusHeader(void) {
@@ -1554,6 +1581,11 @@ static void SSInstallAnisetteStatusHeader(void) {
     method_setImplementation(willMethod, (IMP)SSUIViewController_hook_viewWillAppear);
     SSUIViewController_orig_viewDidAppear = (void (*)(UIViewController *, SEL, BOOL))method_getImplementation(didMethod);
     method_setImplementation(didMethod, (IMP)SSUIViewController_hook_viewDidAppear);
+    Method disappearMethod = class_getInstanceMethod(UIViewController.class, @selector(viewWillDisappear:));
+    if (disappearMethod) {
+        SSUIViewController_orig_viewWillDisappear = (void (*)(UIViewController *, SEL, BOOL))method_getImplementation(disappearMethod);
+        method_setImplementation(disappearMethod, (IMP)SSUIViewController_hook_viewWillDisappear);
+    }
     // 选中的服务器在页面可见期间被改动时立即重探，不等下次进页。
     [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         if (!SSAnisetteHeaders) {
@@ -1573,6 +1605,443 @@ static void SSInstallAnisetteStatusHeader(void) {
         }
     }];
     ZCSSLog([NSString stringWithFormat:@"anisette status header hooks installed liveProcess=%d", NSUserDefaults.isLiveProcess]);
+}
+
+#pragma mark - Anisette per-server latency (2.0.0.7)
+
+/// Per-server latency in the Anisette server list, ported from
+/// vaeann's SideStore-native implementation (probe GET
+/// /v3/client_info, 5s timeout, round-trip ms; <1000ms shows
+/// "123ms", >=1000 shows "1.2s"; <=2000ms green, >2000 yellow,
+/// unreachable red + "超时"). Host-side only: rows are matched by
+/// the address text they already show, a 76pt status view (dot +
+/// latency, spinner while probing) is overlaid at the row's
+/// trailing side, probes run concurrently, auto-probe on page
+/// enter with a 60s throttle, cached results show first, and
+/// tapping any status view re-probes everything past the
+/// throttle. Probes only run while the page is on screen.
+
+static const NSInteger SSLatencyStatusTag = 0x5A434C41; // "ZCLA"
+static NSMutableDictionary<NSString *, NSDictionary *> *SSLatencyCache = nil;
+static NSMutableSet<NSString *> *SSLatencyProbing = nil;
+static NSMutableArray<NSURLSessionDataTask *> *SSLatencyTasks = nil;
+static NSUInteger SSLatencyGeneration = 0;
+static BOOL SSLatencyDiagLogged = NO;
+
+static NSString *SSFormatLatency(NSInteger ms) {
+    if (ms < 1000) {
+        return [NSString stringWithFormat:@"%ldms", (long)ms];
+    }
+    return [NSString stringWithFormat:@"%.1fs", ms / 1000.0];
+}
+
+static NSURL *SSLatencyProbeURL(NSString *address) {
+    NSString *base = [address stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (![base hasPrefix:@"http://"] && ![base hasPrefix:@"https://"]) {
+        base = [@"https://" stringByAppendingString:base];
+    }
+    while ([base hasSuffix:@"/"]) {
+        base = [base substringToIndex:base.length - 1];
+    }
+    if ([base hasSuffix:@"/v3/client_info"]) {
+        return [NSURL URLWithString:base];
+    }
+    return [NSURL URLWithString:[base stringByAppendingString:@"/v3/client_info"]];
+}
+
+static void SSLatencyRefreshStatusViews(UIView *root);
+
+static void SSLatencyProbe(NSString *address, BOOL force) {
+    if (!address.length) {
+        return;
+    }
+    if (!SSLatencyCache) {
+        SSLatencyCache = [NSMutableDictionary dictionary];
+        SSLatencyProbing = [NSMutableSet set];
+        SSLatencyTasks = [NSMutableArray array];
+    }
+    if ([SSLatencyProbing containsObject:address]) {
+        return;
+    }
+    NSDictionary *cached = SSLatencyCache[address];
+    if (!force && cached && [[NSDate date] timeIntervalSinceDate:cached[@"date"]] < 60) {
+        return;
+    }
+    NSURL *url = SSLatencyProbeURL(address);
+    if (!url) {
+        SSLatencyCache[address] = @{@"date": [NSDate date], @"ok": @NO, @"ms": @(-1)};
+        return;
+    }
+    [SSLatencyProbing addObject:address];
+    NSUInteger generation = SSLatencyGeneration;
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.timeoutInterval = 5;
+    request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    NSDate *started = [NSDate date];
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [SSLatencyProbing removeObject:address];
+            if (generation != SSLatencyGeneration) {
+                return;
+            }
+            NSInteger ms = (NSInteger)llround([[NSDate date] timeIntervalSinceDate:started] * 1000);
+            NSInteger status = [(NSHTTPURLResponse *)response statusCode];
+            BOOL ok = !error && status >= 200 && status < 300;
+            SSLatencyCache[address] = @{@"date": [NSDate date], @"ok": @(ok), @"ms": @(ok ? ms : -1)};
+            ZCSSLog([NSString stringWithFormat:@"anisette latency %@ %@", address, ok ? SSFormatLatency(ms) : @"timeout"]);
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                if (![scene isKindOfClass:UIWindowScene.class]) {
+                    continue;
+                }
+                for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                    SSLatencyRefreshStatusViews(window);
+                }
+            }
+        });
+    }];
+    [SSLatencyTasks addObject:task];
+    [task resume];
+}
+
+static void SSLatencyCancelProbes(void) {
+    SSLatencyGeneration++;
+    for (NSURLSessionDataTask *task in SSLatencyTasks) {
+        [task cancel];
+    }
+    [SSLatencyTasks removeAllObjects];
+    [SSLatencyProbing removeAllObjects];
+}
+
+@interface SSLatencyStatusView : UIView
+@property (nonatomic) UIView *dot;
+@property (nonatomic) UILabel *label;
+@property (nonatomic) UIActivityIndicatorView *spinner;
+@property (nonatomic, copy) NSString *address;
+@property (nonatomic, copy) void (^onTap)(void);
+- (void)applyCached;
+@end
+
+@implementation SSLatencyStatusView
+
+- (instancetype)init {
+    self = [super initWithFrame:CGRectMake(0, 0, 76, 20)];
+    if (!self) return nil;
+    self.backgroundColor = UIColor.clearColor;
+    self.dot = [[UIView alloc] initWithFrame:CGRectMake(0, 6, 8, 8)];
+    self.dot.layer.cornerRadius = 4;
+    self.dot.backgroundColor = UIColor.systemGrayColor;
+    [self addSubview:self.dot];
+    self.label = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, 64, 20)];
+    self.label.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightRegular];
+    self.label.textColor = UIColor.secondaryLabelColor;
+    self.label.text = @"…";
+    [self addSubview:self.label];
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.spinner.frame = CGRectMake(0, 0, 20, 20);
+    self.spinner.transform = CGAffineTransformMakeScale(0.6, 0.6);
+    self.spinner.hidden = YES;
+    [self addSubview:self.spinner];
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)];
+    [self addGestureRecognizer:tap];
+    return self;
+}
+
+- (void)tapped {
+    if (self.onTap) {
+        self.onTap();
+    }
+}
+
+- (void)applyCached {
+    NSDictionary *cached = self.address.length ? SSLatencyCache[self.address] : nil;
+    BOOL probing = self.address.length && [SSLatencyProbing containsObject:self.address];
+    self.spinner.hidden = !probing;
+    self.dot.hidden = probing;
+    if (probing) {
+        [self.spinner startAnimating];
+    } else {
+        [self.spinner stopAnimating];
+    }
+    if (!cached) {
+        self.label.text = @"…";
+        self.dot.backgroundColor = UIColor.systemGrayColor;
+        return;
+    }
+    if (![cached[@"ok"] boolValue]) {
+        self.label.text = @"超时";
+        self.dot.backgroundColor = UIColor.systemRedColor;
+        return;
+    }
+    NSInteger ms = [cached[@"ms"] integerValue];
+    self.label.text = SSFormatLatency(ms);
+    self.dot.backgroundColor = ms <= 2000 ? UIColor.systemGreenColor : UIColor.systemYellowColor;
+}
+
+@end
+
+static void SSLatencyRefreshStatusViews(UIView *root) {
+    if (!root) {
+        return;
+    }
+    if ([root isKindOfClass:SSLatencyStatusView.class]) {
+        [(SSLatencyStatusView *)root applyCached];
+    }
+    for (UIView *subview in root.subviews) {
+        SSLatencyRefreshStatusViews(subview);
+    }
+}
+
+static NSString *SSLatencyAddressInText(NSString *text) {
+    if (!text.length) {
+        return nil;
+    }
+    static NSRegularExpression *urlRegex = nil;
+    static NSRegularExpression *hostRegex = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        urlRegex = [NSRegularExpression regularExpressionWithPattern:@"https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+" options:0 error:nil];
+        hostRegex = [NSRegularExpression regularExpressionWithPattern:@"[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:\\d+)?(/[A-Za-z0-9._~/-]*)?" options:0 error:nil];
+    });
+    NSTextCheckingResult *urlMatch = [urlRegex firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
+    if (urlMatch) {
+        return [text substringWithRange:urlMatch.range];
+    }
+    NSTextCheckingResult *hostMatch = [hostRegex firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
+    if (!hostMatch) {
+        return nil;
+    }
+    NSString *host = [text substringWithRange:hostMatch.range];
+    // Reject version-like and file-like strings.
+    NSString *lower = host.lowercaseString;
+    if ([lower hasSuffix:@".json"] || [lower hasSuffix:@".plist"] || [lower hasSuffix:@".ipa"] || [lower hasSuffix:@".dylib"]) {
+        return nil;
+    }
+    NSArray<NSString *> *parts = [host componentsSeparatedByString:@"."];
+    NSString *tld = parts.lastObject;
+    NSCharacterSet *digits = NSCharacterSet.decimalDigitCharacterSet;
+    if ([tld rangeOfCharacterFromSet:digits].location != NSNotFound && tld.length <= 3 && parts.count > 2) {
+        return nil;
+    }
+    return host;
+}
+
+static void SSCollectRowCandidates(UIView *view, CGFloat minWidth, NSInteger depth, NSMutableArray<UIView *> *out) {
+    if (!view || depth > 14 || out.count >= 80) {
+        return;
+    }
+    CGFloat height = view.bounds.size.height;
+    if (view.bounds.size.width >= minWidth && height >= 36 && height <= 96 &&
+        ![view isKindOfClass:UIScrollView.class] && ![view isKindOfClass:SSLatencyStatusView.class]) {
+        NSMutableArray<NSString *> *labels = [NSMutableArray array];
+        SSCollectLabelTexts(view, 0, labels);
+        BOOL hasAddress = NO;
+        for (NSString *text in labels) {
+            if (SSLatencyAddressInText(text)) {
+                hasAddress = YES;
+                break;
+            }
+        }
+        if (hasAddress) {
+            [out addObject:view];
+            return;
+        }
+    }
+    for (UIView *subview in view.subviews) {
+        SSCollectRowCandidates(subview, minWidth, depth + 1, out);
+    }
+}
+
+static NSString *SSLatencyAddressForRow(UIView *row) {
+    NSMutableArray<NSString *> *labels = [NSMutableArray array];
+    SSCollectLabelTexts(row, 0, labels);
+    for (NSString *text in labels) {
+        NSString *address = SSLatencyAddressInText(text);
+        if (address) {
+            return address;
+        }
+    }
+    return nil;
+}
+
+static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force) {
+    if (!SSIsAnisetteServersPage(vc, NO) || !vc.isViewLoaded || !vc.view.window) {
+        return;
+    }
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        return;
+    }
+    UIScrollView *scrollView = SSFindListScrollView(vc.view);
+    if (!scrollView) {
+        return;
+    }
+    CGFloat minWidth = scrollView.bounds.size.width * 0.7;
+    NSMutableArray<UIView *> *rows = [NSMutableArray array];
+    SSCollectRowCandidates(scrollView, minWidth, 0, rows);
+    // Drop nested duplicates: keep the smallest candidate per address.
+    NSMutableDictionary<NSString *, UIView *> *bestByAddress = [NSMutableDictionary dictionary];
+    for (UIView *row in rows) {
+        NSString *address = SSLatencyAddressForRow(row);
+        if (!address) {
+            continue;
+        }
+        UIView *existing = bestByAddress[address];
+        if (!existing || row.bounds.size.height < existing.bounds.size.height) {
+            bestByAddress[address] = row;
+        }
+    }
+    if (bestByAddress.count == 0) {
+        if (!SSLatencyDiagLogged) {
+            SSLatencyDiagLogged = YES;
+            NSMutableArray<NSString *> *labels = [NSMutableArray array];
+            SSCollectLabelTexts(scrollView, 0, labels);
+            NSArray<NSString *> *sample = [labels subarrayWithRange:NSMakeRange(0, MIN(labels.count, (NSUInteger)8))];
+            ZCSSLog([NSString stringWithFormat:@"anisette latency: no server rows matched, labels=%@", [sample componentsJoinedByString:@" | "]]);
+        }
+        return;
+    }
+    __weak UIViewController *weakVC = vc;
+    for (NSString *address in bestByAddress) {
+        UIView *row = bestByAddress[address];
+        SSLatencyStatusView *status = (SSLatencyStatusView *)[row viewWithTag:SSLatencyStatusTag];
+        if (!status) {
+            status = [[SSLatencyStatusView alloc] init];
+            status.tag = SSLatencyStatusTag;
+            status.translatesAutoresizingMaskIntoConstraints = NO;
+            [row addSubview:status];
+            [NSLayoutConstraint activateConstraints:@[
+                [status.widthAnchor constraintEqualToConstant:76],
+                [status.heightAnchor constraintEqualToConstant:20],
+                [status.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-44],
+                [status.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+            ]];
+        }
+        status.address = address;
+        status.onTap = ^{
+            UIViewController *strongVC = weakVC;
+            if (strongVC) {
+                SSAnisetteLatencySweep(strongVC, YES, YES);
+            }
+        };
+        [status applyCached];
+        if (probe) {
+            SSLatencyProbe(address, force);
+            [status applyCached];
+        }
+    }
+    ZCSSLog([NSString stringWithFormat:@"anisette latency: %lu server row(s) probe=%d force=%d", (unsigned long)bestByAddress.count, probe, force]);
+}
+
+static void (*SSUIViewController_orig_viewWillDisappear)(UIViewController *self, SEL cmd, BOOL animated) = NULL;
+
+static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SEL cmd, BOOL animated) {
+    if (SSIsAnisetteServersPage(self, NO)) {
+        SSLatencyCancelProbes();
+    }
+    if (SSUIViewController_orig_viewWillDisappear) {
+        SSUIViewController_orig_viewWillDisappear(self, cmd, animated);
+    }
+}
+
+#pragma mark - Hide SS Settings Display section (2.0.0.7)
+
+/// The Display section of SS Settings holds only "Change App
+/// Icon", whose page is empty in the embedded build (alternate
+/// icon assets are stripped; Jonny dropped the icon pack for
+/// size). Hide the whole section — header, row and footer — so
+/// no dead entry remains. View-level like the News removal:
+/// matched containers are hidden and collapsed, re-applied on
+/// appear sweeps because SwiftUI re-layouts its rows.
+
+static const void *SSDisplayHiddenKey = &SSDisplayHiddenKey;
+static const void *SSDisplayHeightKey = &SSDisplayHeightKey;
+static BOOL SSDisplayHideLogged = NO;
+
+static void SSCollectLabelsWithViews(UIView *view, NSInteger depth, NSMutableArray<NSDictionary *> *out) {
+    if (!view || depth > 14 || out.count >= 120) {
+        return;
+    }
+    if ([view isKindOfClass:UILabel.class]) {
+        NSString *text = ((UILabel *)view).text;
+        if (text.length) {
+            [out addObject:@{@"text": text, @"view": view}];
+        }
+    }
+    for (UIView *subview in view.subviews) {
+        SSCollectLabelsWithViews(subview, depth + 1, out);
+    }
+}
+
+static UIView *SSRowContainerForLabel(UIView *label, CGFloat minWidth) {
+    UIView *current = label.superview;
+    UIView *best = nil;
+    for (NSInteger i = 0; i < 7 && current; i++) {
+        CGFloat height = current.bounds.size.height;
+        if (current.bounds.size.width >= minWidth && height >= 18 && height <= 150 &&
+            ![current isKindOfClass:UIScrollView.class]) {
+            best = current;
+            if (height >= 36) {
+                break;
+            }
+        }
+        current = current.superview;
+    }
+    return best;
+}
+
+static void SSHideContainer(UIView *container) {
+    if (!container) {
+        return;
+    }
+    container.hidden = YES;
+    container.alpha = 0;
+    container.userInteractionEnabled = NO;
+    if (!objc_getAssociatedObject(container, SSDisplayHeightKey)) {
+        NSLayoutConstraint *height = [container.heightAnchor constraintEqualToConstant:0];
+        height.priority = UILayoutPriorityRequired - 1;
+        height.active = YES;
+        objc_setAssociatedObject(container, SSDisplayHeightKey, height, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    objc_setAssociatedObject(container, SSDisplayHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void SSHideDisplaySection(UIViewController *vc) {
+    if (!vc.isViewLoaded) {
+        return;
+    }
+    NSMutableArray<NSDictionary *> *labels = [NSMutableArray array];
+    SSCollectLabelsWithViews(vc.view, 0, labels);
+    BOOL hasIconRow = NO;
+    for (NSDictionary *entry in labels) {
+        NSString *text = entry[@"text"];
+        if ([text containsString:@"Change App Icon"] || [text containsString:@"更改应用图标"]) {
+            hasIconRow = YES;
+            break;
+        }
+    }
+    if (!hasIconRow) {
+        return;
+    }
+    CGFloat minWidth = vc.view.bounds.size.width * 0.7;
+    NSUInteger hidden = 0;
+    for (NSDictionary *entry in labels) {
+        NSString *text = entry[@"text"];
+        NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        BOOL isRow = [text containsString:@"Change App Icon"] || [text containsString:@"更改应用图标"];
+        BOOL isHeader = [trimmed isEqualToString:@"Display"] || [trimmed isEqualToString:@"显示"];
+        BOOL isFooter = [text containsString:@"alternate app icon"] || [text containsString:@"其他应用图标"] ||
+            [text containsString:@"专属 SideStore 外观"] || [text containsString:@"customize SideStore"];
+        if (!isRow && !isHeader && !isFooter) {
+            continue;
+        }
+        UIView *label = entry[@"view"];
+        UIView *container = SSRowContainerForLabel(label, minWidth);
+        SSHideContainer(container ?: label);
+        hidden++;
+    }
+    if (hidden && !SSDisplayHideLogged) {
+        SSDisplayHideLogged = YES;
+        ZCSSLog([NSString stringWithFormat:@"settings display section hidden containers=%lu", (unsigned long)hidden]);
+    }
 }
 
 #pragma mark - News tab removal
@@ -2045,6 +2514,189 @@ static void SSStopCellSpinner(UIView *view, NSInteger depth) {
     }
 }
 
+// Installed-bundle icon (2.0.0.7): apps installed from a file
+// have no source entry, so source matching never fills their
+// icon. Take the icon from the installed app bundle itself:
+// first through whatever bundle path the cell's app object
+// exposes, then by scanning SideStore's own containers for a
+// .app whose Info.plist carries the bundle ID.
+static NSMutableDictionary<NSString *, NSString *> *SSBundlePathByID = nil;
+static NSMutableSet<NSString *> *SSBundleScanMissed = nil;
+static NSDate *SSBundleScanDate = nil;
+
+static NSString *SSBundlePathCandidate(id value) {
+    NSString *path = nil;
+    if ([value isKindOfClass:NSURL.class]) {
+        path = [(NSURL *)value path];
+    } else if ([value isKindOfClass:NSString.class]) {
+        path = value;
+    }
+    if (path.length && [path hasSuffix:@".app"] &&
+        [NSFileManager.defaultManager fileExistsAtPath:path]) {
+        return path;
+    }
+    return nil;
+}
+
+static NSString *SSBundlePathFromCell(UIView *cell) {
+    for (NSString *keyPath in @[@"app.bundleURL", @"installedApp.bundleURL", @"app.fileURL",
+                                @"installedApp.fileURL", @"bundleURL", @"app.bundlePath",
+                                @"installedApp.bundlePath", @"app.path", @"installedApp.path"]) {
+        @try {
+            NSString *path = SSBundlePathCandidate([cell valueForKeyPath:keyPath]);
+            if (path) {
+                return path;
+            }
+        } @catch (NSException *exception) {
+            continue;
+        }
+    }
+    // Introspect the app object for bundle/file/path properties.
+    id appObject = nil;
+    for (NSString *key in @[@"app", @"installedApp"]) {
+        @try {
+            appObject = [cell valueForKey:key];
+        } @catch (NSException *exception) {
+            appObject = nil;
+        }
+        if (appObject) {
+            break;
+        }
+    }
+    if (!appObject) {
+        return nil;
+    }
+    Class cls = [appObject class];
+    while (cls && cls != NSObject.class) {
+        unsigned int count = 0;
+        objc_property_t *properties = class_copyPropertyList(cls, &count);
+        for (unsigned int i = 0; i < count; i++) {
+            NSString *name = [NSString stringWithUTF8String:property_getName(properties[i])];
+            NSString *lower = name.lowercaseString;
+            if (![lower containsString:@"bundle"] && ![lower containsString:@"file"] &&
+                ![lower containsString:@"path"] && ![lower containsString:@"url"]) {
+                continue;
+            }
+            @try {
+                NSString *path = SSBundlePathCandidate([appObject valueForKey:name]);
+                if (path) {
+                    free(properties);
+                    return path;
+                }
+            } @catch (NSException *exception) {
+                continue;
+            }
+        }
+        free(properties);
+        cls = class_getSuperclass(cls);
+    }
+    return nil;
+}
+
+static void SSScanBundlesInDirectory(NSString *dir, NSInteger depth) {
+    if (!dir.length || depth > 4 || SSBundlePathByID.count > 512) {
+        return;
+    }
+    NSArray<NSString *> *entries = [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil];
+    for (NSString *entry in entries) {
+        NSString *path = [dir stringByAppendingPathComponent:entry];
+        if ([entry hasSuffix:@".app"]) {
+            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]];
+            NSString *bundleID = info[@"CFBundleIdentifier"];
+            if ([bundleID isKindOfClass:NSString.class] && bundleID.length) {
+                SSBundlePathByID[bundleID] = path;
+            }
+            continue;
+        }
+        BOOL isDir = NO;
+        if ([NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&isDir] && isDir) {
+            SSScanBundlesInDirectory(path, depth + 1);
+        }
+    }
+}
+
+static NSString *SSInstalledBundlePath(NSString *bundleID, UIView *cell) {
+    NSString *fromCell = SSBundlePathFromCell(cell);
+    if (fromCell) {
+        return fromCell;
+    }
+    if (!bundleID.length) {
+        return nil;
+    }
+    if (!SSBundlePathByID) {
+        SSBundlePathByID = [NSMutableDictionary dictionary];
+        SSBundleScanMissed = [NSMutableSet set];
+    }
+    NSString *cached = SSBundlePathByID[bundleID];
+    if (cached) {
+        return cached;
+    }
+    if ([SSBundleScanMissed containsObject:bundleID] && SSBundleScanDate &&
+        [[NSDate date] timeIntervalSinceDate:SSBundleScanDate] < 600) {
+        return nil;
+    }
+    NSString *home = NSHomeDirectory();
+    NSMutableArray<NSString *> *roots = [NSMutableArray array];
+    [roots addObject:[home stringByAppendingPathComponent:@"Documents"]];
+    [roots addObject:[home stringByAppendingPathComponent:@"Library/Application Support"]];
+    NSString *groupID = LCSharedUtils.appGroupID;
+    NSURL *groupURL = groupID.length ? [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:groupID] : nil;
+    if (groupURL.path.length) {
+        [roots addObject:groupURL.path];
+    }
+    const char *lcHome = getenv("LC_HOME_PATH");
+    if (lcHome && lcHome[0]) {
+        [roots addObject:[@(lcHome) stringByAppendingPathComponent:@"Documents/Applications"]];
+    }
+    for (NSString *root in roots) {
+        SSScanBundlesInDirectory(root, 0);
+    }
+    SSBundleScanDate = [NSDate date];
+    NSString *found = SSBundlePathByID[bundleID];
+    if (!found) {
+        [SSBundleScanMissed addObject:bundleID];
+        ZCSSLog([NSString stringWithFormat:@"icon fallback: no installed bundle for bundleID=%@ scanned=%lu", bundleID, (unsigned long)SSBundlePathByID.count]);
+    }
+    return found;
+}
+
+static UIImage *SSIconFromBundlePath(NSString *bundlePath) {
+    NSBundle *bundle = [NSBundle bundleWithPath:bundlePath];
+    if (!bundle) {
+        return nil;
+    }
+    NSDictionary *info = bundle.infoDictionary;
+    NSDictionary *icons = info[@"CFBundleIcons"];
+    NSDictionary *primary = [icons isKindOfClass:NSDictionary.class] ? icons[@"CFBundlePrimaryIcon"] : nil;
+    NSString *iconName = [primary isKindOfClass:NSDictionary.class] ? primary[@"CFBundleIconName"] : nil;
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    if ([iconName isKindOfClass:NSString.class] && iconName.length) {
+        [names addObject:iconName];
+    }
+    NSArray *iconFiles = [primary isKindOfClass:NSDictionary.class] ? primary[@"CFBundleIconFiles"] : nil;
+    if ([iconFiles isKindOfClass:NSArray.class]) {
+        [names addObjectsFromArray:iconFiles];
+    }
+    [names addObjectsFromArray:@[@"AppIcon", @"AppIcon60x60", @"AppIcon76x76", @"Icon"]];
+    for (NSString *name in names) {
+        if (![name isKindOfClass:NSString.class] || !name.length) {
+            continue;
+        }
+        UIImage *image = [UIImage imageNamed:name inBundle:bundle compatibleWithTraitCollection:nil];
+        if (image) {
+            return image;
+        }
+        for (NSString *candidate in @[name, [name stringByAppendingString:@"@3x"], [name stringByAppendingString:@"@2x"]]) {
+            NSString *path = [bundlePath stringByAppendingPathComponent:[candidate stringByAppendingPathExtension:@"png"]];
+            UIImage *fileImage = [UIImage imageWithContentsOfFile:path];
+            if (fileImage) {
+                return fileImage;
+            }
+        }
+    }
+    return nil;
+}
+
 static void SSApplyIconFallback(UIImageView *iconView) {
     if (!iconView.window) {
         return;
@@ -2061,6 +2713,33 @@ static void SSApplyIconFallback(UIImageView *iconView) {
         return;
     }
     NSString *bundleID = SSBundleIDFromCell(cell);
+    // Installed-bundle icon first (2.0.0.7): covers file installs
+    // that no source knows. Cached under the same ZCAppIcons dir.
+    {
+        NSString *bundleCacheKey = SSIconCacheKey(bundleID, nil);
+        NSString *bundleCachePath = bundleCacheKey ? [SSIconCacheDirectory() stringByAppendingPathComponent:[bundleCacheKey stringByAppendingPathExtension:@"png"]] : nil;
+        NSData *bundleCached = bundleCachePath ? [NSData dataWithContentsOfFile:bundleCachePath] : nil;
+        UIImage *bundleImage = bundleCached.length ? [UIImage imageWithData:bundleCached] : nil;
+        if (!bundleImage) {
+            NSString *bundlePath = SSInstalledBundlePath(bundleID, cell);
+            if (bundlePath) {
+                bundleImage = SSIconFromBundlePath(bundlePath);
+                if (bundleImage && bundleCachePath) {
+                    [UIImagePNGRepresentation(bundleImage) writeToFile:bundleCachePath atomically:YES];
+                }
+            }
+        }
+        if (bundleImage) {
+            if (SSAppIconImageView_orig_setImage) {
+                SSAppIconImageView_orig_setImage(iconView, @selector(setImage:), bundleImage);
+            } else {
+                iconView.image = bundleImage;
+            }
+            SSStopCellSpinner(cell, 0);
+            ZCSSLog([NSString stringWithFormat:@"icon fallback: applied installed-bundle icon bundleID=%@", bundleID ?: @"(nil)"]);
+            return;
+        }
+    }
     // 负缓存（功耗审计 P3）：源已拉完仍匹配不上的 bundleID 记下，
     // cell 每次出现不再重复遍历层级找标签。
     static NSMutableSet<NSString *> *unmatchedBundleIDs = nil;

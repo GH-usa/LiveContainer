@@ -43,6 +43,11 @@ struct LCTweakFolderView : View {
 
     @State private var hasLoaded = false
 
+    /// Module settings declarations and pending updates by file
+    /// name (2.0.0.7 module settings standard).
+    @State private var declarations: [String: ModuleDeclaration] = [:]
+    @State private var updateVersions: [String: String] = [:]
+
     @Environment(\.scenePhase) private var scenePhase
 
     init(baseUrl: URL, isRoot: Bool = false) {
@@ -77,7 +82,22 @@ struct LCTweakFolderView : View {
                                 Label(tweakItem.displayName, systemImage: "shippingbox.fill")
                                 Spacer()
                             } else if tweakItem.isTweak {
-                                Label(tweakItem.displayName, systemImage: "building.columns.fill")
+                                if let declaration = declarations[tweakItem.displayName] {
+                                    NavigationLink {
+                                        ModuleSettingsView(declaration: declaration, itemURL: tweakItem.fileUrl)
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Label(tweakItem.displayName, systemImage: "building.columns.fill")
+                                            if updateVersions[tweakItem.displayName] != nil {
+                                                Circle()
+                                                    .fill(Color.orange)
+                                                    .frame(width: 8, height: 8)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Label(tweakItem.displayName, systemImage: "building.columns.fill")
+                                }
                                 Spacer()
                             } else {
                                 Label(tweakItem.displayName, systemImage: "document.fill")
@@ -85,6 +105,16 @@ struct LCTweakFolderView : View {
                             }
                         }
                         .opacity(tweakItem.isEnabled ? 1 : 0.4)
+                        if let declaration = declarations[tweakItem.displayName] {
+                            NavigationLink {
+                                ModuleSettingsView(declaration: declaration, itemURL: tweakItem.fileUrl)
+                            } label: {
+                                Image(systemName: "gearshape")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("模块设置")
+                        }
                         if tweakItem.displayName != "TweakLoader.dylib" {
                             Toggle("", isOn: Binding(
                                 get: { tweakItem.isEnabled },
@@ -205,14 +235,59 @@ struct LCTweakFolderView : View {
             guard !hasLoaded else { return }
             hasLoaded = true
             loadItems()
-            Task { await autoSignScan() }
+            loadDeclarations()
+            Task {
+                await ModuleHostUpdateProcessor.processPendingUpdates()
+                loadItems()
+                loadDeclarations()
+                await checkModuleUpdates()
+                await autoSignScan()
+            }
         }
         // Modules copied in with the Files app while zContainer was
         // in the background show up (and get signed) on return.
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active, hasLoaded else { return }
             loadItems()
-            Task { await autoSignScan() }
+            loadDeclarations()
+            Task {
+                await ModuleHostUpdateProcessor.processPendingUpdates()
+                loadItems()
+                loadDeclarations()
+                await checkModuleUpdates()
+                await autoSignScan()
+            }
+        }
+    }
+
+    /// Reads each module's settings declaration (2.0.0.7). The
+    /// gear and the update marker only appear for modules that
+    /// ship one; everything else renders as before.
+    func loadDeclarations() {
+        var loaded: [String: ModuleDeclaration] = [:]
+        for item in tweakItems where item.isTweak || item.isFramework {
+            if let declaration = ModuleDeclarationLoader.declaration(for: item.fileUrl) {
+                loaded[item.displayName] = declaration
+            }
+        }
+        declarations = loaded
+    }
+
+    /// Host-side update check: a module row shows an update
+    /// marker when its feed carries a newer version, so updates
+    /// are visible in zContainer without entering SideStore.
+    func checkModuleUpdates() async {
+        for (name, declaration) in declarations {
+            guard let item = tweakItems.first(where: { $0.displayName == name }) else {
+                continue
+            }
+            let store = ModuleSettingsStore(declaration: declaration, itemURL: item.fileUrl)
+            await store.checkForUpdate()
+            if let version = store.updateVersion {
+                updateVersions[name] = version
+            } else {
+                updateVersions[name] = nil
+            }
         }
     }
 

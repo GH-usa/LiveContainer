@@ -20,6 +20,7 @@ static const NSTimeInterval LCHomeButtonLeaveTimeout = 4;
 // Set when the host acknowledges a multitasking goHome tap: the tap
 // landed, so the leave timeout must not bounce the guest back.
 @property (nonatomic) BOOL goHomeAcknowledged;
+@property (nonatomic) BOOL closeAllAcknowledged;
 @end
 
 static void LCHomeButtonGoHomeAck(CFNotificationCenterRef center, void *observer,
@@ -104,12 +105,42 @@ static void LCHomeButtonSendEvent(UIApplication *app, SEL cmd, UIEvent *event) {
     [self.buttonController showButton];
 }
 
+static void LCHomeButtonCloseAllAck(CFNotificationCenterRef center, void *observer,
+                                     CFStringRef name, const void *object, CFDictionaryRef userInfo) {
+    LCHomeButtonController *controller = (__bridge LCHomeButtonController *)observer;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        controller.closeAllAcknowledged = YES;
+        [controller goBackToZContainer];
+    });
+}
+
 // Long-press: close every app and go back to the desktop. The host
-// closes its multitasking windows on this notification; this guest
-// then leaves the way a tap does.
+// closes its multitasking windows on this notification and
+// acknowledges once its scene is forward and the windows are gone;
+// this guest then leaves the way a tap does (2.0.0.7: relaunching
+// before the host settled flashed SpringBoard). Classic guests
+// have no host listener, so a short timeout falls through to the
+// plain leave.
 - (void)closeAllApps {
+    if (self.isLeaving) {
+        return;
+    }
+    self.closeAllAcknowledged = NO;
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                    (__bridge void *)self,
+                                    LCHomeButtonCloseAllAck,
+                                    CFSTR("com.kdt.livecontainer.closeAllAck"),
+                                    NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
     notify_post("com.kdt.livecontainer.closeAllApps");
-    [self goBackToZContainer];
+    __weak LCHomeButtonController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        LCHomeButtonController *controller = weakSelf;
+        if (!controller || controller.closeAllAcknowledged) {
+            return;
+        }
+        [controller goBackToZContainer];
+    });
 }
 
 // The button moves to the screen the person is using.
@@ -216,9 +247,12 @@ static void LCHomeButtonSendEvent(UIApplication *app, SEL cmd, UIEvent *event) {
         [defaults removeObjectForKey:@"selectedContainer"];
         [defaults synchronize];
         [weakSelf.departure leave];
-        // The app's background work runs on the main queue too, so it gets a
-        // turn before zContainer opens.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LCHomeButtonSaveTime * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        // Open zContainer right after the background turn instead
+        // of waiting out the save delay first (2.0.0.7): the open
+        // roundtrip itself gives the app's main-queue save work
+        // its turn, and the host scene is already coming forward
+        // when this process ends, so SpringBoard never shows.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LCHomeButtonSaveTime * 0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             [weakSelf openZContainerWith:sharedUtils];
         });
     }];
