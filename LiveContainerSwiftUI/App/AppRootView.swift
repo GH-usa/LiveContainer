@@ -32,6 +32,16 @@ struct AppRootView: View {
             }
         }
         .onChange(of: onboarding.isPresented, onboardingChanged)
+        // Module updates surface on the Settings icon, not only
+        // inside module management (2.0.0.9): show the last known
+        // ones at once, then check in the background.
+        .task {
+            ModuleUpdateCenter.shared.refreshKnown()
+            // DeviceInfo.json stays current for guests that
+            // unlock sources by UDID (2.0.0.9).
+            ZeusGroup.refreshDeviceInfo()
+            await ModuleUpdateCenter.shared.checkAll()
+        }
         // Where the Home button goes, on the Home Screen and every screen
         // over it: beside an iPad's Home button, as the iPad is turned.
         .environment(\.homeButtonEdge, HomeButtonEdge(sceneDelegate.interfaceOrientation))

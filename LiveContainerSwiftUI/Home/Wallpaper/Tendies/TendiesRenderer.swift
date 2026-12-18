@@ -12,14 +12,19 @@
 //  wallpaper costs nothing.
 //
 //  Coordinate handling: CAML is authored in Core Animation's
-//  y-up space (root geometryFlipped=0). A UIView's layer flips
-//  its sublayers to y-down, which would mirror authored
-//  positions, so the renderer's root layer flips back
-//  (isGeometryFlipped) and the CAML tree keeps its authored
-//  geometry. Image layers get a contentsScale derived from the
-//  image's pixel size over the layer's bounds, so a full-canvas
-//  background image maps 1:1 onto its layer and fills the
-//  screen under the animation layers.
+//  y-up space (root geometryFlipped=0), while a UIView's layer
+//  tree renders y-down. The conversion is done arithmetically
+//  at build time — every layer's position.y becomes
+//  parentHeight - y (a geometryFlipped parent's children are
+//  already y-down and pass through), z-rotations negate, and
+//  no layer flips — so the composite is deterministic instead
+//  of depending on how geometryFlipped composes through the
+//  view hierarchy (2.0.0.9: the flip-based mapping left the
+//  background and static layers off the desktop while the
+//  emitters showed). Image layers get a contentsScale derived
+//  from the image's pixel size over the layer's bounds, so a
+//  full-canvas background image maps 1:1 onto its layer and
+//  fills the screen under the animation layers.
 //
 //  Removal: delete the Tendies folder and revert the touch
 //  points listed in the prototype report.
@@ -118,14 +123,12 @@ final class TendiesBundleRenderer {
         } else if let document = bundle.document {
             rootLayer = CALayer()
             rootLayer.masksToBounds = true
-            // Cancel the UIView layer's y-down flip so the CAML
-            // tree renders in its authored y-up space: authored
-            // positions (parallax offsets, off-canvas parking)
-            // then land where the package put them. The root
-            // layer itself is centered by layout, so flipping
-            // its sublayer space does not move it.
-            rootLayer.isGeometryFlipped = true
-            if let built = build(document.root) {
+            // No flipping anywhere: build() converts authored
+            // y-up positions into the view's y-down space, so
+            // every layer — background image, static art,
+            // emitters — composites in document order exactly
+            // where the package put it.
+            if let built = build(document.root, parentHeight: canvasSize.height, parentFlipped: false) {
                 rootLayer.addSublayer(built)
             }
             if isBackground {
@@ -161,17 +164,25 @@ final class TendiesBundleRenderer {
 
     // MARK: Building
 
-    private func build(_ model: TendiesLayer) -> CALayer? {
+    /// Builds one layer in y-down space. `parentHeight` is the
+    /// parent layer's bounds height, for converting the
+    /// authored y-up position; `parentFlipped` says the parent
+    /// declared geometryFlipped, making its children's authored
+    /// positions already y-down. This layer's own flip is baked
+    /// into its children's conversion, never set on the layer.
+    private func build(_ model: TendiesLayer, parentHeight: CGFloat, parentFlipped: Bool) -> CALayer? {
         let layer: CALayer = model.isEmitter ? CAEmitterLayer() : CALayer()
         let attrs = model.attributes
         if let bounds = TendiesCAMLValue.rect(attrs["bounds"]) {
             layer.bounds = bounds
         }
         if let position = TendiesCAMLValue.point(attrs["position"]) {
-            layer.position = position
+            layer.position = parentFlipped || parentHeight <= 0
+                ? position
+                : CGPoint(x: position.x, y: parentHeight - position.y)
         }
         if let anchor = TendiesCAMLValue.point(attrs["anchorPoint"]) {
-            layer.anchorPoint = anchor
+            layer.anchorPoint = parentFlipped ? anchor : CGPoint(x: anchor.x, y: 1 - anchor.y)
         }
         if let opacity = TendiesCAMLValue.number(attrs["opacity"]) {
             layer.opacity = Float(opacity)
@@ -188,10 +199,8 @@ final class TendiesBundleRenderer {
         if let hidden = TendiesCAMLValue.bool(attrs["hidden"]) {
             layer.isHidden = hidden
         }
-        if let flipped = TendiesCAMLValue.bool(attrs["geometryFlipped"]) {
-            layer.isGeometryFlipped = flipped
-        }
-        layer.transform = TendiesCAMLValue.transform(attributes: attrs) { NSLog("%@", $0) }
+        let flipped = TendiesCAMLValue.bool(attrs["geometryFlipped"]) ?? false
+        layer.transform = TendiesCAMLValue.transform(attributes: attrs, flipY: !parentFlipped) { NSLog("%@", $0) }
         if let src = model.contentsSrc {
             if let image = image(named: src), let cgImage = image.cgImage {
                 layer.contents = cgImage
@@ -229,21 +238,25 @@ final class TendiesBundleRenderer {
             }
         }
         if let emitter = layer as? CAEmitterLayer {
-            configure(emitter, model: model)
+            configure(emitter, model: model, flipped: flipped)
             emitterLayers.append(emitter)
         }
         for child in model.sublayers {
-            if let built = build(child) {
+            if let built = build(child, parentHeight: layer.bounds.height, parentFlipped: flipped) {
                 layer.addSublayer(built)
             }
         }
         return layer
     }
 
-    private func configure(_ emitter: CAEmitterLayer, model: TendiesLayer) {
+    private func configure(_ emitter: CAEmitterLayer, model: TendiesLayer, flipped: Bool) {
         let attrs = model.attributes
         if let position = TendiesCAMLValue.point(attrs["emitterPosition"]) {
-            emitter.emitterPosition = position
+            // Emitter space follows the layer's own authored
+            // space: y-up unless the layer declared flipped.
+            emitter.emitterPosition = flipped || emitter.bounds.height <= 0
+                ? position
+                : CGPoint(x: position.x, y: emitter.bounds.height - position.y)
         }
         if let size = TendiesCAMLValue.size(attrs["emitterSize"]) {
             emitter.emitterSize = size
@@ -288,7 +301,10 @@ final class TendiesBundleRenderer {
             cell.lifetime = Float(TendiesCAMLValue.number(cellAttrs["lifetime"]) ?? 1)
             cell.velocity = TendiesCAMLValue.number(cellAttrs["velocity"]) ?? 0
             cell.velocityRange = TendiesCAMLValue.number(cellAttrs["velocityRange"]) ?? 0
-            cell.emissionLongitude = TendiesCAMLValue.number(cellAttrs["emissionLongitude"]) ?? 0
+            // Emission angles mirror with the y conversion: a
+            // y-up-authored upward drift stays upward on screen.
+            let longitude = TendiesCAMLValue.number(cellAttrs["emissionLongitude"]) ?? 0
+            cell.emissionLongitude = flipped ? longitude : -longitude
             cell.emissionLatitude = TendiesCAMLValue.number(cellAttrs["emissionLatitude"]) ?? 0
             cell.emissionRange = TendiesCAMLValue.number(cellAttrs["emissionRange"]) ?? 0
             cell.scale = TendiesCAMLValue.number(cellAttrs["scale"]) ?? 1
@@ -305,14 +321,34 @@ final class TendiesBundleRenderer {
             cell.greenSpeed = Float(TendiesCAMLValue.number(cellAttrs["greenSpeed"]) ?? 0)
             cell.blueSpeed = Float(TendiesCAMLValue.number(cellAttrs["blueSpeed"]) ?? 0)
             cell.xAcceleration = TendiesCAMLValue.number(cellAttrs["xAcceleration"]) ?? 0
-            cell.yAcceleration = TendiesCAMLValue.number(cellAttrs["yAcceleration"]) ?? 0
+            let yAcceleration = TendiesCAMLValue.number(cellAttrs["yAcceleration"]) ?? 0
+            cell.yAcceleration = flipped ? yAcceleration : -yAcceleration
             return cell
         }
     }
 
     private func image(named src: String) -> UIImage? {
         let url = bundle.directory.appending(path: src)
-        return UIImage(contentsOfFile: url.path(percentEncoded: false))
+        if let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) {
+            return image
+        }
+        // Fallbacks, so one path quirk can't blank every image
+        // layer: raw data, then the assets folder by file name.
+        if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+            return image
+        }
+        let fileName = (src as NSString).lastPathComponent
+        let assets = bundle.directory.appending(path: "assets")
+        if let files = try? FileManager.default.contentsOfDirectory(at: assets, includingPropertiesForKeys: nil),
+           let match = files.first(where: { $0.lastPathComponent == fileName }),
+           let image = UIImage(contentsOfFile: match.path(percentEncoded: false)) {
+            NSLog("tendies: image %@ loaded via assets fallback", src)
+            return image
+        }
+        NSLog("tendies: WARNING image %@ not loadable at %@ (exists=%d)",
+              src, url.path(percentEncoded: false),
+              FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? 1 : 0)
+        return nil
     }
 
     /// Emitters run only while the desktop shows. Stopping sets
@@ -363,12 +399,15 @@ extension TendiesRenderer {
         view.frame = CGRect(origin: .zero, size: package.canvasSize)
         view.setActive(true)
         view.layoutIfNeeded()
+        CATransaction.flush()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         let renderer = UIGraphicsImageRenderer(size: package.canvasSize, format: format)
-        return renderer.image { _ in
+        let image = renderer.image { _ in
             view.layer.render(in: UIGraphicsGetCurrentContext()!)
         }
+        NSLog("tendies: poster rendered for %@ (%ld bundles)", package.displayName, package.bundles.count)
+        return image
     }
 }
 

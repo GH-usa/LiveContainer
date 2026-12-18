@@ -32,10 +32,19 @@ enum HomeButtonSetting {
 /// not in each render site. The desktop and presented-screen sites
 /// render the same button from this state, and only one site renders
 /// at a time, so there is never a second button with its own state.
-/// The resting place is saved in the same defaults entry the guest
-/// button uses (`ZCHomeButtonPlacement`, edge + fraction), so the
-/// button rests in the same spot on the desktop, in Settings and in
-/// apps.
+///
+/// One button, one place, everywhere (2.0.0.9): the resting place
+/// lives in the app group's defaults (`ZCHomeButtonPlacement`,
+/// edge + fraction), the one store the host and every guest process
+/// read and write. Before, the host kept it in its standard
+/// defaults and each guest in its own container's copy, so the
+/// desktop, Settings, SideStore and other apps each rested the
+/// button somewhere else. The resting area is computed the same
+/// way on every surface too — screen bounds, safe-area top, and a
+/// bottom clearance the host publishes from its dock geometry —
+/// so the same edge and fraction land on the same point of the
+/// screen in the host and in guests. Dragging anywhere saves the
+/// one placement; every surface reloads it when it appears.
 @MainActor
 final class HomeFloatingButtonState: ObservableObject {
     static let shared = HomeFloatingButtonState()
@@ -83,19 +92,96 @@ final class HomeFloatingButtonState: ObservableObject {
     private var hideTask: Task<Void, Never>?
     private static let hideDelay: Duration = .seconds(5)
     private static let placementKey = "ZCHomeButtonPlacement"
+    private static let bottomClearanceKey = "ZCHomeButtonBottomClearance"
+
+    /// The button's reach from a screen edge at rest: its radius
+    /// plus the 6pt margin, the guest button's inset exactly, so
+    /// host and guest areas agree to the point.
+    static let reach: CGFloat = 32
+    /// How close the center may come to a screen edge mid-drag:
+    /// the radius alone, as the guest pan clamps.
+    static let dragInset: CGFloat = 26
 
     private init() {
-        let saved = UserDefaults.standard.dictionary(forKey: Self.placementKey)
-        if let edge = saved?["edge"] as? NSNumber, let fraction = saved?["fraction"] as? NSNumber,
-           (0...3).contains(edge.intValue) {
-            self.edge = edge.intValue
-            self.fraction = min(max(CGFloat(fraction.doubleValue), 0), 1)
+        if let saved = Self.savedPlacement() {
+            self.edge = saved.edge
+            self.fraction = saved.fraction
         } else {
             // First place, as the guest button's: right edge, 62% down.
             self.edge = 1
             self.fraction = 0.62
         }
         Self.installTouchWake()
+    }
+
+    /// The saved placement from the app group's defaults, falling
+    /// back to the pre-2.0.0.9 standard-defaults entry (and
+    /// migrating it into the group) so an existing resting place
+    /// survives the move.
+    private static func savedPlacement() -> (edge: Int, fraction: CGFloat)? {
+        let group = LCUtils.appGroupUserDefault
+        var saved = group.dictionary(forKey: placementKey)
+        if saved == nil, let legacy = UserDefaults.standard.dictionary(forKey: placementKey) {
+            group.set(legacy, forKey: placementKey)
+            saved = legacy
+        }
+        guard let edge = saved?["edge"] as? NSNumber, let fraction = saved?["fraction"] as? NSNumber,
+              (0...3).contains(edge.intValue) else {
+            return nil
+        }
+        return (edge.intValue, min(max(CGFloat(fraction.doubleValue), 0), 1))
+    }
+
+    /// Re-reads the shared placement: a guest may have moved the
+    /// button while the host was covered.
+    func reloadPlacement() {
+        guard dragStartCenter == nil, let saved = Self.savedPlacement() else {
+            return
+        }
+        if saved.edge != edge || abs(saved.fraction - fraction) > 0.0001 {
+            edge = saved.edge
+            fraction = saved.fraction
+        }
+    }
+
+    /// Publishes how far the resting area stops short of the
+    /// screen's bottom (the host's dock and pill row live there),
+    /// so guests compute the identical area.
+    func saveBottomClearance(_ clearance: CGFloat) {
+        let group = LCUtils.appGroupUserDefault
+        if abs(group.double(forKey: Self.bottomClearanceKey) - clearance) > 0.5 {
+            group.set(Double(clearance), forKey: Self.bottomClearanceKey)
+        }
+    }
+
+    /// The key window's safe-area insets, for the canonical area.
+    static func windowSafeInsets() -> UIEdgeInsets {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            if let window = windowScene.keyWindow ?? windowScene.windows.first {
+                return window.safeAreaInsets
+            }
+        }
+        return .zero
+    }
+
+    /// The one resting area, in screen coordinates: inset by the
+    /// reach on the sides, from the safe-area top, and stopping
+    /// the published clearance short of the bottom. The guest
+    /// button computes this same rect from its window.
+    static func canonicalArea(size: CGSize, safeTop: CGFloat, bottomClearance: CGFloat) -> CGRect {
+        let top = safeTop + reach
+        let bottom = size.height - bottomClearance
+        return CGRect(x: reach, y: top,
+                      width: max(size.width - reach * 2, 0),
+                      height: max(bottom - top, 0))
+    }
+
+    /// Where the center may go mid-drag, in screen coordinates.
+    static func dragBounds(size: CGSize) -> CGRect {
+        CGRect(x: dragInset, y: dragInset,
+               width: max(size.width - dragInset * 2, 0),
+               height: max(size.height - dragInset * 2, 0))
     }
 
     /// Brings the button back and starts its five seconds again.
@@ -113,7 +199,10 @@ final class HomeFloatingButtonState: ObservableObject {
     }
 
     func savePlacement() {
-        UserDefaults.standard.set(["edge": edge, "fraction": Double(fraction)], forKey: Self.placementKey)
+        let placement: [String: Any] = ["edge": edge, "fraction": Double(fraction)]
+        LCUtils.appGroupUserDefault.set(placement, forKey: Self.placementKey)
+        // The standard copy stays as the downgrade fallback.
+        UserDefaults.standard.set(placement, forKey: Self.placementKey)
     }
 
     /// The button's center for its resting place within `area` (the
@@ -202,6 +291,12 @@ struct HomeFloatingButton: View {
     /// desktop site stands down while a screen is presented, so the
     /// button exists exactly once.
     var rendersButton = true
+    /// Whether this site keeps the button regardless of the
+    /// Appearance switch. Presented screens (Settings and the
+    /// rest) always keep it — the switch governs the desktop
+    /// and apps, and Settings needs the exit path exactly as
+    /// SideStore does (2.0.0.9).
+    var alwaysShows = false
 
     @Environment(HomeScreenModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -211,28 +306,38 @@ struct HomeFloatingButton: View {
     @ObservedObject private var state = HomeFloatingButtonState.shared
 
     var body: some View {
-        let isAvailable = rendersButton && showsButton && !model.isSearching
+        let isAvailable = rendersButton && (alwaysShows || showsButton) && !model.isSearching
 
-        ZStack {
-            if isAvailable {
-                if state.isShown || state.dragCenter != nil {
-                    HomeButton(action: pressed)
-                        .simultaneousGesture(longPress)
-                        .simultaneousGesture(drag)
-                        .sensoryFeedback(.impact(weight: .medium), trigger: state.longPresses)
-                        .transition(transition)
-                } else {
-                    // The resting place stays tappable while hidden, as
-                    // a second way back besides tapping anywhere.
-                    Color.clear
-                        .frame(width: HomeDesign.homeButtonSize, height: HomeDesign.homeButtonSize)
-                        .contentShape(.circle)
-                        .onTapGesture { state.poke() }
-                        .accessibilityHidden(true)
+        // Positioned in screen coordinates (2.0.0.9): the desktop
+        // and presented-screen sites sit in different SwiftUI
+        // coordinate spaces (safe-area handling differs), so the
+        // shared center is converted from global space into this
+        // site's space — the button lands on the same screen
+        // point on the desktop and in Settings.
+        GeometryReader { geo in
+            let globalCenter = state.dragCenter ?? state.restingCenter(in: restingArea)
+            let origin = geo.frame(in: .global).origin
+            ZStack {
+                if isAvailable {
+                    if state.isShown || state.dragCenter != nil {
+                        HomeButton(action: pressed)
+                            .simultaneousGesture(longPress)
+                            .simultaneousGesture(drag)
+                            .sensoryFeedback(.impact(weight: .medium), trigger: state.longPresses)
+                            .transition(transition)
+                    } else {
+                        // The resting place stays tappable while hidden, as
+                        // a second way back besides tapping anywhere.
+                        Color.clear
+                            .frame(width: HomeDesign.homeButtonSize, height: HomeDesign.homeButtonSize)
+                            .contentShape(.circle)
+                            .onTapGesture { state.poke() }
+                            .accessibilityHidden(true)
+                    }
                 }
             }
+            .position(x: globalCenter.x - origin.x, y: globalCenter.y - origin.y)
         }
-        .position(state.dragCenter ?? state.restingCenter(in: restingArea))
         // While dragging, position changes land in the same frame
         // the finger reports them: an animated position trails the
         // finger and paints ghost circles along the path (2.0.0.7).
@@ -248,7 +353,17 @@ struct HomeFloatingButton: View {
             // the stood-down site must not fight it (2.0.0.7).
             guard rendersButton else { return }
             state.isAvailable = isAvailable
+            // A guest may have moved the button while covered;
+            // the shared placement wins on every appearance.
+            state.reloadPlacement()
+            state.saveBottomClearance(bottomClearance)
             state.poke()
+        }
+        .onChange(of: metrics.size) {
+            state.saveBottomClearance(bottomClearance)
+        }
+        .onChange(of: metrics.pillCenter) {
+            state.saveBottomClearance(bottomClearance)
         }
         .onDisappear {
             // A drag cancelled by the view going away (screen
@@ -282,21 +397,35 @@ struct HomeFloatingButton: View {
         .onChange(of: model.drag == nil) { state.poke() }
         .onChange(of: scenePhase) {
             if scenePhase == .active {
+                state.reloadPlacement()
                 state.poke()
             }
         }
     }
 
-    /// The rect the button's center may move in: the desktop area
-    /// clear of the dock and pill row, inset by the button's reach.
+    /// How far the resting area stops short of the screen's
+    /// bottom on this surface: clear of the pill row and dock
+    /// when the dock is horizontal, the safe area when it is
+    /// vertical. Published to the shared defaults so guests
+    /// compute the identical area (2.0.0.9).
+    private var bottomClearance: CGFloat {
+        if metrics.isDockVertical {
+            return HomeFloatingButtonState.windowSafeInsets().bottom + HomeFloatingButtonState.reach
+        }
+        return metrics.size.height - (metrics.pillCenter.y - HomeFloatingButtonState.reach)
+    }
+
+    /// The one resting area in screen coordinates, computed
+    /// exactly as the guest button computes it from its window:
+    /// reach-inset sides, safe-area top, published bottom
+    /// clearance. The desktop's edit controls no longer shrink
+    /// it — one area on every surface is what keeps the button
+    /// in one place.
     private var restingArea: CGRect {
-        let reach = HomeDesign.homeButtonPadding + HomeDesign.homeButtonSize / 2
-        let right = metrics.isDockVertical ? metrics.dockFrame.minX - reach : metrics.size.width - reach
-        let top = metrics.editControlsCenterY + metrics.editButtonSize / 2 + reach
-        let bottom = metrics.isDockVertical
-            ? metrics.size.height - reach
-            : metrics.pillCenter.y - reach
-        return CGRect(x: reach, y: top, width: max(right - reach, 0), height: max(bottom - top, 0))
+        HomeFloatingButtonState.canonicalArea(
+            size: metrics.size,
+            safeTop: HomeFloatingButtonState.windowSafeInsets().top,
+            bottomClearance: bottomClearance)
     }
 
     /// Where the center may go while the finger is down: the whole
@@ -304,10 +433,7 @@ struct HomeFloatingButton: View {
     /// only decides where it settles on release, so a drag can pass
     /// over the dock and pill row instead of grinding along them.
     private var dragArea: CGRect {
-        let reach = HomeDesign.homeButtonPadding + HomeDesign.homeButtonSize / 2
-        return CGRect(x: reach, y: reach,
-                      width: max(metrics.size.width - reach * 2, 0),
-                      height: max(metrics.size.height - reach * 2, 0))
+        HomeFloatingButtonState.dragBounds(size: metrics.size)
     }
 
     /// Dragging follows the finger freely from where it began;

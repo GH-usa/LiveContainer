@@ -245,7 +245,10 @@ enum TendiesStore {
     }
 
     private static func posterCacheURL(for package: TendiesPackage) -> URL {
-        package.directory.appending(path: "poster.jpg")
+        // Versioned name: posters rendered by the 2.0.0.8
+        // renderer (background layers missing) must not be
+        // reused by the fixed one.
+        package.directory.appending(path: "poster-v2.jpg")
     }
 
     // MARK: Identity
@@ -372,8 +375,8 @@ enum TendiesStore {
                 .sorted { lhs, rhs in
                     func rank(_ name: String) -> Int {
                         if name.contains("Background") { return 0 }
-                        if name.contains("Foreground") { return 1 }
-                        if name.contains("Floating") { return 2 }
+                        if name.contains("Floating") { return 1 }
+                        if name.contains("Foreground") { return 2 }
                         return 3
                     }
                     return rank(lhs) < rank(rhs)
@@ -437,7 +440,11 @@ enum TendiesStore {
             return []
         }
         var names: [String] = []
-        for key in ["backgroundAnimationFileName", "foregroundAnimationFileName", "floatingAnimationFileNameKey"] {
+        // Back to front as PosterBoard stacks them: background,
+        // floating, foreground (2.0.0.9; foreground and floating
+        // were swapped, putting floating art over the foreground
+        // animation layer).
+        for key in ["backgroundAnimationFileName", "floatingAnimationFileNameKey", "foregroundAnimationFileName"] {
             if let fileName = homeSet[key] as? String {
                 names.append(fileName)
             }
@@ -559,14 +566,24 @@ enum TendiesStore {
     /// the sidecar preserves the original content hash.
     private static func pruneNonHomeFiles(packageDirectory: URL, package: TendiesPackage) {
         let fm = FileManager.default
+        // Compare standardized paths on both sides: constructed
+        // paths and directory-listing paths can differ in form
+        // (symlink prefixes, trailing slashes), and a mismatch
+        // here would prune assets the home presentation needs —
+        // the 2.0.0.8 symptom of a wallpaper with no background
+        // image. A bundle whose referenced set comes up empty
+        // while its document names images is never pruned.
+        func standardized(_ url: URL) -> String {
+            url.standardizedFileURL.path(percentEncoded: false)
+        }
         var referenced = Set<String>()
         func collect(_ layer: TendiesLayer, bundleDirectory: URL) {
             if let src = layer.contentsSrc {
-                referenced.insert(bundleDirectory.appending(path: src).path(percentEncoded: false))
+                referenced.insert(standardized(bundleDirectory.appending(path: src)))
             }
             for cell in layer.emitterCells {
                 if let src = cell.contentsSrc {
-                    referenced.insert(bundleDirectory.appending(path: src).path(percentEncoded: false))
+                    referenced.insert(standardized(bundleDirectory.appending(path: src)))
                 }
             }
             for child in layer.sublayers {
@@ -579,20 +596,31 @@ enum TendiesStore {
         for bundle in package.bundles {
             let relative = String(bundle.directory.path(percentEncoded: false).dropFirst(stagingBase.count))
             let destinationBundle = packageDirectory.appending(path: relative)
+            let referencedBefore = referenced.count
             if let root = bundle.document?.root {
                 collect(root, bundleDirectory: destinationBundle)
             }
             for frame in bundle.frames {
                 let frameRelative = String(frame.path(percentEncoded: false).dropFirst(stagingBase.count))
-                referenced.insert(packageDirectory.appending(path: frameRelative).path(percentEncoded: false))
+                referenced.insert(standardized(packageDirectory.appending(path: frameRelative)))
             }
             let assets = destinationBundle.appending(path: "assets")
             guard let files = try? fm.contentsOfDirectory(at: assets, includingPropertiesForKeys: nil) else {
                 continue
             }
-            for file in files where !referenced.contains(file.path(percentEncoded: false)) {
+            if referenced.count == referencedBefore, bundle.document != nil {
+                log("tendies: bundle \(destinationBundle.lastPathComponent) references no assets after filtering; keeping its files")
+                continue
+            }
+            for file in files where !referenced.contains(standardized(file)) {
                 log("tendies: pruning non-home asset \(file.lastPathComponent) in \(destinationBundle.lastPathComponent)")
                 try? fm.removeItem(at: file)
+            }
+            // Whatever was referenced must still be there.
+            for path in referenced where path.hasPrefix(standardized(destinationBundle)) {
+                if !fm.fileExists(atPath: path) {
+                    log("tendies: WARNING referenced asset missing after prune: \(path)")
+                }
             }
         }
         if let enumerator = fm.enumerator(at: packageDirectory.appending(path: "descriptors"), includingPropertiesForKeys: nil) {

@@ -19,6 +19,12 @@ NS_ASSUME_NONNULL_BEGIN
 // The place saved last, or nil before the button was ever moved.
 + (nullable instancetype)savedPlacement;
 
+// How far the resting area stops short of the screen's bottom,
+// as the host published it from its dock geometry, so the guest
+// area matches the host's exactly. Falls back to the safe area
+// plus the button's reach before the host has published.
++ (CGFloat)bottomClearanceWithSafeBottom:(CGFloat)safeBottom;
+
 // The first place, before the button is moved. On an iPad it's halfway along
 // the edge beside the iPad's own Home button, as iPads with one have it, which
 // turns with the iPad: the bottom in portrait, the left or the right in

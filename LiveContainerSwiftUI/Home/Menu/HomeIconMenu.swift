@@ -34,7 +34,18 @@ struct HomeIconMenu: View {
                     model.renameFolderFromMenu(id)
                 }
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
-            case .settings, .sidestore:
+            case .settings:
+                Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
+            case .sidestore:
+                Button("zc.home.ssMenu.wallpaper".loc, systemImage: "photo.on.rectangle") {
+                    model.openWallpaperSettings()
+                }
+                Button("zc.home.ssMenu.installIPA".loc, systemImage: "doc.badge.plus") {
+                    model.chooseSideStoreIPA()
+                }
+                Button("zc.home.ssMenu.installLink".loc, systemImage: "link") {
+                    model.askForSideStoreInstallURL()
+                }
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             }
         }

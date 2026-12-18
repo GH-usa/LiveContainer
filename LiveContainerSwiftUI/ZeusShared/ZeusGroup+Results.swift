@@ -37,6 +37,43 @@ extension ZeusGroup {
         }
     }
 
+    /// The device UDID zContainer currently holds, as SideStore
+    /// published it into the app group's defaults after pairing
+    /// (or the person typed it into JIT settings). Read-only for
+    /// guests; never logged.
+    static var currentDeviceUDID: String? {
+        let defaults = LCUtils.appGroupUserDefault
+        for key in ["ZCDeviceUDID", "LCDeviceUDID"] {
+            if let udid = defaults.string(forKey: key), udid.count >= 20 {
+                return udid
+            }
+        }
+        return nil
+    }
+
+    /// Rewrites zContainer/DeviceInfo.json with the current UDID
+    /// and the time it was confirmed, so guests polling the file
+    /// see a fresh answer. Returns whether a UDID was known.
+    @discardableResult
+    static func refreshDeviceInfo() -> Bool {
+        guard let root, let udid = currentDeviceUDID else {
+            return false
+        }
+        do {
+            try prepareOwnFolder(ownFolder(in: root))
+            let info: [String: String] = [
+                "udid": udid,
+                "updatedAt": ISO8601DateFormatter().string(from: .now),
+            ]
+            let data = try JSONSerialization.data(withJSONObject: info, options: [.sortedKeys])
+            try writeOwnFile(data, to: ownFolder(in: root).appending(path: ZeusGroupLayout.deviceInfoFileName, directoryHint: .notDirectory))
+            return true
+        } catch {
+            NSLog("[LC] Couldn't write DeviceInfo.json: %@", error.localizedDescription)
+            return false
+        }
+    }
+
     /// Deletes results older than 7 days, which Zeus has read or stopped
     /// waiting for, and anything in Results/ that isn't a result. zContainer/
     /// or Results/ found as anything but a folder is removed, and made again

@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <dlfcn.h>
 
 // 诊断日志：Documents/Logs/ZCSS.log（与 LCBootstrap 的 ZCSSLog 同路径、
 // 同格式），真机失败时一份日志定位内嵌启动问题。256KB 轮转。
@@ -188,6 +189,7 @@ static void ZCSSLog(NSString *message) {
 
 static NSMutableDictionary<NSString *, UIWindow *> *SSVersionWindows;
 static id SSSceneObserver;
+static void ZCPublishDeviceUDID(void);
 
 @interface PassthroughWindow : UIWindow
 @end
@@ -1904,11 +1906,45 @@ static NSString *SSLatencyAddressInText(NSString *text) {
     return host;
 }
 
+/// Accessibility texts of an element and its accessibility
+/// children. SideStore's server rows are SwiftUI buttons whose
+/// text is layer-rendered — there is no UILabel to read — but
+/// the row's accessibility element carries the combined label
+/// ("#1, SideStore, https://ani.sidestore.io"), which the
+/// address matcher can anchor on (2.0.0.9).
+static void SSCollectAccessibilityTexts(id element, NSInteger depth, NSMutableArray<NSString *> *out) {
+    if (!element || depth > 8 || out.count >= 60) {
+        return;
+    }
+    if ([element isKindOfClass:SSLatencyStatusView.class]) {
+        return;
+    }
+    if ([element respondsToSelector:@selector(accessibilityLabel)]) {
+        NSString *label = [element accessibilityLabel];
+        if (label.length > 0) {
+            [out addObject:label];
+        }
+    }
+    if ([element respondsToSelector:@selector(accessibilityValue)]) {
+        NSString *value = [element accessibilityValue];
+        if (value.length > 0) {
+            [out addObject:value];
+        }
+    }
+    if ([element respondsToSelector:@selector(accessibilityElements)]) {
+        for (id child in [element accessibilityElements]) {
+            SSCollectAccessibilityTexts(child, depth + 1, out);
+        }
+    }
+}
+
 /// Label texts under a view, skipping our own status overlays:
 /// their latency text must never be mistaken for a server
-/// address during row matching or realignment.
+/// address during row matching or realignment. Reads UILabel
+/// and UITextView text plus the accessibility tree, since
+/// SwiftUI rows expose their text only through accessibility.
 static void SSCollectRowLabelTexts(UIView *view, NSInteger depth, NSMutableArray<NSString *> *out) {
-    if (!view || depth > 12 || out.count >= 40 || [view isKindOfClass:SSLatencyStatusView.class]) {
+    if (!view || depth > 12 || out.count >= 60 || [view isKindOfClass:SSLatencyStatusView.class]) {
         return;
     }
     if ([view isKindOfClass:UILabel.class]) {
@@ -1916,7 +1952,13 @@ static void SSCollectRowLabelTexts(UIView *view, NSInteger depth, NSMutableArray
         if (text.length > 0) {
             [out addObject:text];
         }
+    } else if ([view isKindOfClass:UITextView.class]) {
+        NSString *text = ((UITextView *)view).text;
+        if (text.length > 0) {
+            [out addObject:text];
+        }
     }
+    SSCollectAccessibilityTexts(view, 0, out);
     for (UIView *subview in view.subviews) {
         SSCollectRowLabelTexts(subview, depth + 1, out);
     }
@@ -2006,9 +2048,11 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
         if (!SSLatencyDiagLogged) {
             SSLatencyDiagLogged = YES;
             NSMutableArray<NSString *> *labels = [NSMutableArray array];
-            SSCollectLabelTexts(scrollView, 0, labels);
+            SSCollectRowLabelTexts(scrollView, 0, labels);
             NSArray<NSString *> *sample = [labels subarrayWithRange:NSMakeRange(0, MIN(labels.count, (NSUInteger)8))];
-            ZCSSLog([NSString stringWithFormat:@"anisette latency: no server rows matched, labels=%@", [sample componentsJoinedByString:@" | "]]);
+            ZCSSLog([NSString stringWithFormat:@"anisette latency: no server rows matched, candidates=%lu texts=%lu labels=%@",
+                     (unsigned long)rows.count, (unsigned long)labels.count,
+                     [sample componentsJoinedByString:@" | "]]);
         }
         return;
     }
@@ -3445,10 +3489,16 @@ void installSideStoreHooks(void) {
 
             if ([scene isKindOfClass:UIWindowScene.class]) {
                 SSInstallVersionWindow((UIWindowScene *)scene);
+                ZCPublishDeviceUDID();
                 static dispatch_once_t probeOnce;
                 dispatch_once(&probeOnce, ^{
                     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                         ZCProbeLocalDevVPNLoopback();
+                    });
+                    // Pairing may finish after the first activation;
+                    // one delayed retry catches the UDID it leaves.
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        ZCPublishDeviceUDID();
                     });
                 });
             }
@@ -3456,6 +3506,66 @@ void installSideStoreHooks(void) {
     }
 }
 #pragma clang diagnostic pop
+
+// The device UDID channel (2.0.0.9): SideStore learns the UDID
+// from pairing and keeps it in its keychain. Guests that need
+// it (source apps filling the UDID for unlock flows) can't read
+// SideStore's keychain, so the value is republished to the app
+// group's defaults under ZCDeviceUDID, where any guest can read
+// it through the shared suite. Read-only and one-way: nothing
+// writes back into SideStore, and the value itself is never
+// logged. Security symbols resolve dynamically so the support
+// framework gains no new link dependency.
+static void ZCPublishDeviceUDID(void) {
+    static NSString *lastPublished = nil;
+    @try {
+        void *copyMatching = dlsym(RTLD_DEFAULT, "SecItemCopyMatching");
+        if (!copyMatching) {
+            return;
+        }
+        CFStringRef (^constant)(const char *) = ^CFStringRef(const char *name) {
+            CFStringRef *slot = dlsym(RTLD_DEFAULT, name);
+            return slot ? *slot : NULL;
+        };
+        CFStringRef secClass = constant("kSecClass");
+        CFStringRef secClassGeneric = constant("kSecClassGenericPassword");
+        CFStringRef secService = constant("kSecAttrService");
+        CFStringRef secAccount = constant("kSecAttrAccount");
+        CFStringRef secReturnData = constant("kSecReturnData");
+        CFStringRef secMatchLimit = constant("kSecMatchLimit");
+        CFStringRef secMatchLimitOne = constant("kSecMatchLimitOne");
+        CFStringRef secSynchronizable = constant("kSecAttrSynchronizable");
+        CFStringRef secSynchronizableAny = constant("kSecAttrSynchronizableAny");
+        if (!secClass || !secClassGeneric || !secService || !secAccount ||
+            !secReturnData || !secMatchLimit || !secMatchLimitOne) {
+            return;
+        }
+        NSMutableDictionary *query = [NSMutableDictionary dictionaryWithObjectsAndKeys:
+            (__bridge id)secClassGeneric, (__bridge id)secClass,
+            @"com.SideStore.SideStore", (__bridge id)secService,
+            @"deviceUDID", (__bridge id)secAccount,
+            @YES, (__bridge id)secReturnData,
+            (__bridge id)secMatchLimitOne, (__bridge id)secMatchLimit,
+            nil];
+        if (secSynchronizable && secSynchronizableAny) {
+            query[(__bridge id)secSynchronizable] = (__bridge id)secSynchronizableAny;
+        }
+        CFTypeRef result = NULL;
+        OSStatus status = ((OSStatus (*)(CFDictionaryRef, CFTypeRef *))copyMatching)((__bridge CFDictionaryRef)query, &result);
+        if (status != errSecSuccess || !result) {
+            return;
+        }
+        NSString *udid = [[NSString alloc] initWithData:(__bridge_transfer NSData *)result encoding:NSUTF8StringEncoding];
+        if (udid.length < 20 || [udid isEqualToString:lastPublished]) {
+            return;
+        }
+        lastPublished = udid;
+        [NSUserDefaults.lcSharedDefaults setObject:udid forKey:@"ZCDeviceUDID"];
+        ZCSSLog(@"udid channel: device UDID published to shared defaults");
+    } @catch (NSException *exception) {
+        ZCSSLog([NSString stringWithFormat:@"udid channel failed: %@", exception]);
+    }
+}
 
 void installSideStoreNotificationHooks(void) {
     swizzle(UNUserNotificationCenter.class,

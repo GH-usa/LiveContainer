@@ -135,6 +135,15 @@ final class HomeScreenModel {
     var isEnteringInstallURL = false
     /// The install link being typed.
     var installURL = ""
+    /// The Settings page Settings opens on next, when a menu
+    /// asked for one (SideStore's 壁纸 item, 2.0.0.9).
+    var settingsInitialPage: SettingsPage?
+    /// Whether Files is open to pick an IPA for SideStore.
+    var isChoosingSideStoreIPA = false
+    /// Whether the question asking for a SideStore install link shows.
+    var isEnteringSideStoreURL = false
+    /// The SideStore install link being typed.
+    var sideStoreInstallURL = ""
     /// An app asked to go on the iPhone's own Home Screen from its long-press
     /// menu, for AppShortcutPresenter to put there.
     var shortcutRequest: AppShortcutRequest?
@@ -274,7 +283,10 @@ final class HomeScreenModel {
     /// being installed will land on.
     var pageCount: Int {
         var count = displayedLayout.pages.count
-        if coordinator.isInstalling, let page = displayedLayout.nextFreeSlot.page {
+        // An update rides on its app's icon and needs no page
+        // of its own (2.0.0.9); only a new app's placeholder
+        // can extend the pages.
+        if coordinator.isInstalling, coordinator.installingTargetKey == nil, let page = displayedLayout.nextFreeSlot.page {
             count = max(count, page + 1)
         }
         return max(count, 1)

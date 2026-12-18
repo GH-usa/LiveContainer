@@ -90,6 +90,8 @@ extension HomeRouter {
                 onboarding.pendingInstalls.receive(zeusRequest: request)
             case .certificate:
                 await reviewZeusCertificate(request)
+            case .deviceInfo:
+                answerDeviceInfo(request)
             }
         }
     }
@@ -117,6 +119,26 @@ extension HomeRouter {
             teamID: teamID,
             source: .zeus(requestID: request.id, serialNumber: payload.serialNumber, expiresAt: payload.expiresAt)
         )
+    }
+
+    /// Answers a device-info request: DeviceInfo.json is
+    /// rewritten with the UDID zContainer holds and the result
+    /// says so, for the guest polling the file. No question is
+    /// asked — the UDID is the person's own device identifier,
+    /// read-only, and only ever lands in zContainer's own group
+    /// folder. Without a UDID (SideStore hasn't paired yet) the
+    /// result fails quietly; the guest asks again later.
+    private func answerDeviceInfo(_ request: ZeusRequest) {
+        if ZeusGroup.refreshDeviceInfo() {
+            ZeusGroup.writeResult(ZeusRequestResult(id: request.id, outcome: .completed))
+        } else {
+            ZeusGroup.writeResult(ZeusRequestResult(
+                id: request.id,
+                outcome: .failed,
+                failure: .unreadable,
+                message: "zc.zeusRequest.deviceInfoUnavailable".loc
+            ))
+        }
     }
 
     /// Answers a certificate request zContainer couldn't use, and says why.

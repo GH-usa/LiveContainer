@@ -16,6 +16,7 @@ import SwiftUI
 /// the list the window opens on.
 struct SettingsSplitView: View {
     @Environment(ZeusConnection.self) private var connection
+    @Environment(HomeScreenModel.self) private var model
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     /// The page picked in the sidebar. Nil while a collapsed window shows the
@@ -50,6 +51,12 @@ struct SettingsSplitView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onAppear {
+            if model.settingsInitialPage == .wallpaper {
+                model.settingsInitialPage = nil
+                page = .wallpaper
+            }
+        }
         .onChange(of: horizontalSizeClass, initial: true, settleSelection)
         .onChange(of: hasAttentionPage, settleSelection)
         .onChange(of: page, pageChanged)

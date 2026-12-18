@@ -13,6 +13,14 @@ extension HomeScreenModel {
     /// the icons: Settings, or the app, after Face ID when the app is locked.
     /// A folder opens in edit mode too, as on iOS.
     func open(_ item: HomeItem) {
+        // Tapping the icon an update is landing on stops the
+        // install, as tapping the loading placeholder does
+        // (2.0.0.9).
+        if case .app(let key) = item, coordinator.isInstalling, coordinator.installingTargetKey == key {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            coordinator.cancelInstall()
+            return
+        }
         guard !isSearching, drag == nil else {
             return
         }
@@ -368,6 +376,81 @@ extension HomeScreenModel {
         }
         Task {
             await coordinator.install(fromAddress: address)
+        }
+    }
+
+    // MARK: SideStore's menu (2.0.0.9)
+
+    /// Opens Settings on the wallpaper page, from SideStore's
+    /// long-press menu.
+    func openWallpaperSettings() {
+        settingsInitialPage = .wallpaper
+        present(.settings)
+        noteOpenedBehindScreen(.settings)
+    }
+
+    /// Opens Files to pick an IPA for SideStore to install.
+    func chooseSideStoreIPA() {
+        isChoosingSideStoreIPA = true
+    }
+
+    /// Hands the IPA picked in Files to SideStore: copied into
+    /// zContainer's own tmp first, so the SideStore guest can
+    /// read it after the process swap, then SideStore opens
+    /// with the file and signs and installs it there.
+    func installPickedFileInSideStore(_ urls: [URL]) {
+        guard let url = urls.first else {
+            return
+        }
+        Task {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            let copy = FileManager.default.temporaryDirectory
+                .appending(path: "SideStoreInstall-\(UUID().uuidString).ipa", directoryHint: .notDirectory)
+            do {
+                try FileManager.default.copyItem(at: url, to: copy)
+            } catch {
+                coordinator.errorMessage = error.localizedDescription
+                return
+            }
+            await coordinator.openSideStore(urlStr: copy.absoluteString)
+        }
+    }
+
+    /// Asks for a link SideStore installs an app from.
+    func askForSideStoreInstallURL() {
+        sideStoreInstallURL = ""
+        isEnteringSideStoreURL = true
+    }
+
+    /// Downloads the IPA at the link typed in and hands it to
+    /// SideStore, as the picked-file route does.
+    func installSideStoreFromEnteredURL() {
+        let address = sideStoreInstallURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        sideStoreInstallURL = ""
+        guard let url = URL(string: address), url.scheme == "https" || url.scheme == "http" else {
+            if !address.isEmpty {
+                coordinator.errorMessage = "lc.appList.urlInvalidError".loc
+            }
+            return
+        }
+        Task {
+            let destination = FileManager.default.temporaryDirectory
+                .appending(path: "SideStoreInstall-\(UUID().uuidString).ipa", directoryHint: .notDirectory)
+            do {
+                try await coordinator.downloadHelper.download(url: url, to: destination)
+                if coordinator.downloadHelper.cancelled {
+                    return
+                }
+            } catch {
+                coordinator.errorMessage = error.localizedDescription
+                return
+            }
+            await coordinator.openSideStore(urlStr: destination.absoluteString)
         }
     }
 }

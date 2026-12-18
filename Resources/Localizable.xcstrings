@@ -25669,6 +25669,60 @@
         }
       }
     },
+    "zc.home.ssMenu.installIPA": {
+      "comment": "SideStore's long-press menu: pick an IPA file for SideStore to sign and install.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install IPA"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 IPA"
+          }
+        }
+      }
+    },
+    "zc.home.ssMenu.installLink": {
+      "comment": "SideStore's long-press menu: enter a link to an IPA for SideStore to sign and install.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install from Link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接安装"
+          }
+        }
+      }
+    },
+    "zc.home.ssMenu.wallpaper": {
+      "comment": "SideStore's long-press menu: open zContainer's wallpaper settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallpaper"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁纸"
+          }
+        }
+      }
+    },
     "zc.home.renameFolder": {
       "comment": "Home Screen: long-press menu item on a folder that lets the person change its name.",
       "extractionState": "manual",
@@ -28196,13 +28250,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows a floating button inside your apps. Tap it to return to the desktop, long-press to close all apps. It hides itself after 5 seconds; tap the screen to bring it back."
+            "value": "Shows a floating button on the desktop and inside your apps. Tap it to return to the desktop, long-press to close all apps. It hides itself after 5 seconds; tap the screen to bring it back. Settings always keeps the button, and so does the built-in store."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在你的 App 内显示悬浮按钮。点按返回桌面，长按关闭所有应用。5 秒无操作自动隐藏，点按屏幕重新出现。"
+            "value": "在桌面与你的 App 内显示悬浮按钮。点按返回桌面，长按关闭所有应用。5 秒无操作自动隐藏，点按屏幕重新出现。设置始终保留悬浮按钮，内置商店同样。"
           }
         }
       }
@@ -29787,6 +29841,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zeus 发送的内容已过期。请从 Zeus 重新发送。"
+          }
+        }
+      }
+    },
+    "zc.zeusRequest.deviceInfoUnavailable": {
+      "comment": "A guest asked for the device UDID through the app group, but zContainer doesn't hold one yet (SideStore hasn't paired).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer doesn't hold this device's UDID yet. Finish pairing first, then ask again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer 尚未持有本机 UDID。请先完成配对，再重试。"
           }
         }
       }

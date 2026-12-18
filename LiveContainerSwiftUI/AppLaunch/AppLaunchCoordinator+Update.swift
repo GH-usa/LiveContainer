@@ -20,7 +20,26 @@ extension AppLaunchCoordinator {
     ///   installed.
     /// - Throws: `AppInstallError.running` when the copy is open, or why
     ///   Face ID couldn't run.
-    func updateTarget(for incoming: LCAppInfo, bundleIdentifier: String, folderStem: String, replacesFolder: String?) async throws -> AppReplaceOption? {
+    /// The Home Screen key of the installed copy an incoming app
+    /// most likely replaces, for the progress pie (2.0.0.9): the
+    /// copy in `replacesFolder` when named, else the only visible
+    /// copy, else the only copy at all. Nil when nothing matches
+    /// or several copies make it ambiguous — the choice made
+    /// later settles it.
+    func installTargetKey(bundleIdentifier: String, replacesFolder: String?) -> String? {
+        let copies = sharedModel.apps + sharedModel.hiddenApps
+        let matching = copies.filter { $0.appInfo.bundleIdentifier() == bundleIdentifier }
+        if let replacesFolder, let named = matching.first(where: { $0.appInfo.relativeBundlePath == replacesFolder }) {
+            return named.homeKey
+        }
+        let visible = matching.filter { !$0.uiIsHidden }
+        if visible.count == 1 {
+            return visible[0].homeKey
+        }
+        return matching.count == 1 ? matching[0].homeKey : nil
+    }
+
+    func updateTarget(for incoming: LCAppInfo, bundleIdentifier: String, folderStem: String, replacesFolder: String?, silent: Bool = false, terminateRunning: Bool = false) async throws -> AppReplaceOption? {
         let visible = sharedModel.apps.filter { $0.appInfo.bundleIdentifier() == bundleIdentifier }
         let hidden = sharedModel.hiddenApps.filter { $0.appInfo.bundleIdentifier() == bundleIdentifier }
 
@@ -52,11 +71,52 @@ extension AppLaunchCoordinator {
             }
         }
 
+        if terminateRunning {
+            await terminateRunningWindows(of: target)
+        }
+        // SourceBox updating itself silently expects to come
+        // back: it terminated its own guest (or left it by deep
+        // link) to send the request (2.0.0.9).
+        if silent, terminateRunning, bundleIdentifier == "com.jonny.sourcebox" {
+            relaunchAfterInstall = true
+        }
         try checkNotRunning(target)
-        guard await confirm(confirmation(forReplacing: target, with: incoming)) else {
-            return nil
+        // A silent install (2.0.0.9) skips the replace question;
+        // the person already chose the install in the sending app.
+        // Face ID above and the which-copy question stay.
+        if !silent {
+            guard await confirm(confirmation(forReplacing: target, with: incoming)) else {
+                return nil
+            }
         }
         return AppReplaceOption(isReplace: true, nameOfFolderToInstall: target.appInfo.relativeBundlePath, appToReplace: target)
+    }
+
+    /// Closes the app's multitasking windows and waits for them to
+    /// let go, so a silent update can replace a running copy
+    /// (2.0.0.9). A copy running in another zContainer instance
+    /// can't be closed from here; `checkNotRunning` still reports
+    /// it after this.
+    func terminateRunningWindows(of app: LCAppModel) async {
+        let folderNames = app.uiContainers.map(\.folderName)
+        var closedAny = false
+        for folderName in folderNames {
+            if MultitaskDockManager.shared.closeWindow(container: folderName) {
+                closedAny = true
+            }
+        }
+        guard closedAny else {
+            return
+        }
+        // The window's guest ends asynchronously; wait for the
+        // containers to free up, a few seconds at most.
+        for _ in 0..<60 {
+            let stillUsing = folderNames.contains { MultitaskManager.isUsing(container: $0) }
+            if !stillUsing {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     /// Throws `AppInstallError.running` when the app is open through any of

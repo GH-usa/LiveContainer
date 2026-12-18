@@ -33,5 +33,11 @@ struct SettingsView: View {
             }
         }
         .environment(connection)
+        // Entering Settings re-checks module updates, so the
+        // badges on the way to module management are current
+        // (2.0.0.9).
+        .task {
+            await ModuleUpdateCenter.shared.checkAll()
+        }
     }
 }

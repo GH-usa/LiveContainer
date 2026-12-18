@@ -297,15 +297,23 @@ static void LCHomeButtonCloseAllAck(CFNotificationCenterRef center, void *observ
 // guests can read what Settings wrote; builds before it moved there wrote
 // the host's standard defaults, which are read as a fallback until the
 // shared value exists.
+//
+// SideStore always keeps its button (2.0.0.9): the switch governs
+// the desktop, Settings and other apps, but SideStore needs the
+// exit path regardless — without the button there is no way back
+// from it. The per-app hide flag still applies.
 __attribute__((constructor))
 static void LCHomeButtonInit(void) {
     if (!NSUserDefaults.lcGuestAppId) {
         return;
     }
+    BOOL isSideStore = [NSUserDefaults.lcGuestAppId isEqualToString:@"builtinSideStore"] ||
+        [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.SideStore.SideStore"];
     NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
-    BOOL showsButton = [shared objectForKey:@"LCShowHomeButtonInApps"]
-        ? [shared boolForKey:@"LCShowHomeButtonInApps"]
-        : [NSUserDefaults.lcUserDefaults boolForKey:@"LCShowHomeButtonInApps"];
+    BOOL showsButton = isSideStore ||
+        ([shared objectForKey:@"LCShowHomeButtonInApps"]
+            ? [shared boolForKey:@"LCShowHomeButtonInApps"]
+            : [NSUserDefaults.lcUserDefaults boolForKey:@"LCShowHomeButtonInApps"]);
     if (!showsButton) {
         return;
     }

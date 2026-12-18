@@ -674,12 +674,39 @@ static void ZCCleanupSideStoreTranslatorResiduals(NSString *docPath, NSString *t
     ZCSSLog(@"SideStoreTranslator one-time cleanup done");
 }
 
-// The guest launch cover window (2.0.0.8), held until it comes
-// down. See the install call in invokeAppMain.
+// The launch cover windows (2.0.0.8, first-frame dismissal
+// 2.0.0.9), held until they come down. See the install calls in
+// invokeAppMain (guest) and LiveContainerMain (host return).
 static id ZCGuestCoverWindow = nil;
 static BOOL ZCGuestCoverDown = NO;
+static id ZCGuestCoverScene = nil;
+static BOOL ZCGuestCoverActivated = NO;
+static NSInteger ZCGuestCoverReadyPolls = 0;
 
-static void ZCRemoveGuestLaunchCover(void) {
+static id ZCHostCoverWindow = nil;
+static BOOL ZCHostCoverDown = NO;
+static id ZCHostCoverScene = nil;
+static BOOL ZCHostCoverActivated = NO;
+static BOOL ZCHostCoverDesktopFrame = NO;
+static NSInteger ZCHostCoverReadyPolls = 0;
+
+static void ZCFadeOutCoverWindow(id window) {
+    Class viewClass = NSClassFromString(@"UIView");
+    if (!viewClass) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), YES);
+        return;
+    }
+    ((void (*)(id, SEL, double, void (^)(void), void (^)(BOOL)))objc_msgSend)(
+        viewClass, @selector(animateWithDuration:animations:completion:), 0.15,
+        ^{
+            ((void (*)(id, SEL, double))objc_msgSend)(window, @selector(setAlpha:), 0.0);
+        },
+        ^(__unused BOOL finished) {
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), YES);
+        });
+}
+
+static void ZCRemoveGuestLaunchCover(NSString *reason) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (ZCGuestCoverDown || !ZCGuestCoverWindow) {
             return;
@@ -687,20 +714,92 @@ static void ZCRemoveGuestLaunchCover(void) {
         ZCGuestCoverDown = YES;
         id window = ZCGuestCoverWindow;
         ZCGuestCoverWindow = nil;
-        Class viewClass = NSClassFromString(@"UIView");
-        if (!viewClass) {
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), YES);
+        ZCGuestCoverScene = nil;
+        ZCFadeOutCoverWindow(window);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover down reason=%@", reason]);
+    });
+}
+
+static void ZCRemoveHostLaunchCover(NSString *reason) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (ZCHostCoverDown || !ZCHostCoverWindow) {
             return;
         }
-        ((void (*)(id, SEL, double, void (^)(void), void (^)(BOOL)))objc_msgSend)(
-            viewClass, @selector(animateWithDuration:animations:completion:), 0.15,
-            ^{
-                ((void (*)(id, SEL, double))objc_msgSend)(window, @selector(setAlpha:), 0.0);
-            },
-            ^(__unused BOOL finished) {
-                ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), YES);
-            });
-        ZCSSLog(@"[ZC] guest launch cover down");
+        ZCHostCoverDown = YES;
+        id window = ZCHostCoverWindow;
+        ZCHostCoverWindow = nil;
+        ZCHostCoverScene = nil;
+        ZCFadeOutCoverWindow(window);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] host launch cover down reason=%@", reason]);
+    });
+}
+
+// Whether the scene shows a real content window under the cover:
+// a visible window with a root view controller below the cover's
+// level. The guest Home button's window stands at the cover's
+// own level and does not count.
+static BOOL ZCCoverSceneShowsContent(id scene, id coverWindow) {
+    if (!scene) {
+        return NO;
+    }
+    @try {
+        NSArray *windows = ((id (*)(id, SEL))objc_msgSend)(scene, @selector(windows));
+        for (id window in windows) {
+            if (window == coverWindow) {
+                continue;
+            }
+            BOOL hidden = ((BOOL (*)(id, SEL))objc_msgSend)(window, @selector(isHidden));
+            double alpha = ((double (*)(id, SEL))objc_msgSend)(window, @selector(alpha));
+            double level = ((double (*)(id, SEL))objc_msgSend)(window, @selector(windowLevel));
+            id root = ((id (*)(id, SEL))objc_msgSend)(window, @selector(rootViewController));
+            if (!hidden && alpha > 0 && level < 2000 && root) {
+                return YES;
+            }
+        }
+    } @catch (__unused NSException *exception) {
+    }
+    return NO;
+}
+
+// The cover comes down only once the content under it has
+// actually rendered: scene active, a content window visible,
+// held for two consecutive polls (about two frames at 60Hz and
+// then some). The 2.0.0.8 cover left 0.3s after activation
+// whether or not the guest had drawn, and the gap showed
+// SpringBoard. A five-second cap still fails open.
+static void ZCPollGuestCover(void) {
+    if (ZCGuestCoverDown || !ZCGuestCoverWindow) {
+        return;
+    }
+    if (ZCGuestCoverActivated && ZCCoverSceneShowsContent(ZCGuestCoverScene, ZCGuestCoverWindow)) {
+        if (++ZCGuestCoverReadyPolls >= 2) {
+            ZCRemoveGuestLaunchCover(@"first-frame");
+            return;
+        }
+    } else {
+        ZCGuestCoverReadyPolls = 0;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ZCPollGuestCover();
+    });
+}
+
+static void ZCPollHostCover(void) {
+    if (ZCHostCoverDown || !ZCHostCoverWindow) {
+        return;
+    }
+    BOOL contentReady = ZCHostCoverDesktopFrame ||
+        (ZCHostCoverActivated && ZCCoverSceneShowsContent(ZCHostCoverScene, ZCHostCoverWindow));
+    if (contentReady) {
+        if (++ZCHostCoverReadyPolls >= 2) {
+            ZCRemoveHostLaunchCover(ZCHostCoverDesktopFrame ? @"desktop-frame" : @"first-frame");
+            return;
+        }
+    } else {
+        ZCHostCoverReadyPolls = 0;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ZCPollHostCover();
     });
 }
 
@@ -738,10 +837,11 @@ static void ZCInstallGuestLaunchCover(void) {
             id controller = ((id (*)(id, SEL))objc_msgSend)([viewControllerClass alloc], @selector(init));
             id view = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(view));
             ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setBackgroundColor:), black);
-            if (isSideStore) {
-                // SideStore's 变身 lands on the wallpaper launch
-                // screen, so its cover is the wallpaper: launch
-                // screen, cover and SideStore meet without a seam.
+            {
+                // Every classic launch lands on the wallpaper
+                // launch screen, so every guest's cover is the
+                // wallpaper: launch screen, cover and guest meet
+                // without a seam (2.0.0.9; SideStore-only before).
                 Class imageClass = NSClassFromString(@"UIImage");
                 Class imageViewClass = NSClassFromString(@"UIImageView");
                 Class deviceClass = NSClassFromString(@"UIDevice");
@@ -764,11 +864,13 @@ static void ZCInstallGuestLaunchCover(void) {
             ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
             ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
             ZCGuestCoverWindow = window;
+            ZCGuestCoverScene = scene;
             ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover up sideStore=%d", isSideStore]);
+            ZCPollGuestCover();
             // Hard cap: whatever the guest does, the cover is down
-            // in four seconds.
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                ZCRemoveGuestLaunchCover();
+            // in five seconds.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                ZCRemoveGuestLaunchCover(@"timeout");
             });
         } @catch (NSException *exception) {
             ZCSSLog([NSString stringWithFormat:@"[ZC] guest launch cover failed: %@", exception]);
@@ -777,14 +879,90 @@ static void ZCInstallGuestLaunchCover(void) {
         }
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
-        // The scene is live; give the guest a beat to put its own
-        // first content under the cover, then fade it out.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            ZCRemoveGuestLaunchCover();
-        });
+        // The scene is live; the poll takes the cover down once
+        // the guest's own first content is under it.
+        ZCGuestCoverActivated = YES;
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
-        ZCRemoveGuestLaunchCover();
+        ZCRemoveGuestLaunchCover(@"disconnect");
+    }];
+}
+
+// The host return cover (2.0.0.9): coming back from a guest is
+// the same process swap in reverse, and the desktop needs the
+// same first-frame cover the guest gets. Installed once per
+// host process; dismissed on the desktop's first frame (the
+// springboard posts ZCDesktopFirstFrame after its first layout),
+// with the window-visible poll as fallback and a five-second
+// cap. Cold starts get the same cover — the launch screen hands
+// over to it seamlessly.
+static void ZCInstallHostLaunchCover(void) {
+    [NSNotificationCenter.defaultCenter addObserverForName:@"ZCDesktopFirstFrame" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+        ZCHostCoverDesktopFrame = YES;
+    }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneWillConnectNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
+        if (ZCHostCoverWindow || ZCHostCoverDown) {
+            return;
+        }
+        @try {
+            id scene = note.object;
+            id session = ((id (*)(id, SEL))objc_msgSend)(scene, @selector(session));
+            NSString *role = ((id (*)(id, SEL))objc_msgSend)(session, @selector(role));
+            if (![role isEqualToString:@"UIWindowSceneSessionRoleApplication"]) {
+                return;
+            }
+            Class windowClass = NSClassFromString(@"UIWindow");
+            Class viewControllerClass = NSClassFromString(@"UIViewController");
+            Class colorClass = NSClassFromString(@"UIColor");
+            if (!windowClass || !viewControllerClass || !colorClass) {
+                return;
+            }
+            id window = ((id (*)(id, SEL, id))objc_msgSend)([windowClass alloc], @selector(initWithWindowScene:), scene);
+            ((void (*)(id, SEL, double))objc_msgSend)(window, @selector(setWindowLevel:), 2001.0);
+            id black = ((id (*)(id, SEL))objc_msgSend)(colorClass, @selector(blackColor));
+            ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setBackgroundColor:), black);
+            id controller = ((id (*)(id, SEL))objc_msgSend)([viewControllerClass alloc], @selector(init));
+            id view = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(view));
+            ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setBackgroundColor:), black);
+            {
+                Class imageClass = NSClassFromString(@"UIImage");
+                Class imageViewClass = NSClassFromString(@"UIImageView");
+                Class deviceClass = NSClassFromString(@"UIDevice");
+                id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
+                long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
+                NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+                id image = imageClass ? ((id (*)(id, SEL, id, id, id))objc_msgSend)(
+                    imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, lcMainBundle, nil) : nil;
+                if (image && imageViewClass) {
+                    id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
+                    CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
+                    ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
+                    ((void (*)(id, SEL, long))objc_msgSend)(imageView, @selector(setContentMode:), 2);
+                    ((void (*)(id, SEL, unsigned long))objc_msgSend)(imageView, @selector(setAutoresizingMask:), 18);
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(imageView, @selector(setClipsToBounds:), YES);
+                    ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(addSubview:), imageView);
+                }
+            }
+            ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
+            ZCHostCoverWindow = window;
+            ZCHostCoverScene = scene;
+            ZCSSLog(@"[ZC] host launch cover up");
+            ZCPollHostCover();
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                ZCRemoveHostLaunchCover(@"timeout");
+            });
+        } @catch (NSException *exception) {
+            ZCSSLog([NSString stringWithFormat:@"[ZC] host launch cover failed: %@", exception]);
+            ZCHostCoverWindow = nil;
+            ZCHostCoverDown = YES;
+        }
+    }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+        ZCHostCoverActivated = YES;
+    }];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+        ZCRemoveHostLaunchCover(@"disconnect");
     }];
 }
 
@@ -1486,6 +1664,23 @@ int LiveContainerMain(int argc, char *argv[]) {
         selectedApp = nil;
         [lcUserDefaults removeObjectForKey:@"selected"];
         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+    }
+
+    // Host return cover (2.0.0.9): this process will show the
+    // desktop, so cover the swap until the desktop's first frame.
+    if (!selectedApp && !isLiveProcess) {
+        ZCInstallHostLaunchCover();
+    }
+
+    // UDID channel (2.0.0.9): guests read the device UDID from
+    // the shared defaults' ZCDeviceUDID. SideStore publishes the
+    // paired UDID there; the manually entered JIT UDID fills in
+    // until it does.
+    if (!isLiveProcess) {
+        NSString *manualUDID = [lcSharedDefaults stringForKey:@"LCDeviceUDID"];
+        if (manualUDID.length >= 20 && ![lcSharedDefaults stringForKey:@"ZCDeviceUDID"]) {
+            [lcSharedDefaults setObject:manualUDID forKey:@"ZCDeviceUDID"];
+        }
     }
     
     // Take in the certificate Zeus put inside this app, before the UI or a guest

@@ -36,6 +36,12 @@ struct LCTweakItem : Hashable {
     static let disabledSuffix = ".disabled"
 }
 
+/// A module settings page to open from the list's gear button.
+struct ModuleSettingsRoute: Hashable {
+    let declaration: ModuleDeclaration
+    let itemURL: URL
+}
+
 struct LCTweakFolderView : View {
     @State var baseUrl : URL
     @State private var tweakItems : [LCTweakItem] = []
@@ -60,6 +66,14 @@ struct LCTweakFolderView : View {
     @State private var declarations: [String: ModuleDeclaration] = [:]
     @State private var updateVersions: [String: String] = [:]
 
+    /// The module whose settings page is open (2.0.0.9): the gear
+    /// is a plain button driving this, not a NavigationLink. A
+    /// NavigationLink inside the row stretched across the row's
+    /// middle, squeezing the module name into a truncation and
+    /// stranding the gear mid-row; the button keeps the name at
+    /// full width with the gear at the trailing edge.
+    @State private var settingsRoute: ModuleSettingsRoute?
+
     @Environment(\.scenePhase) private var scenePhase
 
     init(baseUrl: URL, isRoot: Bool = false) {
@@ -73,9 +87,10 @@ struct LCTweakFolderView : View {
                 ForEach(tweakItems, id:\.self) { tweakItem in
                     HStack(spacing: 10) {
                         moduleRowContent(tweakItem)
+                            .layoutPriority(1)
                         if let declaration = declarations[tweakItem.displayName] {
-                            NavigationLink {
-                                ModuleSettingsView(declaration: declaration, itemURL: tweakItem.fileUrl)
+                            Button {
+                                settingsRoute = ModuleSettingsRoute(declaration: declaration, itemURL: tweakItem.fileUrl)
                             } label: {
                                 Image(systemName: "gearshape")
                                     .font(.body)
@@ -84,6 +99,7 @@ struct LCTweakFolderView : View {
                                     .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
+                            .fixedSize()
                             .accessibilityLabel("模块设置")
                         }
                         if tweakItem.displayName != "TweakLoader.dylib" {
@@ -123,6 +139,9 @@ struct LCTweakFolderView : View {
                         .font(.system(size: 12))
                 }
             }
+        }
+        .navigationDestination(item: $settingsRoute) { route in
+            ModuleSettingsView(declaration: route.declaration, itemURL: route.itemURL)
         }
         .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)
         .toolbar {
@@ -202,18 +221,28 @@ struct LCTweakFolderView : View {
             choosingTweak = false
         })
         // list once per view identity, before the first frame, so coming back
-        // from a subfolder keeps the order of items added in this session
+        // from a subfolder keeps the order of items added in this session.
+        // The update check runs on every appearance (2.0.0.9): coming
+        // back from a module's settings page, or into the list at
+        // all, refreshes the update badges in the background instead
+        // of waiting for a manual check inside the settings page.
         .onAppear {
-            guard !hasLoaded else { return }
-            hasLoaded = true
-            loadItems()
-            loadDeclarations()
-            Task {
-                await ModuleHostUpdateProcessor.processPendingUpdates()
+            if !hasLoaded {
+                hasLoaded = true
                 loadItems()
                 loadDeclarations()
-                await checkModuleUpdates()
-                await autoSignScan()
+                Task {
+                    await ModuleHostUpdateProcessor.processPendingUpdates()
+                    loadItems()
+                    loadDeclarations()
+                    await checkModuleUpdates()
+                    await autoSignScan()
+                }
+            } else {
+                loadDeclarations()
+                Task {
+                    await checkModuleUpdates()
+                }
             }
         }
         // Modules copied in with the Files app while zContainer was
@@ -277,9 +306,13 @@ struct LCTweakFolderView : View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if updateVersion != nil {
-                Circle()
-                    .fill(Color.orange)
-                    .frame(width: 8, height: 8)
+                Text("更新")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.orange))
+                    .fixedSize()
                     .accessibilityLabel("有更新")
             }
             if tweakItem.isFolder && !tweakItem.isFramework {
@@ -321,18 +354,12 @@ struct LCTweakFolderView : View {
     /// Host-side update check: a module row shows an update
     /// marker when its feed carries a newer version, so updates
     /// are visible in zContainer without entering SideStore.
+    /// Runs through ModuleUpdateCenter, so the row markers and
+    /// the Settings badges always agree (2.0.0.9).
     func checkModuleUpdates() async {
+        await ModuleUpdateCenter.shared.checkAll()
         for (name, declaration) in declarations {
-            guard let item = tweakItems.first(where: { $0.displayName == name }) else {
-                continue
-            }
-            let store = ModuleSettingsStore(declaration: declaration, itemURL: item.fileUrl)
-            await store.checkForUpdate()
-            if let version = store.updateVersion {
-                updateVersions[name] = version
-            } else {
-                updateVersions[name] = nil
-            }
+            updateVersions[name] = ModuleUpdateCenter.shared.updateVersion(for: declaration)
         }
     }
 

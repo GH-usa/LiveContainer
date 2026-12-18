@@ -62,6 +62,10 @@ struct SettingsRootSections: View {
         Section {
             SettingsPageLink(page: .advanced) {
                 SettingsRow(page: .advanced)
+                    .overlay(alignment: .trailing) {
+                        ModuleUpdateBadge(count: ModuleUpdateCenter.shared.updateCount)
+                            .padding(.trailing, 4)
+                    }
             }
         }
     }

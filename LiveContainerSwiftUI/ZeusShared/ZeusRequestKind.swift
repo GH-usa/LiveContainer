@@ -11,14 +11,22 @@ enum ZeusRequestKind: String, Decodable, Sendable {
     case app
     /// Zeus's certificate, for zContainer to sign apps with.
     case certificate
+    /// Asks zContainer to refresh zContainer/DeviceInfo.json with
+    /// the device UDID it holds (2.0.0.9, for SourceBox's
+    /// UDID-unlocked sources). Sends nothing; the answer is the
+    /// file plus the usual result.
+    case deviceInfo = "device-info"
 
     /// The file next to request.json that carries what the request sends.
+    /// A device-info request sends no file.
     var payloadFileName: String {
         switch self {
         case .app:
             ZeusGroupLayout.appPayloadFileName
         case .certificate:
             ZeusGroupLayout.certificatePayloadFileName
+        case .deviceInfo:
+            ""
         }
     }
 
@@ -29,7 +37,7 @@ enum ZeusRequestKind: String, Decodable, Sendable {
         switch self {
         case .app:
             fromLink ? ZeusGroupLayout.appRequestLinkLifetime : ZeusGroupLayout.appRequestRescanLifetime
-        case .certificate:
+        case .certificate, .deviceInfo:
             ZeusGroupLayout.certificateLifetime
         }
     }

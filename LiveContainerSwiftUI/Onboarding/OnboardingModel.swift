@@ -92,10 +92,10 @@ final class OnboardingModel {
     ///   - whileInstalling: Whether AppLaunchCoordinator is installing an
     ///     app, which onboarding can't see for itself.
     func takeLink(_ link: AppLink, whileInstalling: Bool) -> Bool {
-        guard case .install(let address) = link,
+        guard case let .install(address, silent, terminateRunning) = link,
               isPresented || pendingInstalls.hasUnfinishedItems || whileInstalling else {
             return false
         }
-        return pendingInstalls.receive(address: address)
+        return pendingInstalls.receive(address: address, silent: silent, terminateRunning: terminateRunning)
     }
 }

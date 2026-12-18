@@ -822,6 +822,20 @@ class AppInfoProvider {
         }
     }
     
+    /// Closes one app's multitasking window by its container, for
+    /// an update that replaces the running copy (2.0.0.9).
+    /// Returns whether a window was there to close.
+    @discardableResult
+    @objc public func closeWindow(container: String) -> Bool {
+        guard let app = apps.first(where: { $0.appUUID == container }) else {
+            return false
+        }
+        DispatchQueue.main.async {
+            (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
+        }
+        return true
+    }
+
     /// Closes every multitasking window, leaving the desktop. The
     /// floating button's long-press in a guest asks for this over a
     /// Darwin notification.

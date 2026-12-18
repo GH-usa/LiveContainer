@@ -19,6 +19,15 @@ struct HomeSettingsIcon: View {
             HomeSettingsArtwork(size: metrics.iconSize, cornerRadius: metrics.iconCornerRadius)
                 .modifier(HomeIconPointerLift(cornerRadius: metrics.iconCornerRadius))
                 .modifier(zoomSource)
+                // Module updates badge the Settings entry itself
+                // (2.0.0.9), as iOS badges Software Update: the
+                // reminder is visible on the desktop, and the
+                // badges on the Advanced and module-management
+                // rows lead from here to the update prompt.
+                .overlay(alignment: .topTrailing) {
+                    ModuleUpdateBadge(count: ModuleUpdateCenter.shared.updateCount)
+                        .offset(x: 6, y: -6)
+                }
             if showsLabel {
                 HomeIconLabel(title: "lc.tabView.settings".loc)
             }

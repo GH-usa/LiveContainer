@@ -342,8 +342,11 @@ enum TendiesCAMLValue {
     /// Parses CAML's transform string ("rotate(0deg) rotate(0deg, 0, 1, 0)
     /// scale(1, 1) translate(0, 0)" and friends) plus the separate
     /// transform.rotation.x/y/z attributes into one CATransform3D.
-    /// Unknown functions are skipped with a log line.
-    static func transform(attributes: [String: String], log: (String) -> Void) -> CATransform3D {
+    /// Unknown functions are skipped with a log line. With
+    /// `flipY` the authored y-up transform is mirrored into
+    /// y-down space: z-rotations and y-translations negate, so
+    /// the visual result matches the authored one.
+    static func transform(attributes: [String: String], flipY: Bool = false, log: (String) -> Void) -> CATransform3D {
         var result = CATransform3DIdentity
         if let raw = attributes["transform"] {
             for part in raw.split(separator: ")") {
@@ -359,9 +362,14 @@ enum TendiesCAMLValue {
                 switch name {
                 case "rotate":
                     if args.count >= 4 {
-                        result = CATransform3DRotate(result, angle(args[0]) * .pi / 180, Double(args[1]) ?? 0, Double(args[2]) ?? 0, Double(args[3]) ?? 0)
+                        let axisY = Double(args[2]) ?? 0
+                        let axisZ = Double(args[3]) ?? 0
+                        result = CATransform3DRotate(result, angle(args[0]) * .pi / 180,
+                                                     Double(args[1]) ?? 0,
+                                                     flipY ? -axisY : axisY,
+                                                     flipY ? -axisZ : axisZ)
                     } else if let first = args.first {
-                        result = CATransform3DRotate(result, angle(first) * .pi / 180, 0, 0, 1)
+                        result = CATransform3DRotate(result, angle(first) * .pi / 180 * (flipY ? -1 : 1), 0, 0, 1)
                     }
                 case "scale":
                     let x = args.first.flatMap(Double.init) ?? 1
@@ -370,7 +378,7 @@ enum TendiesCAMLValue {
                 case "translate":
                     let x = args.first.flatMap(Double.init) ?? 0
                     let y = args.count > 1 ? Double(args[1]) ?? 0 : 0
-                    result = CATransform3DTranslate(result, x, y, 0)
+                    result = CATransform3DTranslate(result, x, flipY ? -y : y, 0)
                 case "matrix":
                     log("tendies: caml matrix() transform not supported, skipped")
                 default:
@@ -384,10 +392,10 @@ enum TendiesCAMLValue {
             result = CATransform3DRotate(result, x, 1, 0, 0)
         }
         if let y = number(attributes["transform.rotation.y"]), y != 0 {
-            result = CATransform3DRotate(result, y, 0, 1, 0)
+            result = CATransform3DRotate(result, flipY ? -y : y, 0, 1, 0)
         }
         if let z = number(attributes["transform.rotation.z"]), z != 0 {
-            result = CATransform3DRotate(result, z, 0, 0, 1)
+            result = CATransform3DRotate(result, flipY ? -z : z, 0, 0, 1)
         }
         return result
     }

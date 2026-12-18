@@ -15,9 +15,13 @@ struct SettingsRootList: View {
     var selection: Binding<SettingsPage?>?
 
     @Environment(ZeusConnection.self) private var connection
+    @Environment(HomeScreenModel.self) private var model
     /// What's typed into the search field, whose results take the list's
     /// place while there's any.
     @State private var query = ""
+    /// Pushes the wallpaper page when Settings was opened on it
+    /// from SideStore's menu (2.0.0.9).
+    @State private var opensWallpaper = false
 
     var body: some View {
         Group {
@@ -40,6 +44,22 @@ struct SettingsRootList: View {
         // Zeus may have brought a certificate, or the launch check found a
         // problem, since Settings last looked.
         .onAppear(perform: connection.reload)
+        .background {
+            if selection == nil {
+                NavigationLink(destination: SettingsPageView(page: .wallpaper), isActive: $opensWallpaper) {
+                    EmptyView()
+                }
+                .hidden()
+            }
+        }
+        .onAppear {
+            if model.settingsInitialPage == .wallpaper {
+                model.settingsInitialPage = nil
+                if selection == nil {
+                    opensWallpaper = true
+                }
+            }
+        }
     }
 
     @ViewBuilder

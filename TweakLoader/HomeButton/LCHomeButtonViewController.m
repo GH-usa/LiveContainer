@@ -52,6 +52,16 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    // The button may have been moved on another surface while
+    // this guest was covered; the shared placement wins on every
+    // appearance (2.0.0.9).
+    if (!self.isDragging) {
+        LCHomeButtonPlacement *saved = [LCHomeButtonPlacement savedPlacement];
+        if (saved) {
+            self.placement = saved;
+        }
+        [self.view setNeedsLayout];
+    }
     [self dimSoon];
 }
 
@@ -92,12 +102,18 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
     return scene.interfaceOrientation;
 }
 
-// The area the button's center rests in: the safe area, less the button's
-// radius and a small margin.
+// The area the button's center rests in: the one area every
+// surface computes (2.0.0.9) — the button's reach inset on the
+// sides, from the safe-area top, stopping the host-published
+// clearance short of the bottom, so the same placement lands on
+// the same screen point here, on the desktop and in Settings.
 - (CGRect)restingArea {
-    CGRect safeArea = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
     CGFloat inset = LCHomeButtonView.diameter / 2 + LCHomeButtonEdgeMargin;
-    CGRect area = CGRectInset(safeArea, inset, inset);
+    UIEdgeInsets safe = self.view.safeAreaInsets;
+    CGSize size = self.view.bounds.size;
+    CGFloat top = safe.top + inset;
+    CGFloat bottom = size.height - [LCHomeButtonPlacement bottomClearanceWithSafeBottom:safe.bottom];
+    CGRect area = CGRectMake(inset, top, MAX(size.width - inset * 2, 0), MAX(bottom - top, 0));
     if (CGRectIsNull(area) || CGRectIsEmpty(area)) {
         return CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 0, 0);
     }
@@ -237,16 +253,33 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
     UIView *cover = [[UIView alloc] initWithFrame:self.view.bounds];
     cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     cover.backgroundColor = UIColor.blackColor;
-    // SideStore's exit lands on zContainer's wallpaper launch screen;
-    // covering with the same wallpaper keeps its 变身 exit free of
-    // the black flash other guests keep.
-    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.SideStore.SideStore"]) {
-        UIImageView *wallpaper = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"DefaultWallpaperPhone"]];
-        wallpaper.contentMode = UIViewContentModeScaleAspectFill;
-        wallpaper.frame = cover.bounds;
-        wallpaper.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        wallpaper.clipsToBounds = YES;
-        [cover addSubview:wallpaper];
+    // Every exit lands on zContainer's wallpaper launch screen
+    // and desktop; covering with the same wallpaper keeps the
+    // swap free of the black flash (2.0.0.9; SideStore-only
+    // before). The image lives in the host bundle: the main
+    // bundle is the guest's here, so resolve the host's from
+    // LCSharedUtils' framework inside the app bundle.
+    {
+        NSString *name = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
+            ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+        UIImage *image = [UIImage imageNamed:name];
+        if (!image) {
+            Class sharedUtils = NSClassFromString(@"LCSharedUtils");
+            NSString *frameworkPath = sharedUtils ? [NSBundle bundleForClass:sharedUtils].bundlePath : nil;
+            NSString *appPath = frameworkPath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+            NSBundle *hostBundle = appPath.length ? [NSBundle bundleWithPath:appPath] : nil;
+            if (hostBundle) {
+                image = [UIImage imageNamed:name inBundle:hostBundle compatibleWithTraitCollection:nil];
+            }
+        }
+        if (image) {
+            UIImageView *wallpaper = [[UIImageView alloc] initWithImage:image];
+            wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+            wallpaper.frame = cover.bounds;
+            wallpaper.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            wallpaper.clipsToBounds = YES;
+            [cover addSubview:wallpaper];
+        }
     }
     cover.alpha = 0;
     [self.view addSubview:cover];

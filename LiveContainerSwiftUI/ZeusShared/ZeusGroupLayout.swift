@@ -35,6 +35,9 @@ enum ZeusGroupLayout {
 
     static let zContainerFolderName = "zContainer"
     static let manifestFileName = "Apps.json"
+    /// The device's UDID and when zContainer last confirmed it,
+    /// for guests that unlock sources by UDID (2.0.0.9).
+    static let deviceInfoFileName = "DeviceInfo.json"
     static let resultsFolderName = "Results"
     /// A result is named by its request's id with this extension.
     static let resultFileExtension = "json"

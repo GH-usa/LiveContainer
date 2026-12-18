@@ -1,8 +1,18 @@
 #import "LCHomeButtonPlacement.h"
+#import "LCHomeButtonView.h"
 #import "../../LiveContainer/utils.h"
 
-// Where the place is saved, in zContainer's own defaults.
+// Where the place is saved: the app group's defaults, the one
+// store the host and every guest process share (2.0.0.9). The
+// host's standard defaults were a different copy per container,
+// so the desktop, SideStore and other apps each rested the
+// button somewhere else. The standard copy stays as the
+// downgrade fallback and the migration source.
 static NSString * const LCHomeButtonPlacementKey = @"ZCHomeButtonPlacement";
+// How far the resting area stops short of the screen's bottom,
+// published by the host from its dock geometry so guests compute
+// the identical area.
+static NSString * const LCHomeButtonBottomClearanceKey = @"ZCHomeButtonBottomClearance";
 // How many times closer to the top or bottom than to a side a point must be
 // for the button to rest against the top or bottom.
 static const CGFloat LCHomeButtonSidePreference = 3;
@@ -21,7 +31,13 @@ static const CGFloat LCHomeButtonFirstFraction = 0.62;
 }
 
 + (instancetype)savedPlacement {
-    NSDictionary *saved = [NSUserDefaults.lcUserDefaults dictionaryForKey:LCHomeButtonPlacementKey];
+    NSDictionary *saved = [NSUserDefaults.lcSharedDefaults dictionaryForKey:LCHomeButtonPlacementKey];
+    if (!saved) {
+        saved = [NSUserDefaults.lcUserDefaults dictionaryForKey:LCHomeButtonPlacementKey];
+        if (saved) {
+            [NSUserDefaults.lcSharedDefaults setObject:saved forKey:LCHomeButtonPlacementKey];
+        }
+    }
     NSNumber *edge = saved[@"edge"];
     NSNumber *fraction = saved[@"fraction"];
     if ([edge isKindOfClass:NSNumber.class] && [fraction isKindOfClass:NSNumber.class] &&
@@ -29,6 +45,16 @@ static const CGFloat LCHomeButtonFirstFraction = 0.62;
         return [[self alloc] initWithEdge:edge.integerValue fraction:fraction.doubleValue];
     }
     return nil;
+}
+
+// The bottom clearance the host published, or the safe-area
+// fallback when the host hasn't run yet.
++ (CGFloat)bottomClearanceWithSafeBottom:(CGFloat)safeBottom {
+    NSNumber *clearance = [NSUserDefaults.lcSharedDefaults objectForKey:LCHomeButtonBottomClearanceKey];
+    if ([clearance isKindOfClass:NSNumber.class] && clearance.doubleValue > 0) {
+        return clearance.doubleValue;
+    }
+    return safeBottom + LCHomeButtonView.diameter / 2 + 6;
 }
 
 + (instancetype)firstPlacementForInterfaceOrientation:(UIInterfaceOrientation)orientation {
@@ -88,8 +114,10 @@ static const CGFloat LCHomeButtonFirstFraction = 0.62;
 }
 
 - (void)save {
-    [NSUserDefaults.lcUserDefaults setObject:@{@"edge": @(self.edge), @"fraction": @(self.fraction)}
-                                      forKey:LCHomeButtonPlacementKey];
+    NSDictionary *placement = @{@"edge": @(self.edge), @"fraction": @(self.fraction)};
+    [NSUserDefaults.lcSharedDefaults setObject:placement forKey:LCHomeButtonPlacementKey];
+    // The standard copy stays as the downgrade fallback.
+    [NSUserDefaults.lcUserDefaults setObject:placement forKey:LCHomeButtonPlacementKey];
 }
 
 @end

@@ -16,6 +16,17 @@ enum AppInstallPolicy: Equatable, Sendable {
     ///
     /// `bundleIdentifier` is the app Zeus said it sent, and an IPA holding any
     /// other is turned away. `replacesFolder` is the folder of the copy to
-    /// replace, when Zeus knows it.
-    case fromZeus(bundleIdentifier: String, replacesFolder: String?)
+    /// replace, when Zeus knows it. `silent` skips the one-tap question and
+    /// `terminateRunning` closes the running copy's multitasking window
+    /// before the swap (2.0.0.9); neither skips Face ID for a locked or
+    /// hidden copy.
+    case fromZeus(bundleIdentifier: String, replacesFolder: String?, silent: Bool, terminateRunning: Bool)
+
+    /// An install link carrying `silent=1`: replaces the installed copy of
+    /// the IPA's own bundle ID without the replace confirmation, or
+    /// installs as new when no copy is installed. Several copies still ask
+    /// which one, and a locked or hidden copy still asks for Face ID.
+    /// `terminateRunning` closes the running copy's multitasking window
+    /// before the swap instead of failing with "app is running".
+    case silentUpdate(terminateRunning: Bool)
 }

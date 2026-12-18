@@ -29,7 +29,15 @@ extension AppLaunchCoordinator {
     func installReceivedIPA(at file: URL, isOwnCopy: Bool, policy: AppInstallPolicy = .ask) async throws -> AppInstallOutcome {
         await waitForInstallTurn()
         isInstalling = true
-        defer { isInstalling = false }
+        installingTargetKey = nil
+        relaunchAfterInstall = false
+        defer {
+            isInstalling = false
+            installingTargetKey = nil
+        }
+        if case let .fromZeus(bundleIdentifier, replacesFolder, _, _) = policy {
+            installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: replacesFolder)
+        }
 
         if isOwnCopy {
             return try await installIpaFile(file, policy: policy)

@@ -54,6 +54,23 @@ struct HomePresentations: ViewModifier {
                 callback: model.installPickedFiles,
                 onDismiss: model.filePickerDidClose
             )
+            .alert("zc.home.ssMenu.installLink".loc, isPresented: $model.isEnteringSideStoreURL) {
+                TextField(text: $model.sideStoreInstallURL, prompt: Text(verbatim: "https://")) {
+                    Text("zc.home.ssMenu.installLink".loc)
+                }
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                Button("lc.common.install".loc, action: model.installSideStoreFromEnteredURL)
+                Button("lc.common.cancel".loc, role: .cancel) { }
+            }
+            .betterFileImporter(
+                isPresented: $model.isChoosingSideStoreIPA,
+                types: [.ipa, .tipa],
+                multiple: false,
+                callback: model.installPickedFileInSideStore,
+                onDismiss: { model.isChoosingSideStoreIPA = false }
+            )
             .appShortcutPresenter($model.shortcutRequest)
     }
 }

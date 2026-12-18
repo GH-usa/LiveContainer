@@ -277,6 +277,12 @@ final class ModuleSettingsStore: ObservableObject {
             }
         }
         values = loaded
+        // Show the last known update at once; the check that
+        // follows confirms or clears it.
+        if let known = UserDefaults.standard.string(forKey: knownUpdateKey),
+           ModuleVersion.compare(known, localVersion) == .orderedDescending {
+            updateVersion = known
+        }
     }
 
     func setValue(_ value: ModuleSettingValue, for key: String) {
@@ -312,17 +318,35 @@ final class ModuleSettingsStore: ObservableObject {
         }
     }
 
-    func checkForUpdate(force: Bool = false) async {
+    /// The last update version a successful check found, kept
+    /// across launches so the list badge and the settings header
+    /// show it immediately instead of waiting out the throttle
+    /// with nothing to show (2.0.0.9).
+    private var knownUpdateKey: String { "ZCModuleUpdateKnown.\(declaration.id)" }
+
+    func checkForUpdate(force: Bool = false, promptOnUpdate: Bool? = nil, announceUpToDate: Bool? = nil) async {
         guard let updateURL = declaration.updateURL, let url = URL(string: updateURL) else {
             return
         }
+        let prompt = promptOnUpdate ?? force
+        let announce = announceUpToDate ?? force
         let cacheKey = "ZCModuleUpdateCheck.\(declaration.id)"
         let defaults = UserDefaults.standard
+        // A throttled check still surfaces the last known update:
+        // the badge and the prompt never wait for the network.
+        if let known = defaults.string(forKey: knownUpdateKey),
+           ModuleVersion.compare(known, localVersion) == .orderedDescending {
+            await MainActor.run {
+                updateVersion = known
+                if prompt {
+                    updatePromptVersion = known
+                }
+            }
+        }
         if !force, let last = defaults.object(forKey: cacheKey) as? Date,
            Date().timeIntervalSince(last) < 1800 {
             return
         }
-        defaults.set(Date(), forKey: cacheKey)
         await MainActor.run { isCheckingForUpdate = true }
         defer {
             Task { @MainActor in isCheckingForUpdate = false }
@@ -331,18 +355,26 @@ final class ModuleSettingsStore: ObservableObject {
               let meta = try? JSONDecoder().decode(ModuleUpdateMeta.self, from: data) else {
             return
         }
+        // The throttle starts on a successful check, so a failed
+        // fetch retries on the next appearance instead of sitting
+        // out half an hour.
+        defaults.set(Date(), forKey: cacheKey)
         await MainActor.run {
             if ModuleVersion.compare(meta.version, localVersion) == .orderedDescending {
                 updateVersion = meta.version
-                // A manual check goes straight to the update prompt;
-                // the background check on page open only marks the
-                // header. No "发现新版本" panel state either way.
-                if force {
+                defaults.set(meta.version, forKey: knownUpdateKey)
+                // A check that finds an update goes straight to the
+                // update prompt when asked to (manual check, and
+                // entering the settings page since 2.0.0.9); the
+                // list's background check only marks the row. No
+                // "发现新版本" panel state either way.
+                if prompt {
                     updatePromptVersion = meta.version
                 }
             } else {
                 updateVersion = nil
-                if force {
+                defaults.removeObject(forKey: knownUpdateKey)
+                if announce {
                     statusMessage = "已是最新版本"
                 }
             }
@@ -397,10 +429,13 @@ final class ModuleSettingsStore: ObservableObject {
                 : itemURL.lastPathComponent
             let target = itemURL.deletingLastPathComponent().appendingPathComponent(targetName)
             _ = try fm.replaceItemAt(target, withItemAt: staging)
+            UserDefaults.standard.removeObject(forKey: knownUpdateKey)
             await MainActor.run {
                 updateVersion = nil
                 statusMessage = "已更新到 \(meta.version)，下次进入 SideStore 生效"
                 load()
+                // The badges outside module management clear with it.
+                ModuleUpdateCenter.shared.refreshKnown()
             }
             LCUtils.zcLog("module update: \(declaration.id) -> \(meta.version) installed host-side")
         } catch {
@@ -588,8 +623,13 @@ struct ModuleSettingsView: View {
         .refreshable {
             await store.checkForUpdate(force: true)
         }
+        // Entering the settings page checks for an update right
+        // away and pops the update prompt when one exists
+        // (2.0.0.9) — nobody should have to tap 检查更新 to learn
+        // an update is waiting. "已是最新版本" stays unsaid here;
+        // only the manual check announces it.
         .task {
-            await store.checkForUpdate()
+            await store.checkForUpdate(force: true, announceUpToDate: false)
         }
     }
 

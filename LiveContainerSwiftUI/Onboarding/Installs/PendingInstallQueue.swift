@@ -98,18 +98,18 @@ final class PendingInstallQueue {
     /// Takes the IPA an install link points at: a web address, which starts
     /// downloading now, or a file opened with zContainer. Returns false for
     /// any other kind of link, which AppLaunchCoordinator handles as usual.
-    func receive(address: String) -> Bool {
+    func receive(address: String, silent: Bool = false, terminateRunning: Bool = false) -> Bool {
         guard let url = URL(string: address) else {
             return false
         }
         if url.isFileURL {
-            add(PendingInstall(source: .openedFile(url), bookmark: Self.bookmark(forOpenedFile: url)))
+            add(PendingInstall(source: .openedFile(url), bookmark: Self.bookmark(forOpenedFile: url), silent: silent, terminateRunning: terminateRunning))
             return true
         }
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
             return false
         }
-        let item = PendingInstall(source: .link(url))
+        let item = PendingInstall(source: .link(url), silent: silent, terminateRunning: terminateRunning)
         add(item)
         Task {
             await download(item, from: url)
@@ -382,10 +382,14 @@ final class PendingInstallQueue {
     /// installed after a one-tap question, or installs as new when there's
     /// none. Any other asks whether it replaces a copy or installs as new.
     private static func policy(for item: PendingInstall) -> AppInstallPolicy {
-        guard let request = item.zeusRequest, let bundleIdentifier = request.bundleIdentifier else {
-            return .ask
+        if let request = item.zeusRequest, let bundleIdentifier = request.bundleIdentifier {
+            return .fromZeus(bundleIdentifier: bundleIdentifier, replacesFolder: request.replacesFolder,
+                             silent: request.silent ?? false, terminateRunning: request.terminateRunning ?? false)
         }
-        return .fromZeus(bundleIdentifier: bundleIdentifier, replacesFolder: request.replacesFolder)
+        if item.silent {
+            return .silentUpdate(terminateRunning: item.terminateRunning)
+        }
+        return .ask
     }
 
     /// What zContainer tells Zeus once an app it sent has installed, or the

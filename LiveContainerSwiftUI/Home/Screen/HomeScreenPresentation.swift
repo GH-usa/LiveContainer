@@ -64,14 +64,15 @@ struct HomeScreenPresentation: ViewModifier {
 
     /// The floating Home button over a presented screen: pressing it
     /// dismisses the screen back to the desktop (goHome closes the
-    /// presented screen first), holding it closes every app. The
-    /// 屏幕悬浮按钮 switch governs here as on the desktop,
-    /// zContainer's own Settings included (2.0.0.8: Settings showed
-    /// the button whatever the switch said).
+    /// presented screen first), holding it closes every app.
+    /// Presented screens always keep the button (2.0.0.9): the
+    /// 屏幕悬浮按钮 switch governs the desktop and apps, while
+    /// Settings — like SideStore — needs the exit path whatever
+    /// the switch says.
     @ViewBuilder
     private func presentedFloatingButton(_ screen: HomePresentedScreen) -> some View {
         if let metrics = model.metrics {
-            HomeFloatingButton(metrics: metrics)
+            HomeFloatingButton(metrics: metrics, alwaysShows: true)
         }
     }
 

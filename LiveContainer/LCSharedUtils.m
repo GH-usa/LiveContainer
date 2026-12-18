@@ -3,6 +3,7 @@
 #import "FoundationPrivate.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
+#import <objc/message.h>
 @import MachO;
 
 extern NSUserDefaults *lcUserDefaults;
@@ -262,7 +263,74 @@ static NSString * const LCZeusGroupBase = @"group.app.reiko.zeus";
     return [nud objectForKey:@"LCCertificatePassword"];
 }
 
+// The pre-launch cover (2.0.0.9): a wallpaper window raised in
+// this process right before the classic relaunch, so the last
+// frame this process shows is the wallpaper the next process's
+// launch screen and cover continue — the swap never exposes
+// SpringBoard between the two. Dynamic UIKit only: this file
+// must not link UIKit (the build's check enforces it). In a
+// guest process the main bundle is the guest's and the wallpaper
+// image is absent; the guest's departure cover already stands
+// there, so this quietly does nothing.
+static id ZCPreLaunchCoverWindow = nil;
+
+static void ZCInstallPreLaunchCover(void) {
+    if (ZCPreLaunchCoverWindow) {
+        return;
+    }
+    @try {
+        Class applicationClass = NSClassFromString(@"UIApplication");
+        Class windowClass = NSClassFromString(@"UIWindow");
+        Class viewControllerClass = NSClassFromString(@"UIViewController");
+        Class imageClass = NSClassFromString(@"UIImage");
+        Class imageViewClass = NSClassFromString(@"UIImageView");
+        Class deviceClass = NSClassFromString(@"UIDevice");
+        if (!applicationClass || !windowClass || !viewControllerClass || !imageClass || !imageViewClass) {
+            return;
+        }
+        id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
+        long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
+        NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+        id image = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
+            imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, NSBundle.mainBundle, nil);
+        if (!image) {
+            return;
+        }
+        id application = ((id (*)(id, SEL))objc_msgSend)(applicationClass, @selector(sharedApplication));
+        NSSet *scenes = ((id (*)(id, SEL))objc_msgSend)(application, @selector(connectedScenes));
+        id scene = nil;
+        for (id candidate in scenes) {
+            long state = ((long (*)(id, SEL))objc_msgSend)(candidate, @selector(activationState));
+            if (state == 0) { // UISceneActivationStateForegroundActive
+                scene = candidate;
+                break;
+            }
+        }
+        if (!scene) {
+            return;
+        }
+        id window = ((id (*)(id, SEL, id))objc_msgSend)([windowClass alloc], @selector(initWithWindowScene:), scene);
+        ((void (*)(id, SEL, double))objc_msgSend)(window, @selector(setWindowLevel:), 2001.0);
+        id controller = ((id (*)(id, SEL))objc_msgSend)([viewControllerClass alloc], @selector(init));
+        id view = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(view));
+        id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
+        CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
+        ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
+        ((void (*)(id, SEL, long))objc_msgSend)(imageView, @selector(setContentMode:), 2);
+        ((void (*)(id, SEL, unsigned long))objc_msgSend)(imageView, @selector(setAutoresizingMask:), 18);
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(imageView, @selector(setClipsToBounds:), YES);
+        ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(addSubview:), imageView);
+        ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
+        ZCPreLaunchCoverWindow = window;
+        NSLog(@"[ZC] pre-launch cover up");
+    } @catch (NSException *exception) {
+        NSLog(@"[ZC] pre-launch cover failed: %@", exception);
+    }
+}
+
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {
+    ZCInstallPreLaunchCover();
     void (^completionHandler)(BOOL) = ^(BOOL success) {
         // syscall(SYS_ptrace, PT_DENY_ATTACH, 0, 0, 0);
 #if defined(__arm64__)

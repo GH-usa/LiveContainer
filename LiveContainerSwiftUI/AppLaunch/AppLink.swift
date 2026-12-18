@@ -17,10 +17,17 @@ enum AppLink: Equatable {
     /// addresses) and the share sheet uses for an IPA shared to zContainer.
     /// Opening an .ipa file with zContainer makes one too. A link may only
     /// name a web address, the file the share extension bookmarked, or a file
-    /// in the Inbox (`InstallLinkPolicy`). Any app can open one, so it always
-    /// asks before it replaces an app; updates from Zeus come as
+    /// in the Inbox (`InstallLinkPolicy`). Any app can open one, so it asks
+    /// before it replaces an app; updates from Zeus come as
     /// `zeus-request` links.
-    case install(String)
+    ///
+    /// A link may carry `silent=1` and `terminateRunning=1` (2.0.0.9, for
+    /// source apps like 盒子 that install on the person's tap there): silent
+    /// skips the replace confirmation, and terminateRunning closes the
+    /// running copy's multitasking window before the swap. Neither skips
+    /// Face ID for a locked or hidden copy, and an ambiguous set of copies
+    /// still asks which one.
+    case install(String, silent: Bool, terminateRunning: Bool)
 
     /// Launches the app installed in the folder `bundleName`, from
     /// `zcontainer://livecontainer-launch?bundle-name=<folder>`. The link may
@@ -40,7 +47,7 @@ enum AppLink: Equatable {
     /// `InstallLinkPolicy` turns away.
     init?(url: URL) {
         if url.isFileURL {
-            self = .install(url.absoluteString)
+            self = .install(url.absoluteString, silent: false, terminateRunning: false)
             return
         }
         let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -83,7 +90,10 @@ enum AppLink: Equatable {
                   InstallLinkPolicy.accepts(linkAddress: address) else {
                 return nil
             }
-            self = .install(address)
+            func flag(_ name: String) -> Bool {
+                queryItems.contains { $0.name == name && ($0.value == "1" || $0.value?.lowercased() == "true") }
+            }
+            self = .install(address, silent: flag("silent"), terminateRunning: flag("terminateRunning"))
         default:
             return nil
         }

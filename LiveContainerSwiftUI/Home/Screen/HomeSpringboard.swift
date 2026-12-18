@@ -88,6 +88,17 @@ struct HomeSpringboard: View {
         }
         .frame(width: metrics.size.width, height: metrics.size.height)
         .coordinateSpace(.named(HomeDesign.coordinateSpace))
+        .onAppear {
+            // The desktop has laid out: tell the host launch
+            // cover its first frame is on its way (2.0.0.9).
+            // Two runloop turns put the post after the frame
+            // commits.
+            DispatchQueue.main.async {
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: Notification.Name("ZCDesktopFirstFrame"), object: nil)
+                }
+            }
+        }
         // Measured in the Home Screen's coordinate space, as edit mode's drag is.
         .onDrop(of: [HomeIconDropDelegate.iconType], delegate: HomeIconDropDelegate(model: model))
         .onChange(of: metrics, initial: true, publishMetrics)

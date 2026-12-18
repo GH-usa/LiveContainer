@@ -32,7 +32,11 @@ struct AdvancedSettingsView: View {
                         LCTweakFolderView(baseUrl: LCPath.tweakPath, isRoot: true)
                             .settingsPageMargins()
                     } label: {
-                        Text("lc.tabView.tweaks".loc)
+                        HStack {
+                            Text("lc.tabView.tweaks".loc)
+                            Spacer()
+                            ModuleUpdateBadge(count: ModuleUpdateCenter.shared.updateCount)
+                        }
                     }
                     Toggle("zc.settings.advanced.tweakAutoSign".loc, isOn: $tweakAutoSign)
                 } footer: {

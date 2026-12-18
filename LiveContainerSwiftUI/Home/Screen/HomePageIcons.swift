@@ -41,15 +41,58 @@ struct HomePageIcons: View {
             }
 
             if coordinator.isInstalling {
-                HomeInstallingIcon(
-                    metrics: metrics,
-                    download: coordinator.downloadHelper
-                )
-                .position(position(of: shown.nextFreeSlot, in: shown))
-                .transition(.opacity)
+                if let target = installingTargetPlacement(in: shown) {
+                    // An update's progress rides on the installed
+                    // app's own icon, as on iOS (2.0.0.9): no
+                    // separate loading placeholder beside it.
+                    HomeProgressPie(progress: installProgress, cornerRadius: metrics.iconCornerRadius)
+                        .frame(width: metrics.iconSize, height: metrics.iconSize)
+                        .position(iconPosition(of: target.slot, in: shown))
+                        .transition(.opacity)
+                } else {
+                    HomeInstallingIcon(
+                        metrics: metrics,
+                        download: coordinator.downloadHelper
+                    )
+                    .position(position(of: shown.nextFreeSlot, in: shown))
+                    .transition(.opacity)
+                }
             }
         }
         .frame(width: metrics.size.width * Double(pageCount), height: metrics.size.height, alignment: .topLeading)
+    }
+
+    private var installProgress: Double {
+        coordinator.downloadHelper.isDownloading
+            ? Double(coordinator.downloadHelper.downloadProgress)
+            : Double(coordinator.installProgress)
+    }
+
+    /// The placement whose icon carries the install progress:
+    /// the app being replaced, or the folder holding it. Nil
+    /// when the install is a new app, or its target isn't on
+    /// the pages (hidden), and the placeholder stands instead.
+    private func installingTargetPlacement(in shown: HomeLayout) -> HomePlacement? {
+        guard let key = coordinator.installingTargetKey else {
+            return nil
+        }
+        return model.visibleGridPlacements.first { placement in
+            switch placement.item {
+            case .app(let itemKey):
+                itemKey == key
+            case .folder(let id):
+                shown.folders[id]?.items.contains(.app(key)) ?? false
+            default:
+                false
+            }
+        }
+    }
+
+    /// The center of an icon itself (not its cell with the
+    /// label), at a slot on a page.
+    private func iconPosition(of slot: HomeSlot, in shown: HomeLayout) -> CGPoint {
+        let cell = position(of: slot, in: shown)
+        return CGPoint(x: cell.x, y: cell.y - (metrics.cellHeight - metrics.iconSize) / 2)
     }
 
     private func app(for item: HomeItem) -> LCAppModel? {

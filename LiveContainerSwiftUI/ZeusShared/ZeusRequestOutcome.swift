@@ -19,4 +19,7 @@ enum ZeusRequestOutcome: String, Encodable, Sendable {
     case accepted
     /// The person chose to keep the certificate zContainer had.
     case declined
+    /// A device-info request was answered: DeviceInfo.json holds
+    /// the current UDID (2.0.0.9).
+    case completed
 }

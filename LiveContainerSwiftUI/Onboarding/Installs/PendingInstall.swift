@@ -33,6 +33,11 @@ final class PendingInstall: Identifiable {
     /// For an app from Zeus, the request Zeus left in the app group: the app
     /// Zeus says it sends, and the folder of the copy it replaces.
     let zeusRequest: ZeusRequest?
+    /// Whether the install skips the replace confirmation, and whether a
+    /// running copy's window closes before the swap, as an install link's
+    /// `silent=1` and `terminateRunning=1` ask (2.0.0.9).
+    let silent: Bool
+    let terminateRunning: Bool
 
     /// - Parameters:
     ///   - id: The app's id, which one brought back after zContainer closed
@@ -51,13 +56,17 @@ final class PendingInstall: Identifiable {
         name: String? = nil,
         downloadedFile: URL? = nil,
         bookmark: Data? = nil,
-        zeusRequest: ZeusRequest? = nil
+        zeusRequest: ZeusRequest? = nil,
+        silent: Bool = false,
+        terminateRunning: Bool = false
     ) {
         self.id = id
         self.source = source
         self.placeholderName = name ?? source.name
         self.bookmark = bookmark
         self.zeusRequest = zeusRequest
+        self.silent = silent
+        self.terminateRunning = terminateRunning
         switch source {
         case .link, .zeusRequest:
             file = downloadedFile

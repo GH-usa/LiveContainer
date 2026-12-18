@@ -40,6 +40,15 @@ final class AppLaunchCoordinator {
     /// Set when the person taps the installing icon to stop the install
     /// while it unpacks; the install stops at its next safe point.
     var installCancelRequested = false
+    /// The Home Screen key of the installed app the current install
+    /// replaces, once known: its icon carries the progress pie
+    /// instead of a separate loading placeholder (2.0.0.9). Nil
+    /// while the install is a genuinely new app, or before its
+    /// target is known.
+    var installingTargetKey: String?
+    /// Set by a silent SourceBox self-update: the new copy
+    /// relaunches once the install lands (2.0.0.9).
+    var relaunchAfterInstall = false
 
     /// Stops the install under way: the download at once, or the unpack
     /// and signing at the next point where stopping loses nothing.
@@ -93,13 +102,14 @@ final class AppLaunchCoordinator {
     /// Carries out an app link, as HomeRouter hands them over.
     func handle(_ link: AppLink) {
         switch link {
-        case .install(let address):
+        case let .install(address, silent, terminateRunning):
             // Claimed now, not in the Task, so a link that arrives in the same
             // turn finds isInstalling set and waits in onboarding's queue.
             guard let url = claimInstall(urlStr: address) else {
                 return
             }
-            Task { await install(claimed: url) }
+            let policy: AppInstallPolicy = silent ? .silentUpdate(terminateRunning: terminateRunning) : .ask
+            Task { await install(claimed: url, policy: policy) }
         case let .launch(bundleName, containerFolderName, url, forceJIT):
             Task { await launchAppWithBundleId(bundleId: bundleName, container: containerFolderName, urlStr: url, forceJIT: forceJIT) }
         case .openURL(let target):
@@ -126,7 +136,12 @@ final class AppLaunchCoordinator {
         await waitForInstallTurn()
         isInstalling = true
         installCancelRequested = false
-        defer { isInstalling = false }
+        installingTargetKey = nil
+        relaunchAfterInstall = false
+        defer {
+            isInstalling = false
+            installingTargetKey = nil
+        }
         do {
             try await installIpaFile(fileUrl)
         } catch is CancellationError {
@@ -218,16 +233,27 @@ final class AppLaunchCoordinator {
         }
         isInstalling = true
         installCancelRequested = false
+        installingTargetKey = nil
+        relaunchAfterInstall = false
         return installUrl
     }
 
     /// Installs from a URL `claimInstall(urlStr:)` claimed, and ends the
     /// claim however the install ends.
-    private func install(claimed installUrl: URL) async {
-        defer { isInstalling = false }
+    private func install(claimed installUrl: URL, policy: AppInstallPolicy = .ask) async {
+        defer {
+            isInstalling = false
+            installingTargetKey = nil
+        }
+        // A Zeus install names its app before the download, so
+        // the progress pie can sit on the installed icon from
+        // the start (2.0.0.9).
+        if case let .fromZeus(bundleIdentifier, replacesFolder, _, _) = policy {
+            installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: replacesFolder)
+        }
 
         if installUrl.isFileURL {
-            await installLocalIpa(installUrl)
+            await installLocalIpa(installUrl, policy: policy)
             return
         }
 
@@ -244,7 +270,7 @@ final class AppLaunchCoordinator {
             if downloadHelper.cancelled {
                 return
             }
-            try await installIpaFile(destinationURL)
+            try await installIpaFile(destinationURL, policy: policy)
         } catch is CancellationError {
             // Stopped from the installing icon; nothing to report.
         } catch {
@@ -480,11 +506,13 @@ final class AppLaunchCoordinator {
         switch policy {
         case .ask:
             choice = try await askWhereToInstall(newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem)
-        case let .fromZeus(expected, replacesFolder):
+        case let .fromZeus(expected, replacesFolder, silent, terminateRunning):
             guard bundleIdentifier == expected else {
                 throw AppInstallError.bundleMismatch(expected: expected, found: bundleIdentifier)
             }
-            choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: replacesFolder)
+            choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: replacesFolder, silent: silent, terminateRunning: terminateRunning)
+        case let .silentUpdate(terminateRunning):
+            choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: terminateRunning)
         }
         guard let choice else {
             return .cancelled
@@ -493,6 +521,9 @@ final class AppLaunchCoordinator {
             throw CancellationError()
         }
         let appToReplace = choice.appToReplace
+        // The progress pie moves onto the replaced app's icon
+        // for the unpack and signing (2.0.0.9).
+        installingTargetKey = appToReplace?.homeKey
         if let appToReplace {
             // The app may have opened while a question showed.
             try checkNotRunning(appToReplace)
@@ -561,6 +592,19 @@ final class AppLaunchCoordinator {
                 sharedModel.arm32EmuApps.removeAll { $0 == appToReplace }
             }
             isOldAppReplaced = true
+            if relaunchAfterInstall, signSuccess, let folder = finalNewApp.relativeBundlePath {
+                relaunchAfterInstall = false
+                // Relaunch once the install claim ends: the task
+                // waits for it, so the new copy opens as the
+                // desktop settles (2.0.0.9).
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    for _ in 0..<100 where isInstalling {
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    await launchAppWithBundleId(bundleId: folder, container: nil)
+                }
+            }
             return .replaced(newAppModel)
         }
 
