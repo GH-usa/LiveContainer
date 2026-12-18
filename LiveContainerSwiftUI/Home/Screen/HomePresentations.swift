@@ -16,6 +16,7 @@ struct HomePresentations: ViewModifier {
 
     @Environment(HomeScreenModel.self) private var model
     @Environment(WallpaperStore.self) private var wallpaper
+    @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
         @Bindable var model = model
@@ -32,6 +33,18 @@ struct HomePresentations: ViewModifier {
                 if !app.uiContainers.isEmpty {
                     Text("zc.home.deleteKeepDataMessage".loc)
                 }
+            }
+            .alert(
+                "zc.apk.huskPromptTitle".loc,
+                isPresented: Binding<Bool>.isPresented(for: $model.apkAppMissingRuntime),
+                presenting: model.apkAppMissingRuntime
+            ) { _ in
+                Button("zc.apk.downloadHusk".loc) {
+                    openURL(APKRuntimeSupport.huskDownloadURL)
+                }
+                Button("lc.common.cancel".loc, role: .cancel) { }
+            } message: { _ in
+                Text("zc.apk.huskPromptMessage".loc)
             }
             .sheet(isPresented: $model.isCustomizing) {
                 HomeCustomizeSheet()
@@ -51,7 +64,7 @@ struct HomePresentations: ViewModifier {
             }
             .betterFileImporter(
                 isPresented: $model.isChoosingIPA,
-                types: [.ipa, .tipa],
+                types: [.ipa, .tipa, .apk],
                 multiple: false,
                 callback: model.installPickedFiles,
                 onDismiss: model.filePickerDidClose
@@ -89,7 +102,7 @@ struct HomePresentations: ViewModifier {
             }
             .betterFileImporter(
                 isPresented: $model.isChoosingSideStoreIPA,
-                types: [.ipa, .tipa],
+                types: [.ipa, .tipa, .apk],
                 multiple: false,
                 callback: model.installPickedFileInSideStore,
                 onDismiss: { model.isChoosingSideStoreIPA = false }

@@ -388,7 +388,8 @@ static void ZCSSLogScheduleFlushLocked(void) {
     });
 }
 
-static void ZCSSLog(NSString *message) {
+// 非 static：NSUserDefaults.m 的客体语言继承也要往 ZCSS.log 留痕。
+void ZCSSLog(NSString *message) {
     if (!ZCSSLogPath()) {
         NSLog(@"[ZCSS] %@", message);
         return;

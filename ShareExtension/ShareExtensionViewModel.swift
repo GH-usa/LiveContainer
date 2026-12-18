@@ -96,7 +96,7 @@ final class ShareExtensionViewModel: ObservableObject {
         var apps = recommendedApps()
         // 分享 IPA 时，推荐区在「安装」旁带上 SideStore：
         // 点它把 IPA 交给内置 SideStore 签名安装到主屏幕。
-        if shouldShowInstallAction(),
+        if shouldShowInstallAction(), !isAPKPayload,
            let sideStoreApp = visibleApps.first(where: { $0.isBuiltInSideStore }),
            !apps.contains(where: { $0.id == sideStoreApp.id }) {
             apps.append(sideStoreApp)
@@ -262,6 +262,11 @@ final class ShareExtensionViewModel: ObservableObject {
             return nil
         }
         let appInfo = (NSDictionary(contentsOf: appURL.appendingPathComponent("LCAppInfo.plist")) as? [String: Any]) ?? [:]
+        // APK apps can't take shared files yet; they stay out of
+        // the share panel's app list.
+        if appInfo["isAPKApp"] as? Bool == true {
+            return nil
+        }
         let relativeBundlePath = appURL.lastPathComponent
         let displayName = (infoPlist["CFBundleDisplayName"] as? String)
             ?? (infoPlist["CFBundleName"] as? String)
@@ -441,12 +446,21 @@ final class ShareExtensionViewModel: ObservableObject {
         }
     }
 
+    /// Whether the shared file is an APK, which SideStore can't
+    /// install; the install action hands it to zContainer.
+    var isAPKPayload: Bool {
+        guard case .file(let fileURL) = payload.kind else {
+            return false
+        }
+        return fileURL.pathExtension.lowercased() == "apk"
+    }
+
     func shouldShowInstallAction() -> Bool {
         guard case .file(let fileURL) = payload.kind else {
             return false
         }
         let ext = fileURL.pathExtension.lowercased()
-        return ext == "ipa" || ext == "tipa"
+        return ext == "ipa" || ext == "tipa" || ext == "apk"
     }
 
     func installSharedFileInLiveContainer(context: NSExtensionContext?) async {

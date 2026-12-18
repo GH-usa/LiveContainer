@@ -49,6 +49,14 @@ struct LCAppSettingsView: View {
     }
     
     var body: some View {
+        if model.uiIsAPKApp {
+            APKSettingsView(model: model)
+        } else {
+            guestSettings
+        }
+    }
+
+    private var guestSettings: some View {
         Form {
             // The app's icon, name and what its page is for, as the Settings
             // app's page for each app starts.

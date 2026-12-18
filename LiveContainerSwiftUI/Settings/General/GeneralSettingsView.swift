@@ -12,6 +12,11 @@ import SwiftUI
 struct GeneralSettingsView: View {
     @EnvironmentObject private var sharedModel: SharedModel
 
+    @State private var isCheckingUpdate = false
+    @State private var showZCUpdate = false
+    @State private var showModules = false
+    @State private var showUpToDate = false
+
     var body: some View {
         List {
             SettingsPageHeader(page: .general, detail: "zc.settings.general.detail".loc)
@@ -26,6 +31,26 @@ struct GeneralSettingsView: View {
                         Text(Self.version)
                     }
                 }
+
+                // Software Update, under About as in the
+                // Settings app (2.0.0.16): the pending count
+                // badges it, a tap checks and opens the update
+                // sheet, or says the build is current.
+                Button {
+                    checkForUpdate()
+                } label: {
+                    SettingsRow(title: "zc.settings.softwareUpdate".loc, systemImage: "gearshape.fill", color: .gray) {
+                        if isCheckingUpdate {
+                            ProgressView()
+                        } else if DesktopUpdateCenter.shared.pendingUpdateCount > 0 {
+                            ModuleUpdateBadge(count: DesktopUpdateCenter.shared.pendingUpdateCount)
+                        } else {
+                            Text(Self.version)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(isCheckingUpdate)
             } footer: {
                 Text("lc.settings.warning".loc)
             }
@@ -63,6 +88,46 @@ struct GeneralSettingsView: View {
         }
         .navigationTitle("zc.settings.general".loc)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showZCUpdate) {
+            if let zcUpdate = DesktopUpdateCenter.shared.zcUpdate {
+                ZCUpdateSheet(update: zcUpdate)
+            }
+        }
+        .sheet(isPresented: $showModules) {
+            NavigationStack {
+                LCTweakFolderView(baseUrl: LCPath.tweakPath, isRoot: true)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("lc.common.done".loc) { showModules = false }
+                        }
+                    }
+            }
+        }
+        .alert("zc.settings.softwareUpdate.upToDate".loc, isPresented: $showUpToDate) {
+            Button("lc.common.ok".loc) { }
+        } message: {
+            Text("zc.settings.softwareUpdate.upToDateMessage %@".localizeWithFormat(Self.version))
+        }
+    }
+
+    /// Checks every update channel now, then opens the flow
+    /// for what is waiting — the zContainer sheet first, then
+    /// module management for module and 汉化词表 updates — or
+    /// says the build is current.
+    private func checkForUpdate() {
+        isCheckingUpdate = true
+        Task {
+            await DesktopUpdateCenter.shared.refresh(force: true)
+            isCheckingUpdate = false
+            let center = DesktopUpdateCenter.shared
+            if center.zcUpdate != nil {
+                showZCUpdate = true
+            } else if center.moduleUpdateCount > 0 || center.tableUpdateVersion != nil {
+                showModules = true
+            } else {
+                showUpToDate = true
+            }
+        }
     }
 
     /// zContainer's version, as About shows it in full.

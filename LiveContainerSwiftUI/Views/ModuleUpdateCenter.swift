@@ -27,7 +27,7 @@ struct ModuleUpdateBadge: View {
                 .padding(.horizontal, 6.8)
                 .frame(minWidth: 26.4, minHeight: 26.4)
                 .background(Capsule().fill(Color(red: 1.0, green: 56.0 / 255.0, blue: 61.0 / 255.0)))
-                .accessibilityLabel("有 \(count) 个模块更新")
+                .accessibilityLabel("有 \(count) 个更新")
         }
     }
 }

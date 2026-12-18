@@ -1,0 +1,228 @@
+//
+//  AppLaunchCoordinator+APK.swift
+//  LiveContainerSwiftUI
+//
+//  Installing an APK: the APK is read, a bundle folder is made
+//  for it in the Applications folder — an Info.plist naming the
+//  app, the APK itself, and its icon already drawn — and from
+//  there it installs as any app does: the same replace question
+//  when a copy is installed, the same swap that keeps its data,
+//  the same place on the Home Screen. Nothing is patched or
+//  signed; an Android runtime opens it instead.
+//
+
+import Foundation
+import UIKit
+
+extension AppLaunchCoordinator {
+    /// Installs an APK file, as `installIpaFile` installs an IPA.
+    func installApkFile(_ url: URL, policy: AppInstallPolicy = .ask) async throws -> AppInstallOutcome {
+        defer {
+            refreshGuestURLSchemes()
+            onAppsChanged()
+        }
+        let fm = FileManager.default
+        installProgress = 0.05
+
+        let metadata = try readAPKMetadata(at: url)
+        let bundleIdentifier = metadata.package
+        let folderStem = bundleIdentifier.sanitizeNonACSII()
+        guard (1...255).contains(folderStem.count), !folderStem.hasPrefix("."),
+              !folderStem.contains(where: { $0 == "/" || $0 == ":" || $0 == "\0" }) else {
+            throw "zc.apk.noPackageName".loc
+        }
+        if installingTargetKey == nil {
+            installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: nil)
+        } else {
+            installingHasInstalledCopy = (sharedModel.apps + sharedModel.hiddenApps)
+                .contains { $0.appInfo.bundleIdentifier() == bundleIdentifier }
+        }
+        installProgress = 0.2
+
+        // The bundle folder is made in tmp and moved in whole,
+        // as an unpacked IPA's app is.
+        let stagingRoot = fm.temporaryDirectory
+            .appending(path: "Unpack-APK-" + UUID().uuidString, directoryHint: .isDirectory)
+        let staging = stagingRoot.appending(path: "\(folderStem).app", directoryHint: .isDirectory)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { Task.detached(priority: .utility) { try? FileManager().removeItem(at: stagingRoot) } }
+
+        try Self.writeAPKBundle(metadata: metadata, apkURL: url, to: staging)
+        guard let newAppInfo = LCAppInfo(bundlePath: staging.path) else {
+            throw "lc.appList.appInfoInitError".loc
+        }
+        installProgress = 0.5
+        if installCancelRequested {
+            throw CancellationError()
+        }
+
+        let choice: AppReplaceOption?
+        switch policy {
+        case .ask:
+            choice = try await askWhereToInstall(newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem)
+        case let .fromZeus(expected, replacesFolder, silent, terminateRunning):
+            guard bundleIdentifier == expected else {
+                throw AppInstallError.bundleMismatch(expected: expected, found: bundleIdentifier)
+            }
+            choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: replacesFolder, silent: silent, terminateRunning: terminateRunning)
+        case let .silentUpdate(terminateRunning):
+            choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: terminateRunning)
+        }
+        guard let choice else {
+            return .cancelled
+        }
+        if installCancelRequested {
+            throw CancellationError()
+        }
+        let appToReplace = choice.appToReplace
+        installingTargetKey = appToReplace?.homeKey
+        installingHasInstalledCopy = appToReplace != nil
+        if let appToReplace {
+            try checkNotRunning(appToReplace)
+            appToReplace.isAppRunning = true
+        }
+        var isOldAppReplaced = false
+        defer {
+            if !isOldAppReplaced {
+                appToReplace?.isAppRunning = false
+            }
+        }
+        installProgress = 0.7
+
+        let finalNewApp: LCAppInfo
+        var settingsAtSwap: NSDictionary?
+        if let appToReplace {
+            settingsAtSwap = NSDictionary(dictionary: appToReplace.appInfo.info())
+            finalNewApp = try await replaceBundle(of: appToReplace, withAppAt: staging)
+        } else {
+            let outputFolder = LCPath.bundlePath.appending(path: choice.nameOfFolderToInstall, directoryHint: .isDirectory)
+            try fm.moveItem(at: staging, to: outputFolder)
+            guard let installedApp = LCAppInfo(bundlePath: outputFolder.path) else {
+                throw "lc.appList.appInfoInitError".loc
+            }
+            installedApp.relativeBundlePath = choice.nameOfFolderToInstall
+            installedApp.installationDate = Date.now
+            finalNewApp = installedApp
+        }
+        // An APK app is never patched or signed; its runtime
+        // opens it. The marks are written again here so a
+        // replace keeps them whatever the old settings carried.
+        finalNewApp.isAPKApp = true
+        finalNewApp.apkPackage = bundleIdentifier
+        finalNewApp.dontSign = true
+        if let appToReplace, let settingsAtSwap {
+            Self.carryChanges(from: appToReplace.appInfo, since: settingsAtSwap, to: finalNewApp)
+        }
+        installProgress = 1
+
+        let newAppModel = LCAppModel(appInfo: finalNewApp, delegate: self)
+        if let appToReplace {
+            if appToReplace.uiIsHidden {
+                Self.replaceAPK(appToReplace, with: newAppModel, in: &sharedModel.hiddenApps)
+            } else {
+                Self.replaceAPK(appToReplace, with: newAppModel, in: &sharedModel.apps)
+            }
+            isOldAppReplaced = true
+            LCUtils.zcLog("[ZC] APK updated \(bundleIdentifier) \(metadata.versionName)")
+            return .replaced(newAppModel)
+        }
+        Self.makeAPKContainer(for: newAppModel)
+        sharedModel.apps.append(newAppModel)
+        LCUtils.zcLog("[ZC] APK installed \(bundleIdentifier) \(metadata.versionName)")
+        return .added(newAppModel)
+    }
+
+    /// Puts `newApp` where `oldApp` is in `apps` in one change,
+    /// as the IPA replace does.
+    private static func replaceAPK(_ oldApp: LCAppModel, with newApp: LCAppModel, in apps: inout [LCAppModel]) {
+        if let index = apps.firstIndex(of: oldApp) {
+            apps[index] = newApp
+        } else {
+            apps.append(newApp)
+        }
+    }
+
+    /// Makes an APK app's data container at install, so its
+    /// settings and removal work before it's ever opened.
+    private static func makeAPKContainer(for app: LCAppModel) {
+        let folderName = UUID().uuidString
+        let container = LCContainer(folderName: folderName, name: folderName, isShared: app.uiIsShared)
+        container.makeLCContainerInfoPlist(
+            appIdentifier: app.bundleIdentifier,
+            keychainGroupId: Int.random(in: 0..<SharedModel.keychainAccessGroupCount)
+        )
+        try? FileManager.default.createDirectory(
+            at: container.containerURL.appending(path: "Documents", directoryHint: .isDirectory),
+            withIntermediateDirectories: true
+        )
+        app.uiContainers = [container]
+        app.uiSelectedContainer = container
+        app.appInfo.containers = app.uiContainers
+        app.appInfo.dataUUID = folderName
+    }
+
+    /// Writes an APK app's bundle folder: the Info.plist that
+    /// names it, the settings file that marks it an APK app,
+    /// the APK itself, and its icon in the files the icon
+    /// pipeline reads first.
+    private static func writeAPKBundle(metadata: APKMetadata, apkURL: URL, to folder: URL) throws {
+        let fm = FileManager.default
+        let info: [String: Any] = [
+            "CFBundleIdentifier": metadata.package,
+            "CFBundleName": metadata.label,
+            "CFBundleDisplayName": metadata.label,
+            "CFBundleShortVersionString": metadata.versionName,
+            "CFBundleVersion": String(metadata.versionCode),
+            "CFBundleExecutable": "APKApp",
+            "CFBundlePackageType": "APPL",
+            "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleDevelopmentRegion": "en",
+            "MinimumOSVersion": "17.0",
+            "UIDeviceFamily": [1, 2],
+        ]
+        let infoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try infoData.write(to: folder.appending(path: "Info.plist", directoryHint: .notDirectory))
+
+        let appInfo: [String: Any] = [
+            "isAPKApp": true,
+            "apkPackage": metadata.package,
+            "apkRuntime": APKRuntime.husk.rawValue,
+            "dontSign": true,
+        ]
+        let appInfoData = try PropertyListSerialization.data(fromPropertyList: appInfo, format: .xml, options: 0)
+        try appInfoData.write(to: folder.appending(path: "LCAppInfo.plist", directoryHint: .notDirectory))
+
+        // A placeholder where the executable would be, so the
+        // bundle reads as an app's; nothing ever runs it.
+        try Data().write(to: folder.appending(path: "APKApp", directoryHint: .notDirectory))
+
+        try fm.copyItem(at: apkURL, to: folder.appending(path: "base.apk", directoryHint: .notDirectory))
+
+        let iconPNG = metadata.iconPNG ?? Self.placeholderIconPNG(label: metadata.label)
+        for name in ["LCAppHomeScreenIconLight.png", "LCAppHomeScreenIconDark.png",
+                     "LCAppIconLight.png", "LCAppIconDark.png"] {
+            try? iconPNG.write(to: folder.appending(path: name, directoryHint: .notDirectory))
+        }
+    }
+
+    /// The icon for an APK whose own couldn't be read: its
+    /// label's first letter on Android green.
+    private static func placeholderIconPNG(label: String) -> Data {
+        let size = CGSize(width: 180, height: 180)
+        let image = UIGraphicsImageRenderer(size: size).image { rendererContext in
+            UIColor(red: 0x3d / 255, green: 0xdc / 255, blue: 0x84 / 255, alpha: 1).setFill()
+            rendererContext.fill(CGRect(origin: .zero, size: size))
+            let letter = String(label.first ?? "A").uppercased() as NSString
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 96, weight: .semibold),
+                .foregroundColor: UIColor(red: 0x0a / 255, green: 0x3d / 255, blue: 0x23 / 255, alpha: 1),
+            ]
+            let letterSize = letter.size(withAttributes: attributes)
+            letter.draw(
+                at: CGPoint(x: (size.width - letterSize.width) / 2, y: (size.height - letterSize.height) / 2),
+                withAttributes: attributes
+            )
+        }
+        return image.pngData() ?? Data()
+    }
+}

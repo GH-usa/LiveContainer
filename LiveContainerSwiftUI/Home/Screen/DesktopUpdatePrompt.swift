@@ -53,6 +53,18 @@ final class DesktopUpdateCenter {
         zcUpdate != nil || moduleUpdateCount > 0 || tableUpdateVersion != nil
     }
 
+    /// Every update waiting, counted the way the Settings
+    /// icon's badge counts them: each module, the zContainer
+    /// update and the 汉化词表 update (2.0.0.16).
+    var pendingUpdateCount: Int {
+        moduleUpdateCount + (zcUpdate == nil ? 0 : 1) + (tableUpdateVersion == nil ? 0 : 1)
+    }
+
+    /// This build's version, as the update sheet shows it.
+    var currentVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
+
     var shouldShowBanner: Bool {
         hasUpdates && signature != (defaults.string(forKey: Self.dismissedKey) ?? "")
     }
@@ -150,10 +162,12 @@ struct DesktopUpdateBanner: View {
                     Button {
                         center.dismiss()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(systemName: "xmark")
+                            .font(.footnote.weight(.bold))
                             .foregroundStyle(.secondary)
-                            .frame(width: 32, height: 32)
-                            .contentShape(.rect)
+                            .frame(width: 28, height: 28)
+                            .homeGlass(.circle, isInteractive: true)
+                            .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("忽略本次更新提示")
@@ -192,14 +206,10 @@ struct DesktopUpdateBanner: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(.white.opacity(0.18))
-            }
-            .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .homeGlass(.rounded(22))
+            .shadow(color: .black.opacity(0.22), radius: 16, y: 6)
             .padding(.horizontal, 16)
             .transition(.move(edge: .top).combined(with: .opacity))
             .sheet(isPresented: $showModules) {
@@ -241,7 +251,7 @@ struct DesktopUpdateBanner: View {
 /// The zContainer update sheet: what is new, and the two ways
 /// into the install — open the source in Classic, or copy
 /// its address for any source-capable installer.
-private struct ZCUpdateSheet: View {
+struct ZCUpdateSheet: View {
     let update: DesktopUpdateCenter.ZCUpdate
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
@@ -311,11 +321,22 @@ private struct ZCUpdateSheet: View {
     }
 
     private func openInClassic() {
-        let encoded = update.sourceURL.absoluteString
-            .addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? update.sourceURL.absoluteString
-        guard let url = URL(string: "altstore://source?url=\(encoded)") else {
+        // altstore-classic:// is Classic's own scheme (2.2+);
+        // altstore:// is claimed by AltStore PAL where both
+        // are installed, which answers with a marketplace
+        // error. Older Classics without the scheme fall back
+        // to the Classic jump page.
+        var components = URLComponents()
+        components.scheme = "altstore-classic"
+        components.host = "source"
+        components.queryItems = [URLQueryItem(name: "url", value: update.sourceURL.absoluteString)]
+        guard let url = components.url else {
             return
         }
-        UIApplication.shared.open(url)
+        UIApplication.shared.open(url, options: [:]) { opened in
+            if !opened, let jump = URL(string: "https://htmlpreview.github.io/?https://raw.githubusercontent.com/Jonny-Zhou/Source/main/links/open-classic.html") {
+                UIApplication.shared.open(jump)
+            }
+        }
     }
 }

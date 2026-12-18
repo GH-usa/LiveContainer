@@ -181,6 +181,7 @@ extension String: @retroactive LocalizedError {
 extension UTType {
     static let ipa = UTType(filenameExtension: "ipa")!
     static let tipa = UTType(filenameExtension: "tipa")!
+    static let apk = UTType(filenameExtension: "apk") ?? .data
     static let dylib = UTType(filenameExtension: "dylib")!
     static let lcFramework = UTType(filenameExtension: "framework", conformingTo: .package)!
     static let p12 = UTType(filenameExtension: "p12")!

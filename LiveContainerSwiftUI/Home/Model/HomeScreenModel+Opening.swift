@@ -85,6 +85,10 @@ extension HomeScreenModel {
     /// once the zoom covers them, as iPadOS's change behind the app, or once
     /// it has opened without the zoom, with JIT or in a window.
     func launch(_ app: LCAppModel, from item: HomeItem? = nil, startingAt startFrame: CGRect? = nil) {
+        if app.uiIsAPKApp, APKRuntimeSupport.runtimeApp(for: app, in: sharedModel) == nil {
+            apkAppMissingRuntime = app
+            return
+        }
         let zoomItem = item ?? .app(app.homeKey ?? "")
         let frame = startFrame ?? item.flatMap(iconFrame(of:)) ?? centeredIconFrame()
         let returnPage = page ?? 0
@@ -430,6 +434,17 @@ extension HomeScreenModel {
         guard let url = urls.first else {
             return
         }
+        let scoped = url.startAccessingSecurityScopedResource()
+        let pickedAPK = isAPKFile(at: url)
+        if scoped {
+            url.stopAccessingSecurityScopedResource()
+        }
+        if pickedAPK {
+            Task {
+                await coordinator.startInstallApp(url)
+            }
+            return
+        }
         Task {
             let scoped = url.startAccessingSecurityScopedResource()
             defer {
@@ -463,6 +478,12 @@ extension HomeScreenModel {
         guard let url = URL(string: address), url.scheme == "https" || url.scheme == "http" else {
             if !address.isEmpty {
                 coordinator.errorMessage = "lc.appList.urlInvalidError".loc
+            }
+            return
+        }
+        if url.pathExtension.lowercased() == "apk" {
+            Task {
+                await coordinator.install(fromAddress: address)
             }
             return
         }

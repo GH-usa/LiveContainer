@@ -27,9 +27,28 @@ void swizzle2(Class class, SEL originalAction, Class class2, SEL swizzledAction)
 NSURL* appContainerURL = 0;
 NSString* appContainerPath = 0;
 
+// LCBootstrap.m 的诊断日志（Documents/Logs/ZCSS.log），供客体语言
+// 继承留痕，真机可核对种入/尊重哪条路。
+extern void ZCSSLog(NSString *message);
+
 void NUDGuestHooksInit(void) {
     appContainerPath = [NSString stringWithUTF8String:getenv("HOME")];
     appContainerURL = [NSURL URLWithString:appContainerPath];
+
+    // ZC: 先在偏好源被移除前抓系统偏好语言。客体启动会移除全局偏好
+    // 源，之后 NSLocale/CFPreferences 都读不到系统 AppleLanguages，
+    // 「自动」语言的客体因此拿不到系统语言、带 zh-Hans.lproj 也回退
+    // 英文（如 Husk）。这里先留一份，后面种回客体域。
+    NSArray<NSString *> *systemLanguages = nil;
+    CFPropertyListRef globalLanguages = CFPreferencesCopyValue(CFSTR("AppleLanguages"), kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (globalLanguages && CFGetTypeID(globalLanguages) == CFArrayGetTypeID() && CFArrayGetCount((CFArrayRef)globalLanguages) > 0) {
+        systemLanguages = CFBridgingRelease(globalLanguages);
+    } else {
+        if (globalLanguages) {
+            CFRelease(globalLanguages);
+        }
+        systemLanguages = [NSLocale preferredLanguages];
+    }
     
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wundeclared-selector"
@@ -72,20 +91,53 @@ void NUDGuestHooksInit(void) {
     NSUserDefaults.standardUserDefaults = newStandardUserDefaults;
 
 #if !TARGET_OS_SIMULATOR
-    NSString* selectedLanguage = NSUserDefaults.guestAppInfo[@"LCSelectedLanguage"];
-    if(selectedLanguage) {
-        [newStandardUserDefaults setObject:@[selectedLanguage] forKey:@"AppleLanguages"];
+    // 把语言表同步进 CFBundle 的用户语言全局量，客体 bundle 的
+    // preferredLocalizations 才认。CFBridgingRetain 是有意泄漏：
+    // 全局量进程级常驻，不能随 ARC 局部量释放而悬空。
+    void (^applyUserLanguages)(NSArray<NSString *> *) = ^(NSArray<NSString *> *languages) {
+        if (languages.count == 0) {
+            return;
+        }
         CFMutableArrayRef* _CFBundleUserLanguages = getCachedSymbol(@"__CFBundleUserLanguages", coreFoundationHeader);
         if(!_CFBundleUserLanguages) {
             _CFBundleUserLanguages = litehook_find_dsc_symbol(coreFoundationPath, "__CFBundleUserLanguages");
             uint64_t offset = (uint64_t)((void*)_CFBundleUserLanguages - (void*)coreFoundationHeader);
             saveCachedSymbol(@"__CFBundleUserLanguages", coreFoundationHeader, offset);
         }
-        // set _CFBundleUserLanguages to selected languages
-        NSMutableArray* newUserLanguages = [NSMutableArray arrayWithObjects:selectedLanguage, nil];
-        *_CFBundleUserLanguages = (__bridge CFMutableArrayRef)newUserLanguages;
+        *_CFBundleUserLanguages = (CFMutableArrayRef)CFBridgingRetain([languages mutableCopy]);
+    };
+
+    NSString* selectedLanguage = NSUserDefaults.guestAppInfo[@"LCSelectedLanguage"];
+    if(selectedLanguage) {
+        [newStandardUserDefaults setObject:@[selectedLanguage] forKey:@"AppleLanguages"];
+        // 记下宿主写的值：切回「自动」时据此判断客体域里的
+        // AppleLanguages 是宿主旧值（可覆盖）还是客体自设（须尊重）。
+        [newStandardUserDefaults setObject:@[selectedLanguage] forKey:@"LCAppleLanguagesHostValue"];
+        applyUserLanguages(@[selectedLanguage]);
+        ZCSSLog([NSString stringWithFormat:@"guest language mode=selected langs=%@", selectedLanguage]);
     } else {
-        [newStandardUserDefaults removeObjectForKey:@"AppleLanguages"];
+        // 自动：继承系统语言。LC 原逻辑在这里删掉 AppleLanguages 且
+        // 不动 _CFBundleUserLanguages，全局偏好源移除后 CFBundle 拿
+        // 不到系统语言，带本地化的客体也回退英文。改为种入系统偏好
+        // 语言；客体域已有 AppleLanguages 且与宿主上次种入值不同，
+        // 视为客体/用户自设（客体自带语言设置、iOS 按应用语言），
+        // 尊重其值只同步 CFBundle。
+        CFPropertyListRef guestLanguagesRef = CFPreferencesCopyValue(CFSTR("AppleLanguages"), (__bridge CFStringRef)NSUserDefaults.lcGuestAppId, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        NSArray<NSString *> *guestLanguages = guestLanguagesRef ? CFBridgingRelease(guestLanguagesRef) : nil;
+        NSArray<NSString *> *hostSeeded = [newStandardUserDefaults objectForKey:@"LCAppleLanguagesHostValue"];
+        BOOL guestCustomized = guestLanguages.count > 0 && ![guestLanguages isEqual:hostSeeded];
+        if (guestCustomized) {
+            applyUserLanguages(guestLanguages);
+            ZCSSLog([NSString stringWithFormat:@"guest language mode=auto-respect langs=%@", [guestLanguages componentsJoinedByString:@","]]);
+        } else if (systemLanguages.count > 0) {
+            [newStandardUserDefaults setObject:systemLanguages forKey:@"AppleLanguages"];
+            [newStandardUserDefaults setObject:systemLanguages forKey:@"LCAppleLanguagesHostValue"];
+            applyUserLanguages(systemLanguages);
+            ZCSSLog([NSString stringWithFormat:@"guest language mode=auto-seed langs=%@", [systemLanguages componentsJoinedByString:@","]]);
+        } else {
+            [newStandardUserDefaults removeObjectForKey:@"AppleLanguages"];
+            ZCSSLog(@"guest language mode=auto-none (no system languages)");
+        }
     }
 #endif
     

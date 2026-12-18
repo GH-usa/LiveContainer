@@ -383,7 +383,7 @@ final class AppLaunchCoordinator {
     func installLocalIpa(_ fileURL: URL, policy: AppInstallPolicy = .ask) async -> AppInstallOutcome {
         var installUrl = fileURL
         let fileExtension = installUrl.pathExtension.lowercased()
-        if fileExtension != "ipa" && fileExtension != "tipa" {
+        if fileExtension != "ipa" && fileExtension != "tipa" && fileExtension != "apk" {
             errorMessage = "lc.appList.urlFileIsNotIpaError".loc
             return .cancelled
         }
@@ -441,6 +441,9 @@ final class AppLaunchCoordinator {
     ///   an `AppInstallError`.
     @discardableResult
     func installIpaFile(_ url: URL, policy: AppInstallPolicy = .ask) async throws -> AppInstallOutcome {
+        if isAPKFile(at: url) {
+            return try await installApkFile(url, policy: policy)
+        }
         // However the install ends, what depends on the installed apps
         // follows them.
         defer {
@@ -663,7 +666,7 @@ final class AppLaunchCoordinator {
     /// the new app is older, since an app may not read data a newer version
     /// left.
     /// - Returns: The choice, or nil when the person kept what was installed.
-    private func askWhereToInstall(_ incoming: LCAppInfo, bundleIdentifier: String, folderStem: String) async throws -> AppReplaceOption? {
+    func askWhereToInstall(_ incoming: LCAppInfo, bundleIdentifier: String, folderStem: String) async throws -> AppReplaceOption? {
         var copies = sharedModel.apps.filter { $0.appInfo.bundleIdentifier() == bundleIdentifier }
         if copies.isEmpty {
             copies = sharedModel.hiddenApps.filter { $0.appInfo.bundleIdentifier() == bundleIdentifier }
@@ -901,6 +904,10 @@ final class AppLaunchCoordinator {
             }
         }
 
+        if app.uiIsAPKApp {
+            return await openAPKApp(app, willLaunch: willLaunch)
+        }
+
         do {
             try await app.runApp(multitask: multitask, forceJIT: forceJIT, willLaunch: willLaunch)
             return true
@@ -951,6 +958,11 @@ final class AppLaunchCoordinator {
 
         guard let appFound else {
             errorMessage = "lc.appList.appNotFoundError".loc
+            return
+        }
+
+        if appFound.uiIsAPKApp {
+            _ = await open(appFound)
             return
         }
 

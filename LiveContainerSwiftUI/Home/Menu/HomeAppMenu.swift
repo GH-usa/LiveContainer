@@ -23,6 +23,9 @@ struct HomeAppMenu: View {
     @Environment(\.prefersDarkAppIcons) private var darkModeIcon
 
     var body: some View {
+        if app.uiIsAPKApp {
+            apkSections
+        } else {
         if app.uiContainers.count > 1 {
             Picker(selection: $app.uiSelectedContainer) {
                 ForEach(app.uiContainers, id: \.self) { container in
@@ -55,6 +58,43 @@ struct HomeAppMenu: View {
 
         Section {
             Button("lc.appBanner.addToHomeScreen".loc, systemImage: "plus.app", action: addToHomeScreen)
+        }
+
+        Section {
+            HomeLockMenu(app: app)
+            if showsEditHomeScreen {
+                Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
+            }
+            if !app.uiIsShared {
+                Button("zc.home.removeApp".loc, systemImage: "minus.circle", role: .destructive, action: requestRemoval)
+            }
+        }
+        }
+    }
+
+    /// An APK app's menu: open it, open it with a chosen
+    /// runtime, its settings, then locking, Edit Home Screen
+    /// and Remove App as any app's menu ends. The guest actions
+    /// (JIT, multitasking, containers) don't apply.
+    @ViewBuilder
+    private var apkSections: some View {
+        Section {
+            Button("zc.apk.open".loc, systemImage: "play.fill") {
+                model.launch(app)
+            }
+            if APKRuntimeSupport.huskApp(in: model.sharedModel) != nil {
+                Button("zc.apk.openWithHusk".loc, systemImage: "play.circle") {
+                    app.appInfo.apkRuntime = .husk
+                    model.launch(app)
+                }
+            }
+            if APKRuntimeSupport.andariumApp(in: model.sharedModel) != nil {
+                Button("zc.apk.openWithAndarium".loc, systemImage: "play.square") {
+                    app.appInfo.apkRuntime = .andarium
+                    model.launch(app)
+                }
+            }
+            Button("zc.home.appSettings".loc, systemImage: "gearshape", action: showSettings)
         }
 
         Section {

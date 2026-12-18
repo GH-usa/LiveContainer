@@ -9,9 +9,10 @@ import Observation
 import SwiftUI
 
 /// The 汉化词表 channel (2.0.0.12): the original
-/// SideStoreTranslator module reads its table from the SS
-/// guest's Documents/SideStoreTranslator/zh-Hans.json when
-/// present. zContainer owns keeping that file current: it
+/// SideStoreTranslator module reads its table from
+/// Documents/SideStoreTranslator/zh-Hans.json under
+/// LC_HOME_PATH (the host home) when present.
+/// zContainer owns keeping that file current: it
 /// checks the table channel, prompts, downloads, verifies
 /// the sha256 the channel declares, backs the previous
 /// table up, and writes the new one — effective on the next
@@ -53,8 +54,20 @@ final class TranslatorTableCenter {
         installedDate = defaults.string(forKey: Self.dateKey)
     }
 
-    /// The DIY table path inside the built-in SideStore guest.
+    /// The DIY table path the module actually reads: it builds
+    /// the path from LC_HOME_PATH (the host home), so the file
+    /// belongs in the host's Documents/SideStoreTranslator/.
+    /// Writing only into the SS guest container left the module
+    /// on its embedded 2045-entry table (picker residue,
+    /// 2026-12-19). The guest-container copy is kept as a
+    /// secondary write for compatibility.
     static var tableURL: URL {
+        LCPath.docPath
+            .appendingPathComponent("SideStoreTranslator/zh-Hans.json")
+    }
+
+    /// Secondary copy inside the built-in SideStore guest.
+    static var guestTableURL: URL {
         LCPath.docPath
             .appendingPathComponent("SideStore/Documents/SideStoreTranslator/zh-Hans.json")
     }
@@ -89,6 +102,15 @@ final class TranslatorTableCenter {
     func check() async {
         guard !isChecking, !isUpdating else {
             return
+        }
+        // 2.0.0.15 wrote the table only into the SS guest
+        // container, where the module never reads it; carry
+        // that copy to the host path it does read.
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: Self.tableURL.path), fm.fileExists(atPath: Self.guestTableURL.path) {
+            try? fm.createDirectory(at: Self.tableURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.copyItem(at: Self.guestTableURL, to: Self.tableURL)
+            LCUtils.zcLog("translator table migrated guest->host")
         }
         isChecking = true
         defer { isChecking = false }
@@ -146,6 +168,10 @@ final class TranslatorTableCenter {
                 try fm.copyItem(at: table, to: backup)
             }
             try data.write(to: table, options: .atomic)
+            // Secondary copy in the SS guest container.
+            let guestTable = Self.guestTableURL
+            try? fm.createDirectory(at: guestTable.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: guestTable, options: .atomic)
             installedVersion = channel.version
             installedDate = channel.date
             defaults.set(channel.version, forKey: Self.versionKey)

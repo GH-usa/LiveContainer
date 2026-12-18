@@ -34,6 +34,9 @@ struct HomeAppIcon: View {
                     if app.uiIsJITNeeded || app.appInfo.is32bit {
                         HomeJITRibbon(iconSize: metrics.iconSize)
                     }
+                    if app.uiIsAPKApp {
+                        HomeAndroidBadge(iconSize: metrics.iconSize)
+                    }
                 }
                 .clipShape(.rect(cornerRadius: metrics.iconCornerRadius, style: .continuous))
                 .homeIconRim(cornerRadius: metrics.iconCornerRadius)

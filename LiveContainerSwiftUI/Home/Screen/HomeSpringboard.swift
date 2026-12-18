@@ -72,7 +72,7 @@ struct HomeSpringboard: View {
             // edit mode, search and launches.
             GeometryReader { geo in
                 DesktopUpdateBanner()
-                    .padding(.top, geo.safeAreaInsets.top + 8)
+                    .padding(.top, max(geo.safeAreaInsets.top, 20) + 28)
                     .frame(maxWidth: .infinity, alignment: .top)
             }
             .opacity(model.isFolderShown || model.isEditing || model.launchZoom != nil ? 0 : 1 - model.searchPresence)

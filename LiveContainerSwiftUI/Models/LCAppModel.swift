@@ -239,6 +239,11 @@ class LCAppModel: ObservableObject, Hashable {
         if isAppRunning {
             return
         }
+        if uiIsAPKApp {
+            // An APK app opens through its Android runtime,
+            // never as a guest; the coordinator routes it.
+            return
+        }
         
         await MainActor.run {
             if uiContainers.isEmpty {

@@ -124,6 +124,9 @@ final class HomeScreenModel {
 
     /// The app the person asked to remove, while the question shows.
     var pendingRemoval: LCAppModel?
+    /// The APK app whose Android runtime isn't installed, while
+    /// the prompt offering Husk shows.
+    var apkAppMissingRuntime: LCAppModel?
     /// Whether Customize is open, from edit mode's Edit menu.
     var isCustomizing = false
     /// Whether Files is open to pick an IPA to install.

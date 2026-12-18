@@ -1924,7 +1924,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Install IPA File"
+            "value": "Install from File"
           }
         },
         "es": {
@@ -1996,13 +1996,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "通过IPA文件安装"
+            "value": "通过文件安装"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "安裝IPA檔"
+            "value": "透過檔案安裝"
           }
         }
       }
@@ -2227,7 +2227,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Failed to access IPA"
+            "value": "Failed to access the file"
           }
         },
         "es": {
@@ -2299,7 +2299,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法读取IPA。"
+            "value": "无法读取文件。"
           }
         },
         "zh-Hant": {
@@ -3070,7 +3070,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Please provide an IPA file to install."
+            "value": "Please provide an IPA or APK file to install."
           }
         },
         "es": {
@@ -3142,7 +3142,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请出提供一个IPA文件用于安装。"
+            "value": "请提供 IPA 或 APK 文件用于安装。"
           }
         },
         "zh-Hant": {
@@ -4566,25 +4566,25 @@
         }
       }
     },
-    "lc.appSettings.fixBackgroundTaskIdentifiers" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fix Background Processing Tasks"
+    "lc.appSettings.fixBackgroundTaskIdentifiers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fix Background Processing Tasks"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "修复后台处理任务"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复后台处理任务"
           }
         },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "修復后台處理任務"
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復后台處理任務"
           }
         }
       }
@@ -23721,24 +23721,24 @@
         }
       }
     },
-  "lc.tweakView.autoSignFailed": {
-    "comment": "Tweaks: alert after importing or enabling a tweak whose automatic signing failed; the tweak was disabled again. %@ is the tweak name.",
-    "extractionState": "manual",
-    "localizations": {
-      "en": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "Automatic signing failed, so the tweak was disabled: %@"
-        }
-      },
-      "zh-Hans": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "自动签名失败，模块已停用：%@"
+    "lc.tweakView.autoSignFailed": {
+      "comment": "Tweaks: alert after importing or enabling a tweak whose automatic signing failed; the tweak was disabled again. %@ is the tweak name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic signing failed, so the tweak was disabled: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动签名失败，模块已停用：%@"
+          }
         }
       }
-    }
-  },
+    },
     "lc.tweakView.appFolderDesc": {
       "extractionState": "manual",
       "localizations": {
@@ -25676,13 +25676,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Install IPA"
+            "value": "Install from File"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "安装 IPA"
+            "value": "通过文件安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過檔案安裝"
           }
         }
       }
@@ -25700,7 +25706,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "链接安装"
+            "value": "通过链接安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過連結安裝"
           }
         }
       }
@@ -27469,42 +27481,42 @@
         }
       }
     },
-  "zc.settings.advanced.tweakAutoSign": {
-    "comment": "Settings > Advanced: toggle that signs tweaks automatically when imported, enabled, or found unsigned.",
-    "extractionState": "manual",
-    "localizations": {
-      "en": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "Sign Tweaks Automatically"
-        }
-      },
-      "zh-Hans": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "模块自动签名"
-        }
-      }
-    }
-  },
-  "zc.settings.advanced.tweakAutoSignDesc": {
-    "comment": "Settings > Advanced: footer explaining the tweak auto-sign toggle.",
-    "extractionState": "manual",
-    "localizations": {
-      "en": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "Tweaks are signed when imported or enabled, checked again before a guest app launches, and scanned at launch and on the Tweaks page, so modules copied in with the Files app work without the sign button. A tweak that still fails to sign is disabled and logged. Turn this off to sign tweaks only with the sign button."
-        }
-      },
-      "zh-Hans": {
-        "stringUnit": {
-          "state": "translated",
-          "value": "模块在导入或启用时自动签名，客体启动前会再检查一遍，ZC 启动和打开模块页时也会扫描，用文件 App 手动拷进来的模块不用再点签名按钮。签名仍失败的模块会被停用并记录日志。关掉后只能用签名按钮手动签。"
+    "zc.settings.advanced.tweakAutoSign": {
+      "comment": "Settings > Advanced: toggle that signs tweaks automatically when imported, enabled, or found unsigned.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign Tweaks Automatically"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块自动签名"
+          }
         }
       }
-    }
-  },
+    },
+    "zc.settings.advanced.tweakAutoSignDesc": {
+      "comment": "Settings > Advanced: footer explaining the tweak auto-sign toggle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tweaks are signed when imported or enabled, checked again before a guest app launches, and scanned at launch and on the Tweaks page, so modules copied in with the Files app work without the sign button. A tweak that still fails to sign is disabled and logged. Turn this off to sign tweaks only with the sign button."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块在导入或启用时自动签名，客体启动前会再检查一遍，ZC 启动和打开模块页时也会扫描，用文件 App 手动拷进来的模块不用再点签名按钮。签名仍失败的模块会被停用并记录日志。关掉后只能用签名按钮手动签。"
+          }
+        }
+      }
+    },
     "zc.settings.advanced.emulator": {
       "comment": "Settings > Advanced: picker for the app that runs 32-bit apps.",
       "extractionState": "manual",
@@ -30343,6 +30355,535 @@
           "stringUnit": {
             "state": "translated",
             "value": "快捷栏透明度"
+          }
+        }
+      }
+    },
+    "zc.apk.notAPackage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is not an APK."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是 APK 文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這不是 APK 檔案。"
+          }
+        }
+      }
+    },
+    "zc.apk.noManifest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This APK has no AndroidManifest.xml."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 APK 缺少 AndroidManifest.xml。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個 APK 缺少 AndroidManifest.xml。"
+          }
+        }
+      }
+    },
+    "zc.apk.noPackageName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This APK has no package name."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 APK 没有包名。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個 APK 沒有套件名稱。"
+          }
+        }
+      }
+    },
+    "zc.apk.huskMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk is not installed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有安装 Husk。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒有安裝 Husk。"
+          }
+        }
+      }
+    },
+    "zc.apk.andariumMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andarium is not installed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有安装 Andarium。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒有安裝 Andarium。"
+          }
+        }
+      }
+    },
+    "zc.apk.package": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包名"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套件名稱"
+          }
+        }
+      }
+    },
+    "zc.apk.version": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本"
+          }
+        }
+      }
+    },
+    "zc.apk.size": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 大小"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 大小"
+          }
+        }
+      }
+    },
+    "zc.apk.dataSize": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据大小"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料大小"
+          }
+        }
+      }
+    },
+    "zc.apk.openWith": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open With"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开方式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟方式"
+          }
+        }
+      }
+    },
+    "zc.apk.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟"
+          }
+        }
+      }
+    },
+    "zc.apk.openWithFooter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk opens lightweight apps quickly; Andarium runs a full Android system for wider compatibility."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk 打开轻量应用更快；Andarium 运行完整安卓系统，兼容性更好。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk 開啟輕量應用更快；Andarium 執行完整安卓系統，相容性更好。"
+          }
+        }
+      }
+    },
+    "zc.apk.clearData": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Data"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除数据"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除資料"
+          }
+        }
+      }
+    },
+    "zc.apk.clearDataTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear this app's data?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除这个应用的数据？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除這個應用的資料？"
+          }
+        }
+      }
+    },
+    "zc.apk.clearDataMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app's data in zContainer will be deleted. The APK itself stays installed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用在 zContainer 里的数据会被删除，APK 本身保留。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應用在 zContainer 裡的資料會被刪除，APK 本身保留。"
+          }
+        }
+      }
+    },
+    "zc.apk.huskPromptTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Husk Needed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 Husk"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 Husk"
+          }
+        }
+      }
+    },
+    "zc.apk.huskPromptMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK apps open through Husk, the Android runtime. Install Husk, then tap this app again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 应用通过安卓运行时 Husk 打开。安装 Husk 后，再点这个应用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 應用透過安卓執行環境 Husk 開啟。安裝 Husk 後，再點這個應用。"
+          }
+        }
+      }
+    },
+    "zc.apk.downloadHusk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Husk"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 Husk"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得 Husk"
+          }
+        }
+      }
+    },
+    "zc.apk.openWithHusk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with Husk"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Husk 打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Husk 開啟"
+          }
+        }
+      }
+    },
+    "zc.apk.openWithAndarium": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with Andarium"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Andarium 打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Andarium 開啟"
+          }
+        }
+      }
+    },
+    "zc.settings.softwareUpdate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Software Update"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "軟體更新"
+          }
+        }
+      }
+    },
+    "zc.settings.softwareUpdate.upToDate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up to Date"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已是最新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已是最新"
+          }
+        }
+      }
+    },
+    "zc.settings.softwareUpdate.upToDateMessage %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer %@ is the latest version."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer %@ 已是最新版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer %@ 已是最新版本。"
           }
         }
       }

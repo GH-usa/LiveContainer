@@ -1163,12 +1163,13 @@ static void SSPreflightStoreCheck(void) {
 
 static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
 
-/// AltStore's Remote AltServer status section, ported 1:1 from
+/// AltStore's Remote AltServer status section, ported from
 /// RemoteAltServerView.swift (Jonny-Zhou/AltStore, classic):
-/// an inset-grouped card row — LabeledContent("Status") with the
-/// state text and a caption-size circle.fill dot on the right —
-/// and the section footer line below it. No Retry button:
-/// AltStore refreshes on appear and on selection change only.
+/// "Status" on the left, the state text and its dot on the
+/// right, and the section footer line below. The row itself
+/// is a full capsule (2.0.0.16), as wide as the server list
+/// card under it. No Retry button: AltStore refreshes on
+/// appear and on selection change only.
 @interface SSAnisetteStatusHeader : UIView
 @property (nonatomic) UIView *card;
 @property (nonatomic) UIView *dot;
@@ -1176,7 +1177,14 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
 @property (nonatomic) UILabel *detailLabel;
 @property (nonatomic, copy) NSString *probedURL;
 @property (nonatomic, copy) void (^heightChanged)(void);
+@property (nonatomic) NSLayoutConstraint *statusLeadingConstraint;
+@property (nonatomic) NSLayoutConstraint *dotTrailingConstraint;
 - (CGFloat)preferredHeightForWidth:(CGFloat)width;
+/// Lines the row up with the server rows below: "Status"
+/// starts where the server names start, and the state and
+/// its dot end where the latency values end. Both x's are
+/// in window coordinates, measured off a live row.
+- (void)alignToNameX:(CGFloat)nameX latencyRightX:(CGFloat)latencyRightX;
 @end
 
 @implementation SSAnisetteStatusHeader
@@ -1186,11 +1194,13 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
     if (!self) return nil;
     self.backgroundColor = UIColor.clearColor;
 
-    // Inset-grouped card: secondary grouped background, 10pt
-    // continuous corners, 16pt section margins, 44pt row.
+    // The row as one capsule (2.0.0.16): secondary grouped
+    // background, fully rounded ends, 16pt section margins
+    // so it lines up with the server list card below, 44pt
+    // tall.
     self.card = [[UIView alloc] init];
     self.card.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
-    self.card.layer.cornerRadius = 10;
+    self.card.layer.cornerRadius = 22;
     self.card.layer.cornerCurve = kCACornerCurveContinuous;
     self.card.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:self.card];
@@ -1225,16 +1235,21 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
     self.detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:self.detailLabel];
 
+    self.statusLeadingConstraint = [statusLabel.leadingAnchor constraintEqualToAnchor:self.card.leadingAnchor constant:16];
+    self.dotTrailingConstraint = [self.dot.trailingAnchor constraintEqualToAnchor:self.card.trailingAnchor constant:-24];
     [NSLayoutConstraint activateConstraints:@[
         [self.card.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16],
         [self.card.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16],
         [self.card.topAnchor constraintEqualToAnchor:self.topAnchor constant:12],
         [self.card.heightAnchor constraintEqualToConstant:44],
-        [statusLabel.leadingAnchor constraintEqualToAnchor:self.card.leadingAnchor constant:16],
+        self.statusLeadingConstraint,
         [statusLabel.centerYAnchor constraintEqualToAnchor:self.card.centerYAnchor],
         [self.dot.widthAnchor constraintEqualToConstant:12],
         [self.dot.heightAnchor constraintEqualToConstant:12],
-        [self.dot.trailingAnchor constraintEqualToAnchor:self.card.trailingAnchor constant:-16],
+        // The state and its dot sit a little further in from
+        // the capsule's right end (2.0.0.16); the sweep then
+        // lines them up with the latency column below.
+        self.dotTrailingConstraint,
         [self.dot.centerYAnchor constraintEqualToAnchor:self.card.centerYAnchor],
         [self.stateLabel.trailingAnchor constraintEqualToAnchor:self.dot.leadingAnchor constant:-8],
         [self.stateLabel.centerYAnchor constraintEqualToAnchor:self.card.centerYAnchor],
@@ -1254,6 +1269,26 @@ static const NSInteger SSAnisetteHeaderTag = 0x5A434E41; // "ZCNA"
                                                                     context:nil];
     // 12 top + 44 card + 6 footer gap + footer + 10 section spacing
     return 12 + 44 + 6 + ceil(footerRect.size.height) + 10;
+}
+
+- (void)alignToNameX:(CGFloat)nameX latencyRightX:(CGFloat)latencyRightX {
+    if (!self.window) {
+        return;
+    }
+    CGRect cardFrame = [self.card convertRect:self.card.bounds toView:nil];
+    if (CGRectIsEmpty(cardFrame)) {
+        return;
+    }
+    CGFloat leading = nameX - CGRectGetMinX(cardFrame);
+    CGFloat trailing = CGRectGetMaxX(cardFrame) - latencyRightX;
+    // Only sane readings move the row; a wild measurement
+    // (a cell mid-layout) leaves the defaults standing.
+    if (leading >= 8 && leading <= 96) {
+        self.statusLeadingConstraint.constant = leading;
+    }
+    if (trailing >= 8 && trailing <= 96) {
+        self.dotTrailingConstraint.constant = -trailing;
+    }
 }
 
 - (void)setState:(NSString *)state color:(UIColor *)color detail:(NSString *)detail checking:(BOOL)checking {
@@ -1844,22 +1879,20 @@ static void SSLatencyCancelProbes(void) {
 - (instancetype)init {
     self = [super initWithFrame:CGRectMake(0, 0, 84, 22)];
     if (!self) return nil;
-    // Capsule chip (2.0.0.13): a fixed-width pill with the
-    // state dot and value inside, so every row's status
-    // column shares one right edge instead of ragged text
-    // widths (超时 / 255ms / 1.1s).
-    self.backgroundColor = UIColor.secondarySystemFillColor;
-    self.layer.cornerRadius = 11;
-    self.layer.masksToBounds = YES;
+    // Plain dot and value (2.0.0.16), right-aligned in the
+    // same fixed 84pt column the capsule chip used, so every
+    // row's status shares one right edge without a pill
+    // container behind it.
+    self.backgroundColor = UIColor.clearColor;
     self.dot = [[UIView alloc] initWithFrame:CGRectMake(10, 7.5, 7, 7)];
     self.dot.layer.cornerRadius = 3.5;
     self.dot.backgroundColor = UIColor.systemGrayColor;
     [self addSubview:self.dot];
-    self.label = [[UILabel alloc] initWithFrame:CGRectMake(21, 0, 58, 22)];
+    self.label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 84, 22)];
     // caption2 with monospaced digits, as vaeann renders it.
     self.label.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightRegular];
     self.label.textColor = UIColor.labelColor;
-    self.label.textAlignment = NSTextAlignmentCenter;
+    self.label.textAlignment = NSTextAlignmentRight;
     self.label.text = @"…";
     [self addSubview:self.label];
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
@@ -1883,7 +1916,12 @@ static void SSLatencyCancelProbes(void) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.layer.cornerRadius = self.bounds.size.height / 2;
+    // The dot hugs the value's left, and the pair ends at
+    // the column's right edge whatever the value's width.
+    CGFloat textWidth = [self.label.text ?: @"" sizeWithAttributes:@{NSFontAttributeName: self.label.font}].width;
+    CGFloat dotX = MAX(self.bounds.size.width - ceil(textWidth) - 11, 0);
+    self.dot.frame = CGRectMake(dotX, (self.bounds.size.height - 7) / 2, 7, 7);
+    self.spinner.frame = CGRectMake(dotX - 3.5, (self.bounds.size.height - 14) / 2, 14, 14);
     // Row reuse re-lays the row out with new content; re-align
     // the address this view reports so a recycled row never
     // shows the previous server's latency.
@@ -1906,16 +1944,19 @@ static void SSLatencyCancelProbes(void) {
     if (!cached) {
         self.label.text = @"…";
         self.dot.backgroundColor = UIColor.systemGrayColor;
+        [self setNeedsLayout];
         return;
     }
     if (![cached[@"ok"] boolValue]) {
         self.label.text = @"超时";
         self.dot.backgroundColor = UIColor.systemRedColor;
+        [self setNeedsLayout];
         return;
     }
     NSInteger ms = [cached[@"ms"] integerValue];
     self.label.text = SSFormatLatency(ms);
     self.dot.backgroundColor = ms <= 2000 ? UIColor.systemGreenColor : UIColor.systemYellowColor;
+    [self setNeedsLayout];
 }
 
 @end
@@ -2161,6 +2202,51 @@ static void SSCollectStatusViews(UIView *view, NSMutableArray<SSLatencyStatusVie
 static NSArray<NSString *> *SSLatencyVisibleAddresses = nil;
 static NSString *SSLatencyLastLogSignature = nil;
 
+/// The label holding a server row's name: the topmost text
+/// label in the cell that isn't the address line and isn't
+/// our own status view.
+static UILabel *SSAnisetteNameLabel(UIView *view) {
+    UILabel *best = nil;
+    CGFloat bestY = CGFLOAT_MAX;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:view];
+    while (stack.count) {
+        UIView *current = stack.lastObject;
+        [stack removeLastObject];
+        if ([current isKindOfClass:SSLatencyStatusView.class]) {
+            continue;
+        }
+        if ([current isKindOfClass:UILabel.class]) {
+            UILabel *label = (UILabel *)current;
+            if (label.text.length && !SSLatencyAddressInText(label.text)) {
+                CGRect frame = [label convertRect:label.bounds toView:nil];
+                if (CGRectGetMinY(frame) < bestY) {
+                    bestY = CGRectGetMinY(frame);
+                    best = label;
+                }
+            }
+            continue;
+        }
+        [stack addObjectsFromArray:current.subviews];
+    }
+    return best;
+}
+
+/// How far into the name label's text the name itself
+/// starts, past a "#N" numbering prefix when the row
+/// carries one in the same label.
+static CGFloat SSAnisetteNamePrefixWidth(UILabel *label) {
+    NSString *text = label.text ?: @"";
+    if (![text hasPrefix:@"#"]) {
+        return 0;
+    }
+    NSRange space = [text rangeOfString:@" "];
+    if (space.location == NSNotFound || space.location > 6) {
+        return 0;
+    }
+    NSString *prefix = [text substringToIndex:space.location + 1];
+    return ceil([prefix sizeWithAttributes:@{NSFontAttributeName: label.font}].width);
+}
+
 static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force) {
     if (!SSIsAnisetteServersPage(vc, NO) || !vc.isViewLoaded || !vc.view.window) {
         return;
@@ -2223,6 +2309,8 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
     NSMutableSet<SSLatencyStatusView *> *kept = [NSMutableSet set];
     NSUInteger matched = 0;
     NSUInteger vetoed = 0;
+    UICollectionViewCell *firstMatchedCell = nil;
+    SSLatencyStatusView *firstMatchedStatus = nil;
     __weak UICollectionView *weakCollectionView = collectionView;
     for (UICollectionViewCell *cell in collectionView.visibleCells) {
         NSIndexPath *indexPath = [collectionView indexPathForCell:cell];
@@ -2276,6 +2364,10 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
         [content bringSubviewToFront:status];
         [kept addObject:status];
         matched++;
+        if (!firstMatchedCell) {
+            firstMatchedCell = cell;
+            firstMatchedStatus = status;
+        }
         status.address = address;
         status.realign = ^(SSLatencyStatusView *view) {
             UICollectionView *cv = weakCollectionView;
@@ -2303,6 +2395,23 @@ static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force)
         if (probe) {
             SSLatencyProbe(address, force);
             [status applyCached];
+        }
+    }
+    // Line the status header up with the rows (2.0.0.16):
+    // "Status" starts where the server names start (past
+    // any #N prefix), and the state ends where the latency
+    // values end. Measured off the first live row.
+    if (firstMatchedCell && firstMatchedStatus && SSAnisetteHeaders.count) {
+        [firstMatchedCell layoutIfNeeded];
+        CGRect statusFrame = [firstMatchedStatus convertRect:firstMatchedStatus.bounds toView:nil];
+        UILabel *nameLabel = SSAnisetteNameLabel(firstMatchedCell);
+        if (!CGRectIsEmpty(statusFrame) && nameLabel) {
+            CGRect nameFrame = [nameLabel convertRect:nameLabel.bounds toView:nil];
+            CGFloat nameX = CGRectGetMinX(nameFrame) + SSAnisetteNamePrefixWidth(nameLabel);
+            CGFloat latencyRightX = CGRectGetMaxX(statusFrame);
+            for (SSAnisetteStatusHeader *header in SSAnisetteHeaders.allObjects) {
+                [header alignToNameX:nameX latencyRightX:latencyRightX];
+            }
         }
     }
     // Overlays whose cells left the mapping (hidden, reordered
