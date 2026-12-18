@@ -445,7 +445,12 @@ static void ZCRemovePreLaunchCover(void) {
     }
     ZCClassicLaunchLog([NSString stringWithFormat:@"launchToGuestAppWithClassicMode mode=%lu caller=%s",
         (unsigned long)classicMode, callerName]);
-    ZCInstallPreLaunchCover();
+    // SideStore launches without the first-frame cover
+    // (2.0.0.17): window mode needs none, and the classic
+    // fallback hands over plainly.
+    if (![[NSUserDefaults.standardUserDefaults stringForKey:@"selected"] isEqualToString:@"builtinSideStore"]) {
+        ZCInstallPreLaunchCover();
+    }
     void (^die)(void) = ^{
         // syscall(SYS_ptrace, PT_DENY_ATTACH, 0, 0, 0);
 #if defined(__arm64__)

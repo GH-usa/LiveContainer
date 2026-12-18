@@ -262,10 +262,22 @@ class LCAppModel: ObservableObject, Hashable {
                 uiSelectedContainer = uiContainers.first { $0.folderName == containerFolderName } ?? uiSelectedContainer
             }
         }
-        let currentDataFolder = containerFolderName ?? uiSelectedContainer?.folderName
-        
+        var currentDataFolder = containerFolderName ?? uiSelectedContainer?.folderName
+
         let classicMode = appInfo.defaultClassicMode
         let multitask = classicMode == 0 ? (multitask ?? shouldLaunchInMultitaskMode) : false
+
+        // SideStore's container folder name is empty (its home is
+        // Documents/SideStore, resolved separately), but a window
+        // needs a stable non-empty identity for bring-to-front,
+        // the dock and scene persistence. Window mode uses the
+        // bundle override as that identity; bootstrap ignores
+        // selectedContainer for SideStore's home, so this changes
+        // nothing about where its data lives.
+        let isSideStoreWindow = multitask && bundleIdOverride == "builtinSideStore"
+        if isSideStoreWindow {
+            currentDataFolder = "builtinSideStore"
+        }
 
         // MultitaskManager is changed only on the main thread, so read it there
         let isMultitasking = await MainActor.run { MultitaskManager.isMultitasking() }
@@ -379,7 +391,7 @@ class LCAppModel: ObservableObject, Hashable {
             if let urlStr {
                 UserDefaults.standard.setValue(urlStr, forKey: "launchAppUrlScheme")
             }
-            UserDefaults.standard.set(uiSelectedContainer?.folderName, forKey: "selectedContainer")
+            UserDefaults.standard.set(isSideStoreWindow ? "builtinSideStore" : uiSelectedContainer?.folderName, forKey: "selectedContainer")
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "selectedWrittenAt")
         }
         

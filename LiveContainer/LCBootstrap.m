@@ -1472,13 +1472,17 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     // first frame, which is often the guest's still-empty window —
     // a black gap, with SpringBoard showing around it while the
     // scene settles. A cover window put up as the scene connects
-    // is that first frame instead: the wallpaper for SideStore,
-    // whose 变身 lands on it, black for other guests, as their
+    // is that first frame instead: black for guests, as their
     // launch zooms end. It fades out just after the scene
     // activates, and comes down on a hard cap whatever happens,
     // so it can never stay over the guest. UIKit is reached only
     // through the runtime: this framework must not link it.
-    ZCInstallGuestLaunchCover();
+    // SideStore launches without the cover (2.0.0.17): window
+    // mode renders in the host's window, and the classic
+    // fallback hands over plainly.
+    if (!isSideStore) {
+        ZCInstallGuestLaunchCover();
+    }
 
     // Go!
     NSLog(@"[LCBootstrap] jumping to main %p", appMain);

@@ -13,6 +13,7 @@
 #import "LCSharedUtils.h"
 #import "utils.h"
 #import "UIKitPrivate+MultitaskSupport.h"
+#import <objc/message.h>
 
 @interface AppSceneViewController()
 @property int resizeDebounceToken;
@@ -71,7 +72,40 @@
     }
     
     NSURL *docURL = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject;
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
+    BOOL isSideStoreGuest = [bundleId isEqualToString:@"builtinSideStore"];
+    if (isSideStoreGuest) {
+        // SideStore in a window (2.0.0.17): its home is
+        // Documents/SideStore, not Data/Application/<uuid>, and
+        // LiveProcess reads the first bookmark as that home
+        // (specifiedSideStoreContainerPath), so it goes first.
+        // Tweaks carries the translator module the guest loads;
+        // Documents lets bootstrap seed the pairing file from
+        // the host copy, as the classic launch does in-process.
+        NSURL *sideStoreHomeURL = [docURL URLByAppendingPathComponent:@"SideStore"];
+        [NSFileManager.defaultManager createDirectoryAtURL:sideStoreHomeURL withIntermediateDirectories:YES attributes:nil error:nil];
+        NSData *homeBookmark = [sideStoreHomeURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+        if (homeBookmark) {
+            [bookmarks addObject:homeBookmark];
+        }
+        NSData *tweaksBookmark = [[docURL URLByAppendingPathComponent:@"Tweaks"] bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+        if (tweaksBookmark) {
+            [bookmarks addObject:tweaksBookmark];
+        }
+        NSData *documentsBookmark = [docURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+        if (documentsBookmark) {
+            [bookmarks addObject:documentsBookmark];
+        }
+        // The refresh endpoint: window SideStore connects back as
+        // the refresh client, so widget/shortcut refreshes reuse
+        // this instance instead of starting a second one.
+        Class arbitration = NSClassFromString(@"ZCSSArbitration");
+        if (arbitration) {
+            NSXPCListenerEndpoint *endpoint = ((NSXPCListenerEndpoint * (*)(id, SEL))objc_msgSend)(arbitration, NSSelectorFromString(@"foregroundEndpoint"));
+            if (endpoint) {
+                userInfo[@"endpoint"] = endpoint;
+            }
+        }
+    } else if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
         NSData* bookmarkData = [docURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
         [bookmarks addObject:bookmarkData];
     } else {
@@ -109,6 +143,12 @@
             });
             self.identifier = identifier;
             self.pid = [self.extension pidForRequestIdentifier:self.identifier];
+            if ([self.bundleId isEqualToString:@"builtinSideStore"]) {
+                Class arbitration = NSClassFromString(@"ZCSSArbitration");
+                if (arbitration) {
+                    ((void (*)(id, SEL, int32_t))objc_msgSend)(arbitration, NSSelectorFromString(@"adoptForegroundSideStoreWithPid:"), (int32_t)self.pid);
+                }
+            }
             [delegate appSceneVC:self didInitializeWithError:nil];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self setUpAppPresenter];
@@ -349,6 +389,12 @@
         return;
     }
     _isAppTerminationCleanUpCalled = true;
+    if ([self.bundleId isEqualToString:@"builtinSideStore"] && self.pid > 0) {
+        Class arbitration = NSClassFromString(@"ZCSSArbitration");
+        if (arbitration) {
+            ((void (*)(id, SEL, int32_t))objc_msgSend)(arbitration, NSSelectorFromString(@"foregroundSideStoreExitedWithPid:"), (int32_t)self.pid);
+        }
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         if(self.sceneID) {
             [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];

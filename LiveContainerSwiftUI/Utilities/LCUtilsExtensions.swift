@@ -10,6 +10,9 @@ import LocalAuthentication
 extension LCUtils {
     public static let appGroupUserDefault = UserDefaults.init(suiteName: LCSharedUtils.appGroupID()) ?? UserDefaults.standard
 
+    /// SideStore 正在打开中（主线程独占，openSideStore 防重入）。
+    @MainActor static var openingSideStore = false
+
     /// Resolves a security-scoped bookmark, like the ones `bookmark(for:)` and the
     /// share extension make. 1 << 10 is NSURLBookmarkResolutionWithSecurityScope,
     /// which Swift doesn't offer on iOS.
@@ -775,6 +778,14 @@ extension LCUtils {
             ZCSideStoreSupport.log("openSideStore: framework missing (standalone build)")
             return
         }
+        // 连点防重入：窗口注册在扩展启动完成之后才发生，签名等待
+        // 期间的第二次点按会再开一个窗口、跑出第二个 SideStore。
+        if openingSideStore {
+            ZCSideStoreSupport.log("openSideStore: already opening, ignoring repeat tap")
+            return
+        }
+        openingSideStore = true
+        defer { openingSideStore = false }
         ZCSideStoreSupport.verifyHostTeam()
         ZCSideStoreSupport.log("openSideStore url=\(urlStr ?? "(none)")")
         // 全局模块先签名再进客体：全局模块在 SS 客体里由宿主
@@ -784,10 +795,66 @@ extension LCUtils {
         // 带上 delegate：没有它，SideStore 客体的安装中状态、JIT 与
         // 多任务询问都无人应答，分享 IPA 进 SideStore 会静默失败。
         let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: delegate)
+        // 试验（2.0.0.17）：SS 前台默认走 LiveProcess 最大化窗口，
+        // 宿主进程不死，打开与关闭都不再闪系统桌面。设置→高级
+        // 可切回经典启动交接。单实例仲裁：窗口 SS 与后台刷新 SS
+        // 不能同跑，进窗口前先收后台实例；走经典前先关窗口。
+        let windowMode = LCUtils.appGroupUserDefault.object(forKey: "ZCSSWindowMode") as? Bool ?? true
         do {
-            try await sideStoreApp.runApp(multitask: false, bundleIdOverride: "builtinSideStore", urlStr: urlStr, willLaunch: willLaunch)
+            if windowMode {
+                await prepareForForegroundSideStore()
+                ZCSideStoreSupport.log("openSideStore: LiveProcess window mode")
+                try await sideStoreApp.runApp(multitask: true, bundleIdOverride: "builtinSideStore", urlStr: urlStr)
+            } else {
+                await closeSideStoreWindowIfNeeded()
+                ZCSideStoreSupport.log("openSideStore: classic mode (setting)")
+                try await sideStoreApp.runApp(multitask: false, bundleIdOverride: "builtinSideStore", urlStr: urlStr, willLaunch: willLaunch)
+            }
         } catch {
             ZCSideStoreSupport.log("openSideStore failed: \(error.localizedDescription)")
         }
+    }
+
+    /// 后台刷新实例与前台窗口不能同跑：开窗口前经 SideStoreSupport
+    /// 的仲裁桥收掉后台实例。桥在另一个模块里，按运行时名字调用；
+    /// 找不到桥（框架未载入）就直接开，仲裁退化为窗口侧的单实例。
+    @MainActor
+    static func prepareForForegroundSideStore() async {
+        guard let arbitration = NSClassFromString("ZCSSArbitration") else {
+            ZCSideStoreSupport.log("openSideStore: arbitration bridge missing, opening without it")
+            return
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let completion: @convention(block) () -> Void = {
+                continuation.resume()
+            }
+            typealias PrepareFn = @convention(c) (AnyClass, Selector, @convention(block) () -> Void) -> Void
+            let msgSend = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "objc_msgSend")
+            let prepare = unsafeBitCast(msgSend, to: PrepareFn.self)
+            prepare(arbitration, NSSelectorFromString("prepareForForegroundSideStoreWithCompletion:"), completion)
+        }
+    }
+
+    /// 切回经典启动前先关掉 SideStore 窗口：经典交接会再起一个
+    /// SideStore，窗口实例还活着就会两个实例同跑一个容器。
+    @MainActor
+    static func closeSideStoreWindowIfNeeded() async {
+        guard MultitaskManager.isUsing(container: "builtinSideStore") else {
+            return
+        }
+        ZCSideStoreSupport.log("openSideStore: closing SideStore window before classic launch")
+        _ = MultitaskDockManager.shared.closeWindow(container: "builtinSideStore")
+        if #available(iOS 16.1, *) {
+            MultitaskWindowManager.closeAppWindow(dataUUID: "builtinSideStore")
+        }
+        // 等窗口真正退场再交接，最多 5 秒；等不到也继续，经典
+        // 交接杀掉宿主进程时窗口实例随之结束，不会双跑。
+        for _ in 0..<20 {
+            if !MultitaskManager.isUsing(container: "builtinSideStore") {
+                return
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        ZCSideStoreSupport.log("openSideStore: SideStore window still registered after close wait")
     }
 }

@@ -30887,6 +30887,42 @@
           }
         }
       }
+    },
+    "zc.settings.advanced.ssWindowMode": {
+      "comment": "Settings > Advanced: trial toggle that opens the built-in SideStore in a LiveProcess window instead of the classic process handoff.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Signing App in a Window"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以窗口打开签名应用"
+          }
+        }
+      }
+    },
+    "zc.settings.advanced.ssWindowModeDesc": {
+      "comment": "Settings > Advanced: footer explaining the SideStore window-mode trial toggle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trial: the signing app opens in a full-screen window, so opening and closing it no longer flashes the Home Screen. Turn off to go back to the classic launch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试验功能：签名应用以全屏窗口打开，打开和关闭都不再闪系统桌面。关闭后恢复经典启动。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

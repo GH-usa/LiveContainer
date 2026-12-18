@@ -63,6 +63,22 @@ struct MultitaskAppInfo {
         return true
     }
 
+    /// Closes one app's native window by container (2.0.0.17, for
+    /// handing SideStore back to the classic launch): ending the
+    /// guest makes its window run the usual exit path, and a
+    /// disconnected session is destroyed so it cannot come back.
+    @objc class func closeAppWindow(dataUUID: String) {
+        guard let info = appDict[dataUUID] else { return }
+        if info.pid > 0 && getpgid(info.pid) > 0 {
+            kill(info.pid, SIGKILL)
+        }
+        if let sessionID = info.disconnectedSessionID,
+           let session = UIApplication.shared.openSessions.first(where: { $0.persistentIdentifier == sessionID }) {
+            UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { _ in }
+        }
+        appDict[dataUUID] = nil
+    }
+
     // records the connected guest's pid on its launch's entry only
     class func recordPid(_ pid: Int32, for info: MultitaskAppInfo) {
         guard appDict[info.dataUUID]?.launchID == info.launchID else { return }

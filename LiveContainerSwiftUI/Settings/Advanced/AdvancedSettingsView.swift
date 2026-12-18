@@ -22,6 +22,7 @@ struct AdvancedSettingsView: View {
     @AppStorage("LCOpenWebPageWithoutAsking", store: LCUtils.appGroupUserDefault) private var silentOpenWebPage = false
     @AppStorage("LCFrameShortcutIcons") private var frameShortcutIcons = false
     @AppStorage("ZCTweakAutoSign", store: LCUtils.appGroupUserDefault) private var tweakAutoSign = true
+    @AppStorage("ZCSSWindowMode", store: LCUtils.appGroupUserDefault) private var ssWindowMode = true
 
     var body: some View {
         List {
@@ -53,6 +54,14 @@ struct AdvancedSettingsView: View {
                 }
             } footer: {
                 Text("lc.settings.multitaskDesc".loc)
+            }
+
+            if ZCSideStoreSupport.isAvailable {
+                Section {
+                    Toggle("zc.settings.advanced.ssWindowMode".loc, isOn: $ssWindowMode)
+                } footer: {
+                    Text("zc.settings.advanced.ssWindowModeDesc".loc)
+                }
             }
 
             Section {
