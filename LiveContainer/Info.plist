@@ -30,7 +30,7 @@
 	<key>CFBundleExecutable</key>
 	<string>LiveContainer</string>
 	<key>CFBundleIconName</key>
-	<string>AppIcon</string>
+	<string>ZCAppIcon</string>
 	<key>CFBundleIconUsesAutomaticDarkModeVariant</key>
 	<true/>
 	<key>CFBundleIdentifier</key>
@@ -81,6 +81,7 @@
 	<array>
 		<string>zcontainer</string>
 		<string>zeus</string>
+		<string>localdevvpn</string>
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>

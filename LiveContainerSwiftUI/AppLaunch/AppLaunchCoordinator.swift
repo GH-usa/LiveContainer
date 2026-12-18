@@ -539,8 +539,11 @@ final class AppLaunchCoordinator {
             return .replaced(newAppModel)
         }
 
-        // New apps spoof their SDK version by default.
+        // New apps spoof their SDK version by default, and start with
+        // the file-import and local-notification fixes on.
         finalNewApp.spoofSDKVersion = true
+        finalNewApp.fixFilePickerNew = true
+        finalNewApp.fixLocalNotification = true
         finalNewApp.installationDate = Date.now
         newAppModel = LCAppModel(appInfo: finalNewApp, delegate: self)
         sharedModel.apps.append(newAppModel)

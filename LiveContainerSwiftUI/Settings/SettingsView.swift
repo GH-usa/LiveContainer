@@ -27,33 +27,11 @@ struct SettingsView: View {
                 NavigationStack {
                     SettingsRootList()
                         .navigationTitle("lc.tabView.settings".loc)
-                        .toolbar {
-                            ToolbarItem(placement: .primaryAction) {
-                                SettingsHomeButton()
-                            }
-                        }
                 }
             } else {
                 SettingsSplitView()
             }
         }
         .environment(connection)
-    }
-}
-
-/// The Home button in Settings' navigation bar, which goes back to the Home
-/// Screen. It sits on the list Settings opens on, so a page pushed over it
-/// goes back there first, as in the Settings app.
-struct SettingsHomeButton: View {
-    @Environment(HomeScreenModel.self) private var model
-
-    var body: some View {
-        Button(action: model.goHome) {
-            HomeButtonGlyph(color: .primary)
-                .scaleEffect(SettingsDesign.toolbarHomeGlyphScale)
-                .frame(width: SettingsDesign.toolbarHomeGlyphSize, height: SettingsDesign.toolbarHomeGlyphSize)
-        }
-        .accessibilityLabel("zc.home.homeButton".loc)
-        .accessibilityHint("zc.home.homeButtonHint".loc)
     }
 }

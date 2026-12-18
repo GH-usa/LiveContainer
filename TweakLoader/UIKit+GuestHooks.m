@@ -38,6 +38,10 @@ static void UIKitGuestHooksInit() {
     if (NSUserDefaults.isLiveProcess) {
         swizzle(UIApplication.class, @selector(sendEvent:), @selector(hook_sendEvent:));
     }
+    // The bottom swipe-up is the system's Home gesture; deferring it
+    // means the first swipe only shows the Home indicator instead of
+    // leaving the app, so guests aren't exited by a stray swipe.
+    swizzle(UIViewController.class, @selector(preferredScreenEdgesDeferringSystemGestures), @selector(hook_preferredScreenEdgesDeferringSystemGestures));
     NSInteger LCOrientationLockDirection = [NSUserDefaults.guestAppInfo[@"LCOrientationLock"] integerValue];
     if(LCOrientationLockDirection != 0 && [UIDevice.currentDevice userInterfaceIdiom] == UIUserInterfaceIdiomPhone) {
         switch (LCOrientationLockDirection) {
@@ -589,6 +593,14 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 // Handler for AppDelegate
+@implementation UIViewController(LiveContainerHook)
+
+- (UIRectEdge)hook_preferredScreenEdgesDeferringSystemGestures {
+    return [self hook_preferredScreenEdgesDeferringSystemGestures] | UIRectEdgeBottom;
+}
+
+@end
+
 @implementation UIApplication(LiveContainerHook)
 /// A touch beginning on the app brings its multitasking window to the front,
 /// as a touch on the window's title bar does.

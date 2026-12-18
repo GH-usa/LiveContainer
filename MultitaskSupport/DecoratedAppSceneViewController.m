@@ -81,12 +81,7 @@ static const LCControlsMetrics LCControlsPhoneMetrics = {
 static LCControlsMetrics LCControlsCurrentMetrics(void) {
     return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone ? LCControlsPhoneMetrics : LCControlsPadMetrics;
 }
-/// The close, minimize and maximize dots in the title bar's leading corner.
-static const CGFloat LCWindowControlDiameter = 14.0;
-/// Each dot's share of the row: close together, as on iPadOS, but the full
-/// height of the title bar.
-static const CGSize LCWindowControlSize = {26.0, 44.0};
-/// How far beyond the row a touch still counts.
+/// How far beyond the capsule a touch still counts.
 static const CGFloat LCWindowControlTouchSlop = 12.0;
 /// How far past the window's bottom-right corner a touch still grabs the
 /// resize handle. Fingers often land just outside the corner, where nothing
@@ -237,34 +232,6 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self updateBorder];
 }
 #pragma clang diagnostic pop
-@end
-
-/// The row of window controls. The dots are small and close together, so
-/// the row takes any touch on or near it and gives it to the closest dot,
-/// rather than leaving each its own small square.
-@interface LCWindowControlsView : UIStackView
-@end
-
-@implementation LCWindowControlsView
-- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    return CGRectContainsPoint(CGRectInset(self.bounds, -LCWindowControlTouchSlop, -LCWindowControlTouchSlop), point);
-}
-
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    if (self.hidden || self.alpha < 0.01 || !self.userInteractionEnabled || ![self pointInside:point withEvent:event]) {
-        return nil;
-    }
-    UIView *nearest = nil;
-    CGFloat nearestDistance = CGFLOAT_MAX;
-    for (UIView *control in self.arrangedSubviews) {
-        CGFloat distance = hypot(point.x - control.center.x, point.y - control.center.y);
-        if (distance < nearestDistance) {
-            nearestDistance = distance;
-            nearest = control;
-        }
-    }
-    return nearest;
-}
 @end
 
 /// iPadOS 26's window controls, as SystemUIWindowingKit's WindowControlsView
@@ -471,7 +438,6 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 @property(nonatomic) int pid;
 @property(nonatomic) CGRect originalFrame;
 /// The title bar's green dot, for a window bar at the bottom.
-@property(nonatomic) NSMutableArray<UIButton *> *maximizeControls;
 /// Counts reveals of the window controls of a window filling the screen, so
 /// only the latest one's timer hides them. Those show for
 /// `LCFloatingControlsRevealDuration` when the app opens and whenever the
@@ -553,14 +519,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         return [weakSelf windowMenuTitled:[NSString stringWithFormat:@"PID: %d", weakSelf.pid]];
     }];
     
-    // iPadOS's window controls: close, minimize and maximize as colored dots
-    // in the leading corner, wherever the bar is. On their own, without the
-    // glass capsule iOS 26 puts behind a navigation bar's items.
-    UIBarButtonItem *controlsItem = [[UIBarButtonItem alloc] initWithCustomView:[self windowControlsView]];
-    if (@available(iOS 26.0, *)) {
-        controlsItem.hidesSharedBackground = YES;
-    }
-    self.navigationItem.leftBarButtonItem = controlsItem;
+    // The window controls are the floating capsule alone; the title
+    // bar carries no dots of its own (a second mini set flashed at
+    // the corner while windows opened).
 
     return self;
 }
@@ -678,6 +639,10 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     };
     // A long press shows the window's menu, as on iPadOS.
     [capsule addInteraction:[[UIContextMenuInteraction alloc] initWithDelegate:self]];
+    // Start hidden: the closed capsule's mini dots would otherwise
+    // flash for a frame before the reveal expands the real controls.
+    capsule.hidden = YES;
+    capsule.alpha = 0;
     [self.view addSubview:capsule];
     self.capsule = capsule;
     [self.view bringSubviewToFront:self.resizeHandle];
@@ -1540,7 +1505,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     LCWindowControlsCapsule *capsule = self.capsule;
     [self.view bringSubviewToFront:capsule];
     // Open, so one tap acts: asking for them was the tap that opens them.
+    // Expand while still hidden so the closed mini dots never show.
     [capsule setExpanded:YES animated:NO];
+    capsule.alpha = 0;
     capsule.hidden = NO;
     [UIView animateWithDuration:0.2 animations:^{
         capsule.alpha = 1;
@@ -1811,69 +1778,6 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self updateMaximizeControl];
 }
 
-/// The close, minimize and maximize dots, in a row for the title bar.
-- (UIView *)windowControlsView {
-    UIButton *close = [self windowControlWithColor:UIColor.systemRedColor symbol:@"xmark" action:@selector(closeWindow)];
-    close.accessibilityLabel = @"Close";
-    UIButton *minimize = [self windowControlWithColor:UIColor.systemYellowColor symbol:@"minus" action:@selector(minimizeWindow)];
-    minimize.accessibilityLabel = @"Minimize";
-    UIButton *maximize = [self windowControlWithColor:UIColor.systemGreenColor symbol:nil action:@selector(maximizeWindow)];
-    if (!self.maximizeControls) {
-        self.maximizeControls = [NSMutableArray array];
-    }
-    [self.maximizeControls addObject:maximize];
-    [self updateMaximizeControl];
-
-    LCWindowControlsView *controls = [[LCWindowControlsView alloc] initWithArrangedSubviews:@[close, minimize, maximize]];
-    controls.axis = UILayoutConstraintAxisHorizontal;
-    controls.spacing = 0;
-    controls.frame = CGRectMake(0, 0, LCWindowControlSize.width * 3, LCWindowControlSize.height);
-    return controls;
-}
-
-/// One of the dots: a colored circle with a small dark glyph, in a touch
-/// area larger than it.
-- (UIButton *)windowControlWithColor:(UIColor *)color symbol:(NSString *)symbol action:(SEL)action {
-    UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
-    configuration.contentInsets = NSDirectionalEdgeInsetsZero;
-    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    [button.widthAnchor constraintEqualToConstant:LCWindowControlSize.width].active = YES;
-    [button.heightAnchor constraintEqualToConstant:LCWindowControlSize.height].active = YES;
-
-    UIView *dot = [[UIView alloc] init];
-    dot.translatesAutoresizingMaskIntoConstraints = NO;
-    dot.userInteractionEnabled = NO;
-    dot.backgroundColor = color;
-    dot.layer.cornerRadius = LCWindowControlDiameter / 2;
-    dot.tag = 1;
-    [button addSubview:dot];
-
-    UIImageView *glyph = [[UIImageView alloc] init];
-    glyph.translatesAutoresizingMaskIntoConstraints = NO;
-    glyph.contentMode = UIViewContentModeCenter;
-    glyph.tintColor = [UIColor colorWithWhite:0 alpha:0.55];
-    glyph.tag = 2;
-    [dot addSubview:glyph];
-    [self setGlyph:symbol ofWindowControl:button];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [dot.widthAnchor constraintEqualToConstant:LCWindowControlDiameter],
-        [dot.heightAnchor constraintEqualToConstant:LCWindowControlDiameter],
-        [dot.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
-        [dot.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
-        [glyph.centerXAnchor constraintEqualToAnchor:dot.centerXAnchor],
-        [glyph.centerYAnchor constraintEqualToAnchor:dot.centerYAnchor],
-    ]];
-    return button;
-}
-
-- (void)setGlyph:(NSString *)symbol ofWindowControl:(UIButton *)button {
-    UIImageView *glyph = (UIImageView *)[[button viewWithTag:1] viewWithTag:2];
-    UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:7 weight:UIImageSymbolWeightBlack];
-    glyph.image = symbol ? [[UIImage systemImageNamed:symbol] imageWithConfiguration:configuration] : nil;
-}
-
 /// The green dot's glyph and label follow whether the window fills the screen.
 - (void)updateMaximizeControl {
     NSString *symbol = self.isMaximized ? @"arrow.down.right.and.arrow.up.left" : @"arrow.up.left.and.arrow.down.right";
@@ -1881,10 +1785,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     if (LCWindowSnapManager.usesPhoneLayout) {
         label = self.isPhoneSplit ? @"Full Screen" : @"Split Screen";
     }
-    for (UIButton *control in self.maximizeControls) {
-        [self setGlyph:symbol ofWindowControl:control];
-        control.accessibilityLabel = label;
-    }
+    (void)symbol;
     [self.capsule setLabel:label ofButtonAtIndex:2];
 }
 

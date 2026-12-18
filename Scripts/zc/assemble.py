@@ -193,15 +193,17 @@ def main_app_plist(app):
     # loose files can't: naming it here is what makes iOS pick the black
     # icon in Dark Mode, as the Xcode build's own catalog does.
     info.pop('CFBundleIconName', None)
-    primary = {'CFBundleIconFiles': ['AppIcon60x60']}
-    primary_pad = {'CFBundleIconFiles': ['AppIcon60x60', 'AppIcon76x76', 'AppIcon83.5x83.5']}
+    # The primary icon is ZCAppIcon (renamed from AppIcon so iOS drops
+    # its cached artwork when the icon changes).
+    primary = {'CFBundleIconFiles': ['ZCAppIcon60x60']}
+    primary_pad = {'CFBundleIconFiles': ['ZCAppIcon60x60', 'ZCAppIcon76x76', 'ZCAppIcon83.5x83.5']}
     if os.path.isfile(os.path.join(app, 'Assets.car')):
-        primary['CFBundleIconName'] = 'AppIcon'
-        primary_pad['CFBundleIconName'] = 'AppIcon'
+        primary['CFBundleIconName'] = 'ZCAppIcon'
+        primary_pad['CFBundleIconName'] = 'ZCAppIcon'
     info['CFBundleIcons'] = {'CFBundlePrimaryIcon': primary}
-    # AppIcon83.5x83.5 is the iPad Pro and other all-screen iPads' Home Screen size.
+    # ZCAppIcon83.5x83.5 is the iPad Pro and other all-screen iPads' Home Screen size.
     info['CFBundleIcons~ipad'] = {'CFBundlePrimaryIcon': primary_pad}
-    info['CFBundleIconFile'] = 'AppIcon'
+    info['CFBundleIconFile'] = 'ZCAppIcon'
     names = alternate_icon_names()
     if names:
         info['CFBundleIcons']['CFBundleAlternateIcons'] = {
@@ -276,15 +278,12 @@ def copy_prebuilt(app):
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns('Headers', 'PrivateHeaders', 'Modules', '_CodeSignature'))
         note(f'Frameworks/{os.path.basename(src)} (prebuilt)')
     if ENV.get('ZC_SIDESTORE', '1') == '1':
-        translator = os.path.join(REPO, 'Resources/Frameworks/SideStoreTranslator.dylib')
-        if not os.path.isfile(translator):
-            fail('Resources/Frameworks/SideStoreTranslator.dylib is missing (the combined build needs it)')
-        shutil.copyfile(translator, os.path.join(app, 'Frameworks', 'SideStoreTranslator.dylib'))
+        # SideStore ships unlocalized (upstream English); no translator
+        # module is embedded. LCBootstrap clears residuals from older
+        # combined builds at launch.
         # Prebuilt binaries may arrive without the execute bit (the
         # repository stores them as plain blobs); dyld needs it.
-        os.chmod(os.path.join(app, 'Frameworks', 'SideStoreTranslator.dylib'), 0o755)
         os.chmod(os.path.join(app, 'Frameworks', 'SideStoreApp.framework', 'SideStore'), 0o755)
-        note('Frameworks/SideStoreTranslator.dylib (prebuilt)')
 
 
 # License texts
@@ -420,7 +419,7 @@ def app_icon_source(appiconset):
 
 
 def copy_prebuilt_assets_car(app):
-    """Copies the prebuilt Assets.car holding the icon sets (AppIcon with its
+    """Copies the prebuilt Assets.car holding the icon sets (ZCAppIcon with its
     dark and tinted variants, and AppIconGrey) into the app, where
     main_app_plist then names it. The car is rebuilt by make-assets-car.sh
     when the icon sets change; without it the icon would keep its light
@@ -430,6 +429,14 @@ def copy_prebuilt_assets_car(app):
         fail('Scripts/zc/Assets.car is missing; run Scripts/zc/make-assets-car.sh to rebuild it')
     shutil.copyfile(car, os.path.join(app, 'Assets.car'))
     note('Assets.car: prebuilt icon catalog (dark and tinted variants)')
+    # The launch screen storyboard (wallpaper), compiled beside the
+    # car by make-assets-car.sh. Without it SpringBoard shows black
+    # while a 变身 restart boots, which reads as a black flash.
+    storyboard = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'LaunchScreen.storyboardc')
+    if not os.path.isdir(storyboard):
+        fail('Scripts/zc/LaunchScreen.storyboardc is missing; run Scripts/zc/make-assets-car.sh to rebuild it')
+    shutil.copytree(storyboard, os.path.join(app, 'LaunchScreen.storyboardc'))
+    note('LaunchScreen.storyboardc: prebuilt launch screen')
 
 
 def compile_asset_catalog(app, catalog, icon_name):
@@ -439,11 +446,11 @@ def compile_asset_catalog(app, catalog, icon_name):
         name, kind = os.path.splitext(entry)
         if kind == '.appiconset' and name == icon_name:
             src = app_icon_source(path)
-            for out, px in (('AppIcon60x60@2x.png', 120), ('AppIcon60x60@3x.png', 180),
-                            ('AppIcon76x76@2x~ipad.png', 152), ('AppIcon83.5x83.5@2x~ipad.png', 167),
-                            ('AppIcon.png', 1024)):
+            for out, px in (('ZCAppIcon60x60@2x.png', 120), ('ZCAppIcon60x60@3x.png', 180),
+                            ('ZCAppIcon76x76@2x~ipad.png', 152), ('ZCAppIcon83.5x83.5@2x~ipad.png', 167),
+                            ('ZCAppIcon.png', 1024)):
                 magick(src, '-resize', f'{px}x{px}', '-strip', os.path.join(app, out))
-            note(f'{entry}: loose AppIcon PNGs')
+            note(f'{entry}: loose ZCAppIcon PNGs')
             copy_prebuilt_assets_car(app)
         elif kind == '.imageset':
             with open(os.path.join(path, 'Contents.json'), encoding='utf-8') as f:
@@ -484,7 +491,7 @@ def app_resources():
 
 def copy_resources(app):
     settings = PROJECT.settings('LiveContainer', OVERRIDES)
-    icon_name = settings.get('ASSETCATALOG_COMPILER_APPICON_NAME', 'AppIcon')
+    icon_name = settings.get('ASSETCATALOG_COMPILER_APPICON_NAME', 'ZCAppIcon')
     for src in app_resources():
         name = os.path.basename(src)
         if name.endswith('.xcassets'):

@@ -4,6 +4,7 @@
 #import "LCHomeButtonWindow.h"
 #import "LCSharedUtils.h"
 #import "../../LiveContainer/utils.h"
+#include <notify.h>
 
 // How long the app gets to finish what it does on entering the background,
 // such as saving, before zContainer opens and the app's process ends.
@@ -41,6 +42,54 @@ static const NSTimeInterval LCHomeButtonLeaveTimeout = 4;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(sceneDidActivate:) name:UISceneDidActivateNotification object:nil];
     [center addObserver:self selector:@selector(windowDidBecomeVisible:) name:UIWindowDidBecomeVisibleNotification object:nil];
+    [self watchScreenTouches];
+}
+
+// A touch anywhere on screen brings the hidden button back. The
+// button's own window passes touches through, so the touches are
+// watched where the app receives them: UIApplication's sendEvent,
+// exchanged once. This runs only in classic guests, where no other
+// sendEvent hook is installed.
+static void (*LCHomeButtonOrigSendEvent)(UIApplication *, SEL, UIEvent *) = NULL;
+
+static void LCHomeButtonSendEvent(UIApplication *app, SEL cmd, UIEvent *event) {
+    if (LCHomeButtonOrigSendEvent) {
+        LCHomeButtonOrigSendEvent(app, cmd, event);
+    }
+    if (event.type != UIEventTypeTouches) {
+        return;
+    }
+    for (UITouch *touch in event.allTouches) {
+        if (touch.phase == UITouchPhaseBegan) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [LCHomeButtonController.sharedController screenTouched];
+            });
+            return;
+        }
+    }
+}
+
+- (void)watchScreenTouches {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Method method = class_getInstanceMethod(UIApplication.class, @selector(sendEvent:));
+        if (method) {
+            LCHomeButtonOrigSendEvent = (void (*)(UIApplication *, SEL, UIEvent *))method_getImplementation(method);
+            method_setImplementation(method, (IMP)LCHomeButtonSendEvent);
+        }
+    });
+}
+
+- (void)screenTouched {
+    [self.buttonController showButton];
+}
+
+// Long-press: close every app and go back to the desktop. The host
+// closes its multitasking windows on this notification; this guest
+// then leaves the way a tap does.
+- (void)closeAllApps {
+    notify_post("com.kdt.livecontainer.closeAllApps");
+    [self goBackToZContainer];
 }
 
 // The button moves to the screen the person is using.
@@ -112,6 +161,9 @@ static const NSTimeInterval LCHomeButtonLeaveTimeout = 4;
         __weak LCHomeButtonController *weakSelf = self;
         buttonController.pressHandler = ^{
             [weakSelf goBackToZContainer];
+        };
+        buttonController.longPressHandler = ^{
+            [weakSelf closeAllApps];
         };
         LCHomeButtonWindow *window = [[LCHomeButtonWindow alloc] initWithWindowScene:scene];
         window.windowLevel = UIWindowLevelAlert + 1;

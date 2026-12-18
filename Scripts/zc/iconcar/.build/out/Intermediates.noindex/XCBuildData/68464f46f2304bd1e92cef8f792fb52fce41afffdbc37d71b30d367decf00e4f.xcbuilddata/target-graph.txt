@@ -1,0 +1,11 @@
+Target dependency graph (5 targets)
+Target 'AllExcludingTests' in project 'Aggregate'
+➜ Explicit dependency on target 'IconCar-App-product' in project 'IconCar-Builder'
+Target 'IconCar-App-product' in project 'IconCar-Builder'
+➜ Explicit dependency on target 'IconCar-product' in project 'IconCar'
+Target 'IconCar-product' in project 'IconCar'
+➜ Explicit dependency on target 'IconCar' in project 'IconCar'
+➜ Explicit dependency on target 'IconCar_IconCar' in project 'IconCar'
+Target 'IconCar' in project 'IconCar'
+➜ Explicit dependency on target 'IconCar_IconCar' in project 'IconCar'
+Target 'IconCar_IconCar' in project 'IconCar' (no dependencies)

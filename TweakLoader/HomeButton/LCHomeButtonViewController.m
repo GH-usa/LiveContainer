@@ -5,10 +5,9 @@
 
 // The space between the button and the edges of the screen's safe area.
 static const CGFloat LCHomeButtonEdgeMargin = 6;
-// How long the button stays bright after a touch before it dims, and how
-// bright it is then, like AssistiveTouch's idle opacity.
-static const NSTimeInterval LCHomeButtonDimDelay = 3;
-static const CGFloat LCHomeButtonDimmedAlpha = 0.4;
+// How long the button stays on screen after the last touch before it
+// hides itself; touching the screen brings it back.
+static const NSTimeInterval LCHomeButtonHideDelay = 5;
 // How far a flung button carries on, in seconds of its speed when let go.
 static const CGFloat LCHomeButtonFlingCarry = 0.12;
 
@@ -43,6 +42,9 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
     [button addTarget:self action:@selector(buttonPressed) forControlEvents:UIControlEventTouchUpInside];
     [button addTarget:self action:@selector(buttonLetGo) forControlEvents:UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(buttonDragged:)]];
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(buttonLongPressed:)];
+    longPress.minimumPressDuration = 0.5;
+    [button addGestureRecognizer:longPress];
     [self.view addSubview:button];
     self.button = button;
 }
@@ -109,6 +111,16 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
 
 - (void)buttonLetGo {
     [self dimSoon];
+}
+
+- (void)buttonLongPressed:(UILongPressGestureRecognizer *)recognizer {
+    if (recognizer.state != UIGestureRecognizerStateBegan) {
+        return;
+    }
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    if (self.longPressHandler) {
+        self.longPressHandler();
+    }
 }
 
 - (void)buttonPressed {
@@ -180,18 +192,33 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
 - (void)dimSoon {
     NSUInteger generation = ++self.dimmingGeneration;
     __weak LCHomeButtonViewController *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LCHomeButtonDimDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LCHomeButtonHideDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         LCHomeButtonViewController *controller = weakSelf;
         if (!controller || controller.dimmingGeneration != generation || controller.isDragging || controller.button.isTracking) {
             return;
         }
-        [UIView animateWithDuration:0.5
+        [UIView animateWithDuration:0.3
                               delay:0
                             options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                          animations:^{
-            controller.button.alpha = LCHomeButtonDimmedAlpha;
-        } completion:nil];
+            controller.button.alpha = 0;
+        } completion:^(BOOL finished) {
+            if (controller.dimmingGeneration == generation) {
+                controller.button.hidden = YES;
+            }
+        }];
     });
+}
+
+// Brings the button back after it hid itself, and starts its hide
+// countdown again. Called when a touch lands anywhere on screen.
+- (void)showButton {
+    if (self.cover) {
+        return;
+    }
+    self.button.hidden = NO;
+    [self brighten];
+    [self dimSoon];
 }
 
 #pragma mark Going back to zContainer
@@ -201,6 +228,17 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
     UIView *cover = [[UIView alloc] initWithFrame:self.view.bounds];
     cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     cover.backgroundColor = UIColor.blackColor;
+    // SideStore's exit lands on zContainer's wallpaper launch screen;
+    // covering with the same wallpaper keeps its 变身 exit free of
+    // the black flash other guests keep.
+    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.SideStore.SideStore"]) {
+        UIImageView *wallpaper = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"DefaultWallpaperPhone"]];
+        wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+        wallpaper.frame = cover.bounds;
+        wallpaper.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        wallpaper.clipsToBounds = YES;
+        [cover addSubview:wallpaper];
+    }
     cover.alpha = 0;
     [self.view addSubview:cover];
     self.cover = cover;
@@ -219,7 +257,7 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
     } completion:^(BOOL finished) {
         [cover removeFromSuperview];
     }];
-    [self dimSoon];
+    [self showButton];
 }
 
 #pragma mark Leaving the screen to the app

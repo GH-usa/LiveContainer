@@ -1,0 +1,4 @@
+module IconCar {
+header "IconCar-Swift.h"
+export *
+}

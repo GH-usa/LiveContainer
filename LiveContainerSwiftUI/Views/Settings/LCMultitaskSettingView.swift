@@ -17,6 +17,7 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
     @AppStorage("LCMaxOneAppOnStage", store: LCUtils.appGroupUserDefault) var onlyOneAppOnStage = false
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 72
+    @AppStorage("LCDockOpacity", store: LCUtils.appGroupUserDefault) var dockOpacity: Double = 1
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     
     var body: some View {
@@ -76,6 +77,21 @@ struct LCMultitaskSettingView: View {
                     }
                     Slider(value: $dockWidth, in: 20...120) {
                         Text("lc.settings.dockWidth".loc)
+                    }
+                    .tint(.accentColor)
+                }
+                .padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("lc.settings.dockOpacity".loc)
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Text("\(Int(dockOpacity * 100))%")
+                            .foregroundColor(.secondary)
+                            .font(.caption)
+                    }
+                    Slider(value: $dockOpacity, in: 0.1...1) {
+                        Text("lc.settings.dockOpacity".loc)
                     }
                     .tint(.accentColor)
                 }

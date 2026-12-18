@@ -39,11 +39,6 @@ struct SettingsSplitView: View {
                 .modifier(SidebarTitleHidden())
                 .navigationSplitViewColumnWidth(min: Self.sidebarMinimumWidth, ideal: Self.sidebarWidth, max: Self.sidebarMaximumWidth)
                 .toolbar(removing: .sidebarToggle)
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        SettingsHomeButton()
-                    }
-                }
         } detail: {
             if let page {
                 NavigationStack {

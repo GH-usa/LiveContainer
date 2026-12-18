@@ -32,7 +32,16 @@ struct HomeLaunchZoomView: View {
         let startRadius = SharedModel.isPhone ? metrics.iconCornerRadius : zoom.iconFrame.width * HomeDesign.iconCornerFraction
 
         ZStack {
-            Color.black
+            // SideStore's 变身 lands on the wallpaper launch screen, so
+            // its zoom ends on the wallpaper instead of black; other
+            // apps keep the black end state.
+            if zoom.item == .sidestore {
+                Image(SharedModel.isPhone ? "DefaultWallpaperPhone" : "DefaultWallpaperPad")
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color.black
+            }
             HomeIconContent(item: zoom.item, app: zoom.app, metrics: metrics, showsLabel: false, darkModeIcon: darkModeIcon)
                 .scaleEffect(reduceMotion ? 1 : iconScale)
                 .opacity(isOpen || reduceMotion ? 0 : 1)

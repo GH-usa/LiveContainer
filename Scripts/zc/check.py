@@ -60,18 +60,17 @@ import macho  # noqa: E402
 import pbxproj  # noqa: E402
 
 PREBUILT = ('Frameworks/OpenSSL.framework/', 'Frameworks/CydiaSubstrate.framework/',
-            'Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreTranslator.dylib')
+            'Frameworks/SideStoreApp.framework/')
 SIDESTORE_FILES = [
     'Frameworks/SideStoreApp.framework/SideStore',
     'Frameworks/SideStoreSupport.framework/SideStoreSupport',
-    'Frameworks/SideStoreTranslator.dylib',
     'Metadata.appintents/extract.actionsdata',
     'Metadata.appintents/version.json',
 ]
 ALWAYS = [
     'LiveContainer', 'Info.plist', 'PkgInfo', 'Settings.bundle/Root.plist', 'universal.js',
-    'AppIcon.png', 'AppIcon60x60@2x.png', 'AppIcon60x60@3x.png', 'AppIcon76x76@2x~ipad.png',
-    'AppIcon83.5x83.5@2x~ipad.png',
+    'ZCAppIcon.png', 'ZCAppIcon60x60@2x.png', 'ZCAppIcon60x60@3x.png', 'ZCAppIcon76x76@2x~ipad.png',
+    'ZCAppIcon83.5x83.5@2x~ipad.png', 'LaunchScreen.storyboardc/LaunchScreen.nib',
     'en.lproj/Localizable.strings', 'en.lproj/Localizable.stringsdict', 'en.lproj/InfoPlist.strings',
     'Frameworks/LiveContainerShared.framework/LiveContainerShared',
     'Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI',
@@ -214,8 +213,7 @@ class Checker:
                         and '16SideStoreSupport26RefreshAllAppsWidgetIntentV' in renamed,
                         'SideStore refresh intents point at SideStoreSupport', ', '.join(str(r) for r in renamed))
         stores = [rel for rel, _ in self.files() if STORES.search(rel)
-                  and not rel.startswith(('Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreSupport.framework/'))
-                  and rel != 'Frameworks/SideStoreTranslator.dylib']
+                  and not rel.startswith(('Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreSupport.framework/'))]
         for rel, path in self.files():
             if want_ss and rel.startswith('Frameworks/SideStoreSupport.framework/'):
                 continue
@@ -419,8 +417,8 @@ class Checker:
         # dictionaries, as actool lists it.
         icon_names = [app_info.get(key, {}).get('CFBundlePrimaryIcon', {}).get('CFBundleIconName')
                       for key in ('CFBundleIcons', 'CFBundleIcons~ipad')]
-        self.expect(icon_names == ['AppIcon', 'AppIcon'] and 'Assets.car' in names,
-                    'Assets.car holds the icon variants (AppIcon named for iPhone and iPad)',
+        self.expect(icon_names == ['ZCAppIcon', 'ZCAppIcon'] and 'Assets.car' in names,
+                    'Assets.car holds the icon variants (ZCAppIcon named for iPhone and iPad)',
                     f'names {icon_names}, car {"Assets.car" in names}')
         # The icons Settings > Home Screen offers, which iOS finds by these names.
         alternates = {}

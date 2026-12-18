@@ -26,6 +26,12 @@ struct HomePresentedScreenView: View {
             }
         }
         .background {
+            // The zoom transition snapshots this screen as it scales; a
+            // full-bleed background in the grouped-list color keeps the
+            // white window behind from showing as a frame ring around
+            // the scaling screen. The zoom itself is unchanged.
+            Color(uiColor: .systemGroupedBackground)
+                .ignoresSafeArea()
             if !SharedModel.isPhone {
                 Color.clear
                     .ignoresSafeArea()

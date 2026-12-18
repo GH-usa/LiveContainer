@@ -1,0 +1,32 @@
+name: ZC Assets
+
+on:
+  workflow_dispatch:
+
+jobs:
+  assets:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile asset catalog and launch storyboard
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          xcrun actool Resources/Assets.xcassets \
+            --compile out \
+            --platform iphoneos \
+            --minimum-deployment-target 17.0 \
+            --app-icon ZCAppIcon \
+            --target-device iphone --target-device ipad \
+            --output-partial-info-plist out/partial.plist
+          xcrun ibtool --errors --warnings --notices \
+            --output-format human-readable-text \
+            --compile out/LaunchScreen.storyboardc \
+            Scripts/zc/iconcar/Sources/IconCar/Resources/LaunchScreen.storyboard \
+            --target-device iphone --target-device ipad \
+            --minimum-deployment-target 17.0
+          ls -la out out/LaunchScreen.storyboardc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zc-assets
+          path: out

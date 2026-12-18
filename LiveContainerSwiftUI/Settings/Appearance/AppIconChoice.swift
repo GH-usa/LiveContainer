@@ -6,7 +6,7 @@
 import Foundation
 
 /// zContainer's own icon on the iPhone's Home Screen, chosen in Settings > Home
-/// Screen. zContainer starts with its own, the grid of apps on red, which iOS
+/// Screen. zContainer starts with its own, the pink grid on white, which iOS
 /// shows on black in Dark Mode. OG is the icon it had before, and the rest
 /// are the grid on the colors Zeus offers.
 ///
@@ -21,6 +21,7 @@ enum AppIconChoice: CaseIterable, Identifiable {
     case teal
     case green
     case orange
+    case red
     case gold
     case mono
     case light
@@ -39,6 +40,7 @@ enum AppIconChoice: CaseIterable, Identifiable {
         case .teal: "zc.appIcon.teal".loc
         case .green: "zc.appIcon.green".loc
         case .orange: "zc.appIcon.orange".loc
+        case .red: "zc.appIcon.red".loc
         case .gold: "zc.appIcon.gold".loc
         case .mono: "zc.appIcon.mono".loc
         case .light: "zc.appIcon.light".loc
@@ -55,6 +57,7 @@ enum AppIconChoice: CaseIterable, Identifiable {
         case .teal: "Teal"
         case .green: "Green"
         case .orange: "Orange"
+        case .red: "Red"
         case .gold: "Gold"
         case .mono: "Mono"
         case .light: "Light"
@@ -64,7 +67,7 @@ enum AppIconChoice: CaseIterable, Identifiable {
     /// The icon's picture in the app, which the picker shows: the files iOS
     /// uses for it, loose in the app.
     var previewImageName: String {
-        alternateIconName.map { "AppIcon\($0)60x60" } ?? "AppIcon60x60"
+        alternateIconName.map { "AppIcon\($0)60x60" } ?? "ZCAppIcon60x60"
     }
 
     /// The choice in use, from the name iOS gives the icon it shows, nil when

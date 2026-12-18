@@ -11,9 +11,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Called when the button is pressed.
 @property (nonatomic, copy, nullable) void (^pressHandler)(void);
+@property (nonatomic, copy, nullable) void (^longPressHandler)(void);
 
 // Covers the app in black, as it closes to go back to zContainer, and calls
 // `completion` once the screen is black.
+- (void)showButton;
 - (void)fadeOutWithCompletion:(void (^)(void))completion;
 
 // Takes the black cover away again, when zContainer didn't open after all.
