@@ -63,14 +63,16 @@ declare -A FOLDERS=(
     [ShareExtension]="ShareExtension"
     [LaunchAppExtension]="LaunchAppExtension"
     [SideStoreSupport]="SideStoreSupport"
+    [ZCJIT]="ZCJIT"
 )
 declare -A KINDS=(
     [LiveContainerShared]="m c" [LiveContainerSwiftUI]="swift m" [TweakLoader]="m" [TestJITLess]="m"
     [ZSign]="cpp mm" [LiveProcess]="m" [ShareExtension]="swift m"
     [LaunchAppExtension]="swift m"
     [SideStoreSupport]="swift m"
+    [ZCJIT]="swift"
 )
-PRODUCTS=(LiveContainerShared LiveContainerSwiftUI TweakLoader TestJITLess ZSign)
+PRODUCTS=(LiveContainerShared LiveContainerSwiftUI TweakLoader TestJITLess ZSign ZCJIT)
 if [[ "$ZC_EXTENSIONS" == 1 ]]; then
     PRODUCTS+=(LiveProcess ShareExtension LaunchAppExtension)
 fi
@@ -105,7 +107,7 @@ INCLUDES=(-I "$WORK/gen" -I "$WORK/include")
 while IFS= read -r dir; do
     INCLUDES+=(-I "$ZC_REPO/$dir")
 done < <(find LiveContainer LiveContainerSwiftUI MultitaskSupport TweakLoader TestJITLess ZSign \
-    LiveProcess ShareExtension LaunchAppExtension SideStoreSupport litehook/src litehook/external -name '*.h' -printf '%h\n' | LC_ALL=C sort -u)
+    LiveProcess ShareExtension LaunchAppExtension SideStoreSupport ZCJIT litehook/src litehook/external -name '*.h' -printf '%h\n' | LC_ALL=C sort -u)
 ln -sfn "$ZC_OPENSSL/OpenSSL.framework/Headers" "$WORK/include/openssl"
 XCC=()
 for flag in "${INCLUDES[@]}"; do XCC+=(-Xcc "$flag"); done
@@ -241,6 +243,21 @@ if has SideStoreSupport; then
     mapfile -t files < <(sources SideStoreSupport swift)
     swift_module SideStoreSupport SideStoreSupport/SideStore-Bridging-Header.h "${APPROACHABLE[@]}" -- "${files[@]}"
 fi
+# ZCJIT, the built-in JIT module payload: StikJIT 2.0.1 needs
+# iOS 17.4, so it compiles and links at that deployment target
+# while everything else stays at ZC_MIN_IOS.
+ZCJIT_SWIFTFLAGS=()
+for flag in "${SWIFTFLAGS[@]}"; do
+    [[ "$flag" == "arm64-apple-ios$ZC_MIN_IOS" ]] && flag="arm64-apple-ios17.4"
+    ZCJIT_SWIFTFLAGS+=("$flag")
+done
+mkdir -p "$WORK/obj/ZCJIT"
+job ZCJIT-swift "$SWIFTC" "${ZCJIT_SWIFTFLAGS[@]}" -module-name ZCJIT \
+    -import-objc-header ZCJIT/ZCJIT-Bridging-Header.h \
+    -emit-objc-header-path "$WORK/gen/ZCJIT-Swift.h" \
+    -emit-module-path "$WORK/modules/ZCJIT.swiftmodule" \
+    -F "$ZC_REPO/Dependencies/StikJIT.xcframework/ios-arm64" \
+    -c ZCJIT/ZCJIT.swift -o "$WORK/obj/ZCJIT/ZCJIT_ZCJIT.swift.o"
 finish "compiled"
 
 # The Swift module job can outlive finish's wait on slow machines (the
@@ -315,6 +332,21 @@ if has LiveProcess; then
         "${EXTENSION_RPATHS[@]}" -F "$F" -framework LiveContainerShared -framework Foundation \
         "${o[@]}" "$ZC_CLANG_RT" -o "$APP/PlugIns/LiveProcess.appex/LiveProcess"
 fi
+# ZCJIT links at iOS 17.4 (StikJIT's floor) and rides in the
+# bundle root as the module seed; assemble.py embeds
+# StikJIT.framework inside it. Its rpath finds that copy next
+# to the payload binary wherever the module is seeded.
+mkdir -p "$APP/ZCJIT.framework"
+objects o ZCJIT
+job link-ZCJIT "$SWIFTC" -target arm64-apple-ios17.4 -sdk "$ZC_SDK" \
+    -resource-dir "$ZC_SWIFT_RESOURCES" "-ld-path=$ZC_LD" -Xclang-linker -mlinker-version=1200 \
+    -Xlinker -platform_version -Xlinker ios -Xlinker 17.4 -Xlinker "$ZC_RECORDED_SDK" \
+    -Xlinker "$ZC_CLANG_RT" -emit-library -module-name ZCJIT "${DYLIB_VERSIONS[@]}" \
+    -Xlinker -rpath -Xlinker @loader_path/Frameworks \
+    -Xlinker -rpath -Xlinker @executable_path/Frameworks \
+    -Xlinker -install_name -Xlinker @rpath/ZCJIT.framework/ZCJIT \
+    -F "$ZC_REPO/Dependencies/StikJIT.xcframework/ios-arm64" -framework StikJIT \
+    "${o[@]}" -o "$APP/ZCJIT.framework/ZCJIT"
 if has ShareExtension; then
     mkdir -p "$APP/PlugIns/ShareExtension.appex"
     objects o ShareExtension

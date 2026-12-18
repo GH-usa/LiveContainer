@@ -6,7 +6,7 @@ on:
       staging_ref:
         description: Branch holding release assets under assets/
         required: true
-        default: zc-2018-assets
+        default: zc-2019-assets
 
 jobs:
   upload:
@@ -23,9 +23,9 @@ jobs:
         run: |
           set -euo pipefail
           ls -la assets/zc assets/zcss
-          gh release create zc-2.0.0.18 --title "zContainer 2.0.0.18" --notes "zContainer 2.0.0.18 独立版" 2>/dev/null || true
-          gh release upload zc-2.0.0.18 assets/zc/zContainer.ipa assets/zc/apps.json --clobber
+          gh release create zc-2.0.0.19 --title "zContainer 2.0.0.19" --notes "zContainer 2.0.0.19 独立版" 2>/dev/null || true
+          gh release upload zc-2.0.0.19 assets/zc/zContainer.ipa assets/zc/apps.json --clobber
           gh release upload zc assets/zc/zContainer.ipa assets/zc/apps.json --clobber
-          gh release create zc-ss-2.0.0.18 --title "zContainer+SideStore 2.0.0.18" --notes "zContainer 2.0.0.18 二合一" 2>/dev/null || true
-          gh release upload zc-ss-2.0.0.18 "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json --clobber
+          gh release create zc-ss-2.0.0.19 --title "zContainer+SideStore 2.0.0.19" --notes "zContainer 2.0.0.19 二合一" 2>/dev/null || true
+          gh release upload zc-ss-2.0.0.19 "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json --clobber
           gh release upload zc-ss "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json --clobber

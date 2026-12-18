@@ -85,6 +85,12 @@ extension LCUtils {
                     if let frameworkBundle = Bundle(url: item), let executableURL = frameworkBundle.executableURL {
                         result.append(TweakSignCandidate(itemURL: item, executableURL: executableURL))
                     }
+                    // Frameworks nested inside a framework module
+                    // (ZCJIT's StikJIT) need the host signature too.
+                    let nestedDir = item.appendingPathComponent("Frameworks")
+                    if let children = try? fm.contentsOfDirectory(at: nestedDir, includingPropertiesForKeys: nil) {
+                        result += collectTweakCandidates(items: children, recursive: false, includeDisabled: includeDisabled)
+                    }
                 } else if recursive {
                     if let children = try? fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil) {
                         result += collectTweakCandidates(items: children, recursive: true, includeDisabled: includeDisabled)

@@ -62,6 +62,7 @@ LICENSES = {
     'OpenSSL.txt': 'OpenSSL/LICENSE.txt',
     'ElleKit.txt': 'Resources/Frameworks/CydiaSubstrate.framework/LICENSE',
     'litehook.txt': 'litehook/LICENSE',
+    'StikJIT.txt': 'Dependencies/StikJIT-LICENSE.txt',
 }
 LICENSES_FOLDER = 'Resources/Licenses'
 PACKAGE_TYPES = {
@@ -265,6 +266,10 @@ def nested_bundles(app):
         for entry in sorted(os.listdir(root)):
             if entry.endswith(suffix) and entry[:-len(suffix)] in {t['name'] for t in PROJECT.targets()}:
                 out.append((entry[:-len(suffix)], os.path.join(root, entry)))
+    # The ZCJIT module seed rides in the bundle root, not Frameworks/.
+    zcjit = os.path.join(app, 'ZCJIT.framework')
+    if os.path.isdir(zcjit):
+        out.append(('ZCJIT', zcjit))
     return out
 
 
@@ -294,6 +299,20 @@ def copy_prebuilt(app):
         shutil.copyfile(os.path.join(REPO, 'Resources/Frameworks/SideStoreTranslator.dylib'),
                         os.path.join(app, 'SideStoreTranslator.dylib'))
         note('SideStoreTranslator.dylib (bundled original, seeded on first launch)')
+    # The built-in JIT module seed (2.0.0.19) rides in the bundle
+    # root in both variants; the host seeds it into Tweaks once.
+    # StikJIT.framework embeds inside it, headers and modules
+    # stripped like the other prebuilts.
+    zcjit = os.path.join(app, 'ZCJIT.framework')
+    if os.path.isdir(zcjit):
+        dst = os.path.join(zcjit, 'Frameworks', 'StikJIT.framework')
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(os.path.join(REPO, 'Dependencies/StikJIT.xcframework/ios-arm64/StikJIT.framework'),
+                        dst, ignore=shutil.ignore_patterns('Headers', 'PrivateHeaders', 'Modules', '_CodeSignature'))
+        os.chmod(os.path.join(dst, 'StikJIT'), 0o755)
+        shutil.copyfile(os.path.join(REPO, 'ZCJIT/ZCJIT.framework.module.json'),
+                        os.path.join(app, 'ZCJIT.framework.module.json'))
+        note('ZCJIT.framework (built-in JIT module seed, StikJIT 2.0.1 embedded)')
 
 
 # License texts
@@ -570,6 +589,8 @@ def main():
     copy_prebuilt(app)
     for target_name, bundle in nested_bundles(app):
         info = make_info_plist(target_name, bundle)
+        if target_name == 'ZCJIT':
+            info['MinimumOSVersion'] = '17.4'  # StikJIT 2.0.1's floor
         if target_name == 'ShareExtension' and ENV.get('ZC_DISPLAY_NAME'):
             info['CFBundleDisplayName'] = ENV['ZC_DISPLAY_NAME']  # the share sheet names the app by it
         write_plist(os.path.join(bundle, 'Info.plist'), info)

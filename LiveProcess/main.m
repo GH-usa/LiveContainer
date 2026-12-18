@@ -42,39 +42,51 @@ int LiveProcessMain(int argc, char *argv[]) {
     NSDictionary *appInfo = LiveProcessHandler.retrievedAppInfo;
     NSCAssert(appInfo, @"Failed to retrieve app info");
     
-    // Check if we received a request to execute a custom payload
-    NSString *customPayloadDylib = appInfo[@"customPayloadDylib"];
-    if(customPayloadDylib) {
-        void *handle = dlopen(customPayloadDylib.fileSystemRepresentation, RTLD_LAZY);
-        NSCAssert(appInfo, @"Failed to load custom payload dylib at path: %@", customPayloadDylib);
-        
-        NSString *customPayloadEntry = appInfo[@"customPayloadEntry"];
-        NSCAssert(customPayloadEntry, @"Missing customPayloadEntry");
-        int (*payloadEntry)(int, char **, char **, char **) = dlsym(handle, customPayloadEntry.UTF8String);
-        return payloadEntry(argc, argv, _envp, _apple);
-    }
-    
-    NSLog(@"Retrieved app info: %@", appInfo);
-    // Set LiveContainer's home path
+    // The home path and the security-scoped bookmarks resolve
+    // before the custom payload branch: a payload (the built-in
+    // JIT module) lives under the host's Documents/Tweaks, which
+    // this extension process can only reach through the bookmarks
+    // the host issued for it.
     setenv("LP_HOME_PATH", getenv("HOME"), 1);
     const char *overrideHomePath = [appInfo[@"lcHomePath"] fileSystemRepresentation];
     if(overrideHomePath) setenv("LC_HOME_PATH", overrideHomePath, 1);
-    // Pass selected app info to user defaults
-    NSUserDefaults *lcUserDefaults = NSUserDefaults.standardUserDefaults;
-    [lcUserDefaults setObject:appInfo[@"hostUrlScheme"] forKey:@"hostUrlScheme"];
-    [lcUserDefaults setObject:appInfo[@"launchAppUrlScheme"] forKey:@"launchAppUrlScheme"];
-    [lcUserDefaults setObject:appInfo[@"selected"] forKey:@"selected"];
-    [lcUserDefaults setObject:appInfo[@"selectedContainer"] forKey:@"selectedContainer"];
-    
+
     bool access = false;
     NSArray* bookmarks = appInfo[@"bookmarks"];
     NSMutableArray<NSURL *>* bookmarkedUrls = [NSMutableArray array];
     for(int i = 0; i < bookmarks.count; i++) {
         bool isStale = false;
         NSError* error = nil;
-        bookmarkedUrls[i] = [NSURL URLByResolvingBookmarkData:bookmarks[i] options:0 relativeToURL:nil bookmarkDataIsStale:&isStale error:&error];
-        access = [bookmarkedUrls[i] startAccessingSecurityScopedResource];
+        NSURL *resolved = [NSURL URLByResolvingBookmarkData:bookmarks[i] options:0 relativeToURL:nil bookmarkDataIsStale:&isStale error:&error];
+        if (resolved) {
+            [bookmarkedUrls addObject:resolved];
+            access = [resolved startAccessingSecurityScopedResource];
+        }
     }
+
+    // Check if we received a request to execute a custom payload
+    NSString *customPayloadDylib = appInfo[@"customPayloadDylib"];
+    if(customPayloadDylib) {
+        void *handle = dlopen(customPayloadDylib.fileSystemRepresentation, RTLD_LAZY);
+        NSString *customPayloadEntry = appInfo[@"customPayloadEntry"];
+        int (*payloadEntry)(int, char **, char **, char **) = (handle && customPayloadEntry) ? dlsym(handle, customPayloadEntry.UTF8String) : NULL;
+        if (!payloadEntry) {
+            const char *dlError = dlerror();
+            NSString *message = [NSString stringWithFormat:@"Failed to load custom payload at %@: %s", customPayloadDylib, dlError ?: "entry point missing"];
+            NSLog(@"[ZC] %@", message);
+            [LiveProcessHandler.extensionContext cancelRequestWithError:[NSError errorWithDomain:@"LiveProcess" code:1 userInfo:@{NSLocalizedDescriptionKey: message}]];
+            return 1;
+        }
+        return payloadEntry(argc, argv, _envp, _apple);
+    }
+
+    NSLog(@"Retrieved app info: %@", appInfo);
+    // Pass selected app info to user defaults
+    NSUserDefaults *lcUserDefaults = NSUserDefaults.standardUserDefaults;
+    [lcUserDefaults setObject:appInfo[@"hostUrlScheme"] forKey:@"hostUrlScheme"];
+    [lcUserDefaults setObject:appInfo[@"launchAppUrlScheme"] forKey:@"launchAppUrlScheme"];
+    [lcUserDefaults setObject:appInfo[@"selected"] forKey:@"selected"];
+    [lcUserDefaults setObject:appInfo[@"selectedContainer"] forKey:@"selectedContainer"];
 
     if ([appInfo[@"selected"] isEqualToString:@"builtinSideStore"]) {
         if(access && bookmarkedUrls.count > 0) {

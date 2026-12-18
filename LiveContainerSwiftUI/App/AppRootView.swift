@@ -54,6 +54,9 @@ struct AppRootView: View {
             // module file — updated, replaced or disabled by
             // hand — is never overwritten.
             TranslatorModuleSeeder.seedIfAbsent()
+            // The built-in JIT module seeds the same way, once:
+            // deleting it sticks (ZCJITModuleSeeded tombstone).
+            ZCJITModule.seedIfAbsent()
             // SideStore posts this the moment it publishes a
             // (re-)paired UDID; DeviceInfo.json refreshes then,
             // not at the next launch or Zeus query (2.0.0.10).

@@ -33,13 +33,15 @@ target LiveContainer type=com.apple.product-type.application
   depends LiveContainerShared
   depends LaunchAppExtension
   depends SideStoreSupport
+  depends ZCJIT
   depends ShareExtension
   phase PBXSourcesBuildPhase  files=['main.c']
   phase PBXFrameworksBuildPhase  files=[]
   phase PBXResourcesBuildPhase  files=[]
   phase PBXCopyFilesBuildPhase Embed Foundation Extensions dst=13: files=['ShareExtension.appex[RemoveHeadersOnCopy]', 'LaunchAppExtension.appex[RemoveHeadersOnCopy]', 'LiveProcess.appex[RemoveHeadersOnCopy]']
   phase PBXCopyFilesBuildPhase Embed Frameworks dst=10: files=['TweakLoader.dylib[CodeSignOnCopy]', 'TestJITLess.dylib', 'OpenSSL.xcframework[CodeSignOnCopy,RemoveHeadersOnCopy]', 'LiveContainerShared.framework[CodeSignOnCopy,RemoveHeadersOnCopy]', 'SideStoreSupport.framework[CodeSignOnCopy,RemoveHeadersOnCopy]', 'LiveContainerSwiftUI.framework[CodeSignOnCopy,RemoveHeadersOnCopy]', 'ZSign.dylib[CodeSignOnCopy]']
-  phase PBXShellScriptBuildPhase Run Script script='# Type a script or drag a script file from your workspace to insert its path.\nINFO_PLIST="${TARGET_BUILD_DIR}"/"${INFOPLIST_PATH}"\n\n# Get current Git branch and commit hash\nCONFIG_BRANCH=$(git rev-parse --abbrev-ref HEAD)\nCONFIG_COMMIT=$(git log -1 --format=%h)\n\n# Combine values into a version info string\nLCVersionInfo="$CONFIGURATION ($CONFIG_BRANCH/$CONFIG_COMMIT)"\n\n/usr/libexec/PlistBuddy -c "Add :LCVersionInfo string $LCVersionInfo" "${INFO_PLIST}"\ncp -n -r "$SRCROOT"/Resources/*.lproj "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"\n\n# License texts the About page shows (LCLicense.swift), as Scripts/zc/assemble.py copies them\nLICENSES="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Licenses"\nmkdir -p "$LICENSES"\ncp "$SRCROOT"/LICENSE "$LICENSES"/zContainer.txt\ncp "$SRCROOT"/OpenSSL/LICENSE.txt "$LICENSES"/OpenSSL.txt\ncp "$SRCROOT"/Resources/Frameworks/CydiaSubstrate.framework/LICENSE "$LICENSES"/ElleKit.txt\ncp "$SRCROOT"/litehook/LICENSE "$LICENSES"/litehook.txt\ncp "$SRCROOT"/Resources/Licenses/*.txt "$LICENSES"\n\n# The icons Settings > Appearance offers instead of zContainer\'s own, as Scripts/zc/assemble.py adds them\npython3 "$SRCROOT"/Scripts/zc/alternate_icons.py "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH" "${INFO_PLIST}"\necho 1\n' files=[]
+  phase PBXCopyFilesBuildPhase Copy ZCJIT Seed dst=7: files=['ZCJIT.framework[CodeSignOnCopy,RemoveHeadersOnCopy]', 'ZCJIT.framework.module.json']
+  phase PBXShellScriptBuildPhase Run Script script='# Type a script or drag a script file from your workspace to insert its path.\nINFO_PLIST="${TARGET_BUILD_DIR}"/"${INFOPLIST_PATH}"\n\n# Get current Git branch and commit hash\nCONFIG_BRANCH=$(git rev-parse --abbrev-ref HEAD)\nCONFIG_COMMIT=$(git log -1 --format=%h)\n\n# Combine values into a version info string\nLCVersionInfo="$CONFIGURATION ($CONFIG_BRANCH/$CONFIG_COMMIT)"\n\n/usr/libexec/PlistBuddy -c "Add :LCVersionInfo string $LCVersionInfo" "${INFO_PLIST}"\ncp -n -r "$SRCROOT"/Resources/*.lproj "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"\n\n# License texts the About page shows (LCLicense.swift), as Scripts/zc/assemble.py copies them\nLICENSES="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Licenses"\nmkdir -p "$LICENSES"\ncp "$SRCROOT"/LICENSE "$LICENSES"/zContainer.txt\ncp "$SRCROOT"/OpenSSL/LICENSE.txt "$LICENSES"/OpenSSL.txt\ncp "$SRCROOT"/Resources/Frameworks/CydiaSubstrate.framework/LICENSE "$LICENSES"/ElleKit.txt\ncp "$SRCROOT"/litehook/LICENSE "$LICENSES"/litehook.txt\ncp "$SRCROOT"/Dependencies/StikJIT-LICENSE.txt "$LICENSES"/StikJIT.txt\ncp "$SRCROOT"/Resources/Licenses/*.txt "$LICENSES"\n\n# The icons Settings > Appearance offers instead of zContainer\'s own, as Scripts/zc/assemble.py adds them\npython3 "$SRCROOT"/Scripts/zc/alternate_icons.py "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH" "${INFO_PLIST}"\necho 1\n' files=[]
   phase PBXCopyFilesBuildPhase Embed ExtensionKit Extensions dst=16:$(EXTENSIONS_FOLDER_PATH) files=[]
   ASSETCATALOG_COMPILER_APPICON_NAME = ZCAppIcon
   ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
@@ -48,7 +50,7 @@ target LiveContainer type=com.apple.product-type.application
   CODE_SIGN_ENTITLEMENTS = entitlements.xml
   CODE_SIGN_IDENTITY = $(inherited)
   CODE_SIGN_STYLE = Automatic
-  CURRENT_PROJECT_VERSION = 2.0.0.18
+  CURRENT_PROJECT_VERSION = 2.0.0.19
   DEVELOPMENT_TEAM = $(DEVELOPMENT_TEAM)
   FRAMEWORK_SEARCH_PATHS = $(inherited) $(PROJECT_DIR)/Resources/Frameworks $(PROJECT_DIR)/OpenSSL/Frameworks/iphoneos
   GENERATE_INFOPLIST_FILE = NO
@@ -61,7 +63,7 @@ target LiveContainer type=com.apple.product-type.application
   INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
   IPHONEOS_DEPLOYMENT_TARGET = 15.0
   LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
-  MARKETING_VERSION = 2.0.0.18
+  MARKETING_VERSION = 2.0.0.19
   NEW_SETTING = 
   OTHER_LDFLAGS = -e _LiveContainerMainC
   PRODUCT_BUNDLE_IDENTIFIER = $(PRODUCT_BUNDLE_IDENTIFIER)
@@ -78,7 +80,7 @@ target LiveContainerSwiftUI type=com.apple.product-type.framework
   phase PBXResourcesBuildPhase  files=[]
   BUILD_LIBRARY_FOR_DISTRIBUTION = NO
   CODE_SIGN_STYLE = Automatic
-  CURRENT_PROJECT_VERSION = 2.0.0.18
+  CURRENT_PROJECT_VERSION = 2.0.0.19
   DEFINES_MODULE = YES
   DEVELOPMENT_TEAM = 
   DYLIB_COMPATIBILITY_VERSION = 1
@@ -90,7 +92,7 @@ target LiveContainerSwiftUI type=com.apple.product-type.framework
   INSTALL_PATH = $(LOCAL_LIBRARY_DIR)/Frameworks
   IPHONEOS_DEPLOYMENT_TARGET = 17.5
   LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @loader_path/Frameworks
-  MARKETING_VERSION = 2.0.0.18
+  MARKETING_VERSION = 2.0.0.19
   MODULE_VERIFIER_SUPPORTED_LANGUAGES = objective-c objective-c++
   MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = gnu17 gnu++20
   OTHER_CFLAGS = -DCONFIG_TYPE=\"$(CONFIG_TYPE)\" -DCONFIG_BRANCH=\"$(CONFIG_BRANCH)\" -DCONFIG_COMMIT=\"$(CONFIG_COMMIT)\"
@@ -168,7 +170,7 @@ target LiveProcess type=com.apple.product-type.app-extension
   CODE_SIGN_ENTITLEMENTS = LiveProcess/LiveProcess.entitlements
   CODE_SIGN_IDENTITY = $(inherited)
   CODE_SIGN_STYLE = Automatic
-  CURRENT_PROJECT_VERSION = 2.0.0.18
+  CURRENT_PROJECT_VERSION = 2.0.0.19
   DEAD_CODE_STRIPPING = NO
   DEVELOPMENT_TEAM = $(DEVELOPMENT_TEAM)
   ENABLE_USER_SCRIPT_SANDBOXING = YES
@@ -212,7 +214,7 @@ target LiveProcess type=com.apple.product-type.app-extension
   INFOPLIST_KEY_UIMainStoryboardFile = Main
   IPHONEOS_DEPLOYMENT_TARGET = 15.0
   LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
-  MARKETING_VERSION = 2.0.0.18
+  MARKETING_VERSION = 2.0.0.19
   PRODUCT_BUNDLE_IDENTIFIER = $(PRODUCT_BUNDLE_IDENTIFIER)
   PRODUCT_NAME = $(TARGET_NAME)
   PROVISIONING_PROFILE_SPECIFIER = 
@@ -229,7 +231,7 @@ target LiveContainerShared type=com.apple.product-type.framework
   CLANG_ENABLE_MODULES = YES
   CODE_SIGN_IDENTITY = $(inherited)
   CODE_SIGN_STYLE = Automatic
-  CURRENT_PROJECT_VERSION = 2.0.0.18
+  CURRENT_PROJECT_VERSION = 2.0.0.19
   DEFINES_MODULE = YES
   DEVELOPMENT_TEAM = 
   DYLIB_COMPATIBILITY_VERSION = 1
@@ -243,7 +245,7 @@ target LiveContainerShared type=com.apple.product-type.framework
   INSTALL_PATH = $(LOCAL_LIBRARY_DIR)/Frameworks
   IPHONEOS_DEPLOYMENT_TARGET = 15.0
   LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @loader_path/Frameworks
-  MARKETING_VERSION = 2.0.0.18
+  MARKETING_VERSION = 2.0.0.19
   MODULE_VERIFIER_SUPPORTED_LANGUAGES = objective-c objective-c++
   MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = gnu17 gnu++20
   OTHER_CFLAGS = -fcommon
@@ -265,7 +267,7 @@ target LaunchAppExtension type=com.apple.product-type.extensionkit-extension
   CODE_SIGN_ENTITLEMENTS = LaunchAppExtension/LaunchAppExtension.entitlements
   CODE_SIGN_IDENTITY = $(inherited)
   CODE_SIGN_STYLE = Automatic
-  CURRENT_PROJECT_VERSION = 2.0.0.18
+  CURRENT_PROJECT_VERSION = 2.0.0.19
   DEVELOPMENT_TEAM = $(DEVELOPMENT_TEAM)
   ENABLE_USER_SCRIPT_SANDBOXING = YES
   GENERATE_INFOPLIST_FILE = YES
@@ -274,7 +276,7 @@ target LaunchAppExtension type=com.apple.product-type.extensionkit-extension
   INFOPLIST_KEY_NSHumanReadableCopyright = 
   IPHONEOS_DEPLOYMENT_TARGET = 16.0
   LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
-  MARKETING_VERSION = 2.0.0.18
+  MARKETING_VERSION = 2.0.0.19
   OTHER_LDFLAGS = 
   PRODUCT_BUNDLE_IDENTIFIER = $(PRODUCT_BUNDLE_IDENTIFIER)
   PRODUCT_NAME = $(TARGET_NAME)
@@ -296,7 +298,7 @@ target ShareExtension type=com.apple.product-type.app-extension
   CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements
   CODE_SIGN_IDENTITY = $(inherited)
   CODE_SIGN_STYLE = Automatic
-  CURRENT_PROJECT_VERSION = 2.0.0.18
+  CURRENT_PROJECT_VERSION = 2.0.0.19
   DEVELOPMENT_TEAM = $(DEVELOPMENT_TEAM)
   ENABLE_USER_SCRIPT_SANDBOXING = YES
   GENERATE_INFOPLIST_FILE = NO
@@ -305,7 +307,7 @@ target ShareExtension type=com.apple.product-type.app-extension
   INFOPLIST_KEY_NSHumanReadableCopyright = 
   IPHONEOS_DEPLOYMENT_TARGET = 16.0
   LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
-  MARKETING_VERSION = 2.0.0.18
+  MARKETING_VERSION = 2.0.0.19
   OTHER_LDFLAGS = 
   PRODUCT_BUNDLE_IDENTIFIER = $(PRODUCT_BUNDLE_IDENTIFIER)
   PRODUCT_NAME = $(TARGET_NAME)
@@ -327,7 +329,7 @@ target SideStoreSupport type=com.apple.product-type.framework
   CLANG_CXX_LANGUAGE_STANDARD = gnu++20
   CLANG_ENABLE_OBJC_WEAK = YES
   CODE_SIGN_STYLE = Automatic
-  CURRENT_PROJECT_VERSION = 2.0.0.18
+  CURRENT_PROJECT_VERSION = 2.0.0.19
   DEFINES_MODULE = YES
   DYLIB_COMPATIBILITY_VERSION = 1
   DYLIB_CURRENT_VERSION = 1
@@ -336,7 +338,7 @@ target SideStoreSupport type=com.apple.product-type.framework
   GENERATE_INFOPLIST_FILE = YES
   IPHONEOS_DEPLOYMENT_TARGET = 17.0
   LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @loader_path/Frameworks
-  MARKETING_VERSION = 2.0.0.18
+  MARKETING_VERSION = 2.0.0.19
   MODULE_VERIFIER_SUPPORTED_LANGUAGES = objective-c objective-c++
   MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = gnu17 gnu++20
   PRODUCT_BUNDLE_IDENTIFIER = app.reiko.zcontainer.SideStoreSupport
@@ -345,6 +347,37 @@ target SideStoreSupport type=com.apple.product-type.framework
   SWIFT_APPROACHABLE_CONCURRENCY = YES
   SWIFT_EMIT_LOC_STRINGS = YES
   SWIFT_OBJC_BRIDGING_HEADER = SideStoreSupport/SideStore-Bridging-Header.h
+  SWIFT_VERSION = 5.0
+  TARGETED_DEVICE_FAMILY = 1,2
+target ZCJIT type=com.apple.product-type.framework
+  synced folder ZCJIT
+  phase PBXHeadersBuildPhase  files=[]
+  phase PBXSourcesBuildPhase  files=[]
+  phase PBXFrameworksBuildPhase  files=['StikJIT.xcframework']
+  phase PBXResourcesBuildPhase  files=[]
+  phase PBXCopyFilesBuildPhase Embed Frameworks dst=10: files=['StikJIT.xcframework[CodeSignOnCopy,RemoveHeadersOnCopy]']
+  ALWAYS_SEARCH_USER_PATHS = NO
+  CLANG_CXX_LANGUAGE_STANDARD = gnu++20
+  CLANG_ENABLE_OBJC_WEAK = YES
+  CODE_SIGN_STYLE = Automatic
+  CURRENT_PROJECT_VERSION = 2.0.0.19
+  DEFINES_MODULE = YES
+  DYLIB_COMPATIBILITY_VERSION = 1
+  DYLIB_CURRENT_VERSION = 1
+  DYLIB_INSTALL_NAME_BASE = @rpath
+  ENABLE_MODULE_VERIFIER = YES
+  GENERATE_INFOPLIST_FILE = YES
+  IPHONEOS_DEPLOYMENT_TARGET = 17.4
+  LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @loader_path/Frameworks
+  MARKETING_VERSION = 2.0.0.19
+  MODULE_VERIFIER_SUPPORTED_LANGUAGES = objective-c objective-c++
+  MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = gnu17 gnu++20
+  PRODUCT_BUNDLE_IDENTIFIER = app.reiko.zcontainer.ZCJIT
+  PRODUCT_NAME = $(TARGET_NAME:c99extidentifier)
+  SKIP_INSTALL = YES
+  SWIFT_APPROACHABLE_CONCURRENCY = YES
+  SWIFT_EMIT_LOC_STRINGS = YES
+  SWIFT_OBJC_BRIDGING_HEADER = ZCJIT/ZCJIT-Bridging-Header.h
   SWIFT_VERSION = 5.0
   TARGETED_DEVICE_FAMILY = 1,2
 synced folder Resources
@@ -365,6 +398,7 @@ synced folder ShareExtension
 synced folder SideStoreSupport
   PBXFileSystemSynchronizedBuildFileExceptionSet SideStoreSupport: ['SideStore-Bridging-Header.h', 'XPCServer.h']
   PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet 2C5100052E2C7913001B3B4C: ['XPCServer.h']
+synced folder ZCJIT
 synced folder LiveProcess
   PBXFileSystemSynchronizedBuildFileExceptionSet LiveProcess: ['Info.plist']
 synced folder Tweaks

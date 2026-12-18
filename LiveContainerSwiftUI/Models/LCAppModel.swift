@@ -387,19 +387,6 @@ class LCAppModel: ObservableObject, Hashable {
         // kill inside the zoom persist `selected` and drag every
         // relaunch back into the guest. The timestamp lets bootstrap
         // tell a fresh write from a stale one.
-        func writeLaunchKeys() {
-            if let bundleIdOverride {
-                UserDefaults.standard.set(bundleIdOverride, forKey: "selected")
-            } else {
-                UserDefaults.standard.set(self.appInfo.relativeBundlePath, forKey: "selected")
-            }
-            if let urlStr {
-                UserDefaults.standard.setValue(urlStr, forKey: "launchAppUrlScheme")
-            }
-            UserDefaults.standard.set(isSideStoreWindow ? "builtinSideStore" : uiSelectedContainer?.folderName, forKey: "selectedContainer")
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "selectedWrittenAt")
-        }
-        
         var jitNeeded = appInfo.isJITNeeded || appInfo.is32bit
         if let forceJIT {
             jitNeeded = forceJIT
@@ -407,6 +394,20 @@ class LCAppModel: ObservableObject, Hashable {
 #if targetEnvironment(simulator)
         jitNeeded = false
 #endif
+        func writeLaunchKeys() {
+            let selectedValue = bundleIdOverride ?? self.appInfo.relativeBundlePath
+            UserDefaults.standard.set(selectedValue, forKey: "selected")
+            // Built-in JIT's bootstrap gate reads this: forceJIT
+            // guests (APK -> Husk) carry no isJITNeeded flag.
+            if jitNeeded && JITEnablerType.current == .BuiltIn {
+                LCUtils.appGroupUserDefault.set(selectedValue, forKey: "ZCBuiltInJITForceGuest")
+            }
+            if let urlStr {
+                UserDefaults.standard.setValue(urlStr, forKey: "launchAppUrlScheme")
+            }
+            UserDefaults.standard.set(isSideStoreWindow ? "builtinSideStore" : uiSelectedContainer?.folderName, forKey: "selectedContainer")
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "selectedWrittenAt")
+        }
         if jitNeeded {
             if multitask, #available(iOS 17.4, *) {
                 writeLaunchKeys()

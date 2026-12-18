@@ -230,6 +230,10 @@ extension AppLaunchCoordinator {
             try await runtimeApp.runApp(
                 multitask: nil,
                 urlStr: APKRuntimeSupport.launchURLString(for: app, huskLibraryID: huskLibraryID),
+                // Built-in JIT: Husk gets JIT from zContainer
+                // itself, so the APK tap runs the game directly
+                // instead of jumping to StikDebug.
+                forceJIT: JITEnablerType.current == .BuiltIn ? true : nil,
                 willLaunch: willLaunch
             )
             return true

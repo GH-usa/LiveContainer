@@ -1077,6 +1077,14 @@ extension AppLaunchCoordinator: LCAppModelDelegate {
     /// while it works, and launches the app the classic way when the person
     /// taps Launch Now. Cancel stops waiting and forgets the app to launch.
     func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async {
+        // Built-in JIT attaches from inside the guest launch
+        // (LCBootstrap), so there is no external tool to ask and
+        // no wait page: launch straight away and let bootstrap
+        // fail closed with the reason if the attach fails.
+        if JITEnablerType.current == .BuiltIn {
+            LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
+            return
+        }
         jitLog = ""
         let enableJITTask = Task {
             _ = await LCUtils.askForJIT(withScript: script, appName: appName, classicMode: classicMode) { message in
@@ -1104,6 +1112,18 @@ extension AppLaunchCoordinator: LCAppModelDelegate {
         if jitEnabler == .Zeus {
             if !(await LCUtils.askZeusForJIT(withScript: script, pid: pid)) {
                 errorMessage = LCUtils.zeusMissingForJIT
+            }
+            return
+        }
+        if jitEnabler == .BuiltIn {
+            jitLog = ""
+            let failure = await ZCJITModule.attach(pid: pid, scriptBase64: script) { line in
+                Task { @MainActor in
+                    self.jitLog += "\(line)\n"
+                }
+            }
+            if let failure {
+                errorMessage = failure
             }
             return
         }

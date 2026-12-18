@@ -19,6 +19,10 @@ enum JITEnablerType: Int, CaseIterable, Identifiable {
     case StikJITLC = 3
     case StosDebug = 5
     case StosDebugLC = 6
+    /// The built-in JIT module (ZCJIT, StikJIT inside zContainer):
+    /// no external app to jump to. Present only while the module
+    /// is installed and enabled.
+    case BuiltIn = 8
 
     var id: Int {
         rawValue
@@ -46,6 +50,7 @@ enum JITEnablerType: Int, CaseIterable, Identifiable {
         case .StosDebugLC: "StosDebug (Another zContainer/Multitask)"
         case .JITStreamerEBLegacy: "JitStreamer-EB (Relaunch)"
         case .SideJITServer: "SideJITServer/JITStreamer 2.0"
+        case .BuiltIn: "内置 JIT"
         }
     }
 

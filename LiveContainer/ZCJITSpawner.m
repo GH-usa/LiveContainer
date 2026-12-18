@@ -1,0 +1,368 @@
+//
+//  ZCJITSpawner.m
+//  LiveContainer
+//
+
+#import "ZCJITSpawner.h"
+#import "FoundationPrivate.h"
+#import "LCSharedUtils.h"
+#import <Security/Security.h>
+
+extern void ZCSSLog(NSString *message);
+
+static void ZCJITLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+static void ZCJITLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin %@", message]);
+}
+
+static NSString *ZCJITDocumentsPath(void) {
+    const char *lcHome = getenv("LC_HOME_PATH");
+    if (lcHome) {
+        return [@(lcHome) stringByAppendingPathComponent:@"Documents"];
+    }
+    return NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject ?: @"";
+}
+
+static NSString *ZCJITModulePath(void) {
+    return [ZCJITDocumentsPath() stringByAppendingPathComponent:@"Tweaks/ZCJIT.framework"];
+}
+
+static BOOL ZCJITFileIsRPPairing(NSString *path) {
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) return NO;
+    id obj = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
+    if (![obj isKindOfClass:NSDictionary.class]) return NO;
+    NSDictionary *dict = obj;
+    return dict[@"private_key"] != nil && dict[@"public_key"] != nil && dict[@"identifier"] != nil;
+}
+
+static NSData *ZCJITBookmarkForPath(NSString *path) {
+    NSURL *url = [NSURL fileURLWithPath:path isDirectory:YES];
+    return [url bookmarkDataWithOptions:(1 << 11) includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+}
+
+static NSMutableSet<NSExtension *> *ZCJITActiveExtensions(void) {
+    static NSMutableSet<NSExtension *> *active = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        active = [NSMutableSet set];
+    });
+    return active;
+}
+
+@interface ZCJITAttachObserver : NSObject
+@property (nonatomic, copy) void (^onAttached)(void);
+@property (nonatomic, assign) CFNotificationName darwinName;
+@end
+
+@implementation ZCJITAttachObserver
+- (void)dealloc {
+    if (_darwinName) {
+        CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self, _darwinName, NULL);
+        CFRelease(_darwinName);
+        _darwinName = NULL;
+    }
+}
+@end
+
+static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef userInfo) {
+    (void)center;
+    (void)name;
+    (void)object;
+    (void)userInfo;
+    ZCJITAttachObserver *obs = (__bridge ZCJITAttachObserver *)observer;
+    if (obs.onAttached) {
+        obs.onAttached();
+    }
+}
+
+@implementation ZCJITSpawner
+
++ (BOOL)moduleAvailable {
+    NSString *binary = [ZCJITModulePath() stringByAppendingPathComponent:@"ZCJIT"];
+    return [NSFileManager.defaultManager fileExistsAtPath:binary];
+}
+
++ (BOOL)moduleDisabled {
+    NSString *disabled = [ZCJITModulePath() stringByAppendingString:@".disabled"];
+    return [NSFileManager.defaultManager fileExistsAtPath:disabled];
+}
+
++ (NSString *)ddiDirectoryPath {
+    return [ZCJITDocumentsPath() stringByAppendingPathComponent:@"ZCJIT/DDI"];
+}
+
++ (BOOL)forceScriptSetting {
+    NSString *path = [ZCJITDocumentsPath() stringByAppendingPathComponent:@"ZCJIT/settings.json"];
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) return YES;
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if ([obj isKindOfClass:NSDictionary.class] && obj[@"forceScript"] != nil) {
+        return [obj[@"forceScript"] boolValue];
+    }
+    return YES;
+}
+
++ (NSString *)pairingFilePathWithSource:(NSString **)sourceOut {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *documents = ZCJITDocumentsPath();
+    NSString *ssDocs = [documents stringByAppendingPathComponent:@"SideStore/Documents"];
+    NSArray<NSArray<NSString *> *> *candidates = @[
+        @[[documents stringByAppendingPathComponent:@"StikJIT/pairingFile.plist"], @"Documents/StikJIT/pairingFile.plist"],
+        @[[ssDocs stringByAppendingPathComponent:@"PairingFile_RemoteRP.plist"], @"SideStore/Documents/PairingFile_RemoteRP.plist"],
+        @[[ssDocs stringByAppendingPathComponent:@"ALTPairingFile.mobiledevicepairing"], @"SideStore/Documents/ALTPairingFile.mobiledevicepairing"],
+        @[[ssDocs stringByAppendingPathComponent:@"PairingFile_Lockdown.plist"], @"SideStore/Documents/PairingFile_Lockdown.plist"],
+    ];
+    NSString *fallback = nil;
+    NSString *fallbackSource = nil;
+    for (NSArray<NSString *> *entry in candidates) {
+        NSString *path = entry[0];
+        if (![fm fileExistsAtPath:path]) continue;
+        NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
+        if ([attrs[NSFileSize] unsignedLongLongValue] == 0) continue;
+        if (ZCJITFileIsRPPairing(path)) {
+            if (sourceOut) *sourceOut = entry[1];
+            return path;
+        }
+        if (!fallback) {
+            fallback = path;
+            fallbackSource = entry[1];
+        }
+    }
+    if (sourceOut) *sourceOut = fallbackSource;
+    return fallback;
+}
+
++ (NSString *)liveProcessBundleIdentifier {
+    NSURL *plugins = NSBundle.mainBundle.builtInPlugInsURL;
+    if (!plugins) {
+        // Inside a guest process the main bundle is the guest's;
+        // the host bundle sits two levels above the appex.
+        NSString *bundlePath = NSBundle.mainBundle.bundlePath;
+        if ([bundlePath hasSuffix:@".appex"]) {
+            NSString *appPath = bundlePath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+            plugins = [[NSBundle bundleWithPath:appPath] builtInPlugInsURL];
+        }
+    }
+    NSURL *liveProcessURL = [plugins URLByAppendingPathComponent:@"LiveProcess.appex"];
+    return [NSBundle bundleWithURL:liveProcessURL].bundleIdentifier;
+}
+
++ (NSString *)attachToPID:(pid_t)pid
+             scriptBase64:(NSString *)scriptBase64
+              forceScript:(BOOL)forceScript
+              interactive:(BOOL)interactive
+                 progress:(void (^)(NSString *line))progress {
+    if (@available(iOS 17.4, *)) {
+    } else {
+        return @"内置 JIT 需要 iOS 17.4 或更高版本，可切回 StikDebug。";
+    }
+    if (pid <= 0) {
+        return @"内置 JIT 目标 PID 无效。";
+    }
+    if (![self moduleAvailable]) {
+        return [self moduleDisabled]
+            ? @"内置 JIT 模块已禁用。请在模块管理里启用 ZCJIT，或切回 StikDebug。"
+            : @"内置 JIT 模块不存在。请在 JIT 设置页恢复内置 JIT 模块，或切回 StikDebug。";
+    }
+    NSString *pairingSource = nil;
+    NSString *pairingPath = [self pairingFilePathWithSource:&pairingSource];
+    if (!pairingPath) {
+        return @"未找到配对文件。请先在 SideStore 里完成配对，或在 JIT 设置页导入配对文件。";
+    }
+
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *documents = ZCJITDocumentsPath();
+    NSString *tweaksDir = [documents stringByAppendingPathComponent:@"Tweaks"];
+    NSString *zcjitDir = [documents stringByAppendingPathComponent:@"ZCJIT"];
+    NSString *ddiDir = [self ddiDirectoryPath];
+    [fm createDirectoryAtPath:ddiDir withIntermediateDirectories:YES attributes:nil error:nil];
+
+    NSString *liveProcessID = [self liveProcessBundleIdentifier];
+    if (!liveProcessID.length) {
+        return @"未找到 LiveProcess 扩展，内置 JIT 无法启动。请保留扩展重装 zContainer。";
+    }
+    NSError *extError = nil;
+    NSExtension *ext = [NSExtension extensionWithIdentifier:liveProcessID error:&extError];
+    if (!ext) {
+        return [NSString stringWithFormat:@"LiveProcess 扩展加载失败：%@。可切回 StikDebug。", extError.localizedDescription ?: @"未知错误"];
+    }
+
+    NSMutableArray<NSData *> *bookmarks = [NSMutableArray array];
+    for (NSString *dir in @[tweaksDir, zcjitDir, pairingPath.stringByDeletingLastPathComponent]) {
+        NSData *bookmark = ZCJITBookmarkForPath(dir);
+        if (bookmark) {
+            [bookmarks addObject:bookmark];
+        }
+    }
+    if (!bookmarks.count) {
+        return @"内置 JIT 无法取得模块目录的访问书签。可切回 StikDebug。";
+    }
+
+    NSString *resultPath = [zcjitDir stringByAppendingPathComponent:[NSString stringWithFormat:@"result-%d.json", pid]];
+    [fm removeItemAtPath:resultPath error:nil];
+    [fm removeItemAtPath:[resultPath stringByAppendingString:@".progress"] error:nil];
+
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
+    userInfo[@"customPayloadDylib"] = [ZCJITModulePath() stringByAppendingPathComponent:@"ZCJIT"];
+    userInfo[@"customPayloadEntry"] = @"ZCJITMain";
+    userInfo[@"bookmarks"] = bookmarks;
+    userInfo[@"lcHomePath"] = documents.stringByDeletingLastPathComponent;
+    userInfo[@"targetPID"] = @(pid);
+    if (scriptBase64.length) {
+        userInfo[@"scriptBase64"] = scriptBase64;
+    }
+    userInfo[@"forceScript"] = @(forceScript);
+    userInfo[@"pairingPath"] = pairingPath;
+    userInfo[@"ddiDir"] = ddiDir;
+    userInfo[@"returnOnAttach"] = @(interactive);
+    userInfo[@"resultPath"] = resultPath;
+
+    NSExtensionItem *item = [NSExtensionItem new];
+    item.userInfo = userInfo;
+
+    ZCJITLog(@"attach start pid=%d interactive=%d forceScript=%d script=%@ pairing=%@",
+             pid, interactive, forceScript, scriptBase64.length ? @"custom" : @"universal", pairingSource ?: @"?");
+
+    __block NSDictionary *completedResult = nil;
+    __block NSError *completedError = nil;
+    __block BOOL finished = NO;
+    NSLock *doneLock = [NSLock new];
+    BOOL onMainThread = NSThread.isMainThread;
+    dispatch_semaphore_t sem = onMainThread ? nil : dispatch_semaphore_create(0);
+
+    void (^signalDone)(NSDictionary *, NSError *) = ^(NSDictionary *res, NSError *err) {
+        [doneLock lock];
+        if (finished) {
+            [doneLock unlock];
+            return;
+        }
+        finished = YES;
+        completedResult = res;
+        completedError = err;
+        [doneLock unlock];
+        if (onMainThread) {
+            CFRunLoopStop(CFRunLoopGetMain());
+        } else {
+            dispatch_semaphore_signal(sem);
+        }
+    };
+
+    ZCJITAttachObserver *attachObserver = nil;
+    if (interactive) {
+        attachObserver = [ZCJITAttachObserver new];
+        NSString *notifStr = [NSString stringWithFormat:@"app.reiko.zcontainer.jitbuiltin.attached.%d", pid];
+        CFStringRef cfName = (CFStringRef)CFBridgingRetain(notifStr);
+        attachObserver.darwinName = cfName;
+        attachObserver.onAttached = ^{
+            signalDone(@{@"success": @YES, @"attached": @YES, @"stage": @"attached_async"}, nil);
+        };
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        (__bridge const void *)attachObserver,
+                                        ZCJITDarwinAttachCallback, cfName, NULL,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
+        NSMutableSet *active = ZCJITActiveExtensions();
+        @synchronized (active) {
+            [active addObject:ext];
+        }
+    }
+
+    __weak NSExtension *weakExt = ext;
+    [ext setRequestCompletionBlock:^(NSUUID *uuid, NSArray *extensionItems) {
+        (void)uuid;
+        if (interactive) {
+            NSMutableSet *active = ZCJITActiveExtensions();
+            @synchronized (active) {
+                [active removeObject:weakExt];
+            }
+        }
+        NSExtensionItem *first = [extensionItems.firstObject isKindOfClass:NSExtensionItem.class] ? extensionItems.firstObject : nil;
+        NSDictionary *res = [first.userInfo isKindOfClass:NSDictionary.class] ? first.userInfo : @{@"success": @YES};
+        ZCJITLog(@"helper completed pid=%d success=%d stage=%@", pid, [res[@"success"] boolValue], res[@"stage"] ?: @"?");
+        signalDone(res, nil);
+    }];
+    [ext setRequestCancellationBlock:^(NSUUID *uuid, NSError *jitError) {
+        (void)uuid;
+        if (interactive) {
+            NSMutableSet *active = ZCJITActiveExtensions();
+            @synchronized (active) {
+                [active removeObject:weakExt];
+            }
+        }
+        NSDictionary *res = [jitError.userInfo[@"zcJITResult"] isKindOfClass:NSDictionary.class] ? jitError.userInfo[@"zcJITResult"] : nil;
+        ZCJITLog(@"helper cancelled pid=%d error=%@", pid, jitError.localizedDescription ?: @"?");
+        signalDone(res, jitError);
+    }];
+    [ext setRequestInterruptionBlock:^(NSUUID *uuid) {
+        (void)uuid;
+        if (interactive) {
+            NSMutableSet *active = ZCJITActiveExtensions();
+            @synchronized (active) {
+                [active removeObject:weakExt];
+            }
+        }
+        NSError *interruptErr = [NSError errorWithDomain:@"ZCJIT" code:2
+                                                userInfo:@{NSLocalizedDescriptionKey: @"内置 JIT 辅助进程意外退出。可切回 StikDebug。"}];
+        ZCJITLog(@"helper interrupted pid=%d", pid);
+        signalDone(nil, interruptErr);
+    }];
+
+    [ext beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *uuid) {
+        if (!uuid) {
+            NSError *startErr = [NSError errorWithDomain:@"ZCJIT" code:3
+                                                userInfo:@{NSLocalizedDescriptionKey: @"内置 JIT 辅助进程启动失败。可切回 StikDebug。"}];
+            signalDone(nil, startErr);
+        }
+    }];
+
+    // Wait for the attach (interactive) or the helper's result,
+    // forwarding its progress lines meanwhile. The first attach
+    // may download the DDI (~17MB), so the bound is generous.
+    NSString *progressPath = [resultPath stringByAppendingString:@".progress"];
+    NSUInteger progressOffset = 0;
+    CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + 240;
+    while (!finished && CFAbsoluteTimeGetCurrent() < deadline) {
+        if (onMainThread) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.5, false);
+        } else {
+            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)));
+        }
+        if (progress) {
+            NSData *data = [NSData dataWithContentsOfFile:progressPath];
+            if (data.length > progressOffset) {
+                NSData *chunk = [data subdataWithRange:NSMakeRange(progressOffset, data.length - progressOffset)];
+                progressOffset = data.length;
+                NSString *text = [[NSString alloc] initWithData:chunk encoding:NSUTF8StringEncoding];
+                for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+                    if (line.length) {
+                        progress(line);
+                    }
+                }
+            }
+        }
+    }
+    attachObserver = nil;
+
+    if (!finished) {
+        ZCJITLog(@"attach timeout pid=%d", pid);
+        return @"内置 JIT 附着超时。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。";
+    }
+    if (completedResult) {
+        if ([completedResult[@"success"] boolValue]) {
+            ZCJITLog(@"attach ok pid=%d stage=%@", pid, completedResult[@"stage"] ?: @"?");
+            return nil;
+        }
+        NSString *error = [completedResult[@"error"] isKindOfClass:NSString.class] ? completedResult[@"error"] : @"内置 JIT 失败。";
+        ZCJITLog(@"attach failed pid=%d stage=%@ error=%@", pid, completedResult[@"stage"] ?: @"?", error);
+        return error;
+    }
+    NSString *error = completedError.localizedDescription ?: @"内置 JIT 失败。";
+    ZCJITLog(@"attach failed pid=%d error=%@", pid, error);
+    return error;
+}
+
+@end

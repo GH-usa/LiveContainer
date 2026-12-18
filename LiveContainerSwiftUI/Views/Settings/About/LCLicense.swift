@@ -125,5 +125,13 @@ extension LCLicense {
             fileName: "CFastFind.txt",
             url: URL(string: "https://github.com/pinauten/PatchfinderUtils/blob/68f6e7f430d94bc01315b0f1e753e3764b9cc31d/LICENSE")!
         ),
+        // StikJIT, the headless JIT engine inside the built-in
+        // JIT module (ZCJIT).
+        LCLicense(
+            name: "StikJIT",
+            licenseName: "Mozilla Public License 2.0",
+            fileName: "StikJIT.txt",
+            url: URL(string: "https://github.com/StikDebug/StikJIT/blob/HEAD/LICENSE")!
+        ),
     ]
 }

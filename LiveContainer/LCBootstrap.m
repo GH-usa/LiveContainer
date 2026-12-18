@@ -2,6 +2,7 @@
 #import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
 #import "LCZeusCertificate.h"
+#import "ZCJITSpawner.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
 
@@ -973,6 +974,72 @@ static void ZCInstallHostLaunchCover(void) {
     }];
 }
 
+// Built-in JIT (2.0.0.19 trial): when the guest needs JIT and
+// Settings chose the built-in enabler, attach before the guest's
+// main runs. Classic guests attach from this process (the helper
+// is a separate LiveProcess, so no self-debug deadlock); window
+// guests wait here for the host's PID attach, so the guest main
+// never races ahead of its debugger. Fail-closed: a guest that
+// asked for JIT does not start without it. Verification reads
+// the raw CS_DEBUGGED flag, not checkJITEnabled: the
+// ignore-JIT switch governs waiting, not whether an attach that
+// already happened counts.
+static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *selectedApp) {
+    BOOL needsJIT = [guestInfo[@"isJITNeeded"] boolValue] || [guestInfo[@"is32bit"] boolValue];
+    // forceJIT launches (APK -> Husk) name the guest in shared
+    // defaults at launch-key time; the plist flag alone misses them.
+    NSString *forceGuest = [NSUserDefaults.lcSharedDefaults stringForKey:@"ZCBuiltInJITForceGuest"];
+    if (forceGuest.length && [forceGuest isEqualToString:selectedApp]) {
+        needsJIT = YES;
+        [NSUserDefaults.lcSharedDefaults removeObjectForKey:@"ZCBuiltInJITForceGuest"];
+    }
+    if (!needsJIT || rawJITDebugged()) {
+        return nil;
+    }
+    id enablerValue = [NSUserDefaults.lcSharedDefaults objectForKey:@"LCJITEnablerType"];
+    NSInteger enabler = enablerValue ? [enablerValue integerValue] : 7;
+    if (enabler != 8) {
+        return nil;
+    }
+    if (![ZCJITSpawner moduleAvailable]) {
+        return @"内置 JIT 模块不存在或已禁用。请在 JIT 设置页恢复内置 JIT 模块，或切回 StikDebug。";
+    }
+    NSString *script = guestInfo[@"jitLaunchScriptJs"];
+    if (![script isKindOfClass:NSString.class]) {
+        script = nil;
+    }
+    BOOL forceScript = script.length > 0 || [guestInfo[@"is32bit"] boolValue] || [ZCJITSpawner forceScriptSetting];
+    if (isLiveProcess) {
+        // Window guest: the host attaches by PID as soon as the
+        // PID is known; wait for CS_DEBUGGED here so the guest
+        // main starts debugged. The first attach may download
+        // the DDI, so the bound is generous.
+        ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin window guest waiting for host attach pid=%d", getpid()]);
+        for (int i = 0; i < 2400 && !rawJITDebugged(); i++) {
+            usleep(100 * 1000);
+        }
+        if (!rawJITDebugged()) {
+            return @"内置 JIT 未能附着到客体进程。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。详情见 ZCSS.log 的 [ZC] JITBuiltin 行。";
+        }
+        ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin window guest debugged pid=%d", getpid()]);
+        return nil;
+    }
+    NSString *error = [ZCJITSpawner attachToPID:getpid()
+                                   scriptBase64:script
+                                    forceScript:forceScript
+                                    interactive:(script.length > 0 || forceScript)
+                                       progress:^(NSString *line) {
+        ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin %@", line]);
+    }];
+    if (error) {
+        return [NSString stringWithFormat:@"内置 JIT 附着失败：%@", error];
+    }
+    if (!rawJITDebugged()) {
+        return @"内置 JIT 附着后未确认调试状态，已停止启动。可切回 StikDebug。";
+    }
+    return nil;
+}
+
 static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContainer, int argc, char *argv[]) {
     NSString *appError = nil;
     if([NSUserDefaults.lcSharedDefaults boolForKey:@"LCWaitForDebugger"]) {
@@ -1024,6 +1091,13 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     if(!guestAppInfo) {
         return @"App bundle not found! Unable to read LCAppInfo.plist.";
+    }
+
+    if (!isSideStore) {
+        NSString *jitError = ZCBuiltInJITAttachIfNeeded(guestAppInfo, selectedApp);
+        if (jitError) {
+            return jitError;
+        }
     }
     
     if([guestAppInfo[@"doUseLCBundleId"] boolValue] ) {

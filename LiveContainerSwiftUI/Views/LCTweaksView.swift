@@ -577,6 +577,9 @@ struct LCTweakFolderView : View {
             for i in indexSet {
                 let tweakItem = tweakItems[i]
                 try fm.removeItem(at: tweakItem.fileUrl)
+                if tweakItem.displayName == "ZCJIT.framework" {
+                    ZCJITModule.cleanupAfterDelete()
+                }
                 indexToRemove.append(i)
             }
         } catch {
@@ -601,6 +604,9 @@ struct LCTweakFolderView : View {
         do {
 
             try fm.removeItem(at: tweakItem.fileUrl)
+            if tweakItem.displayName == "ZCJIT.framework" {
+                ZCJITModule.cleanupAfterDelete()
+            }
             indexToRemove = tweakItems.firstIndex(where: { s in
                 return s == tweakItem
             })

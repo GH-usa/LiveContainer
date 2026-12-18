@@ -1,0 +1,229 @@
+//
+//  ZCJITModule.swift
+//  LiveContainerSwiftUI
+//
+//  Host side of the built-in JIT module (2.0.0.19 trial): seeding
+//  the bundled ZCJIT.framework into Tweaks, its status for the
+//  JIT settings page, and the attach call the launch paths use.
+//  The module is removable: deleting it in module management
+//  sticks (a tombstone keeps the seeder from resurrecting it),
+//  and the settings page can restore it on request.
+//
+
+import Foundation
+
+enum ZCJITModule {
+    static let seededKey = "ZCJITModuleSeeded"
+
+    static var moduleURL: URL {
+        LCPath.tweakPath.appendingPathComponent("ZCJIT.framework")
+    }
+
+    static var disabledURL: URL {
+        LCPath.tweakPath.appendingPathComponent("ZCJIT.framework\(LCTweakItem.disabledSuffix)")
+    }
+
+    static var sidecarURL: URL {
+        LCPath.tweakPath.appendingPathComponent("ZCJIT.framework.module.json")
+    }
+
+    static var zcjitDir: URL {
+        LCPath.docPath.appendingPathComponent("ZCJIT")
+    }
+
+    static var ddiDir: URL {
+        zcjitDir.appendingPathComponent("DDI")
+    }
+
+    static var settingsURL: URL {
+        zcjitDir.appendingPathComponent("settings.json")
+    }
+
+    static var pairingImportURL: URL {
+        LCPath.docPath.appendingPathComponent("StikJIT/pairingFile.plist")
+    }
+
+    /// The module is present and enabled: the spawner can use it.
+    static var isAvailable: Bool {
+        FileManager.default.fileExists(atPath: moduleURL.appendingPathComponent("ZCJIT").path)
+    }
+
+    static var isDisabled: Bool {
+        FileManager.default.fileExists(atPath: disabledURL.path)
+    }
+
+    /// First-launch seeding: copy the bundled module into Tweaks
+    /// once. The tombstone makes a later delete stick; an existing
+    /// copy (updated, replaced or disabled) is never overwritten.
+    static func seedIfAbsent() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: seededKey) else {
+            return
+        }
+        if isAvailable || isDisabled {
+            defaults.set(true, forKey: seededKey)
+            return
+        }
+        if copyBundledModule() {
+            defaults.set(true, forKey: seededKey)
+            LCUtils.zcLog("[ZC] JITBuiltin module seeded into Tweaks")
+        }
+    }
+
+    /// The settings page's restore button: bring the module back
+    /// enabled, from the disabled copy when one exists, else from
+    /// the bundle.
+    static func restore() -> Bool {
+        let fm = FileManager.default
+        if isAvailable {
+            return true
+        }
+        if isDisabled {
+            do {
+                try fm.moveItem(at: disabledURL, to: moduleURL)
+                LCUtils.zcLog("[ZC] JITBuiltin module restored (re-enabled)")
+                Task { await LCUtils.autoSignScanTweaks(reason: "jitbuiltin-restore") }
+                return true
+            } catch {
+                LCUtils.zcLog("[ZC] JITBuiltin restore failed: \(error.localizedDescription)")
+                return false
+            }
+        }
+        guard copyBundledModule() else {
+            return false
+        }
+        UserDefaults.standard.set(true, forKey: seededKey)
+        LCUtils.zcLog("[ZC] JITBuiltin module restored (re-seeded)")
+        Task { await LCUtils.autoSignScanTweaks(reason: "jitbuiltin-restore") }
+        return true
+    }
+
+    private static func copyBundledModule() -> Bool {
+        let fm = FileManager.default
+        let bundled = Bundle.main.bundleURL.appendingPathComponent("ZCJIT.framework")
+        guard fm.fileExists(atPath: bundled.path) else {
+            LCUtils.zcLog("[ZC] JITBuiltin seed: bundled module missing, skipped")
+            return false
+        }
+        do {
+            try fm.createDirectory(at: LCPath.tweakPath, withIntermediateDirectories: true)
+            try fm.copyItem(at: bundled, to: moduleURL)
+            let bundledSidecar = Bundle.main.bundleURL.appendingPathComponent("ZCJIT.framework.module.json")
+            if fm.fileExists(atPath: bundledSidecar.path) {
+                try? fm.removeItem(at: sidecarURL)
+                try fm.copyItem(at: bundledSidecar, to: sidecarURL)
+            }
+            return true
+        } catch {
+            LCUtils.zcLog("[ZC] JITBuiltin seed failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Module deletion hook (module management): the DDI cache
+    /// and the declaration sidecar go with the module.
+    static func cleanupAfterDelete() {
+        let fm = FileManager.default
+        try? fm.removeItem(at: ddiDir)
+        try? fm.removeItem(at: sidecarURL)
+        LCUtils.zcLog("[ZC] JITBuiltin module deleted, DDI cache cleared")
+    }
+
+    /// How many of the DDI files the current system needs are
+    /// cached (3 personalized, 5 cryptex on iOS 26.4+).
+    static var ddiCacheSummary: String {
+        let fm = FileManager.default
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        let cryptex = version.majorVersion > 26 || (version.majorVersion == 26 && version.minorVersion >= 4)
+        let required = cryptex
+            ? ["Image.dmg", "Image.dmg.trustcache", "BuildManifest.plist", "Image.dmg.cryptex_info", "Image.dmg.root_hash"]
+            : ["Image.dmg", "Image.dmg.trustcache", "BuildManifest.plist"]
+        let present = required.filter { fm.fileExists(atPath: ddiDir.appendingPathComponent($0).path) }.count
+        return present == required.count ? "已缓存（\(present)/\(required.count)）" : "未缓存（\(present)/\(required.count)，首次使用时下载）"
+    }
+
+    static func clearDDICache() {
+        try? FileManager.default.removeItem(at: ddiDir)
+        LCUtils.zcLog("[ZC] JITBuiltin DDI cache cleared from settings")
+    }
+
+    /// The pairing file the spawner will use, for the status row.
+    static var pairingSummary: String {
+        var source: NSString?
+        if ZCJITSpawner.pairingFilePath(withSource: &source) != nil {
+            return "已找到（\((source as String?) ?? "未知来源")）"
+        }
+        return "未找到（请在 SideStore 配对或导入）"
+    }
+
+    /// Imports a pairing file the person picked into
+    /// Documents/StikJIT/pairingFile.plist. Returns a warning
+    /// when the file is not RPPairing format (StikJIT 2.0.1
+    /// needs it on iOS 26.4+), nil on a clean import.
+    static func importPairingFile(from url: URL) -> String? {
+        let fm = FileManager.default
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        do {
+            try fm.createDirectory(at: pairingImportURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.removeItem(at: pairingImportURL)
+            try fm.copyItem(at: url, to: pairingImportURL)
+        } catch {
+            return "导入失败：\(error.localizedDescription)"
+        }
+        guard let data = try? Data(contentsOf: pairingImportURL),
+              let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let dict = obj as? [String: Any],
+              dict["private_key"] != nil, dict["public_key"] != nil, dict["identifier"] != nil else {
+            return "已导入，但这不是 RPPairing 格式的配对文件，iOS 26.4+ 上可能无法使用。请用 iloader 等工具重新生成 RPPairing 配对文件。"
+        }
+        LCUtils.zcLog("[ZC] JITBuiltin pairing file imported")
+        return nil
+    }
+
+    /// The forceScript toggle, stored in the module settings
+    /// file the module declaration also writes.
+    static var forceScript: Bool {
+        get {
+            guard let data = try? Data(contentsOf: settingsURL),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let value = obj["forceScript"] as? Bool else {
+                return true
+            }
+            return value
+        }
+        set {
+            var obj: [String: Any] = [:]
+            if let data = try? Data(contentsOf: settingsURL),
+               let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                obj = existing
+            }
+            obj["forceScript"] = newValue
+            try? FileManager.default.createDirectory(at: zcjitDir, withIntermediateDirectories: true)
+            if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) {
+                try? data.write(to: settingsURL, options: .atomic)
+            }
+        }
+    }
+
+    /// Attaches built-in JIT to a running guest PID. Progress
+    /// lines go to the caller's log; returns nil on success or
+    /// the failure reason to show.
+    static func attach(pid: Int, scriptBase64: String?, progress: @escaping (String) -> Void) async -> String? {
+        let script = (scriptBase64?.isEmpty == false) ? scriptBase64 : nil
+        let force = forceScript
+        let interactive = script != nil || force
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let error = ZCJITSpawner.attach(toPID: pid_t(pid), scriptBase64: script, forceScript: force, interactive: interactive) { line in
+                    progress(line)
+                }
+                continuation.resume(returning: error)
+            }
+        }
+    }
+}
