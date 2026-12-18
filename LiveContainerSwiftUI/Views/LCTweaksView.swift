@@ -97,6 +97,15 @@ struct LCTweakFolderView : View {
 
     var body: some View {
         List {
+            if isRoot && ZCSideStoreSupport.isAvailable {
+                Section {
+                    TranslatorTableRow()
+                } footer: {
+                    Text("SideStore 汉化词表由 zContainer 维护更新，写入 SideStore 后下次打开生效。")
+                        .foregroundStyle(.gray)
+                        .font(.system(size: 12))
+                }
+            }
             Section {
                 ForEach(tweakItems, id:\.self) { tweakItem in
                     HStack(spacing: 10) {
@@ -290,9 +299,6 @@ struct LCTweakFolderView : View {
                 loadItems()
                 loadDeclarations()
                 Task {
-                    await ModuleHostUpdateProcessor.processPendingUpdates()
-                    loadItems()
-                    loadDeclarations()
                     await checkModuleUpdates()
                     await autoSignScan()
                 }
@@ -310,9 +316,6 @@ struct LCTweakFolderView : View {
             loadItems()
             loadDeclarations()
             Task {
-                await ModuleHostUpdateProcessor.processPendingUpdates()
-                loadItems()
-                loadDeclarations()
                 await checkModuleUpdates()
                 await autoSignScan()
             }

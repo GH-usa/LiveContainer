@@ -62,7 +62,11 @@ import macho  # noqa: E402
 import pbxproj  # noqa: E402
 
 PREBUILT = ('Frameworks/OpenSSL.framework/', 'Frameworks/CydiaSubstrate.framework/',
-            'Frameworks/SideStoreApp.framework/')
+            'Frameworks/SideStoreApp.framework/',
+            # The bundled original translator module (2.0.0.12):
+            # a seed payload the host copies into Tweaks on
+            # first launch, never linked or loaded from here.
+            'SideStoreTranslator.dylib')
 SIDESTORE_FILES = [
     'Frameworks/SideStoreApp.framework/SideStore',
     'Frameworks/SideStoreSupport.framework/SideStoreSupport',
@@ -321,7 +325,8 @@ class Checker:
                         and '16SideStoreSupport26RefreshAllAppsWidgetIntentV' in renamed,
                         'SideStore refresh intents point at SideStoreSupport', ', '.join(str(r) for r in renamed))
         stores = [rel for rel, _ in self.files() if STORES.search(rel)
-                  and not rel.startswith(('Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreSupport.framework/'))]
+                  and not rel.startswith(('Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreSupport.framework/'))
+                  and rel != 'SideStoreTranslator.dylib']
         for rel, path in self.files():
             if want_ss and rel.startswith('Frameworks/SideStoreSupport.framework/'):
                 continue

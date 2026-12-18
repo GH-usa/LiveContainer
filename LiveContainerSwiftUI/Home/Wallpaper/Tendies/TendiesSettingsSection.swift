@@ -5,8 +5,8 @@
 //  Tendies wallpaper support: the Settings > Wallpaper section
 //  for tendies packages — an import row, then the imported
 //  packages as a grid of poster thumbnails (no file names).
-//  Tapping a thumbnail makes it the wallpaper; long-pressing
-//  one offers deletion (and falls back to the halo when it was
+//  Tapping a thumbnail makes it the wallpaper; the section's Edit button
+//  shows delete badges (and deletion falls back to the halo when it was
 //  the current one).
 //
 //  Removal: delete the Tendies folder and revert the touch
@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 struct TendiesSettingsSection: View {
     @Environment(WallpaperStore.self) private var wallpaper
     @State private var isImporting = false
+    @State private var isEditing = false
     @State private var packages: [TendiesPackage] = []
     @State private var posters: [String: UIImage] = [:]
     @State private var failure: String?
@@ -43,9 +44,21 @@ struct TendiesSettingsSection: View {
                 .listRowSeparator(.hidden)
             }
         } header: {
-            Text("Tendies 互动壁纸")
+            HStack {
+                Text("Tendies 互动壁纸")
+                Spacer()
+                if !packages.isEmpty {
+                    Button(isEditing ? "完成" : "编辑") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isEditing.toggle()
+                        }
+                    }
+                    .font(.subheadline)
+                    .textCase(nil)
+                }
+            }
         } footer: {
-            Text("导入 .tendies 壁纸包，在桌面上播放它的分层动画。点按缩略图切换，长按删除。")
+            Text("导入 .tendies 壁纸包，在桌面上播放它的分层动画。点按缩略图切换，编辑里删除。")
         }
         .fileImporter(
             isPresented: $isImporting,
@@ -71,50 +84,63 @@ struct TendiesSettingsSection: View {
 
     private func thumbnail(for package: TendiesPackage) -> some View {
         let isCurrent = wallpaper.tendiesPackageID == package.id
-        return Button {
-            apply(package)
-        } label: {
-            ZStack {
-                if let poster = posters[package.id] {
-                    Image(uiImage: poster)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Color(UIColor.tertiarySystemFill)
-                    Image(systemName: "photo")
-                        .foregroundStyle(.secondary)
+        return ZStack(alignment: .topLeading) {
+            Button {
+                if !isEditing {
+                    apply(package)
+                }
+            } label: {
+                ZStack {
+                    if let poster = posters[package.id] {
+                        Image(uiImage: poster)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Color(UIColor.tertiarySystemFill)
+                        Image(systemName: "photo")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .aspectRatio(9 / 19.5, contentMode: .fill)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(isCurrent ? Color.accentColor : Color.primary.opacity(0.08),
+                                      lineWidth: isCurrent ? 2.5 : 1)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if isCurrent {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Color.accentColor, Color(UIColor.systemBackground))
+                            .padding(5)
+                    }
                 }
             }
-            .aspectRatio(9 / 19.5, contentMode: .fill)
-            .frame(maxWidth: .infinity)
-            .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isCurrent ? Color.accentColor : Color.primary.opacity(0.08),
-                                  lineWidth: isCurrent ? 2.5 : 1)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if isCurrent {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(Color.accentColor, Color(UIColor.systemBackground))
-                        .padding(5)
+            .buttonStyle(.plain)
+            .disabled(wallpaper.isPreparing)
+            .accessibilityLabel(package.displayName)
+
+            if isEditing {
+                // iOS edit-mode delete badge: a gray circle with
+                // a white ✕, overlapping the thumbnail's corner.
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        delete(package)
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(Color(UIColor.systemGray)))
+                        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
                 }
-            }
-        }
-        .buttonStyle(.plain)
-        .disabled(wallpaper.isPreparing)
-        .accessibilityLabel(package.displayName)
-        .contextMenu {
-            // The grid is thumbnails only; the long-press menu
-            // names the package (internal name + short hash when
-            // names collide, source file as subtitle).
-            Text(package.displayName)
-            if let sourceName = package.sourceName {
-                Text(sourceName)
-            }
-            Button("删除", role: .destructive) {
-                delete(package)
+                .buttonStyle(.plain)
+                .offset(x: -7, y: -7)
+                .accessibilityLabel("删除 \(package.displayName)")
+                .transition(.scale.combined(with: .opacity))
             }
         }
         .task(id: package.id) {
@@ -139,9 +165,10 @@ struct TendiesSettingsSection: View {
         }
         // Poster rendering builds layer trees; it runs on the
         // main actor, once per package, then caches to disk.
+        // The grid keeps a downsampled copy.
         if let poster = TendiesRenderer.posterImage(for: package) {
-            posters[package.id] = poster
             TendiesStore.storePoster(poster, for: package)
+            posters[package.id] = TendiesStore.cachedPoster(for: package) ?? poster
         }
     }
 
@@ -184,5 +211,8 @@ struct TendiesSettingsSection: View {
         TendiesStore.delete(id: package.id)
         posters[package.id] = nil
         reload()
+        if packages.isEmpty {
+            isEditing = false
+        }
     }
 }

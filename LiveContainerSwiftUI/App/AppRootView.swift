@@ -48,6 +48,12 @@ struct AppRootView: View {
         // ones at once, then check in the background.
         .task {
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
+            // First launch carries the original translator
+            // module (2.0.0.12): seed the bundled bytes into
+            // Tweaks when no copy exists there. An existing
+            // module file — updated, replaced or disabled by
+            // hand — is never overwritten.
+            TranslatorModuleSeeder.seedIfAbsent()
             // SideStore posts this the moment it publishes a
             // (re-)paired UDID; DeviceInfo.json refreshes then,
             // not at the next launch or Zeus query (2.0.0.10).

@@ -21,6 +21,7 @@ struct HomeDock: View {
     let zoomNamespace: Namespace.ID
 
     @Environment(HomeScreenModel.self) private var model
+    @Environment(AppLaunchCoordinator.self) private var coordinator
     @Environment(\.prefersDarkAppIcons) private var darkModeIcon
 
     var body: some View {
@@ -177,6 +178,35 @@ struct HomeDock: View {
             isRecent: isRecent,
             contentScale: contentScale
         )
+        .overlay {
+            // An update to a docked app carries its progress
+            // on the dock icon itself (2.0.0.12), as the pages
+            // carry theirs.
+            if coordinator.isInstalling, isInstallTarget(item) {
+                HomeProgressPie(progress: installProgress, cornerRadius: metrics.iconCornerRadius)
+                    .frame(width: metrics.iconSize, height: metrics.iconSize)
+            }
+        }
+    }
+
+    private var installProgress: Double {
+        coordinator.downloadHelper.isDownloading
+            ? Double(coordinator.downloadHelper.downloadProgress)
+            : Double(coordinator.installProgress)
+    }
+
+    private func isInstallTarget(_ item: HomeItem) -> Bool {
+        guard let key = coordinator.installingTargetKey else {
+            return false
+        }
+        switch item {
+        case .app(let itemKey):
+            return itemKey == key
+        case .folder(let id):
+            return model.displayedLayout.folders[id]?.items.contains(.app(key)) ?? false
+        default:
+            return false
+        }
     }
 
     private func app(for item: HomeItem) -> LCAppModel? {

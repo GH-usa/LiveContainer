@@ -49,7 +49,12 @@ struct HomePageIcons: View {
                         .frame(width: metrics.iconSize, height: metrics.iconSize)
                         .position(iconPosition(of: target.slot, in: shown))
                         .transition(.opacity)
-                } else {
+                } else if !coordinator.installingHasInstalledCopy {
+                    // Only a genuinely new app gets the loading
+                    // placeholder; an update whose target icon
+                    // isn't on the pages (hidden, or in the dock
+                    // where HomeDock carries its pie) never
+                    // spawns a second icon (2.0.0.12).
                     HomeInstallingIcon(
                         metrics: metrics,
                         download: coordinator.downloadHelper
@@ -69,14 +74,17 @@ struct HomePageIcons: View {
     }
 
     /// The placement whose icon carries the install progress:
-    /// the app being replaced, or the folder holding it. Nil
-    /// when the install is a new app, or its target isn't on
-    /// the pages (hidden), and the placeholder stands instead.
+    /// the app being replaced, or the folder holding it. All
+    /// pages are searched, not only the built ones — a target
+    /// on an unbuilt page still owns its icon, and the pie
+    /// waits on it there (2.0.0.12). Nil when the install is
+    /// a new app, or its target isn't on the pages (hidden,
+    /// or in the dock).
     private func installingTargetPlacement(in shown: HomeLayout) -> HomePlacement? {
         guard let key = coordinator.installingTargetKey else {
             return nil
         }
-        return model.visibleGridPlacements.first { placement in
+        return model.gridPlacements.first { placement in
             switch placement.item {
             case .app(let itemKey):
                 itemKey == key

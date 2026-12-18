@@ -284,12 +284,16 @@ def copy_prebuilt(app):
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns('Headers', 'PrivateHeaders', 'Modules', '_CodeSignature'))
         note(f'Frameworks/{os.path.basename(src)} (prebuilt)')
     if ENV.get('ZC_SIDESTORE', '1') == '1':
-        # SideStore ships unlocalized (upstream English); no translator
-        # module is embedded. LCBootstrap clears residuals from older
-        # combined builds at launch.
         # Prebuilt binaries may arrive without the execute bit (the
         # repository stores them as plain blobs); dyld needs it.
         os.chmod(os.path.join(app, 'Frameworks', 'SideStoreApp.framework', 'SideStore'), 0o755)
+        # The original SideStoreTranslator module rides in the
+        # bundle root (2.0.0.12); the host seeds it into Tweaks
+        # on first launch when no copy exists there. Bytes are
+        # Jonny's original (md5 2aa692451b905a90056630973cd1e734).
+        shutil.copyfile(os.path.join(REPO, 'Resources/Frameworks/SideStoreTranslator.dylib'),
+                        os.path.join(app, 'SideStoreTranslator.dylib'))
+        note('SideStoreTranslator.dylib (bundled original, seeded on first launch)')
 
 
 # License texts

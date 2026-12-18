@@ -74,34 +74,18 @@ struct ModuleDeclaration: Codable, Hashable {
     var version: String
     var updateURL: String?
     /// Settings file path relative to Documents, e.g.
-    /// "SideStoreTranslator/settings.json".
+    /// "MyModule/settings.json".
     var settingsPath: String?
     var settings: [ModuleSettingItem]
     var info: [String: ModuleSettingValue]?
 
-    static func translatorFallback(version: String) -> ModuleDeclaration {
-        ModuleDeclaration(
-            id: "com.jonny.sidestoreTranslator",
-            name: "SideStore 汉化模块",
-            version: version,
-            updateURL: "https://raw.githubusercontent.com/Jonny-Zhou/LCTweaks/main/SideStoreTranslator/version.json",
-            settingsPath: "SideStoreTranslator/settings.json",
-            settings: [
-                ModuleSettingItem(key: "version", title: "版本", type: "readonly", defaultValue: .string(version)),
-                ModuleSettingItem(key: "onlineUpdate", title: "在线更新", type: "toggle", defaultValue: .bool(true)),
-                ModuleSettingItem(key: "checkUpdate", title: "检查更新", type: "button", action: "checkUpdate"),
-                ModuleSettingItem(key: "customTable", title: "自定义词表", type: "toggle", defaultValue: .bool(false)),
-                ModuleSettingItem(key: "diagnosticLog", title: "诊断日志", type: "toggle", defaultValue: .bool(true)),
-                ModuleSettingItem(key: "translationCount", title: "翻译条数", type: "readonly", defaultValue: .number(3701)),
-            ],
-            info: ["translationCount": .number(3701)])
-    }
 }
 
 enum ModuleDeclarationLoader {
     /// Declaration for a module file: sidecar JSON first, then the
-    /// embedded __zc_module Mach-O section, then the built-in
-    /// translator declaration for pre-1.2.0 translator builds.
+    /// embedded __zc_module Mach-O section. Modules without a
+    /// declaration are plain modules: no settings page, no
+    /// update feed.
     static func declaration(for itemURL: URL) -> ModuleDeclaration? {
         let fm = FileManager.default
         let baseName = itemURL.lastPathComponent.hasSuffix(LCTweakItem.disabledSuffix)
@@ -116,14 +100,11 @@ enum ModuleDeclarationLoader {
         if let declaration = embeddedDeclaration(in: itemURL) {
             return declaration
         }
-        if baseName == "SideStoreTranslator.dylib" {
-            return .translatorFallback(version: embeddedVersionMarker(in: itemURL) ?? "1.1.13")
-        }
         return nil
     }
 
-    /// The version a module reports: declaration version, else the
-    /// STVersionMarker string embedded by the translator.
+    /// The version a module reports: an embedded version marker
+    /// when the module carries one, else its declaration version.
     static func localVersion(for itemURL: URL, declaration: ModuleDeclaration) -> String {
         if let marker = embeddedVersionMarker(in: itemURL) {
             return marker
@@ -267,20 +248,15 @@ final class ModuleSettingsStore: ObservableObject {
                 loaded[key] = value
             }
         }
-        // Legacy DIY tables: a zh-Hans.json already in place means
-        // the custom table was in use before settings existed.
-        if declaration.id == "com.jonny.sidestoreTranslator",
-           (try? Data(contentsOf: settingsURL)) == nil {
-            let diy = LCPath.docPath.appendingPathComponent("SideStoreTranslator/zh-Hans.json")
-            if FileManager.default.fileExists(atPath: diy.path) {
-                loaded["customTable"] = .bool(true)
-            }
-        }
         values = loaded
         // Show the last known update at once; the check that
-        // follows confirms or clears it.
+        // follows confirms or clears it. A known update whose
+        // content already matches the installed file (the
+        // marker-less original translator) never surfaces.
         if let known = UserDefaults.standard.string(forKey: knownUpdateKey),
-           ModuleVersion.compare(known, localVersion) == .orderedDescending {
+           ModuleVersion.compare(known, localVersion) == .orderedDescending,
+           UserDefaults.standard.string(forKey: knownUpdateShaKey) == nil
+            || UserDefaults.standard.string(forKey: knownUpdateShaKey) != UserDefaults.standard.string(forKey: installedShaKey) {
             updateVersion = known
         }
     }
@@ -302,20 +278,6 @@ final class ModuleSettingsStore: ObservableObject {
         if let data = try? JSONEncoder().encode(stored) {
             try? data.write(to: settingsURL, options: .atomic)
         }
-        // Pre-1.2.0 translator builds read flags.json; mirror the
-        // online-update switch there so the toggle works today.
-        if declaration.id == "com.jonny.sidestoreTranslator" {
-            let flagsURL = LCPath.docPath.appendingPathComponent("SideStoreTranslator/flags.json")
-            var flags: [String: Bool] = [:]
-            if let data = try? Data(contentsOf: flagsURL),
-               let existing = try? JSONDecoder().decode([String: Bool].self, from: data) {
-                flags = existing
-            }
-            flags["updateCheck"] = values["onlineUpdate"]?.boolValue ?? true
-            if let data = try? JSONEncoder().encode(flags) {
-                try? data.write(to: flagsURL, options: .atomic)
-            }
-        }
     }
 
     /// The last update version a successful check found, kept
@@ -323,6 +285,111 @@ final class ModuleSettingsStore: ObservableObject {
     /// show it immediately instead of waiting out the throttle
     /// with nothing to show (2.0.0.9).
     private var knownUpdateKey: String { "ZCModuleUpdateKnown.\(declaration.id)" }
+    private var knownUpdateShaKey: String { "ZCModuleUpdateKnownSha.\(declaration.id)" }
+    /// The channel sha256 of the module build last installed
+    /// (by update or by matching the installed file), so a
+    /// module without a version marker — the original
+    /// translator reports a fallback version forever — is
+    /// recognized as current by content, not by version text.
+    private var installedShaKey: String { "ZCModuleInstalledSha.\(declaration.id)" }
+
+    /// Signature-insensitive Mach-O hash of the installed
+    /// module file: the signature region and the fields
+    /// signing rewrites are excluded, so the installed
+    /// (host-signed) copy hashes like the published file.
+    private func installedNormalizedHash() -> String? {
+        guard let data = try? Data(contentsOf: itemURL) else { return nil }
+        return Self.normalizedMachOHash(data)
+    }
+
+    static func normalizedMachOHash(_ data: Data) -> String? {
+        func thinHash(_ slice: Data) -> String? {
+            let bytes = [UInt8](slice)
+            guard bytes.count >= 28 else { return nil }
+            func u32(_ offset: Int) -> UInt32 {
+                UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8 | UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
+            }
+            let magic = u32(0)
+            let is64 = magic == 0xfeedfacf
+            guard is64 || magic == 0xfeedface else { return nil }
+            let headerSize = is64 ? 32 : 28
+            let ncmds = u32(16)
+            guard ncmds <= 1024 else { return nil }
+            var offset = headerSize
+            var sigOffset = bytes.count
+            var sigCommandOffset = 0
+            var sigCommandSize = 0
+            var linkeditOffset: Int?
+            for _ in 0..<ncmds {
+                guard offset + 8 <= bytes.count else { return nil }
+                let cmd = u32(offset)
+                let cmdsize = Int(u32(offset + 4))
+                guard cmdsize >= 8, offset + cmdsize <= bytes.count else { return nil }
+                if cmd == 0x1d { // LC_CODE_SIGNATURE
+                    guard cmdsize >= 16 else { return nil }
+                    sigOffset = Int(u32(offset + 8))
+                    sigCommandOffset = offset
+                    sigCommandSize = cmdsize
+                } else if cmd == 0x19 || cmd == 0x1 { // LC_SEGMENT_64 / LC_SEGMENT
+                    let name = String(bytes: bytes[(offset + 8)..<min(offset + 24, bytes.count)], encoding: .ascii) ?? ""
+                    if name.hasPrefix("__LINKEDIT") {
+                        linkeditOffset = offset
+                    }
+                }
+                offset += cmdsize
+            }
+            guard sigOffset >= offset else { return nil }
+            var normalized = Array(bytes[..<sigOffset])
+            for i in 16..<24 { normalized[i] = 0 }
+            if sigCommandSize > 0 {
+                for i in sigCommandOffset..<(sigCommandOffset + sigCommandSize) { normalized[i] = 0 }
+            }
+            if let linkeditOffset {
+                // segment_command_64: vmsize at +32, filesize
+                // at +48 (fileoff between them stays). The
+                // 32-bit segment_command: vmsize +28, filesize +36.
+                if is64 {
+                    for i in (linkeditOffset + 32)..<(linkeditOffset + 40) { normalized[i] = 0 }
+                    for i in (linkeditOffset + 48)..<(linkeditOffset + 56) { normalized[i] = 0 }
+                } else {
+                    for i in (linkeditOffset + 28)..<(linkeditOffset + 32) { normalized[i] = 0 }
+                    for i in (linkeditOffset + 36)..<(linkeditOffset + 40) { normalized[i] = 0 }
+                }
+            }
+            while normalized.last == 0 { normalized.removeLast() }
+            return SHA256.hash(data: Data(normalized)).map { String(format: "%02x", $0) }.joined()
+        }
+        let bytes = [UInt8](data)
+        guard bytes.count >= 4 else { return nil }
+        let magicBE = UInt32(bytes[0]) << 24 | UInt32(bytes[1]) << 16 | UInt32(bytes[2]) << 8 | UInt32(bytes[3])
+        if magicBE == 0xcafebabe || magicBE == 0xcafebabf {
+            let is64 = magicBE == 0xcafebabf
+            func be32(_ offset: Int) -> UInt32 {
+                UInt32(bytes[offset]) << 24 | UInt32(bytes[offset + 1]) << 16 | UInt32(bytes[offset + 2]) << 8 | UInt32(bytes[offset + 3])
+            }
+            func be64(_ offset: Int) -> UInt64 {
+                UInt64(be32(offset)) << 32 | UInt64(be32(offset + 4))
+            }
+            let count = be32(4)
+            guard count > 0, count <= 16 else { return nil }
+            let entrySize = is64 ? 32 : 20
+            var parts: [String] = []
+            for i in 0..<Int(count) {
+                let entry = 8 + i * entrySize
+                guard entry + entrySize <= bytes.count else { return nil }
+                let cputype = be32(entry)
+                let subtype = be32(entry + 4)
+                let sliceOffset = is64 ? be64(entry + 8) : UInt64(be32(entry + 8))
+                let sliceSize = is64 ? be64(entry + 16) : UInt64(be32(entry + 12))
+                guard sliceOffset + sliceSize <= UInt64(bytes.count), sliceSize > 0 else { return nil }
+                let slice = Data(bytes[Int(sliceOffset)..<Int(sliceOffset + sliceSize)])
+                guard let hash = thinHash(slice) else { return nil }
+                parts.append(String(format: "%08x:%08x:%@", cputype, subtype, hash))
+            }
+            return SHA256.hash(data: Data(parts.sorted().joined(separator: ";").utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        return thinHash(data)
+    }
 
     func checkForUpdate(force: Bool = false, promptOnUpdate: Bool? = nil, announceUpToDate: Bool? = nil) async {
         guard let updateURL = declaration.updateURL, let url = URL(string: updateURL) else {
@@ -335,7 +402,9 @@ final class ModuleSettingsStore: ObservableObject {
         // A throttled check still surfaces the last known update:
         // the badge and the prompt never wait for the network.
         if let known = defaults.string(forKey: knownUpdateKey),
-           ModuleVersion.compare(known, localVersion) == .orderedDescending {
+           ModuleVersion.compare(known, localVersion) == .orderedDescending,
+           defaults.string(forKey: knownUpdateShaKey) == nil
+            || defaults.string(forKey: knownUpdateShaKey) != defaults.string(forKey: installedShaKey) {
             await MainActor.run {
                 updateVersion = known
                 if prompt {
@@ -359,10 +428,34 @@ final class ModuleSettingsStore: ObservableObject {
         // fetch retries on the next appearance instead of sitting
         // out half an hour.
         defaults.set(Date(), forKey: cacheKey)
+        // Content identity beats version text: a module whose
+        // installed file already matches the channel build
+        // (signature-insensitive) is current even when its
+        // reported version is a fallback (the original
+        // translator carries no version marker, so version
+        // comparison alone would prompt forever).
+        var contentMatches = false
+        if let sha = meta.sha256 {
+            if defaults.string(forKey: installedShaKey) == sha.lowercased() {
+                contentMatches = true
+            } else if ModuleVersion.compare(meta.version, localVersion) == .orderedDescending,
+                      let installedHash = installedNormalizedHash() {
+                let dylibURL = meta.downloadURL.flatMap(URL.init(string:))
+                    ?? url.deletingLastPathComponent().appendingPathComponent(meta.dylib ?? itemURL.lastPathComponent)
+                if let (dylibData, _) = try? await URLSession.shared.data(from: dylibURL),
+                   Self.normalizedMachOHash(dylibData) == installedHash {
+                    contentMatches = true
+                    defaults.set(sha.lowercased(), forKey: installedShaKey)
+                }
+            }
+        }
         await MainActor.run {
-            if ModuleVersion.compare(meta.version, localVersion) == .orderedDescending {
+            if !contentMatches, ModuleVersion.compare(meta.version, localVersion) == .orderedDescending {
                 updateVersion = meta.version
                 defaults.set(meta.version, forKey: knownUpdateKey)
+                if let sha = meta.sha256 {
+                    defaults.set(sha.lowercased(), forKey: knownUpdateShaKey)
+                }
                 // A check that finds an update goes straight to the
                 // update prompt when asked to (manual check, and
                 // entering the settings page since 2.0.0.9); the
@@ -374,6 +467,7 @@ final class ModuleSettingsStore: ObservableObject {
             } else {
                 updateVersion = nil
                 defaults.removeObject(forKey: knownUpdateKey)
+                defaults.removeObject(forKey: knownUpdateShaKey)
                 if announce {
                     statusMessage = "已是最新版本"
                 }
@@ -398,6 +492,11 @@ final class ModuleSettingsStore: ObservableObject {
         do {
             let (metaData, _) = try await URLSession.shared.data(from: url)
             let meta = try JSONDecoder().decode(ModuleUpdateMeta.self, from: metaData)
+            if let sha = meta.sha256,
+               UserDefaults.standard.string(forKey: installedShaKey) == sha.lowercased() {
+                await MainActor.run { statusMessage = "已是最新版本" }
+                return
+            }
             guard ModuleVersion.compare(meta.version, localVersion) == .orderedDescending else {
                 await MainActor.run { statusMessage = "已是最新版本" }
                 return
@@ -430,6 +529,10 @@ final class ModuleSettingsStore: ObservableObject {
             let target = itemURL.deletingLastPathComponent().appendingPathComponent(targetName)
             _ = try fm.replaceItemAt(target, withItemAt: staging)
             UserDefaults.standard.removeObject(forKey: knownUpdateKey)
+            UserDefaults.standard.removeObject(forKey: knownUpdateShaKey)
+            if let sha = meta.sha256 {
+                UserDefaults.standard.set(sha.lowercased(), forKey: installedShaKey)
+            }
             await MainActor.run {
                 updateVersion = nil
                 statusMessage = "已更新到 \(meta.version)，下次进入 SideStore 生效"
@@ -483,80 +586,6 @@ enum ModuleVersion {
     }
 }
 
-/// Processes module updates handed over from inside SideStore:
-/// the translator writes host-update.json (or the legacy
-/// pending.json + pending.dylib) and the host downloads / signs /
-/// installs here, so no signing ever races inside the guest.
-enum ModuleHostUpdateProcessor {
-    static func processPendingUpdates() async {
-        let dataDir = LCPath.docPath.appendingPathComponent("SideStoreTranslator")
-        let fm = FileManager.default
-        let tweakTarget = LCPath.tweakPath.appendingPathComponent("SideStoreTranslator.dylib")
-        let disabledTarget = LCPath.tweakPath.appendingPathComponent("SideStoreTranslator.dylib" + LCTweakItem.disabledSuffix)
-        let target = fm.fileExists(atPath: disabledTarget.path) ? disabledTarget : tweakTarget
-
-        // New handover: host-update.json names the version to fetch.
-        let handoverURL = dataDir.appendingPathComponent("host-update.json")
-        if let data = try? Data(contentsOf: handoverURL),
-           let handover = try? JSONDecoder().decode([String: ModuleSettingValue].self, from: data),
-           case .string(let version)? = handover["version"] {
-            let declaration = ModuleDeclaration.translatorFallback(version: "0")
-            let store = ModuleSettingsStore(declaration: declaration, itemURL: target)
-            if ModuleVersion.compare(version, store.localVersion) == .orderedDescending {
-                await store.performUpdate()
-            }
-            try? fm.removeItem(at: handoverURL)
-            return
-        }
-
-        // Legacy handover: pending.dylib already downloaded.
-        let pendingJSON = dataDir.appendingPathComponent("pending.json")
-        let pendingDylib = dataDir.appendingPathComponent("pending.dylib")
-        guard let metaData = try? Data(contentsOf: pendingJSON),
-              let meta = try? JSONDecoder().decode(ModuleUpdateMeta.self, from: metaData),
-              let data = try? Data(contentsOf: pendingDylib) else {
-            return
-        }
-        let declaration = ModuleDeclaration.translatorFallback(version: "0")
-        let store = ModuleSettingsStore(declaration: declaration, itemURL: target)
-        guard ModuleVersion.compare(meta.version, store.localVersion) == .orderedDescending else {
-            try? fm.removeItem(at: pendingJSON)
-            try? fm.removeItem(at: pendingDylib)
-            return
-        }
-        if let sha = meta.sha256 {
-            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            guard digest == sha.lowercased() else {
-                LCUtils.zcLog("module update: pending translator download failed verification, dropping")
-                try? fm.removeItem(at: pendingJSON)
-                try? fm.removeItem(at: pendingDylib)
-                return
-            }
-        }
-        let staging = LCPath.tweakPath.appendingPathComponent("SideStoreTranslator.zc-update-\(ProcessInfo.processInfo.processIdentifier).dylib")
-        do {
-            try data.write(to: staging, options: .atomic)
-            let result = await LCUtils.signTweakItems([staging], force: true, disableOnFailure: false)
-            guard result.failedItems.isEmpty else {
-                try? fm.removeItem(at: staging)
-                LCUtils.zcLog("module update: pending translator signing failed")
-                return
-            }
-            _ = try fm.replaceItemAt(target, withItemAt: staging)
-            try? fm.removeItem(at: pendingJSON)
-            try? fm.removeItem(at: pendingDylib)
-            LCUtils.zcLog("module update: pending translator \(meta.version) installed host-side")
-        } catch {
-            LCUtils.zcLog("module update: pending translator install failed: \(error.localizedDescription)")
-        }
-    }
-}
-
-/// The settings page zContainer renders from a module's declaration:
-/// a header card with the module's name, version and update state, then
-/// the declared settings grouped as information, switches and actions,
-/// each row carrying a Settings-style icon tile. The declaration and
-/// the store behind it are unchanged — this is presentation only.
 struct ModuleSettingsView: View {
     @StateObject private var store: ModuleSettingsStore
 

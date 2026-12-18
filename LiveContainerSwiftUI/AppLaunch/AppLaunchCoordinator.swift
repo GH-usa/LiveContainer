@@ -46,6 +46,13 @@ final class AppLaunchCoordinator {
     /// while the install is a genuinely new app, or before its
     /// target is known.
     var installingTargetKey: String?
+    /// Whether any installed copy matches the installing app's
+    /// bundle ID (2.0.0.12): an update or reinstall never
+    /// spawns a separate placeholder icon, even while its
+    /// target copy is still ambiguous or hidden — the pie
+    /// rides the target icon once known, and only a genuinely
+    /// new app gets the placeholder.
+    var installingHasInstalledCopy = false
     /// Set by a silent SourceBox self-update: the new copy
     /// relaunches once the install lands (2.0.0.9).
     var relaunchAfterInstall = false
@@ -154,11 +161,13 @@ final class AppLaunchCoordinator {
         isInstalling = true
         installCancelRequested = false
         installingTargetKey = nil
+        installingHasInstalledCopy = false
         relaunchAfterInstall = false
         relaunchFolderAfterInstall = nil
         defer {
             isInstalling = false
             installingTargetKey = nil
+        installingHasInstalledCopy = false
         }
         do {
             try await installIpaFile(fileUrl)
@@ -252,6 +261,7 @@ final class AppLaunchCoordinator {
         isInstalling = true
         installCancelRequested = false
         installingTargetKey = nil
+        installingHasInstalledCopy = false
         relaunchAfterInstall = false
         relaunchFolderAfterInstall = nil
         return installUrl
@@ -263,6 +273,7 @@ final class AppLaunchCoordinator {
         defer {
             isInstalling = false
             installingTargetKey = nil
+        installingHasInstalledCopy = false
         }
         // A Zeus install names its app before the download, so
         // the progress pie can sit on the installed icon from
@@ -493,6 +504,14 @@ final class AppLaunchCoordinator {
               let bundleIdentifier = newAppInfo.bundleIdentifier() else {
             throw "lc.appList.infoPlistCannotReadError".loc
         }
+        // The bundle ID is known: from here an update rides
+        // its installed icon, never a placeholder (2.0.0.12).
+        if installingTargetKey == nil {
+            installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: nil)
+        } else {
+            installingHasInstalledCopy = (sharedModel.apps + sharedModel.hiddenApps)
+                .contains { $0.appInfo.bundleIdentifier() == bundleIdentifier }
+        }
         // An executable zContainer can't run, like an encrypted one, is turned
         // away before anything is asked about it, and before it could take
         // the place of a copy that works.
@@ -543,6 +562,7 @@ final class AppLaunchCoordinator {
         // The progress pie moves onto the replaced app's icon
         // for the unpack and signing (2.0.0.9).
         installingTargetKey = appToReplace?.homeKey
+        installingHasInstalledCopy = appToReplace != nil
         if let appToReplace {
             // The app may have opened while a question showed.
             try checkNotRunning(appToReplace)

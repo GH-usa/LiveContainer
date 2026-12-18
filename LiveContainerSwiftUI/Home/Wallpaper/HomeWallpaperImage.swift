@@ -91,9 +91,16 @@ struct HomeWallpaperImage: View {
                         // Tendies prototype touch point: the package's
                         // layers over its poster, active exactly when
                         // a video would play — guest coverage and
-                        // search included, through `isPlaying`.
-                        if let tendiesPackage = wallpaper.tendiesPackage {
+                        // search included, through `isPlaying`. The
+                        // desktop keeps the layer tree while paused
+                        // (instant resume); the settings preview
+                        // builds it only while playing, showing the
+                        // poster otherwise — a paused preview
+                        // running full layer trees was the lag.
+                        // `.id` forces a rebuild on package change.
+                        if let tendiesPackage = wallpaper.tendiesPackage, buildsPlayer {
                             TendiesWallpaperView(package: tendiesPackage, isActive: isPlaying)
+                                .id(tendiesPackage.id)
                         }
 
                         if let blurred = wallpaper.blurredImage {

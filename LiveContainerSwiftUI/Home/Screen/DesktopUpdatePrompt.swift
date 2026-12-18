@@ -31,6 +31,8 @@ final class DesktopUpdateCenter {
 
     private(set) var zcUpdate: ZCUpdate?
     private(set) var moduleUpdateCount = 0
+    /// A newer 汉化词表 waiting on its channel (2.0.0.12).
+    private(set) var tableUpdateVersion: String?
 
     @ObservationIgnored private var moduleSignature = ""
     @ObservationIgnored private var isRefreshing = false
@@ -44,11 +46,11 @@ final class DesktopUpdateCenter {
     /// The exact update set on offer right now; dismissal is
     /// remembered against it.
     private var signature: String {
-        "zc=\(zcUpdate?.version ?? "-");modules=\(moduleSignature)"
+        "zc=\(zcUpdate?.version ?? "-");modules=\(moduleSignature);table=\(tableUpdateVersion ?? "-")"
     }
 
     var hasUpdates: Bool {
-        zcUpdate != nil || moduleUpdateCount > 0
+        zcUpdate != nil || moduleUpdateCount > 0 || tableUpdateVersion != nil
     }
 
     var shouldShowBanner: Bool {
@@ -84,6 +86,10 @@ final class DesktopUpdateCenter {
         defer { isRefreshing = false }
         await ModuleUpdateCenter.shared.checkAll()
         syncModules()
+        if ZCSideStoreSupport.isAvailable {
+            await TranslatorTableCenter.shared.check()
+            tableUpdateVersion = TranslatorTableCenter.shared.available?.version
+        }
         await checkZCUpdate()
         defaults.set(Date(), forKey: Self.lastCheckKey)
     }
@@ -159,6 +165,17 @@ struct DesktopUpdateBanner: View {
                         bannerRow(
                             symbol: "puzzlepiece.extension.fill",
                             text: "\(center.moduleUpdateCount) 个模块有更新"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let tableVersion = center.tableUpdateVersion {
+                    Button {
+                        showModules = true
+                    } label: {
+                        bannerRow(
+                            symbol: "character.book.closed.fill",
+                            text: "汉化词表 \(tableVersion) 可用"
                         )
                     }
                     .buttonStyle(.plain)

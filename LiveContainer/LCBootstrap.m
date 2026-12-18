@@ -451,35 +451,36 @@ void ZCClearPreloadAttemptMarker(void) {
     }
 }
 
-// Translator quarantine (2.0.0.11): before the host assist dlopens
-// SideStoreTranslator inside the SS guest, it records the attempt in
-// Library/translatorAttempted.txt with the module file's identity
-// (size + modification time). The translator clears the marker once
-// its CoreText rebinds are installed (1.3.0+); older builds install
-// in their constructor, so reaching scene activation clears it for
-// them here. If the marker survives with the same identity, the
-// previous attempt died with the process: skip the translator this
-// launch so SideStore always opens (renewal first; the zh-Hans.lproj
-// resources still apply). A replaced module file has a new identity
-// and is tried again.
-static BOOL ZCTranslatorSkippedOrAbsent = NO;
-static BOOL ZCTranslatorSelfClearsMarker = NO;
-
-static NSString *ZCTranslatorAttemptMarkerPath(void) {
+// Global-module quarantine (2.0.0.12, generalized from the
+// 2.0.0.11 translator isolation): before the host assist
+// dlopens a global module inside the SS guest, it records the
+// attempt in Library/moduleAttempt-<name>.txt with the module
+// file's identity (size + modification time). Reaching a live
+// scene clears every marker. If a marker survives with the
+// same identity, the previous attempt died with the process:
+// skip that module this launch so SideStore always opens
+// (renewal first). A replaced module file has a new identity
+// and is tried again. A clean dlopen failure clears its own
+// marker — it is not a crash.
+static NSString *ZCModuleAttemptMarkerPath(NSString *moduleName) {
     const char *home = getenv("LC_HOME_PATH") ?: getenv("HOME");
     if (!home) return nil;
-    return [NSString stringWithFormat:@"%s/Library/translatorAttempted.txt", home];
+    return [NSString stringWithFormat:@"%s/Library/moduleAttempt-%@.txt", home, moduleName];
 }
 
-static void ZCClearTranslatorAttemptMarker(void) {
-    NSString *path = ZCTranslatorAttemptMarkerPath();
-    if (path && [NSFileManager.defaultManager fileExistsAtPath:path]) {
-        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-        ZCSSLog(@"[ZC] translator attempt marker cleared");
+static void ZCClearModuleAttemptMarkers(void) {
+    const char *home = getenv("LC_HOME_PATH") ?: getenv("HOME");
+    if (!home) return;
+    NSString *library = [NSString stringWithFormat:@"%s/Library", home];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:library error:nil]) {
+        if ([name hasPrefix:@"moduleAttempt-"] && [name hasSuffix:@".txt"]) {
+            [fm removeItemAtPath:[library stringByAppendingPathComponent:name] error:nil];
+        }
     }
 }
 
-static NSString *ZCTranslatorFileIdentity(NSString *path) {
+static NSString *ZCModuleFileIdentity(NSString *path) {
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
     if (!attrs) return nil;
     return [NSString stringWithFormat:@"%llu:%.3f",
@@ -487,247 +488,51 @@ static NSString *ZCTranslatorFileIdentity(NSString *path) {
             attrs.fileModificationDate.timeIntervalSince1970];
 }
 
-// Whether the module at `path` clears the attempt marker itself
-// (translator 1.3.0+, which installs its rebinds after scene
-// activation). Older builds never touch the marker.
-static BOOL ZCTranslatorClearsAttemptMarker(NSString *path) {
-    NSData *data = [NSData dataWithContentsOfFile:path];
-    if (!data.length) return NO;
-    NSData *needle = [@"STVersionMarker:" dataUsingEncoding:NSUTF8StringEncoding];
-    NSRange range = [data rangeOfData:needle options:0 range:NSMakeRange(0, data.length)];
-    if (range.location == NSNotFound) return NO;
-    NSUInteger start = NSMaxRange(range);
-    NSUInteger length = data.length - start < 16 ? data.length - start : 16;
-    NSString *version = [[NSString alloc] initWithData:[data subdataWithRange:NSMakeRange(start, length)]
-                                              encoding:NSUTF8StringEncoding];
-    NSArray<NSString *> *parts = [version componentsSeparatedByString:@"."];
-    if (parts.count < 2) return NO;
-    NSInteger major = parts[0].integerValue;
-    NSInteger minor = parts[1].integerValue;
-    return major > 1 || (major == 1 && minor >= 3);
-}
-
-// SideStore 默认原版英文，不再内置播种翻译模块。但用户自己放进
-// Tweaks 的模块永远不许删——清理只做一次（升级后首次启动，
-// ZCSSTCleanupDone 标记存 shared defaults，宿主与客体共用），且
-// 只删哈希核对为旧版播种构建（1.1.0 / 1.1.1）的副本；哈希对不
-// 上的一律按用户自装保留。播种副本在设备上被安装签名改过字节
-// （整文件哈希与仓库原文件不同），所以除整文件哈希外再算一份
-// 签名无关的归一化哈希：截掉 LC_CODE_SIGNATURE 指向的签名区，
-// 抹掉签名引入的字段（ncmds/sizeofcmds、签名 load command、
-// __LINKEDIT 的 vmsize/filesize）与尾部填充。两份哈希任一命中
-// 已知播种构建才删。数据目录只在播种副本确被删掉时一并清。
-static NSString *ZCSHA256Hex(NSData *data) {
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
-    NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
-    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
-        [hex appendFormat:@"%02x", digest[i]];
-    }
-    return hex;
-}
-
-// 单个瘦 Mach-O 切片的归一化哈希；解析不了返回 nil。
-static NSString *ZCNormalizedThinMachOHashHex(NSData *data) {
-    const uint8_t *bytes = data.bytes;
-    if (data.length < sizeof(struct mach_header_64)) return nil;
-    uint32_t magic = 0;
-    memcpy(&magic, bytes, sizeof(magic));
-    BOOL is64 = (magic == MH_MAGIC_64);
-    if (!is64 && magic != MH_MAGIC) return nil;
-    size_t headerSize = is64 ? sizeof(struct mach_header_64) : sizeof(struct mach_header);
-    uint32_t ncmds = 0;
-    memcpy(&ncmds, bytes + offsetof(struct mach_header, ncmds), sizeof(ncmds));
-    if (ncmds > 1024) return nil;
-    size_t offset = headerSize;
-    size_t sigOffset = data.length;
-    size_t sigCommandOffset = 0, sigCommandSize = 0;
-    size_t linkeditOffset = 0;
-    BOOL hasLinkedit = NO;
-    for (uint32_t i = 0; i < ncmds; i++) {
-        if (offset + sizeof(struct load_command) > data.length) return nil;
-        struct load_command command;
-        memcpy(&command, bytes + offset, sizeof(command));
-        if (command.cmdsize < sizeof(struct load_command) || offset + command.cmdsize > data.length) return nil;
-        if (command.cmd == LC_CODE_SIGNATURE) {
-            if (command.cmdsize < sizeof(struct linkedit_data_command)) return nil;
-            struct linkedit_data_command sigCommand;
-            memcpy(&sigCommand, bytes + offset, sizeof(sigCommand));
-            if (sigCommand.dataoff > data.length) return nil;
-            sigOffset = sigCommand.dataoff;
-            sigCommandOffset = offset;
-            sigCommandSize = command.cmdsize;
-        } else if (command.cmd == LC_SEGMENT_64 || command.cmd == LC_SEGMENT) {
-            char segname[17] = {0};
-            memcpy(segname, bytes + offset + offsetof(struct segment_command_64, segname), 16);
-            if (strcmp(segname, "__LINKEDIT") == 0) {
-                linkeditOffset = offset;
-                hasLinkedit = YES;
-            }
-        }
-        offset += command.cmdsize;
-    }
-    // 签名区必须在全部 load command 之后，否则抹字段会越界。
-    if (sigOffset < offset) return nil;
-    NSMutableData *normalized = [NSMutableData dataWithBytes:bytes length:sigOffset];
-    uint8_t *normBytes = normalized.mutableBytes;
-    // ncmds / sizeofcmds：加签名命令时两者都会变。
-    memset(normBytes + offsetof(struct mach_header, ncmds), 0, sizeof(uint32_t) * 2);
-    if (sigCommandSize) {
-        memset(normBytes + sigCommandOffset, 0, sigCommandSize);
-    }
-    if (hasLinkedit) {
-        if (is64) {
-            memset(normBytes + linkeditOffset + offsetof(struct segment_command_64, vmsize), 0, sizeof(uint64_t));
-            memset(normBytes + linkeditOffset + offsetof(struct segment_command_64, filesize), 0, sizeof(uint64_t));
-        } else {
-            memset(normBytes + linkeditOffset + offsetof(struct segment_command, vmsize), 0, sizeof(uint32_t));
-            memset(normBytes + linkeditOffset + offsetof(struct segment_command, filesize), 0, sizeof(uint32_t));
-        }
-    }
-    // 签名区对齐填充的尾部零字节不算代码本体。
-    NSUInteger length = normalized.length;
-    while (length > 0 && normBytes[length - 1] == 0) length--;
-    normalized.length = length;
-    return ZCSHA256Hex(normalized);
-}
-
-// 整文件归一化哈希（支持 fat：逐切片归一化后按 CPU 组合）。
-static NSString *ZCNormalizedMachOHashHex(NSData *data) {
-    const uint8_t *bytes = data.bytes;
-    if (data.length < sizeof(uint32_t)) return nil;
-    uint32_t magic = 0;
-    memcpy(&magic, bytes, sizeof(magic));
-    if (magic == MH_MAGIC_64 || magic == MH_MAGIC) {
-        return ZCNormalizedThinMachOHashHex(data);
-    }
-    if (magic != FAT_CIGAM && magic != FAT_CIGAM_64) return nil;
-    BOOL is64 = (magic == FAT_CIGAM_64);
-    if (data.length < sizeof(struct fat_header)) return nil;
-    struct fat_header header;
-    memcpy(&header, bytes, sizeof(header));
-    uint32_t archCount = OSSwapBigToHostInt32(header.nfat_arch);
-    if (archCount == 0 || archCount > 16) return nil;
-    size_t entrySize = is64 ? sizeof(struct fat_arch_64) : sizeof(struct fat_arch);
-    if (sizeof(header) + archCount * entrySize > data.length) return nil;
-    NSMutableArray<NSString *> *parts = [NSMutableArray array];
-    for (uint32_t i = 0; i < archCount; i++) {
-        const uint8_t *entry = bytes + sizeof(header) + i * entrySize;
-        uint32_t cputype = 0, cpusubtype = 0;
-        uint64_t sliceOffset = 0, sliceSize = 0;
-        if (is64) {
-            struct fat_arch_64 arch;
-            memcpy(&arch, entry, sizeof(arch));
-            cputype = OSSwapBigToHostInt32(arch.cputype);
-            cpusubtype = OSSwapBigToHostInt32(arch.cpusubtype);
-            sliceOffset = OSSwapBigToHostInt64(arch.offset);
-            sliceSize = OSSwapBigToHostInt64(arch.size);
-        } else {
-            struct fat_arch arch;
-            memcpy(&arch, entry, sizeof(arch));
-            cputype = OSSwapBigToHostInt32(arch.cputype);
-            cpusubtype = OSSwapBigToHostInt32(arch.cpusubtype);
-            sliceOffset = OSSwapBigToHostInt32(arch.offset);
-            sliceSize = OSSwapBigToHostInt32(arch.size);
-        }
-        if (sliceOffset + sliceSize > data.length || sliceSize == 0) return nil;
-        NSData *slice = [NSData dataWithBytes:bytes + sliceOffset length:(NSUInteger)sliceSize];
-        NSString *sliceHash = ZCNormalizedThinMachOHashHex(slice);
-        if (!sliceHash) return nil;
-        [parts addObject:[NSString stringWithFormat:@"%08x:%08x:%@", cputype, cpusubtype, sliceHash]];
-    }
-    [parts sortUsingSelector:@selector(compare:)];
-    return ZCSHA256Hex([[parts componentsJoinedByString:@";"] dataUsingEncoding:NSUTF8StringEncoding]);
-}
-
-// 已知播种构建的哈希（仓库历史核对：1.1.0 = e30109a^ 的
-// Resources/Frameworks/SideStoreTranslator.dylib，176560 B；
-// 1.1.1 = f8f6aa0^ 同路径，176568 B。归一化哈希已用 2.0.0.2
-// IPA 内 ad-hoc 签名副本验证与源文件一致）。
-static BOOL ZCIsSeededSideStoreTranslatorCopy(NSString *path, NSString **detail) {
-    static NSArray<NSString *> *seededFullHashes;
-    static NSArray<NSString *> *seededNormalizedHashes;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        seededFullHashes = @[
-            @"01889e416c35868221f78e20eca7e2c517a26ddbac50a82989f71a62b3430c7c", // 1.1.0
-            @"8564101af4040d3719a211b3a7700e02e654d4f22ec70dd33f2c2003e73a5ec9", // 1.1.1
-        ];
-        seededNormalizedHashes = @[
-            @"062cf2a7bbe01be3bd420af9c475897e450310c17666d9a4038cec396d587d74", // 1.1.0
-            @"2bf10fb3f29685fb40e7204eac5841678b17f342c68f3b81b6a71629ff6c9cab", // 1.1.1
-        ];
-    });
-    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
-    if (!attrs || attrs.fileSize > 8 * 1024 * 1024) {
-        if (detail) *detail = @"unreadable or oversized";
-        return NO;
-    }
-    NSData *data = [NSData dataWithContentsOfFile:path];
-    if (!data.length) {
-        if (detail) *detail = @"empty";
-        return NO;
-    }
-    NSString *fullHash = ZCSHA256Hex(data);
-    if ([seededFullHashes containsObject:fullHash]) {
-        if (detail) *detail = [NSString stringWithFormat:@"full sha256 %@", fullHash];
-        return YES;
-    }
-    NSString *normalizedHash = ZCNormalizedMachOHashHex(data);
-    if (normalizedHash && [seededNormalizedHashes containsObject:normalizedHash]) {
-        if (detail) *detail = [NSString stringWithFormat:@"normalized sha256 %@", normalizedHash];
-        return YES;
-    }
-    if (detail) *detail = [NSString stringWithFormat:@"full sha256 %@ normalized %@", fullHash, normalizedHash ?: @"(unparseable)"];
-    return NO;
-}
-
-static void ZCCleanupSideStoreTranslatorResiduals(NSString *docPath, NSString *tweakFolder) {
-    unsetenv("LC_SST_DATA_DIR");
-    unsetenv("LC_SST_TWEAKS_DIR");
-    if (!docPath.length || !tweakFolder.length) {
-        ZCSSLog(@"SideStoreTranslator cleanup skipped (paths unavailable)");
-        return;
-    }
-    NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
-    if ([shared boolForKey:@"ZCSSTCleanupDone"]) {
-        ZCSSLog(@"SideStoreTranslator cleanup skipped (one-time cleanup already done)");
-        return;
-    }
+// Loads the user's global modules into the SS guest. The SS
+// guest carries dontInjectTweakLoader=YES, so TweakLoader
+// skips global modules and the classic-launch preload chain
+// misses LiveProcess / multitasking launches; the host assist
+// loads them explicitly, each under the quarantine above.
+// Fail-closed per module: any failure just leaves that module
+// out of SideStore.
+static void ZCLoadGlobalModulesIntoSideStoreGuest(NSString *tweakFolder) {
+    if (!tweakFolder.length) return;
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *sstTweaks = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
-    BOOL seededRemoved = NO;
-    for (NSString *path in @[sstTweaks, [sstTweaks stringByAppendingString:@".disabled"],
-                             [sstTweaks stringByAppendingString:@".staging"]]) {
-        if (![fm fileExistsAtPath:path]) continue;
-        NSString *detail = nil;
-        if (!ZCIsSeededSideStoreTranslatorCopy(path, &detail)) {
-            ZCSSLog([NSString stringWithFormat:@"kept user-placed SideStoreTranslator %@: %@", path.lastPathComponent, detail]);
+    NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:tweakFolder error:nil]
+        sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+    for (NSString *entry in entries) {
+        NSString *modulePath = nil;
+        NSString *moduleName = nil;
+        if ([entry hasSuffix:@".dylib"]) {
+            modulePath = [tweakFolder stringByAppendingPathComponent:entry];
+            moduleName = entry.stringByDeletingPathExtension;
+        } else if ([entry hasSuffix:@".framework"]) {
+            moduleName = entry.stringByDeletingPathExtension;
+            modulePath = [[tweakFolder stringByAppendingPathComponent:entry] stringByAppendingPathComponent:moduleName];
+        } else {
             continue;
         }
-        NSError *removeError = nil;
-        if ([fm removeItemAtPath:path error:&removeError]) {
-            seededRemoved = YES;
-            ZCSSLog([NSString stringWithFormat:@"removed seeded SideStoreTranslator %@: %@", path.lastPathComponent, detail]);
-        } else {
-            ZCSSLog([NSString stringWithFormat:@"remove seeded SideStoreTranslator failed %@: %@", path.lastPathComponent, removeError.localizedDescription ?: @"unknown"]);
+        NSString *disabledPath = [[tweakFolder stringByAppendingPathComponent:entry] stringByAppendingString:@".disabled"];
+        if ([fm fileExistsAtPath:disabledPath]) continue;
+        if (![fm fileExistsAtPath:modulePath]) continue;
+        NSString *identity = ZCModuleFileIdentity(modulePath);
+        NSString *markerPath = ZCModuleAttemptMarkerPath(moduleName);
+        NSString *attempted = markerPath ? [NSString stringWithContentsOfFile:markerPath encoding:NSUTF8StringEncoding error:nil] : nil;
+        if (identity && attempted && [attempted isEqualToString:identity]) {
+            ZCSSLog([NSString stringWithFormat:@"[ZC] module quarantine: skipped %@ (previous attempt did not complete) identity=%@", entry, identity]);
+            continue;
+        }
+        if (identity && markerPath) {
+            [identity writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+        void *existing = dlopen(modulePath.UTF8String, RTLD_LAZY|RTLD_NOLOAD);
+        void *handle = dlopen(modulePath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] module inject guest=builtinSideStore module=%@ preloaded=%d dlopen=%@",
+                 entry, existing ? 1 : 0, handle ? @"ok" : @"failed"]);
+        if (!handle && markerPath) {
+            [fm removeItemAtPath:markerPath error:nil];
         }
     }
-    NSString *sstDataDir = [docPath stringByAppendingPathComponent:@"SideStoreTranslator"];
-    if ([fm fileExistsAtPath:sstDataDir]) {
-        if (seededRemoved) {
-            NSError *removeError = nil;
-            if ([fm removeItemAtPath:sstDataDir error:&removeError]) {
-                ZCSSLog(@"removed SideStoreTranslator data dir (seeded copy was removed)");
-            } else {
-                ZCSSLog([NSString stringWithFormat:@"remove SideStoreTranslator data dir failed: %@", removeError.localizedDescription ?: @"unknown"]);
-            }
-        } else {
-            ZCSSLog(@"kept SideStoreTranslator data dir (no seeded copy removed)");
-        }
-    }
-    [shared setBool:YES forKey:@"ZCSSTCleanupDone"];
-    ZCSSLog(@"SideStoreTranslator one-time cleanup done");
 }
 
 // The launch cover windows (2.0.0.8, first-frame dismissal
@@ -1607,60 +1412,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     if(isSideStore) {
         tweakLoaderLoaded = true;
-        // SS 不做汉化：清掉旧版播种的翻译模块残留，再让
-        // TweakLoader 载入其余全局模块。
-        ZCCleanupSideStoreTranslatorResiduals(docPath, tweakFolder);
         dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
-        // Translator host assist (2.0.0.6): the SS guest carries
-        // dontInjectTweakLoader=YES, so TweakLoader skips global modules
-        // and the classic-launch preload chain misses LiveProcess /
-        // multitasking launches. Load the user's translator explicitly
-        // when present and not disabled. Fail-closed: any failure just
-        // leaves SS in English.
-        ZCTranslatorSkippedOrAbsent = YES;
-        ZCTranslatorSelfClearsMarker = NO;
-        if (tweakFolder) {
-            NSString *translatorPath = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
-            NSString *disabledPath = [translatorPath stringByAppendingString:@".disabled"];
-            NSFileManager *fm = NSFileManager.defaultManager;
-            if ([fm fileExistsAtPath:translatorPath] && ![fm fileExistsAtPath:disabledPath]) {
-                // Quarantine (2.0.0.11): a surviving attempt marker
-                // with this file's identity means the last attempt
-                // died with the process. Skip the module so
-                // SideStore opens; a module update changes the
-                // identity and earns a fresh attempt.
-                NSString *identity = ZCTranslatorFileIdentity(translatorPath);
-                NSString *markerPath = ZCTranslatorAttemptMarkerPath();
-                NSString *attempted = markerPath ? [NSString stringWithContentsOfFile:markerPath encoding:NSUTF8StringEncoding error:nil] : nil;
-                BOOL quarantined = identity && attempted && [attempted isEqualToString:identity];
-                if (quarantined) {
-                    ZCSSLog([NSString stringWithFormat:@"[ZC] translator quarantine: skipped SideStoreTranslator (previous attempt did not complete) identity=%@", identity]);
-                } else {
-                    if (identity && markerPath) {
-                        [identity writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                        ZCSSLog([NSString stringWithFormat:@"[ZC] translator attempt marker written identity=%@", identity]);
-                    }
-                    ZCTranslatorSelfClearsMarker = ZCTranslatorClearsAttemptMarker(translatorPath);
-                    // Probe first (2.0.0.10): a preloaded image makes
-                    // dlopen a no-op whose constructor never re-runs,
-                    // which is how the module once sat in the guest
-                    // with its CoreText layer uninstalled. The fuse
-                    // skips the translator now, so preloaded=0 with
-                    // dlopen=ok is the healthy line.
-                    void *existing = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_NOLOAD);
-                    void *handle = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
-                    ZCSSLog([NSString stringWithFormat:@"[ZC] translator inject guest=builtinSideStore preloaded=%d dlopen=%@ path=%@",
-                             existing ? 1 : 0, handle ? @"ok" : @"failed", translatorPath]);
-                    if (handle) {
-                        ZCTranslatorSkippedOrAbsent = NO;
-                    } else {
-                        // A clean dlopen failure is not a crash: do
-                        // not quarantine the module for it.
-                        ZCClearTranslatorAttemptMarker();
-                    }
-                }
-            }
-        }
+        // Global modules load explicitly under quarantine
+        // (TweakLoader skips them for this guest).
+        ZCLoadGlobalModulesIntoSideStoreGuest(tweakFolder);
     }
 
     if(sideStoreExist) {
@@ -1697,14 +1452,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     // notification name: this framework must not link UIKit.
     [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
         ZCClearPreloadAttemptMarker();
-        // Translator quarantine (2.0.0.11): reaching a live scene
-        // clears the attempt marker when the translator was absent
-        // or skipped, and for pre-1.3.0 translators whose
-        // constructor-time install has already survived by now.
-        // 1.3.0+ clears it itself after its deferred install.
-        if (ZCTranslatorSkippedOrAbsent || !ZCTranslatorSelfClearsMarker) {
-            ZCClearTranslatorAttemptMarker();
-        }
+        // Module quarantine: reaching a live scene means every
+        // module loaded for this guest survived; clear the
+        // attempt markers.
+        ZCClearModuleAttemptMarkers();
     }];
 
     // Cover the guest's first frames (2.0.0.8): the system launch
@@ -2099,19 +1850,6 @@ int LiveContainerMain(int argc, char *argv[]) {
             }
         }
         ZCSSLog([NSString stringWithFormat:@"[ZC] bootstrap step signing temp sweep %.3fs", [NSDate date].timeIntervalSince1970 - zcBootstrapStepAt]);
-        zcBootstrapStepAt = [NSDate date].timeIntervalSince1970;
-        // 翻译模块残留清理：赶在「向ZC加载模块」的 TweakLoader
-        // 载入全局模块之前，避免宿主先把残留副本载入。
-        NSString *sstTweakFolder = nil;
-        NSString *sstDocPath = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject.path;
-        if (isSharedBundle) {
-            NSURL *appGroupPath = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
-            sstTweakFolder = [appGroupPath.path stringByAppendingPathComponent:@"LiveContainer/Tweaks"];
-        } else {
-            sstTweakFolder = [sstDocPath stringByAppendingPathComponent:@"Tweaks"];
-        }
-        ZCCleanupSideStoreTranslatorResiduals(sstDocPath, sstTweakFolder);
-        ZCSSLog([NSString stringWithFormat:@"[ZC] bootstrap step translator residual cleanup %.3fs", [NSDate date].timeIntervalSince1970 - zcBootstrapStepAt]);
         zcBootstrapStepAt = [NSDate date].timeIntervalSince1970;
     }
     

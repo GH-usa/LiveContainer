@@ -777,8 +777,8 @@ extension LCUtils {
         }
         ZCSideStoreSupport.verifyHostTeam()
         ZCSideStoreSupport.log("openSideStore url=\(urlStr ?? "(none)")")
-        // 全局模块先签名再进客体：SideStoreTranslator 的 Tweaks 副本
-        // 在客体里直接 dlopen，签名不对会被 dyld 拒绝。内置客体没有
+        // 全局模块先签名再进客体：全局模块在 SS 客体里由宿主
+        // 直接 dlopen，签名不对会被 dyld 拒绝。内置客体没有
         // 自己的模块文件夹，signApp 的全局签名段会被跳过，这里补上。
         try? await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath)
         // 带上 delegate：没有它，SideStore 客体的安装中状态、JIT 与

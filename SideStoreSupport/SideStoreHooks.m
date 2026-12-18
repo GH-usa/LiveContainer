@@ -18,6 +18,8 @@
 @import AVFoundation;
 #include <unistd.h>
 #include <fcntl.h>
+#include <signal.h>
+#include <mach/mach.h>
 #include <notify.h>
 #include <sys/stat.h>
 #include <dlfcn.h>
@@ -588,6 +590,30 @@ static BOOL SSSeedPairingDefaults(NSString *ssDocs) {
     return seededReset || seededProtocol;
 }
 
+// SideJITServer 开关播种（2.0.0.12）：SS 启动序列的 JIT 检查在
+// 开关关闭时跑 Bonjour 发现 → getaddrinfo 回退 → HTTP 探测；
+// 2.0.0.10/11 真机每次 SS 启动都在第二轮 Bonjour 超时后、
+// getaddrinfo/探测窗口内整进程死亡（ZCSS-cccc61e6.log 五次
+// 启动同型），续签被堵死。ZC 客体里没有局域网 SideJITServer
+// 可发现，JIT 由 ZC/StikDebug/minimuxer 直连负责，这条发现链
+// 纯属风险面。键缺失时播种为开启（跳过启动发现）；用户在 SS
+// 设置里明确关过的不覆盖。签名链不碰，只写客体 defaults。
+static void SSSeedSideJITDefaults(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    BOOL seeded = NO;
+    for (NSString *key in @[@"isSideJITServerEnabled", @"sidejitenable"]) {
+        if ([defaults objectForKey:key] == nil) {
+            [defaults setBool:YES forKey:key];
+            seeded = YES;
+        }
+    }
+    if (seeded) {
+        [defaults synchronize];
+    }
+    ZCSSLog([NSString stringWithFormat:@"sidejit defaults seeded=%d enabled=%d",
+        seeded ? 1 : 0, [defaults boolForKey:@"isSideJITServerEnabled"] ? 1 : 0]);
+}
+
 // 配对文件签名：两个配对文件的存在/大小/修改时间拼成一串，驻留
 // 监听靠它判断「文件变了」而不是被目录里其它文件的写入惊动。
 static NSString *SSPairingFilesSignature(NSString *ssDocs) {
@@ -846,7 +872,14 @@ static void SSStartLogCapture(void) {
             char buffer[4096];
             NSMutableString *pending = [NSMutableString string];
             while (fgets(buffer, sizeof(buffer), stream)) {
-                [pending appendString:@(buffer)];
+                // SS/minimuxer 输出按 UTF-8 处理；非 UTF-8 字节
+                // 不能让 @(buffer) 在捕获线程抛异常带崩进程，
+                // 退到 Latin-1 逐字节保留。
+                NSString *chunk = [[NSString alloc] initWithBytes:buffer length:strlen(buffer) encoding:NSUTF8StringEncoding]
+                    ?: [[NSString alloc] initWithBytes:buffer length:strlen(buffer) encoding:NSISOLatin1StringEncoding];
+                if (chunk) {
+                    [pending appendString:chunk];
+                }
                 NSRange newline;
                 while ((newline = [pending rangeOfString:@"\n"]).location != NSNotFound) {
                     NSString *line = [pending substringToIndex:newline.location];
@@ -1052,6 +1085,7 @@ static void SSPreflightStoreCheck(void) {
         [NSFileManager.defaultManager fileExistsAtPath:[ssDocs stringByAppendingPathComponent:@"ALTPairingFile.mobiledevicepairing"]] ? @"present" : @"MISSING",
         ssDocs]);
     SSSeedPairingDefaults(ssDocs);
+    SSSeedSideJITDefaults();
 
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableArray<NSString *> *candidates = [NSMutableArray array];
@@ -3531,7 +3565,68 @@ static void SSInstallAlternateIcons(void) {
         (unsigned long)SSAltIconDeclarations().count, SSAltIconPersistedName() ?: @"(original)"]);
 }
 
+// 崩溃诊断（2.0.0.12）：SS 变身进程死亡时 ZCSS.log 只剩
+// 最后一行普通日志，死因无从判定。未捕获异常与致命信号在
+// 进程倒下前同步写一行进 ZCSS.log（信号路径只用 write()），
+// 并在 SS 场景激活后 +3/+6/+10s 打存活面包屑（带内存占用），
+// 下次死亡能区分代码崩溃与 jetsam。诊断只写日志，不改变
+// 任何崩溃语义：异常链回原 handler，信号恢复默认后重抛。
+static int ZCCrashLogFD = -1;
+static NSUncaughtExceptionHandler *ZCPreviousExceptionHandler = NULL;
+
+static void ZCCrashSignalHandler(int signalNumber) {
+    if (ZCCrashLogFD >= 0) {
+        char buffer[64];
+        int length = snprintf(buffer, sizeof(buffer), "[ZC] crash signal=%d\n", signalNumber);
+        if (length > 0) {
+            write(ZCCrashLogFD, buffer, (size_t)length);
+        }
+    }
+    signal(signalNumber, SIG_DFL);
+    raise(signalNumber);
+}
+
+static void ZCCrashExceptionHandler(NSException *exception) {
+    ZCSSLog([NSString stringWithFormat:@"[ZC] crash exception=%@ reason=%@", exception.name, exception.reason]);
+    if (ZCPreviousExceptionHandler) {
+        ZCPreviousExceptionHandler(exception);
+    }
+}
+
+static void ZCInstallCrashDiagnostics(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *path = ZCSSLogPath();
+        if (path.length) {
+            ZCCrashLogFD = open(path.fileSystemRepresentation, O_WRONLY | O_APPEND | O_CREAT, 0644);
+        }
+        ZCPreviousExceptionHandler = NSGetUncaughtExceptionHandler();
+        NSSetUncaughtExceptionHandler(ZCCrashExceptionHandler);
+        const int signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE};
+        for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
+            signal(signals[i], ZCCrashSignalHandler);
+        }
+        ZCSSLog(@"crash diagnostics installed");
+    });
+}
+
+static void ZCSSBootWatchdog(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (NSNumber *delay in @[@3, @6, @10, @20]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                mach_task_basic_info_data_t info;
+                mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+                kern_return_t result = task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count);
+                double footprintMB = result == KERN_SUCCESS ? (double)info.resident_size / 1048576.0 : -1;
+                ZCSSLog([NSString stringWithFormat:@"ss watchdog alive t=+%gs footprint=%.0fMB", delay.doubleValue, footprintMB]);
+            });
+        }
+    });
+}
+
 void installSideStoreHooks(void) {
+    ZCInstallCrashDiagnostics();
 
     // 每个钩子都先验宿主接口存在，缺失则跳过并记日志。
     if ([NSBundle respondsToSelector:@selector(appbundleIdentifier)]) {
@@ -3618,6 +3713,7 @@ void installSideStoreHooks(void) {
 
             if ([scene isKindOfClass:UIWindowScene.class]) {
                 SSInstallVersionWindow((UIWindowScene *)scene);
+                ZCSSBootWatchdog();
                 ZCPublishDeviceUDID();
                 static dispatch_once_t probeOnce;
                 dispatch_once(&probeOnce, ^{

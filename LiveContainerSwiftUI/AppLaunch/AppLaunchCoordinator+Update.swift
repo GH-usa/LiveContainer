@@ -29,6 +29,7 @@ extension AppLaunchCoordinator {
     func installTargetKey(bundleIdentifier: String, replacesFolder: String?) -> String? {
         let copies = sharedModel.apps + sharedModel.hiddenApps
         let matching = copies.filter { $0.appInfo.bundleIdentifier() == bundleIdentifier }
+        installingHasInstalledCopy = !matching.isEmpty
         if let replacesFolder, let named = matching.first(where: { $0.appInfo.relativeBundlePath == replacesFolder }) {
             return named.homeKey
         }

@@ -50,6 +50,17 @@ struct TendiesBundle {
     /// gets that.
     var framesPerSecond: Double = 12
 
+    /// Keyframe timing for a frame sequence when the bundle's
+    /// CAML declares a contents keyframe animation: its duration
+    /// and keyTimes drive the frames instead of a flat rate.
+    var frameDuration: Double?
+    var frameKeyTimes: [Double] = []
+
+    /// Whether index.xml declares the document timeline looping
+    /// (loopingEnabled). Non-looping frame sequences play once
+    /// and hold the last frame.
+    var loopsTimeline = true
+
     var isFrameSequence: Bool { frames.count >= 8 }
 }
 
@@ -235,7 +246,20 @@ enum TendiesStore {
     /// rendered before. Settings thumbnails read this first so
     /// opening the page doesn't re-render every package.
     static func cachedPoster(for package: TendiesPackage) -> UIImage? {
-        UIImage(contentsOfFile: posterCacheURL(for: package).path(percentEncoded: false))
+        // Thumbnails decode downsampled: the grid shows ~90pt
+        // cells, and full-poster decodes were part of the
+        // settings-page stall.
+        let url = posterCacheURL(for: package)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 360,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return UIImage(contentsOfFile: url.path(percentEncoded: false))
+        }
+        return UIImage(cgImage: thumbnail)
     }
 
     /// Stores a rendered poster still beside the package.
@@ -245,10 +269,10 @@ enum TendiesStore {
     }
 
     private static func posterCacheURL(for package: TendiesPackage) -> URL {
-        // Versioned name: posters rendered by the 2.0.0.8
-        // renderer (background layers missing) must not be
-        // reused by the fixed one.
-        package.directory.appending(path: "poster-v2.jpg")
+        // Versioned name: posters rendered by earlier renderers
+        // (missing background layers, arithmetic-flip frames)
+        // must not be reused by the state-machine renderer.
+        package.directory.appending(path: "poster-v3.jpg")
     }
 
     // MARK: Identity
@@ -396,6 +420,7 @@ enum TendiesStore {
                 bundle.document = homeFiltered(document, bundleName: bundleName)
             }
             bundle.frames = frameAssets(in: bundleDirectory)
+            applyDeclaredTiming(to: &bundle, in: bundleDirectory)
             if let size = documentSize(in: bundleDirectory) {
                 canvasSize = size
             } else if let root = bundle.document?.root,
@@ -458,13 +483,15 @@ enum TendiesStore {
     /// Packages name it Unlock; Home spellings are accepted.
     private static let homeStateNames = ["Unlock", "Home", "HomeScreen"]
 
-    /// Filters a parsed document to its home presentation: the
-    /// home state's values are baked into each layer's base
-    /// attributes, layers the home state leaves invisible (lock
-    /// artwork, sleep dimmers) are pruned, and every other state
-    /// and transition is dropped. The renderer then builds the
-    /// home presentation directly and never applies a lock or
-    /// sleep state.
+    /// Prepares a parsed document for the desktop: the home
+    /// (Unlock) state's values are baked into each layer's base
+    /// attributes so the static presentation and poster are the
+    /// home frame, but the full state machine is kept — the
+    /// renderer plays Locked→Unlock on entry exactly as
+    /// PosterBoard does. A layer is pruned only when it is
+    /// invisible in the base attributes and in every state
+    /// (transition-start layers like the lock artwork must
+    /// survive, or the entry has no first frame).
     private static func homeFiltered(_ document: TendiesDocument, bundleName: String) -> TendiesDocument {
         let homeState = homeStateNames.first { document.states[$0] != nil }
         var valuesByTarget: [String: [TendiesStateValue]] = [:]
@@ -473,43 +500,41 @@ enum TendiesStore {
                 valuesByTarget[value.targetID, default: []].append(value)
             }
         }
+        // Visibility across every state, for the prune rule.
+        var visibleSomewhere: Set<String> = []
+        for values in document.states.values {
+            for value in values where value.keyPath == "opacity" {
+                if (value.number ?? 0) > 0 {
+                    visibleSomewhere.insert(value.targetID)
+                }
+            }
+        }
         var pruned: [String] = []
-        func filter(_ layer: TendiesLayer) -> TendiesLayer? {
+        func filter(_ layer: TendiesLayer, isRoot: Bool = false) -> TendiesLayer? {
             var layer = layer
             if let id = layer.id, let values = valuesByTarget[id] {
                 bake(values, into: &layer)
             }
-            // A layer the home presentation leaves at opacity 0
-            // (or hidden) shows nothing on the desktop; its
-            // subtree goes with it.
             let opacity = TendiesCAMLValue.number(layer.attributes["opacity"]) ?? 1
             let hidden = TendiesCAMLValue.bool(layer.attributes["hidden"]) ?? false
-            if opacity <= 0 || hidden {
+            let idVisible = layer.id.map { visibleSomewhere.contains($0) } ?? false
+            if !isRoot, opacity <= 0 || hidden, !idVisible, layer.animations.isEmpty {
                 pruned.append(layer.id ?? layer.elementName)
                 return nil
             }
-            layer.sublayers = layer.sublayers.compactMap(filter)
+            layer.sublayers = layer.sublayers.compactMap { filter($0) }
             return layer
         }
         var filtered = document
-        if let root = filter(document.root) {
+        if let root = filter(document.root, isRoot: true) {
             filtered.root = root
-        } else {
-            // The root itself is home-invisible (a lock-only
-            // bundle): keep an empty root so the bundle renders
-            // nothing instead of failing the package.
-            log("tendies: bundle \(bundleName) has no home-visible layers")
-            var empty = document.root
-            empty.sublayers = []
-            empty.contentsSrc = nil
-            empty.attributes["opacity"] = "0"
-            filtered.root = empty
         }
-        filtered.states = [:]
-        filtered.transitions = []
+        // States and transitions stay: the renderer owns the
+        // state machine from here.
         if !pruned.isEmpty {
-            log("tendies: bundle \(bundleName) home-filter pruned \(pruned.joined(separator: ", "))")
+            log("tendies: bundle \(bundleName) pruned never-visible layers \(pruned.joined(separator: ", "))")
         }
+        log("tendies: bundle \(bundleName) states=\(document.states.keys.sorted().joined(separator: ",")) transitions=\(document.transitions.count)")
         return filtered
     }
 
@@ -529,14 +554,28 @@ enum TendiesStore {
             case "position.y":
                 positionY = value.number
             case "position":
-                if let number = value.number {
-                    positionX = number
+                // A point value ("x y"), never a scalar.
+                if let point = TendiesCAMLValue.point(value.rawValue) {
+                    positionX = point.x
+                    positionY = point.y
                 }
             case "transform.scale.xy", "transform.scale":
                 if let number = value.number, number != 1 {
                     let existing = layer.attributes["transform"] ?? ""
                     layer.attributes["transform"] = (existing + " scale(\(number), \(number))")
                         .trimmingCharacters(in: .whitespaces)
+                }
+            case "transform.scale.x":
+                if let number = value.number {
+                    layer.attributes["transform.scale.x"] = "\(number)"
+                }
+            case "transform.scale.y":
+                if let number = value.number {
+                    layer.attributes["transform.scale.y"] = "\(number)"
+                }
+            case "transform.rotation.x", "transform.rotation.y", "transform.rotation.z":
+                if let number = value.number {
+                    layer.attributes[value.keyPath] = "\(number)"
                 }
             case "birthRate":
                 if let number = value.number {
@@ -550,8 +589,20 @@ enum TendiesStore {
                 if let number = value.number {
                     layer.attributes["hidden"] = number != 0 ? "1" : "0"
                 }
+            case "zPosition", "cornerRadius":
+                if let number = value.number {
+                    layer.attributes[value.keyPath] = "\(number)"
+                }
+            case "bounds", "contentsRect":
+                if let raw = value.rawValue {
+                    layer.attributes[value.keyPath] = raw
+                }
+            case "backgroundColor":
+                if let raw = value.rawValue {
+                    layer.attributes["backgroundColor"] = raw
+                }
             default:
-                break
+                log("tendies: state keyPath \(value.keyPath) not baked (target \(value.targetID))")
             }
         }
         if positionX != nil || positionY != nil {
@@ -586,8 +637,24 @@ enum TendiesStore {
                     referenced.insert(standardized(bundleDirectory.appending(path: src)))
                 }
             }
+            for animation in layer.animations {
+                for value in animation.values where value.contains("/") || value.contains(".") {
+                    referenced.insert(standardized(bundleDirectory.appending(path: value)))
+                }
+            }
             for child in layer.sublayers {
                 collect(child, bundleDirectory: bundleDirectory)
+            }
+        }
+        // State contents swaps reference assets too: the entry
+        // animation's first frame may be a lock-state image.
+        func collectStates(_ document: TendiesDocument, bundleDirectory: URL) {
+            for values in document.states.values {
+                for value in values {
+                    if let src = value.contentsSrc {
+                        referenced.insert(standardized(bundleDirectory.appending(path: src)))
+                    }
+                }
             }
         }
         // `package` was loaded from staging; rebuild bundle paths
@@ -597,8 +664,9 @@ enum TendiesStore {
             let relative = String(bundle.directory.path(percentEncoded: false).dropFirst(stagingBase.count))
             let destinationBundle = packageDirectory.appending(path: relative)
             let referencedBefore = referenced.count
-            if let root = bundle.document?.root {
-                collect(root, bundleDirectory: destinationBundle)
+            if let document = bundle.document {
+                collect(document.root, bundleDirectory: destinationBundle)
+                collectStates(document, bundleDirectory: destinationBundle)
             }
             for frame in bundle.frames {
                 let frameRelative = String(frame.path(percentEncoded: false).dropFirst(stagingBase.count))
@@ -628,6 +696,50 @@ enum TendiesStore {
                 log("tendies: pruning lock snapshot metadata")
                 try? fm.removeItem(at: url)
             }
+        }
+    }
+
+    /// Frame timing the bundle declares: index.xml's looping
+    /// window and any frame-rate keys, and a contents keyframe
+    /// animation in the CAML (its duration/keyTimes win over a
+    /// flat rate). Undeclared stays 12 fps looping.
+    private static func applyDeclaredTiming(to bundle: inout TendiesBundle, in bundleDirectory: URL) {
+        if let data = try? Data(contentsOf: bundleDirectory.appending(path: "index.xml")),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            if let looping = plist["loopingEnabled"] as? Bool {
+                bundle.loopsTimeline = looping
+            }
+            for key in ["framesPerSecond", "fps", "frameRate", "framesPerSecondKey"] {
+                if let rate = plist[key] as? Double, rate > 0 {
+                    bundle.framesPerSecond = rate
+                    break
+                }
+                if let rate = plist[key] as? Int, rate > 0 {
+                    bundle.framesPerSecond = Double(rate)
+                    break
+                }
+            }
+        }
+        // A contents keyframe animation anywhere in the tree
+        // declares the frame timing precisely.
+        func findContentsAnimation(_ layer: TendiesLayer) -> TendiesLayerAnimation? {
+            if let animation = layer.animations.first(where: { $0.keyPath == "contents" && $0.values.count >= 2 }) {
+                return animation
+            }
+            for child in layer.sublayers {
+                if let found = findContentsAnimation(child) {
+                    return found
+                }
+            }
+            return nil
+        }
+        if let root = bundle.document?.root, let animation = findContentsAnimation(root) {
+            bundle.frameDuration = animation.duration
+            bundle.frameKeyTimes = animation.keyTimes
+            if let duration = animation.duration, duration > 0 {
+                bundle.framesPerSecond = Double(animation.values.count) / duration
+            }
+            log("tendies: bundle \(bundleDirectory.lastPathComponent) frame timing from CAML duration=\(animation.duration ?? -1) keyTimes=\(animation.keyTimes.count)")
         }
     }
 

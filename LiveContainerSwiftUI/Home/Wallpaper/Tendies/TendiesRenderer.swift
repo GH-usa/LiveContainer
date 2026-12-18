@@ -48,6 +48,13 @@ struct TendiesWallpaperView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TendiesRenderView, context: Context) {
+        // SwiftUI reuses the representable across package
+        // changes; without this the view kept rendering the
+        // first package it was built with (preview and desktop
+        // both stuck on the first import).
+        if view.packageID != package.id {
+            view.setPackage(package)
+        }
         view.setActive(isActive)
     }
 }
@@ -56,19 +63,49 @@ struct TendiesWallpaperView: UIViewRepresentable {
 /// the home-filtered documents; activity only starts and stops
 /// emitters and frame sequences.
 final class TendiesRenderView: UIView {
-    private let package: TendiesPackage
+    private(set) var package: TendiesPackage
+    var packageID: String { package.id }
     private var bundleRenderers: [TendiesBundleRenderer] = []
     private var isActive = false
+    /// The Locked→Unlock entry plays once per package build
+    /// (first desktop appearance / wallpaper switch); returning
+    /// from a guest resumes the Unlock presentation, as
+    /// PosterBoard does after unlock.
+    private var entryPlayed = false
 
     init(package: TendiesPackage) {
         self.package = package
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         backgroundColor = .black
+        buildBundles()
+    }
+
+    private func buildBundles() {
         for (index, bundle) in package.bundles.enumerated() {
             let renderer = TendiesBundleRenderer(bundle: bundle, isBackground: index == 0, canvasSize: package.canvasSize)
             bundleRenderers.append(renderer)
             layer.addSublayer(renderer.rootLayer)
+        }
+    }
+
+    /// Swaps the rendered package in place (selection changed):
+    /// old trees leave, new ones build, and the entry replays
+    /// for the new package.
+    func setPackage(_ newPackage: TendiesPackage) {
+        for renderer in bundleRenderers {
+            renderer.rootLayer.removeFromSuperlayer()
+        }
+        bundleRenderers = []
+        package = newPackage
+        entryPlayed = false
+        buildBundles()
+        setNeedsLayout()
+        if isActive {
+            playEntryIfNeeded()
+            for renderer in bundleRenderers {
+                renderer.setEmittersRunning(true)
+            }
         }
     }
 
@@ -91,15 +128,37 @@ final class TendiesRenderView: UIView {
         }
     }
 
-    /// Emitters and frame sequences run only while the desktop
-    /// shows. The home presentation itself never changes: there
-    /// is no Sleep or Locked rendering to switch to.
+    /// Activity gates the animation clocks: covered, the whole
+    /// tree's time freezes (speed 0 with the offset preserved),
+    /// so a hidden wallpaper renders nothing and resumes
+    /// without a frame jump. The first activation after a
+    /// build plays the Locked→Unlock entry; later ones resume.
     func setActive(_ active: Bool) {
         guard active != isActive else { return }
         isActive = active
+        if active {
+            playEntryIfNeeded()
+        }
         for renderer in bundleRenderers {
+            renderer.setClockRunning(active)
             renderer.setEmittersRunning(active)
-            renderer.setFramesRunning(active)
+        }
+    }
+
+    private func playEntryIfNeeded() {
+        guard !entryPlayed else { return }
+        entryPlayed = true
+        for renderer in bundleRenderers {
+            renderer.playEntry()
+        }
+    }
+
+    /// Applies the home (Unlock) presentation instantly, for
+    /// poster rendering: no entry, no clocks.
+    func applyHomePresentation() {
+        for renderer in bundleRenderers {
+            renderer.applyHomeState(animated: false)
+            renderer.setClockRunning(false)
         }
     }
 }
@@ -111,6 +170,15 @@ final class TendiesBundleRenderer {
     private var emitterLayers: [CAEmitterLayer] = []
     private var frameLayer: CALayer?
     private var imageLayerCount = 0
+    /// Built layers by CAML id, for state application.
+    private var layersByID: [String: CALayer] = [:]
+    /// Emitter birth rates the current state declares, so
+    /// resuming restores the state's rate, not a hard-coded 1.
+    private var stateBirthRates: [ObjectIdentifier: Float] = [:]
+    private var clockRunning = true
+
+    private static let homeStateNames = ["Unlock", "Home", "HomeScreen"]
+    private static let lockedStateNames = ["Locked", "Lock", "LockScreen"]
 
     init(bundle: TendiesBundle, isBackground: Bool, canvasSize: CGSize) {
         self.bundle = bundle
@@ -123,14 +191,18 @@ final class TendiesBundleRenderer {
         } else if let document = bundle.document {
             rootLayer = CALayer()
             rootLayer.masksToBounds = true
-            // No flipping anywhere: build() converts authored
-            // y-up positions into the view's y-down space, so
-            // every layer — background image, static art,
-            // emitters — composites in document order exactly
-            // where the package put it.
-            if let built = build(document.root, parentHeight: canvasSize.height, parentFlipped: false) {
+            // Native flip semantics, as PosterBoard composes:
+            // the canvas root flips, so the document's y-up
+            // space (positions, contents, emitter directions)
+            // renders exactly as authored. Each layer's own
+            // geometryFlipped is set from the document; no
+            // arithmetic conversion anywhere (the arithmetic
+            // version mirrored image contents).
+            rootLayer.isGeometryFlipped = true
+            if let built = build(document.root) {
                 rootLayer.addSublayer(built)
             }
+            attachLayerAnimations(document.root)
             if isBackground {
                 verifyBackground(document: document, canvasSize: canvasSize)
             }
@@ -164,25 +236,21 @@ final class TendiesBundleRenderer {
 
     // MARK: Building
 
-    /// Builds one layer in y-down space. `parentHeight` is the
-    /// parent layer's bounds height, for converting the
-    /// authored y-up position; `parentFlipped` says the parent
-    /// declared geometryFlipped, making its children's authored
-    /// positions already y-down. This layer's own flip is baked
-    /// into its children's conversion, never set on the layer.
-    private func build(_ model: TendiesLayer, parentHeight: CGFloat, parentFlipped: Bool) -> CALayer? {
+    /// Builds one layer as authored: position, anchor, and
+    /// transform in the document's y-up space, geometryFlipped
+    /// set natively. The flipped canvas root above the tree
+    /// makes the composite match PosterBoard's.
+    private func build(_ model: TendiesLayer) -> CALayer? {
         let layer: CALayer = model.isEmitter ? CAEmitterLayer() : CALayer()
         let attrs = model.attributes
         if let bounds = TendiesCAMLValue.rect(attrs["bounds"]) {
             layer.bounds = bounds
         }
         if let position = TendiesCAMLValue.point(attrs["position"]) {
-            layer.position = parentFlipped || parentHeight <= 0
-                ? position
-                : CGPoint(x: position.x, y: parentHeight - position.y)
+            layer.position = position
         }
         if let anchor = TendiesCAMLValue.point(attrs["anchorPoint"]) {
-            layer.anchorPoint = parentFlipped ? anchor : CGPoint(x: anchor.x, y: 1 - anchor.y)
+            layer.anchorPoint = anchor
         }
         if let opacity = TendiesCAMLValue.number(attrs["opacity"]) {
             layer.opacity = Float(opacity)
@@ -199,8 +267,17 @@ final class TendiesBundleRenderer {
         if let hidden = TendiesCAMLValue.bool(attrs["hidden"]) {
             layer.isHidden = hidden
         }
-        let flipped = TendiesCAMLValue.bool(attrs["geometryFlipped"]) ?? false
-        layer.transform = TendiesCAMLValue.transform(attributes: attrs, flipY: !parentFlipped) { NSLog("%@", $0) }
+        layer.isGeometryFlipped = TendiesCAMLValue.bool(attrs["geometryFlipped"]) ?? false
+        layer.transform = TendiesCAMLValue.transform(attributes: attrs, flipY: false) { NSLog("%@", $0) }
+        if let scaleX = TendiesCAMLValue.number(attrs["transform.scale.x"]) {
+            layer.setValue(scaleX, forKeyPath: "transform.scale.x")
+        }
+        if let scaleY = TendiesCAMLValue.number(attrs["transform.scale.y"]) {
+            layer.setValue(scaleY, forKeyPath: "transform.scale.y")
+        }
+        if let id = model.id {
+            layersByID[id] = layer
+        }
         if let src = model.contentsSrc {
             if let image = image(named: src), let cgImage = image.cgImage {
                 layer.contents = cgImage
@@ -238,25 +315,21 @@ final class TendiesBundleRenderer {
             }
         }
         if let emitter = layer as? CAEmitterLayer {
-            configure(emitter, model: model, flipped: flipped)
+            configure(emitter, model: model)
             emitterLayers.append(emitter)
         }
         for child in model.sublayers {
-            if let built = build(child, parentHeight: layer.bounds.height, parentFlipped: flipped) {
+            if let built = build(child) {
                 layer.addSublayer(built)
             }
         }
         return layer
     }
 
-    private func configure(_ emitter: CAEmitterLayer, model: TendiesLayer, flipped: Bool) {
+    private func configure(_ emitter: CAEmitterLayer, model: TendiesLayer) {
         let attrs = model.attributes
         if let position = TendiesCAMLValue.point(attrs["emitterPosition"]) {
-            // Emitter space follows the layer's own authored
-            // space: y-up unless the layer declared flipped.
-            emitter.emitterPosition = flipped || emitter.bounds.height <= 0
-                ? position
-                : CGPoint(x: position.x, y: emitter.bounds.height - position.y)
+            emitter.emitterPosition = position
         }
         if let size = TendiesCAMLValue.size(attrs["emitterSize"]) {
             emitter.emitterSize = size
@@ -301,10 +374,7 @@ final class TendiesBundleRenderer {
             cell.lifetime = Float(TendiesCAMLValue.number(cellAttrs["lifetime"]) ?? 1)
             cell.velocity = TendiesCAMLValue.number(cellAttrs["velocity"]) ?? 0
             cell.velocityRange = TendiesCAMLValue.number(cellAttrs["velocityRange"]) ?? 0
-            // Emission angles mirror with the y conversion: a
-            // y-up-authored upward drift stays upward on screen.
-            let longitude = TendiesCAMLValue.number(cellAttrs["emissionLongitude"]) ?? 0
-            cell.emissionLongitude = flipped ? longitude : -longitude
+            cell.emissionLongitude = TendiesCAMLValue.number(cellAttrs["emissionLongitude"]) ?? 0
             cell.emissionLatitude = TendiesCAMLValue.number(cellAttrs["emissionLatitude"]) ?? 0
             cell.emissionRange = TendiesCAMLValue.number(cellAttrs["emissionRange"]) ?? 0
             cell.scale = TendiesCAMLValue.number(cellAttrs["scale"]) ?? 1
@@ -321,8 +391,7 @@ final class TendiesBundleRenderer {
             cell.greenSpeed = Float(TendiesCAMLValue.number(cellAttrs["greenSpeed"]) ?? 0)
             cell.blueSpeed = Float(TendiesCAMLValue.number(cellAttrs["blueSpeed"]) ?? 0)
             cell.xAcceleration = TendiesCAMLValue.number(cellAttrs["xAcceleration"]) ?? 0
-            let yAcceleration = TendiesCAMLValue.number(cellAttrs["yAcceleration"]) ?? 0
-            cell.yAcceleration = flipped ? yAcceleration : -yAcceleration
+            cell.yAcceleration = TendiesCAMLValue.number(cellAttrs["yAcceleration"]) ?? 0
             return cell
         }
     }
@@ -351,22 +420,268 @@ final class TendiesBundleRenderer {
         return nil
     }
 
-    /// Emitters run only while the desktop shows. Stopping sets
-    /// the layer's speed to zero after birthRate reaches zero,
-    /// so live particles finish instead of vanishing, and a
-    /// covered desktop renders nothing.
-    func setEmittersRunning(_ running: Bool) {
-        for emitter in emitterLayers {
-            if running {
-                emitter.speed = 1
-                emitter.birthRate = 1
-            } else {
-                emitter.birthRate = 0
-                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak emitter] in
-                    guard let emitter, emitter.birthRate == 0 else { return }
-                    emitter.speed = 0
+    // MARK: State machine
+
+    private var homeState: String? {
+        bundle.document.flatMap { document in Self.homeStateNames.first { document.states[$0] != nil } }
+    }
+
+    private var lockedState: String? {
+        bundle.document.flatMap { document in Self.lockedStateNames.first { document.states[$0] != nil } }
+    }
+
+    /// The desktop entry: Locked values land instantly, then
+    /// the Locked→Unlock springs run to the home values — the
+    /// frame sequence PosterBoard shows on unlock. Bundles
+    /// without a Locked state go straight home.
+    func playEntry() {
+        guard bundle.document != nil, let home = homeState else { return }
+        if let locked = lockedState, locked != home {
+            applyState(locked, animatedFrom: nil)
+            applyState(home, animatedFrom: locked)
+        } else {
+            applyState(home, animatedFrom: nil)
+        }
+    }
+
+    /// The home presentation with no entry (poster renders and
+    /// bundles that declare no Locked state).
+    func applyHomeState(animated: Bool) {
+        guard let home = homeState else { return }
+        applyState(home, animatedFrom: animated ? lockedState : nil)
+    }
+
+    /// Sets every property `state` declares. With
+    /// `animatedFrom`, each property animates with the
+    /// transition's declared spring (or a default spring)
+    /// from its current presentation value; the model value
+    /// lands on the target either way. Sleep is never applied
+    /// on the desktop.
+    private func applyState(_ state: String, animatedFrom: String?) {
+        guard let document = bundle.document, let values = document.states[state] else { return }
+        var animatedCount = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for value in values {
+            guard let layer = layersByID[value.targetID] else { continue }
+            guard let target = targetValue(for: value, on: layer) else { continue }
+            let keyPaths = caKeyPaths(for: value.keyPath)
+            let current = keyPaths.first.map { layer.presentation()?.value(forKeyPath: $0) ?? layer.value(forKeyPath: $0) }
+            setModelValue(target, for: value, on: layer)
+            if let animatedFrom {
+                let spec = document.animation(from: animatedFrom, to: state, targetID: value.targetID, key: value.keyPath)
+                for keyPath in keyPaths {
+                    let animation = makeAnimation(spec: spec, keyPath: keyPath, from: current, to: layer.value(forKeyPath: keyPath))
+                    layer.add(animation, forKey: "tendies-state-\(keyPath)")
+                }
+                animatedCount += 1
+            }
+        }
+        CATransaction.commit()
+        NSLog("tendies: bundle %@ state %@ applied (animated=%ld from=%@)",
+              bundle.directory.lastPathComponent, state, animatedCount, animatedFrom ?? "none")
+    }
+
+    /// The CA keyPaths a state keyPath animates. Scale-xy
+    /// drives both axes; everything else maps 1:1.
+    private func caKeyPaths(for keyPath: String) -> [String] {
+        switch keyPath {
+        case "transform.scale.xy", "transform.scale":
+            return ["transform.scale.x", "transform.scale.y"]
+        case "contents", "hidden", "bounds", "contentsRect", "backgroundColor":
+            return [] // Applied instantly; no meaningful spring.
+        default:
+            return [keyPath]
+        }
+    }
+
+    /// The model value a state value declares, converted for
+    /// its keyPath. Nil skips the property (fail-closed).
+    private func targetValue(for value: TendiesStateValue, on layer: CALayer) -> Any? {
+        switch value.keyPath {
+        case "opacity":
+            return value.number.map { Float($0) }
+        case "position.x", "position.y", "zPosition", "cornerRadius", "birthRate",
+             "transform.scale.xy", "transform.scale", "transform.scale.x", "transform.scale.y",
+             "transform.rotation.x", "transform.rotation.y", "transform.rotation.z":
+            return value.number
+        case "position":
+            return TendiesCAMLValue.point(value.rawValue).map { NSValue(cgPoint: $0) }
+        case "bounds", "contentsRect":
+            return TendiesCAMLValue.rect(value.rawValue).map { NSValue(cgRect: $0) }
+        case "hidden":
+            return value.number.map { $0 != 0 }
+        case "contents":
+            guard let src = value.contentsSrc, let image = image(named: src) else { return nil }
+            return image.cgImage
+        case "backgroundColor":
+            guard let raw = value.rawValue else { return nil }
+            let parts = raw.split(separator: " ").compactMap { Double($0) }
+            guard parts.count >= 3 else { return nil }
+            return UIColor(red: parts[0], green: parts[1], blue: parts[2], alpha: parts.count > 3 ? parts[3] : 1).cgColor
+        default:
+            NSLog("tendies: state keyPath %@ unsupported, skipped", value.keyPath)
+            return nil
+        }
+    }
+
+    private func setModelValue(_ target: Any, for value: TendiesStateValue, on layer: CALayer) {
+        switch value.keyPath {
+        case "transform.scale.xy", "transform.scale":
+            layer.setValue(target, forKeyPath: "transform.scale.x")
+            layer.setValue(target, forKeyPath: "transform.scale.y")
+        case "contents":
+            layer.contents = target
+        case "hidden":
+            layer.isHidden = (target as? Bool) ?? false
+        case "birthRate":
+            if let emitter = layer as? CAEmitterLayer, let rate = target as? Double {
+                stateBirthRates[ObjectIdentifier(emitter)] = Float(rate)
+                emitter.birthRate = clockRunning ? Float(rate) : 0
+            }
+        default:
+            layer.setValue(target, forKeyPath: value.keyPath)
+        }
+    }
+
+    private func makeAnimation(spec: TendiesAnimationSpec?, keyPath: String, from: Any?, to: Any?) -> CAAnimation {
+        let spring = CASpringAnimation(keyPath: keyPath)
+        spring.fromValue = from
+        spring.toValue = to
+        if let spec, spec.isSpring {
+            spring.damping = spec.damping ?? 10
+            spring.mass = spec.mass ?? 1
+            spring.stiffness = spec.stiffness ?? 100
+            spring.initialVelocity = spec.velocity ?? 0
+            spring.duration = spec.duration ?? spring.settlingDuration
+            if let fillMode = spec.fillMode {
+                spring.fillMode = CAMediaTimingFillMode(rawValue: fillMode)
+            }
+        } else if let spec, let duration = spec.duration {
+            let basic = CABasicAnimation(keyPath: keyPath)
+            basic.fromValue = from
+            basic.toValue = to
+            basic.duration = duration
+            basic.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            return basic
+        } else {
+            // PosterBoard's default state spring feel.
+            spring.damping = 12
+            spring.mass = 1
+            spring.stiffness = 90
+            spring.duration = spring.settlingDuration
+        }
+        return spring
+    }
+
+    // MARK: Layer animations
+
+    /// Attaches the document's layer-level animations (looping
+    /// keyframes PosterBoard runs continuously). Begin times
+    /// align to the tree clock, which the activity gate
+    /// freezes as one.
+    private func attachLayerAnimations(_ model: TendiesLayer) {
+        if let layer = model.id.flatMap({ layersByID[$0] }) {
+            for animation in model.animations {
+                if let built = buildAnimation(animation) {
+                    layer.add(built, forKey: "tendies-layer-\(animation.keyPath)-\(animation.type)")
                 }
             }
+        }
+        for child in model.sublayers {
+            attachLayerAnimations(child)
+        }
+    }
+
+    private func buildAnimation(_ model: TendiesLayerAnimation) -> CAAnimation? {
+        guard !model.keyPath.isEmpty else { return nil }
+        let keyPath = model.keyPath == "transform.scale.xy" ? "transform.scale" : model.keyPath
+        func convert(_ raw: String?) -> Any? {
+            guard let raw else { return nil }
+            switch model.keyPath {
+            case "contents":
+                return image(named: raw)?.cgImage
+            case "position":
+                return TendiesCAMLValue.point(raw).map { NSValue(cgPoint: $0) }
+            case "bounds", "contentsRect":
+                return TendiesCAMLValue.rect(raw).map { NSValue(cgRect: $0) }
+            default:
+                return Double(raw)
+            }
+        }
+        let animation: CAPropertyAnimation
+        if model.type == "CAKeyframeAnimation" || !model.values.isEmpty {
+            let keyframe = CAKeyframeAnimation(keyPath: keyPath)
+            keyframe.values = model.values.compactMap(convert)
+            guard keyframe.values?.count ?? 0 >= 2 else { return nil }
+            if model.keyTimes.count == keyframe.values?.count {
+                keyframe.keyTimes = model.keyTimes.map { NSNumber(value: $0) }
+            }
+            switch model.calculationMode {
+            case "discrete": keyframe.calculationMode = .discrete
+            case "paced": keyframe.calculationMode = .paced
+            case "cubic": keyframe.calculationMode = .cubic
+            case "cubicPaced": keyframe.calculationMode = .cubicPaced
+            default: keyframe.calculationMode = model.keyPath == "contents" ? .discrete : .linear
+            }
+            animation = keyframe
+        } else if model.type == "CASpringAnimation" {
+            let spring = CASpringAnimation(keyPath: keyPath)
+            spring.fromValue = convert(model.fromValue)
+            spring.toValue = convert(model.toValue)
+            spring.damping = model.damping ?? 10
+            spring.mass = model.mass ?? 1
+            spring.stiffness = model.stiffness ?? 100
+            spring.initialVelocity = model.velocity ?? 0
+            spring.duration = model.duration ?? spring.settlingDuration
+            animation = spring
+        } else {
+            let basic = CABasicAnimation(keyPath: keyPath)
+            basic.fromValue = convert(model.fromValue)
+            basic.toValue = convert(model.toValue)
+            basic.byValue = convert(model.byValue)
+            animation = basic
+        }
+        if model.type != "CASpringAnimation" {
+            animation.duration = model.duration ?? 1
+        }
+        animation.beginTime = model.beginTime ?? 0
+        animation.repeatCount = Float(model.repeatCount ?? (bundle.loopsTimeline ? .infinity : 1))
+        animation.autoreverses = model.autoreverses
+        if let fillMode = model.fillMode {
+            animation.fillMode = CAMediaTimingFillMode(rawValue: fillMode)
+            animation.isRemovedOnCompletion = fillMode == "removed"
+        }
+        return animation
+    }
+
+    // MARK: Clock + emitters
+
+    /// Freezes or resumes the whole tree's time. Freezing
+    /// preserves the offset, so entry springs and loops resume
+    /// mid-flight instead of jumping.
+    func setClockRunning(_ running: Bool) {
+        guard running != clockRunning else { return }
+        clockRunning = running
+        if running {
+            let pausedTime = rootLayer.timeOffset
+            rootLayer.speed = 1
+            rootLayer.timeOffset = 0
+            rootLayer.beginTime = 0
+            let timeSincePause = rootLayer.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
+            rootLayer.beginTime = timeSincePause
+        } else {
+            let pausedTime = rootLayer.convertTime(CACurrentMediaTime(), from: nil)
+            rootLayer.speed = 0
+            rootLayer.timeOffset = pausedTime
+        }
+    }
+
+    /// Emitters emit only while the desktop shows; resuming
+    /// restores the current state's birth rate.
+    func setEmittersRunning(_ running: Bool) {
+        for emitter in emitterLayers {
+            emitter.birthRate = running ? (stateBirthRates[ObjectIdentifier(emitter)] ?? emitter.birthRate) : 0
         }
     }
 
@@ -379,14 +694,23 @@ final class TendiesBundleRenderer {
         frameLayer.contents = images.first
         let animation = CAKeyframeAnimation(keyPath: "contents")
         animation.values = images
-        animation.duration = Double(images.count) / bundle.framesPerSecond
-        animation.repeatCount = .infinity
+        // Declared timing wins: a CAML contents animation's
+        // duration/keyTimes, else the bundle's frame rate.
+        animation.duration = bundle.frameDuration ?? Double(images.count) / bundle.framesPerSecond
+        if bundle.frameKeyTimes.count == images.count {
+            animation.keyTimes = bundle.frameKeyTimes.map { NSNumber(value: $0) }
+        }
         animation.calculationMode = .discrete
+        if bundle.loopsTimeline {
+            animation.repeatCount = .infinity
+        } else {
+            animation.repeatCount = 1
+            animation.fillMode = .forwards
+            animation.isRemovedOnCompletion = false
+        }
         frameLayer.add(animation, forKey: "tendies-frames")
-    }
-
-    func setFramesRunning(_ running: Bool) {
-        frameLayer?.speed = running ? 1 : 0
+        NSLog("tendies: frame sequence %ld frames duration=%.2f fps=%.1f loops=%d",
+              images.count, animation.duration, bundle.framesPerSecond, bundle.loopsTimeline ? 1 : 0)
     }
 }
 
@@ -397,11 +721,15 @@ extension TendiesRenderer {
     static func posterImage(for package: TendiesPackage) -> UIImage? {
         let view = TendiesRenderView(package: package)
         view.frame = CGRect(origin: .zero, size: package.canvasSize)
-        view.setActive(true)
+        // The poster is the settled home frame: Unlock applied
+        // instantly, clocks frozen — and rendered at 2x, not
+        // 3x; it feeds a 300pt preview, blur, and thumbnails,
+        // and the 3x render was the import-time stall.
+        view.applyHomePresentation()
         view.layoutIfNeeded()
         CATransaction.flush()
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
+        format.scale = 2
         let renderer = UIGraphicsImageRenderer(size: package.canvasSize, format: format)
         let image = renderer.image { _ in
             view.layer.render(in: UIGraphicsGetCurrentContext()!)

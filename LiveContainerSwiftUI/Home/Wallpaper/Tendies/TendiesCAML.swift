@@ -70,9 +70,36 @@ struct TendiesLayer {
     var colorValue: (red: Double, green: Double, blue: Double, alpha: Double)?
     var sublayers: [TendiesLayer] = []
     var emitterCells: [TendiesEmitterCell] = []
+    /// Layer-level <animations> the document declares (looping
+    /// keyframe/basic animations PosterBoard runs continuously).
+    var animations: [TendiesLayerAnimation] = []
 
     var id: String? { attributes["id"] }
     var isEmitter: Bool { elementName == "CAEmitterLayer" }
+}
+
+/// One layer-level animation from <animations>: a keyframe or
+/// basic/spring animation on one keyPath. Values keep their raw
+/// strings (numbers, points, image sources) for the renderer to
+/// convert per keyPath.
+struct TendiesLayerAnimation {
+    var type: String = ""
+    var keyPath: String = ""
+    var duration: Double?
+    var beginTime: Double?
+    var repeatCount: Double?
+    var autoreverses = false
+    var fillMode: String?
+    var calculationMode: String?
+    var fromValue: String?
+    var toValue: String?
+    var byValue: String?
+    var values: [String] = []
+    var keyTimes: [Double] = []
+    var damping: Double?
+    var mass: Double?
+    var stiffness: Double?
+    var velocity: Double?
 }
 
 /// One CAEmitterCell's attributes, raw like the layer's.
@@ -93,6 +120,9 @@ struct TendiesStateValue {
     var targetID: String
     var keyPath: String
     var number: Double?
+    /// The raw value string ("x y" points, rects, colors), for
+    /// keyPaths a single number can't carry.
+    var rawValue: String?
     var contentsSrc: String?
 }
 
@@ -151,11 +181,24 @@ enum TendiesCAMLParser {
         private var currentTransition: TendiesTransition?
         private var currentElement: TendiesTransition.Element?
         private var currentStateValue: TendiesStateValue?
+        private var currentLayerAnimation: TendiesLayerAnimation?
+        private var inAnimationValues = false
+        private var inAnimationKeyTimes = false
+        private var animationValueSlot: String?
         private var inSublayers = false
         private var inEmitterCells = false
 
         init(log: @escaping (String) -> Void) {
             self.log = log
+        }
+
+        private func assignAnimationSlot(_ raw: String) {
+            switch animationValueSlot {
+            case "fromValue": currentLayerAnimation?.fromValue = raw
+            case "toValue": currentLayerAnimation?.toValue = raw
+            case "byValue": currentLayerAnimation?.byValue = raw
+            default: break
+            }
         }
 
         func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String]) {
@@ -174,7 +217,16 @@ enum TendiesCAMLParser {
                 break
             case "CGImage":
                 if let src = attributeDict["src"] {
-                    if inEmitterCells, var top = layerStack.last, !top.emitterCells.isEmpty {
+                    if currentStateValue != nil {
+                        // A contents swap inside LKStateSetValue:
+                        // the image belongs to the state value,
+                        // not to whatever layer is on the stack
+                        // (the stack is empty or at the root
+                        // while states parse).
+                        currentStateValue?.contentsSrc = src
+                    } else if currentLayerAnimation != nil {
+                        currentLayerAnimation?.values.append(src)
+                    } else if inEmitterCells, var top = layerStack.last, !top.emitterCells.isEmpty {
                         top.emitterCells[top.emitterCells.count - 1].contentsSrc = src
                         layerStack[layerStack.count - 1] = top
                     } else if !layerStack.isEmpty {
@@ -217,9 +269,26 @@ enum TendiesCAMLParser {
                 if currentStateValue != nil {
                     if let raw = attributeDict["value"] {
                         currentStateValue?.number = Double(raw)
+                        currentStateValue?.rawValue = raw
                     }
                     if let src = attributeDict["src"] {
                         currentStateValue?.contentsSrc = src
+                    }
+                } else if currentLayerAnimation != nil {
+                    if animationValueSlot != nil {
+                        if let raw = attributeDict["value"] {
+                            assignAnimationSlot(raw)
+                        } else if let src = attributeDict["src"] {
+                            assignAnimationSlot(src)
+                        }
+                    } else if inAnimationKeyTimes {
+                        if let raw = attributeDict["value"], let time = Double(raw) {
+                            currentLayerAnimation?.keyTimes.append(time)
+                        }
+                    } else if let raw = attributeDict["value"] {
+                        currentLayerAnimation?.values.append(raw)
+                    } else if let src = attributeDict["src"] {
+                        currentLayerAnimation?.values.append(src)
                     }
                 }
             case "LKStateTransition":
@@ -243,7 +312,41 @@ enum TendiesCAMLParser {
                     spec.velocity = attributeDict["velocity"].flatMap(Double.init)
                     spec.fillMode = attributeDict["fillMode"]
                     currentElement?.animation = spec
+                } else if !layerStack.isEmpty {
+                    // A layer-level animation (inside
+                    // <animations>): PosterBoard runs these
+                    // continuously on the desktop.
+                    var animation = TendiesLayerAnimation()
+                    animation.type = attributeDict["type"] ?? ""
+                    animation.keyPath = attributeDict["keyPath"] ?? ""
+                    animation.duration = attributeDict["duration"].flatMap(Double.init)
+                    animation.beginTime = attributeDict["beginTime"].flatMap(Double.init)
+                    animation.repeatCount = attributeDict["repeatCount"].flatMap(Double.init)
+                    animation.autoreverses = TendiesCAMLValue.bool(attributeDict["autoreverses"]) ?? false
+                    animation.fillMode = attributeDict["fillMode"]
+                    animation.calculationMode = attributeDict["calculationMode"]
+                    animation.fromValue = attributeDict["fromValue"]
+                    animation.toValue = attributeDict["toValue"]
+                    animation.byValue = attributeDict["byValue"]
+                    animation.damping = attributeDict["damping"].flatMap(Double.init)
+                    animation.mass = attributeDict["mass"].flatMap(Double.init)
+                    animation.stiffness = attributeDict["stiffness"].flatMap(Double.init)
+                    animation.velocity = attributeDict["velocity"].flatMap(Double.init)
+                    currentLayerAnimation = animation
                 }
+            case "animations":
+                break
+            case "fromValue", "toValue", "byValue":
+                animationValueSlot = elementName
+                if let raw = attributeDict["value"] {
+                    assignAnimationSlot(raw)
+                } else if let src = attributeDict["src"] {
+                    assignAnimationSlot(src)
+                }
+            case "values":
+                inAnimationValues = true
+            case "keyTimes":
+                inAnimationKeyTimes = true
             case "caml", "states", "stateTransitions", "elements", "modules", "scriptComponents":
                 break
             default:
@@ -281,6 +384,19 @@ enum TendiesCAMLParser {
                     currentTransition?.elements.append(element)
                 }
                 currentElement = nil
+            case "animation":
+                if let animation = currentLayerAnimation, !layerStack.isEmpty {
+                    layerStack[layerStack.count - 1].animations.append(animation)
+                }
+                currentLayerAnimation = nil
+                inAnimationValues = false
+                inAnimationKeyTimes = false
+            case "values":
+                inAnimationValues = false
+            case "keyTimes":
+                inAnimationKeyTimes = false
+            case "fromValue", "toValue", "byValue":
+                animationValueSlot = nil
             default:
                 break
             }

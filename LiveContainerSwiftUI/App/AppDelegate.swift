@@ -19,11 +19,8 @@ import SwiftUI
         }
         
         // Sign modules copied in manually (Files app) since the
-        // last run, off the launch path. Module updates handed
-        // over from inside SideStore install here first (2.0.0.7),
-        // so the next SideStore entry loads the new module.
+        // last run, off the launch path.
         Task {
-            await ModuleHostUpdateProcessor.processPendingUpdates()
             await LCUtils.autoSignScanTweaks(reason: "launch")
         }
 
