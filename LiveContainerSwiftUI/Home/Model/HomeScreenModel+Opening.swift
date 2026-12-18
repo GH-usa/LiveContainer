@@ -355,6 +355,25 @@ extension HomeScreenModel {
         isChoosingIPA = true
     }
 
+    /// Opens the photo picker to choose a wallpaper, from Settings'
+    /// long-press menu (2.0.0.11). The picker waits for the menu to
+    /// finish closing, as Add to Home Screen's sheet does.
+    func chooseWallpaper() {
+        Task {
+            try? await Task.sleep(for: HomeDesign.menuCloseDuration)
+            isChoosingWallpaper = true
+        }
+    }
+
+    /// Opens Files to pick a tendies package to import as the
+    /// wallpaper, from Settings' long-press menu (2.0.0.11).
+    func importTendies() {
+        Task {
+            try? await Task.sleep(for: HomeDesign.menuCloseDuration)
+            isImportingTendies = true
+        }
+    }
+
     /// Notes that Files closed.
     func filePickerDidClose() {
         isChoosingIPA = false

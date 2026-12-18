@@ -128,6 +128,14 @@ final class HomeScreenModel {
     var isCustomizing = false
     /// Whether Files is open to pick an IPA to install.
     var isChoosingIPA = false
+    /// Whether the photo picker is open to choose a wallpaper, from
+    /// Settings' long-press menu (2.0.0.11).
+    var isChoosingWallpaper = false
+    /// Whether Files is open to pick a tendies package to import,
+    /// from Settings' long-press menu (2.0.0.11).
+    var isImportingTendies = false
+    /// Why the last tendies import from the desktop failed.
+    var tendiesFailure: String?
     /// How to add an app once the screen over the Home Screen has closed,
     /// as Settings' Add App row asks.
     @ObservationIgnored var pendingAddition: HomeAddition?

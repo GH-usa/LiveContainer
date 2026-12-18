@@ -5,24 +5,18 @@
 
 import SwiftUI
 
-/// Hides the status bar while edit mode's buttons take its place, using the
-/// status bar toolbar placement on iOS 27 and later. That placement only
-/// exists in the iOS 27 SDK (SwiftUI 8), so builds with an older SDK, such as
-/// the Xcode 26 CI build, use the older modifier on every version.
+/// Hides the status bar while edit mode's buttons take its place. The
+/// iOS 27 toolbar placement (`toolbarVisibility(.hidden, for: .statusBar)`)
+/// did not hide the bar on device in 2.0.0.10 — the bar stayed over the
+/// Edit/Done capsules — so the classic modifier is used on every version
+/// (2.0.0.11), applied at the window root in AppRootView as well as on
+/// the Home Screen.
 struct HomeStatusBarVisibility: ViewModifier {
     /// Whether the status bar is hidden.
     let isHidden: Bool
 
     func body(content: Content) -> some View {
-        #if canImport(SwiftUI, _version: 8.0)
-        if #available(iOS 27.0, *) {
-            content.toolbarVisibility(isHidden ? .hidden : .automatic, for: .statusBar)
-        } else {
-            content.statusBarHidden(isHidden)
-        }
-        #else
         content.statusBarHidden(isHidden)
-        #endif
     }
 }
 

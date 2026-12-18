@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// What opens over the Home Screen: Settings and an app's settings, the
 /// question before an app is deleted, the install link question, Files, and
@@ -14,6 +15,7 @@ struct HomePresentations: ViewModifier {
     let zoomNamespace: Namespace.ID
 
     @Environment(HomeScreenModel.self) private var model
+    @Environment(WallpaperStore.self) private var wallpaper
 
     func body(content: Content) -> some View {
         @Bindable var model = model
@@ -54,6 +56,27 @@ struct HomePresentations: ViewModifier {
                 callback: model.installPickedFiles,
                 onDismiss: model.filePickerDidClose
             )
+            .wallpaperPicker(isPresented: $model.isChoosingWallpaper)
+            .fileImporter(
+                isPresented: $model.isImportingTendies,
+                allowedContentTypes: [UTType(filenameExtension: "tendies") ?? .zip, .zip]
+            ) { result in
+                switch result {
+                case .success(let url):
+                    importTendiesPackage(at: url)
+                case .failure(let error):
+                    model.tendiesFailure = error.localizedDescription
+                }
+            }
+            .alert(
+                "zc.wallpaper.failedTitle".loc,
+                isPresented: Binding<Bool>.isPresented(for: $model.tendiesFailure),
+                presenting: model.tendiesFailure
+            ) { _ in
+                Button("lc.common.ok".loc) { }
+            } message: { failure in
+                Text(failure)
+            }
             .alert("zc.home.ssMenu.installLink".loc, isPresented: $model.isEnteringSideStoreURL) {
                 TextField(text: $model.sideStoreInstallURL, prompt: Text(verbatim: "https://")) {
                     Text("zc.home.ssMenu.installLink".loc)
@@ -72,6 +95,27 @@ struct HomePresentations: ViewModifier {
                 onDismiss: { model.isChoosingSideStoreIPA = false }
             )
             .appShortcutPresenter($model.shortcutRequest)
+    }
+
+    /// Imports the tendies package picked in Files and makes it the
+    /// wallpaper, as Settings > Wallpaper's import does.
+    private func importTendiesPackage(at url: URL) {
+        Task {
+            do {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer {
+                    if scoped {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
+                let package = try await Task.detached(priority: .userInitiated) {
+                    try TendiesStore.import(from: url)
+                }.value
+                try await wallpaper.setTendies(package)
+            } catch {
+                model.tendiesFailure = error.localizedDescription
+            }
+        }
     }
 }
 

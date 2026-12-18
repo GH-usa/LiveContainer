@@ -451,6 +451,62 @@ void ZCClearPreloadAttemptMarker(void) {
     }
 }
 
+// Translator quarantine (2.0.0.11): before the host assist dlopens
+// SideStoreTranslator inside the SS guest, it records the attempt in
+// Library/translatorAttempted.txt with the module file's identity
+// (size + modification time). The translator clears the marker once
+// its CoreText rebinds are installed (1.3.0+); older builds install
+// in their constructor, so reaching scene activation clears it for
+// them here. If the marker survives with the same identity, the
+// previous attempt died with the process: skip the translator this
+// launch so SideStore always opens (renewal first; the zh-Hans.lproj
+// resources still apply). A replaced module file has a new identity
+// and is tried again.
+static BOOL ZCTranslatorSkippedOrAbsent = NO;
+static BOOL ZCTranslatorSelfClearsMarker = NO;
+
+static NSString *ZCTranslatorAttemptMarkerPath(void) {
+    const char *home = getenv("LC_HOME_PATH") ?: getenv("HOME");
+    if (!home) return nil;
+    return [NSString stringWithFormat:@"%s/Library/translatorAttempted.txt", home];
+}
+
+static void ZCClearTranslatorAttemptMarker(void) {
+    NSString *path = ZCTranslatorAttemptMarkerPath();
+    if (path && [NSFileManager.defaultManager fileExistsAtPath:path]) {
+        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+        ZCSSLog(@"[ZC] translator attempt marker cleared");
+    }
+}
+
+static NSString *ZCTranslatorFileIdentity(NSString *path) {
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (!attrs) return nil;
+    return [NSString stringWithFormat:@"%llu:%.3f",
+            attrs.fileSize,
+            attrs.fileModificationDate.timeIntervalSince1970];
+}
+
+// Whether the module at `path` clears the attempt marker itself
+// (translator 1.3.0+, which installs its rebinds after scene
+// activation). Older builds never touch the marker.
+static BOOL ZCTranslatorClearsAttemptMarker(NSString *path) {
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) return NO;
+    NSData *needle = [@"STVersionMarker:" dataUsingEncoding:NSUTF8StringEncoding];
+    NSRange range = [data rangeOfData:needle options:0 range:NSMakeRange(0, data.length)];
+    if (range.location == NSNotFound) return NO;
+    NSUInteger start = NSMaxRange(range);
+    NSUInteger length = data.length - start < 16 ? data.length - start : 16;
+    NSString *version = [[NSString alloc] initWithData:[data subdataWithRange:NSMakeRange(start, length)]
+                                              encoding:NSUTF8StringEncoding];
+    NSArray<NSString *> *parts = [version componentsSeparatedByString:@"."];
+    if (parts.count < 2) return NO;
+    NSInteger major = parts[0].integerValue;
+    NSInteger minor = parts[1].integerValue;
+    return major > 1 || (major == 1 && minor >= 3);
+}
+
 // SideStore 默认原版英文，不再内置播种翻译模块。但用户自己放进
 // Tweaks 的模块永远不许删——清理只做一次（升级后首次启动，
 // ZCSSTCleanupDone 标记存 shared defaults，宿主与客体共用），且
@@ -1561,21 +1617,48 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         // multitasking launches. Load the user's translator explicitly
         // when present and not disabled. Fail-closed: any failure just
         // leaves SS in English.
+        ZCTranslatorSkippedOrAbsent = YES;
+        ZCTranslatorSelfClearsMarker = NO;
         if (tweakFolder) {
             NSString *translatorPath = [tweakFolder stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
             NSString *disabledPath = [translatorPath stringByAppendingString:@".disabled"];
             NSFileManager *fm = NSFileManager.defaultManager;
             if ([fm fileExistsAtPath:translatorPath] && ![fm fileExistsAtPath:disabledPath]) {
-                // Probe first (2.0.0.10): a preloaded image makes
-                // dlopen a no-op whose constructor never re-runs,
-                // which is how the module once sat in the guest
-                // with its CoreText layer uninstalled. The fuse
-                // skips the translator now, so preloaded=0 with
-                // dlopen=ok is the healthy line.
-                void *existing = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_NOLOAD);
-                void *handle = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
-                ZCSSLog([NSString stringWithFormat:@"[ZC] translator inject guest=builtinSideStore preloaded=%d dlopen=%@ path=%@",
-                         existing ? 1 : 0, handle ? @"ok" : @"failed", translatorPath]);
+                // Quarantine (2.0.0.11): a surviving attempt marker
+                // with this file's identity means the last attempt
+                // died with the process. Skip the module so
+                // SideStore opens; a module update changes the
+                // identity and earns a fresh attempt.
+                NSString *identity = ZCTranslatorFileIdentity(translatorPath);
+                NSString *markerPath = ZCTranslatorAttemptMarkerPath();
+                NSString *attempted = markerPath ? [NSString stringWithContentsOfFile:markerPath encoding:NSUTF8StringEncoding error:nil] : nil;
+                BOOL quarantined = identity && attempted && [attempted isEqualToString:identity];
+                if (quarantined) {
+                    ZCSSLog([NSString stringWithFormat:@"[ZC] translator quarantine: skipped SideStoreTranslator (previous attempt did not complete) identity=%@", identity]);
+                } else {
+                    if (identity && markerPath) {
+                        [identity writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                        ZCSSLog([NSString stringWithFormat:@"[ZC] translator attempt marker written identity=%@", identity]);
+                    }
+                    ZCTranslatorSelfClearsMarker = ZCTranslatorClearsAttemptMarker(translatorPath);
+                    // Probe first (2.0.0.10): a preloaded image makes
+                    // dlopen a no-op whose constructor never re-runs,
+                    // which is how the module once sat in the guest
+                    // with its CoreText layer uninstalled. The fuse
+                    // skips the translator now, so preloaded=0 with
+                    // dlopen=ok is the healthy line.
+                    void *existing = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_NOLOAD);
+                    void *handle = dlopen(translatorPath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+                    ZCSSLog([NSString stringWithFormat:@"[ZC] translator inject guest=builtinSideStore preloaded=%d dlopen=%@ path=%@",
+                             existing ? 1 : 0, handle ? @"ok" : @"failed", translatorPath]);
+                    if (handle) {
+                        ZCTranslatorSkippedOrAbsent = NO;
+                    } else {
+                        // A clean dlopen failure is not a crash: do
+                        // not quarantine the module for it.
+                        ZCClearTranslatorAttemptMarker();
+                    }
+                }
             }
         }
     }
@@ -1614,6 +1697,14 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     // notification name: this framework must not link UIKit.
     [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
         ZCClearPreloadAttemptMarker();
+        // Translator quarantine (2.0.0.11): reaching a live scene
+        // clears the attempt marker when the translator was absent
+        // or skipped, and for pre-1.3.0 translators whose
+        // constructor-time install has already survived by now.
+        // 1.3.0+ clears it itself after its deferred install.
+        if (ZCTranslatorSkippedOrAbsent || !ZCTranslatorSelfClearsMarker) {
+            ZCClearTranslatorAttemptMarker();
+        }
     }];
 
     // Cover the guest's first frames (2.0.0.8): the system launch
@@ -1711,17 +1802,30 @@ int LiveContainerMain(int argc, char *argv[]) {
     setenv("LC_HOME_PATH", getenv("HOME"), 0);
 
     // Preload fuse (2.0.0.6): main.c sets ZC_PRELOAD_FUSED when the
-    // previous launch's preload attempt never completed. A wedged module
-    // must never lock the launch: drop every guest-launch signal and
-    // land on the desktop.
+    // previous launch's preload attempt never completed. The queue is
+    // already dropped by main.c; the fuse must never swallow a launch
+    // the user just asked for (2.0.0.11): a fresh `selected` (written
+    // within two minutes, the same window the stale check below uses)
+    // still launches its guest — above all SideStore, whose renewal
+    // path must never be blocked by a wedged preload. Only a launch
+    // with no fresh selection lands on the desktop.
     BOOL preloadFused = getenv("ZC_PRELOAD_FUSED") != NULL;
     if (preloadFused) {
-        [lcUserDefaults removeObjectForKey:@"selected"];
-        [lcUserDefaults removeObjectForKey:@"selectedContainer"];
-        [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
-        [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
-        [lcUserDefaults removeObjectForKey:@"selectedWrittenAt"];
-        ZCSSLog(@"[ZC] preload fuse tripped: skipped preload queue, landing on desktop");
+        NSString *fusedSelected = [lcUserDefaults stringForKey:@"selected"];
+        NSNumber *fusedWrittenAt = [lcUserDefaults objectForKey:@"selectedWrittenAt"];
+        NSTimeInterval fusedAge = fusedWrittenAt ? [[NSDate date] timeIntervalSince1970] - fusedWrittenAt.doubleValue : -1;
+        BOOL fusedFresh = fusedSelected.length && ![fusedSelected isEqualToString:@"ui"] && fusedWrittenAt && fusedAge >= 0 && fusedAge <= 120;
+        if (fusedFresh) {
+            ZCSSLog([NSString stringWithFormat:@"[ZC] preload fuse tripped: skipped preload queue, honoring fresh selected=%@ (age=%.0fs)", fusedSelected, fusedAge]);
+            preloadFused = NO;
+        } else {
+            [lcUserDefaults removeObjectForKey:@"selected"];
+            [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+            [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
+            [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
+            [lcUserDefaults removeObjectForKey:@"selectedWrittenAt"];
+            ZCSSLog(@"[ZC] preload fuse tripped: skipped preload queue, landing on desktop");
+        }
     }
 
     NSString *selectedApp = preloadFused ? nil : [lcUserDefaults stringForKey:@"selected"];

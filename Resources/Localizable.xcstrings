@@ -30133,6 +30133,24 @@
         }
       }
     },
+    "zc.home.importTendies": {
+      "comment": "Settings icon long-press menu: imports a tendies interactive wallpaper package from Files.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Interactive Wallpaper"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入互动壁纸"
+          }
+        }
+      }
+    },
     "zc.home.editWallpaper": {
       "comment": "Home Screen edit mode's Edit menu: chooses a photo for the wallpaper.",
       "extractionState": "manual",

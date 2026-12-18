@@ -21,6 +21,7 @@ struct HomeIconMenu: View {
     var isRecent = false
 
     @Environment(HomeScreenModel.self) private var model
+    @Environment(AppLaunchCoordinator.self) private var coordinator
 
     var body: some View {
         if !model.isEditing || model.isMenuDragging {
@@ -35,6 +36,12 @@ struct HomeIconMenu: View {
                 }
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             case .settings:
+                Button("zc.home.editWallpaper".loc, systemImage: "camera.macro", action: model.chooseWallpaper)
+                Button("zc.home.importTendies".loc, systemImage: "photo.stack", action: model.importTendies)
+                Button("lc.appList.installFromIpa".loc, systemImage: "doc.badge.plus", action: model.chooseIPA)
+                    .disabled(coordinator.isInstalling)
+                Button("lc.appList.installFromUrl".loc, systemImage: "link.badge.plus", action: model.askForInstallURL)
+                    .disabled(coordinator.isInstalling)
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             case .sidestore:
                 Button("zc.home.ssMenu.wallpaper".loc, systemImage: "photo.on.rectangle") {

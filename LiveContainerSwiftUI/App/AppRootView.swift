@@ -32,6 +32,10 @@ struct AppRootView: View {
                     .zIndex(1)
             }
         }
+        // Edit mode's buttons take the status bar's place; hiding is
+        // driven from the window root so the hosting controller
+        // always sees it (2.0.0.11).
+        .homeStatusBarHidden(home.isEditing || home.isFolderShown)
         .onChange(of: onboarding.isPresented, onboardingChanged)
         // The floating Home button's own window follows the
         // surface in front (2.0.0.10).
