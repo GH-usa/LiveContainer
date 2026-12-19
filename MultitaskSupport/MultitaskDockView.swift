@@ -698,9 +698,13 @@ class AppInfoProvider {
         // Recovery validation (2.0.0.6): never raise a dead guest
         // window. If the guest process is gone, clean the window up
         // and let the caller take the full launch path instead of
-        // showing an unresponsive frame.
+        // showing an unresponsive frame. A window whose close was
+        // already asked for counts as dead even while its guest
+        // still answers (2.0.0.22): raising it raced the exit path
+        // and the post-update relaunch landed on the closing
+        // window instead of a fresh guest window.
         if let decoratedVC = targetView._viewDelegate() as? DecoratedAppSceneViewController,
-           !decoratedVC.appSceneVC.isAppRunning {
+           decoratedVC.isAppTerminationRequested || !decoratedVC.appSceneVC.isAppRunning {
             LCUtils.zcLog("[ZC] recovery: dead multitask window \(uuid) cleaned up instead of raised")
             decoratedVC.appSceneVC.appTerminationCleanUp()
             return false
@@ -834,6 +838,31 @@ class AppInfoProvider {
             (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
         }
         return true
+    }
+
+    /// Whether the dock still holds a window for the container.
+    @objc public func hasWindow(container: String) -> Bool {
+        apps.contains { $0.appUUID == container }
+    }
+
+    /// Closes one app's window now, on this thread, and drops its
+    /// dock entry at once (2.0.0.22): the post-update relaunch
+    /// purges the replaced copy's window before launching, and
+    /// the asynchronous close left the entry — and its closing
+    /// window — in place long enough for the relaunch to raise
+    /// it instead of opening a fresh guest window.
+    @objc public func forceCloseWindow(container: String) {
+        guard let app = apps.first(where: { $0.appUUID == container }) else {
+            return
+        }
+        if let decoratedVC = app.view?._viewDelegate() as? DecoratedAppSceneViewController {
+            decoratedVC.closeWindow()
+            decoratedVC.appSceneVC.appTerminationCleanUp()
+        }
+        apps.removeAll { $0.appUUID == container }
+        if apps.isEmpty {
+            hideDock()
+        }
     }
 
     /// Closes every multitasking window, leaving the desktop. The

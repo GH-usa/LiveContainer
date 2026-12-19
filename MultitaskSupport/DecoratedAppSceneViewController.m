@@ -448,7 +448,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// the window can't watch for a gesture there; using the app doesn't hide
 /// them early, the timer does.
 @property(nonatomic) NSUInteger floatingControlsReveal;
-@property(nonatomic) bool isAppTerminationRequested;
+@property(nonatomic) BOOL isAppTerminationRequested;
 @property(nonatomic) bool isObservingWindowBar;
 @property(nonatomic, readwrite) NSInteger snapSlot;
 /// The window's frame before it snapped, which it goes back to when another

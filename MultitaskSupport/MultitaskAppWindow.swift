@@ -49,7 +49,10 @@ struct MultitaskAppInfo {
             appDict[dataUUID] = nil
             if let sessionID = info.disconnectedSessionID,
                let session = UIApplication.shared.openSessions.first(where: { $0.persistentIdentifier == sessionID }) {
-                UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { _ in }
+                destroyingSessionIDs.insert(sessionID)
+                UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { _ in
+                    destroyingSessionIDs.remove(sessionID)
+                }
             }
             return false
         }
@@ -74,9 +77,39 @@ struct MultitaskAppInfo {
         }
         if let sessionID = info.disconnectedSessionID,
            let session = UIApplication.shared.openSessions.first(where: { $0.persistentIdentifier == sessionID }) {
-            UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { _ in }
+            destroyingSessionIDs.insert(sessionID)
+            UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { _ in
+                destroyingSessionIDs.remove(sessionID)
+            }
+        } else if info.disconnectedSessionID == nil {
+            // Still connected: the session disconnects as the guest
+            // ends, and the disconnect records its ID on an entry
+            // this close is about to drop (2.0.0.22) — remember the
+            // container so that session is destroyed on arrival
+            // instead of surviving for the next launch to reuse.
+            awaitingDisconnect.insert(dataUUID)
         }
         appDict[dataUUID] = nil
+    }
+
+    /// Sessions whose destruction was asked for and hasn't landed.
+    private static var destroyingSessionIDs: Set<String> = []
+    /// Containers closed while connected, whose session is still
+    /// to disconnect and be destroyed.
+    private static var awaitingDisconnect: Set<String> = []
+
+    /// Whether anything of the container's native window remains:
+    /// its entry, a session still disconnecting, or a session
+    /// whose destruction hasn't landed. The post-update relaunch
+    /// waits for this to clear so its launch can't reconnect to
+    /// the replaced copy's session (2.0.0.22).
+    @objc class func hasWindowRemains(dataUUID: String) -> Bool {
+        if appDict[dataUUID] != nil || awaitingDisconnect.contains(dataUUID) {
+            return true
+        }
+        return destroyingSessionIDs.contains { sessionID in
+            UIApplication.shared.openSessions.contains { $0.persistentIdentifier == sessionID }
+        }
     }
 
     // records the connected guest's pid on its launch's entry only
@@ -87,6 +120,18 @@ struct MultitaskAppInfo {
 
     // records the session of a disconnected window on the entry of that window's launch only
     class func recordDisconnectedSession(_ sessionID: String, for info: MultitaskAppInfo) {
+        // A container closed while connected (2.0.0.22): its entry
+        // is gone, so the session is destroyed here instead of
+        // being recorded for a launch that already replaced it.
+        if awaitingDisconnect.remove(info.dataUUID) != nil {
+            if let session = UIApplication.shared.openSessions.first(where: { $0.persistentIdentifier == sessionID }) {
+                destroyingSessionIDs.insert(sessionID)
+                UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { _ in
+                    destroyingSessionIDs.remove(sessionID)
+                }
+            }
+            return
+        }
         guard appDict[info.dataUUID]?.launchID == info.launchID else { return }
         appDict[info.dataUUID]?.disconnectedSessionID = sessionID
     }

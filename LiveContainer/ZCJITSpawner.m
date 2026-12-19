@@ -9,6 +9,18 @@
 #import "LCSharedUtils.h"
 #import <Security/Security.h>
 
+// iOS SDK 的 Security 框架不带 SecCode.h，手工声明用到的部分
+// （同 LCMachOUtils.m）。
+typedef const struct __SecStaticCode *SecStaticCodeRef;
+typedef uint32_t SecCSFlags;
+enum {
+    kSecCSDefaultFlags = 0,
+    kSecCSSigningInformation = 1 << 1,
+};
+extern OSStatus SecStaticCodeCreateWithPath(CFURLRef path, SecCSFlags flags, SecStaticCodeRef *staticCode);
+extern OSStatus SecCodeCopySigningInformation(SecStaticCodeRef code, SecCSFlags flags, CFDictionaryRef *information);
+extern const CFStringRef kSecCodeInfoTeamIdentifier;
+
 extern void ZCSSLog(NSString *message);
 
 static void ZCJITLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
@@ -44,31 +56,49 @@ static NSString *ZCJITBundledModulePath(void) {
     return [bundlePath stringByAppendingPathComponent:@"Frameworks/ZCJIT.framework"];
 }
 
-// Which payload binary the helper loads. The seeded copy in
-// Documents/Tweaks carries the build team's signature until
-// a re-sign with the host team lands, and re-signing needs a
-// certificate the host may not hold; the LiveProcess appex
-// refuses that copy either way (2.0.0.19/2.0.0.20 device
-// failures). The bundled copy was signed with the host team
-// at install time, so it is the fallback that needs no
-// certificate (2.0.0.21). A host-team-signed Documents copy
-// still wins, so module updates keep working.
+// The signing team of a Mach-O file, for the payload log.
+static NSString *ZCJITSigningTeam(NSString *path) {
+    SecStaticCodeRef code = NULL;
+    if (SecStaticCodeCreateWithPath((__bridge CFURLRef)[NSURL fileURLWithPath:path], kSecCSDefaultFlags, &code) != errSecSuccess || !code) {
+        return @"?";
+    }
+    CFDictionaryRef info = NULL;
+    OSStatus status = SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info);
+    CFRelease(code);
+    if (status != errSecSuccess || !info) {
+        return @"?";
+    }
+    NSString *team = (__bridge NSString *)CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier);
+    NSString *result = team.length ? team : @"adhoc";
+    CFRelease(info);
+    return result;
+}
+
+// Which payload binary the helper loads. The bundled copy
+// wins whenever it exists (2.0.0.22): the LiveProcess appex
+// sandbox refuses to mmap code out of Documents no matter
+// who signed it — the seeded Documents copy is a byte copy
+// of the host-team-signed bundled one, so the team check
+// 2.0.0.21 gated on passed it and the sandbox blocked the
+// load anyway (2.0.0.21 device failure). Code inside the
+// app bundle's Frameworks/ loads, as the translator's
+// bundled fallback proved on device. The Documents copy
+// serves only when the bundled one is missing; ZCJIT
+// updates ride zContainer releases, so the bundled copy is
+// never the stale one.
 static NSString *ZCJITResolvedPayloadPath(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *documentsBinary = [ZCJITModulePath() stringByAppendingPathComponent:@"ZCJIT"];
-    if ([fm fileExistsAtPath:documentsBinary]) {
-        if (checkCodeSignatureForHostTeam(documentsBinary.UTF8String)) {
-            ZCJITLog(@"payload signature documents=host-team");
-            return documentsBinary;
-        }
-        ZCJITLog(@"payload signature documents=foreign, trying bundled");
-    }
     NSString *bundledBinary = [ZCJITBundledModulePath() stringByAppendingPathComponent:@"ZCJIT"];
+    NSString *documentsBinary = [ZCJITModulePath() stringByAppendingPathComponent:@"ZCJIT"];
+    NSString *hostTeam = LCSharedUtils.teamIdentifier ?: @"?";
     if ([fm fileExistsAtPath:bundledBinary]) {
-        ZCJITLog(@"payload signature bundled=used");
+        ZCJITLog(@"payload chosen=bundled path=%@ team=%@ hostTeam=%@ documentsTeam=%@",
+                 bundledBinary, ZCJITSigningTeam(bundledBinary), hostTeam,
+                 [fm fileExistsAtPath:documentsBinary] ? ZCJITSigningTeam(documentsBinary) : @"missing");
         return bundledBinary;
     }
-    ZCJITLog(@"payload signature bundled=missing, using documents copy");
+    ZCJITLog(@"payload chosen=documents path=%@ team=%@ hostTeam=%@ (bundled missing)",
+             documentsBinary, ZCJITSigningTeam(documentsBinary), hostTeam);
     return documentsBinary;
 }
 

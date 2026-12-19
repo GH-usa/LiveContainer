@@ -68,6 +68,29 @@ int LiveProcessMain(int argc, char *argv[]) {
     NSString *customPayloadDylib = appInfo[@"customPayloadDylib"];
     if(customPayloadDylib) {
         void *handle = dlopen(customPayloadDylib.fileSystemRepresentation, RTLD_LAZY);
+        if (!handle) {
+            // The appex sandbox refuses to mmap code out of
+            // Documents whoever signed it (2.0.0.22): retry
+            // with the same framework from the host bundle's
+            // Frameworks/, which loads.
+            NSArray<NSString *> *parts = customPayloadDylib.pathComponents;
+            if (parts.count >= 2) {
+                NSString *bundlePath = NSBundle.mainBundle.bundlePath;
+                if ([bundlePath hasSuffix:@".appex"]) {
+                    bundlePath = bundlePath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+                }
+                NSString *bundledPayload = [[bundlePath stringByAppendingPathComponent:@"Frameworks"]
+                    stringByAppendingPathComponent:[NSString pathWithComponents:@[parts[parts.count - 2], parts[parts.count - 1]]]];
+                if (![bundledPayload isEqualToString:customPayloadDylib] &&
+                    [NSFileManager.defaultManager fileExistsAtPath:bundledPayload]) {
+                    NSLog(@"[ZC] custom payload dlopen failed at %@ (%s); retrying bundled %@", customPayloadDylib, dlerror() ?: "?", bundledPayload);
+                    handle = dlopen(bundledPayload.fileSystemRepresentation, RTLD_LAZY);
+                    if (handle) {
+                        customPayloadDylib = bundledPayload;
+                    }
+                }
+            }
+        }
         NSString *customPayloadEntry = appInfo[@"customPayloadEntry"];
         int (*payloadEntry)(int, char **, char **, char **) = (handle && customPayloadEntry) ? dlsym(handle, customPayloadEntry.UTF8String) : NULL;
         if (!payloadEntry) {

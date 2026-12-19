@@ -45,13 +45,17 @@ struct HomeAppIcon: View {
                         HomeProgressPie(progress: app.signProgress, cornerRadius: metrics.iconCornerRadius)
                     }
                 }
+                .modifier(HomeIconPointerLift(cornerRadius: metrics.iconCornerRadius))
+                .modifier(zoomSource)
                 // The guest's own badge count (Zeus Badges channel),
-                // over the corner as iOS badges an app.
+                // over the corner as iOS badges an app. It sits outside
+                // the zoom source's clip, which hugs the squircle for
+                // its snapshot: inside it, the clip cut the badge's
+                // overhang at the corner (2.0.0.21). The Settings icon
+                // badges the same way.
                 .overlay(alignment: .topTrailing) {
                     HomeAppBadge(count: HomeBadgeCenter.shared.badge(for: app.bundleIdentifier))
                 }
-                .modifier(HomeIconPointerLift(cornerRadius: metrics.iconCornerRadius))
-                .modifier(zoomSource)
                 .accessibilityHidden(true)
 
             if showsLabel {

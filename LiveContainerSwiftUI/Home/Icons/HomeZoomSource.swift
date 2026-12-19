@@ -21,9 +21,11 @@ struct HomeZoomSource: ViewModifier {
     let cornerRadius: Double
 
     func body(content: Content) -> some View {
-        // The clip goes on last, after the artwork's own clip, its rim and
-        // any overlays, so everything the zoom snapshots is inside the
-        // squircle. It matches the artwork's clip, so at rest nothing moves.
+        // The clip goes on the artwork, its rim and the overlays that
+        // belong inside the squircle, so everything the zoom snapshots
+        // is inside it. Corner badges overlay after this modifier
+        // instead, so their overhang isn't cut at rest. It matches the
+        // artwork's clip, so at rest nothing moves.
         let clipped = content.clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
         if #available(iOS 18.0, *), let namespace {
             clipped.matchedTransitionSource(id: id, in: namespace)

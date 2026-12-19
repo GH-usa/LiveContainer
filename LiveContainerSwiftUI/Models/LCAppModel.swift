@@ -266,11 +266,24 @@ class LCAppModel: ObservableObject, Hashable {
             if let containerFolderName {
                 uiSelectedContainer = uiContainers.first { $0.folderName == containerFolderName } ?? uiSelectedContainer
             }
+            // A model whose selected container never resolved (its
+            // data UUID names no listed container) would fall
+            // through the window branch below and turn into the
+            // app the classic way (2.0.0.22): pick the data
+            // folder's container, else the first, so a windowed
+            // app stays windowed.
+            if uiSelectedContainer == nil, !uiContainers.isEmpty {
+                uiSelectedContainer = uiContainers.first { $0.folderName == uiDefaultDataFolder } ?? uiContainers.first
+                if let picked = uiSelectedContainer {
+                    LCUtils.zcLog("[ZC] runApp \(appInfo.displayName() ?? "?") selected container resolved to \(picked.folderName)")
+                }
+            }
         }
         var currentDataFolder = containerFolderName ?? uiSelectedContainer?.folderName
 
         let classicMode = appInfo.defaultClassicMode
         let multitask = classicMode == 0 ? (multitask ?? shouldLaunchInMultitaskMode) : false
+        LCUtils.zcLog("[ZC] runApp \(appInfo.displayName() ?? "?") multitask=\(multitask) classic=\(classicMode) specified=\(uiIsMultitaskModeSpecificed.rawValue) container=\(currentDataFolder ?? "nil")")
 
         // SideStore's container folder name is empty (its home is
         // Documents/SideStore, resolved separately), but a window
@@ -441,6 +454,7 @@ class LCAppModel: ObservableObject, Hashable {
                 }
             }
         } else if multitask, #available(iOS 16.0, *) {
+            LCUtils.zcLog("[ZC] runApp \(appInfo.displayName() ?? "?") branch=window")
             writeLaunchKeys()
             try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
         } else {
@@ -450,6 +464,7 @@ class LCAppModel: ObservableObject, Hashable {
                 try fileContents?.write(to: fileURL)
             }
             await willLaunch?()
+            LCUtils.zcLog("[ZC] runApp \(appInfo.displayName() ?? "?") branch=classic")
             writeLaunchKeys()
             LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
         }

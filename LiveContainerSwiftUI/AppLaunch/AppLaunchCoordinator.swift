@@ -67,13 +67,17 @@ final class AppLaunchCoordinator {
     var relaunchFolderAfterInstall: String?
 
     /// Relaunches an app once the install claim ends, so it
-    /// opens as the desktop settles. The relaunch goes
-    /// through the desktop tap path (`open`), after any
-    /// stale window registration for the folder is closed
-    /// and cleared (2.0.0.21): launching straight into a
-    /// half-destroyed window session resurrected the guest
-    /// as a bare scene — no window chrome, no floating
-    /// button — instead of the guest window a tap opens.
+    /// opens as the desktop settles. The replaced copy's
+    /// window state is purged first — dock entry, container
+    /// registration and native window session — and the
+    /// launch then asks for a window outright (2.0.0.22):
+    /// 2.0.0.21 closed the stale registration and reopened
+    /// through `open`, but the close was asynchronous and
+    /// the wait watched only the container registration, so
+    /// the relaunch still landed on the closing window's
+    /// remains and the guest came back bare — no window
+    /// chrome, no floating button — instead of the guest
+    /// window a tap opens.
     func relaunchAfterInstallSettles(folder: String) {
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -82,20 +86,60 @@ final class AppLaunchCoordinator {
             }
             guard let app = (sharedModel.apps + sharedModel.hiddenApps)
                 .first(where: { $0.appInfo.relativeBundlePath == folder }) else {
+                LCUtils.zcLog("[ZC] self-update relaunch \(folder): app not found, launching by folder")
                 await launchAppWithBundleId(bundleId: folder, container: nil)
                 return
             }
-            for folderName in app.uiContainers.map(\.folderName) {
-                _ = MultitaskDockManager.shared.closeWindow(container: folderName)
+            let folderNames = app.uiContainers.map(\.folderName)
+            LCUtils.zcLog("[ZC] self-update relaunch \(folder) containers=\(folderNames) using=\(folderNames.filter { MultitaskManager.isUsing(container: $0) }) dock=\(folderNames.filter { MultitaskDockManager.shared.hasWindow(container: $0) })")
+            for folderName in folderNames {
+                MultitaskDockManager.shared.forceCloseWindow(container: folderName)
                 if #available(iOS 16.1, *) {
                     MultitaskWindowManager.closeAppWindow(dataUUID: folderName)
                 }
             }
-            for _ in 0..<40 where app.uiContainers.contains(where: { MultitaskManager.isUsing(container: $0.folderName) }) {
+            // Wait for every trace of the old window to clear:
+            // the container registration, the dock entry and
+            // the native window session. A launch that races
+            // any of them can reconnect to the replaced copy's
+            // session instead of opening a fresh window.
+            func remains() -> Bool {
+                folderNames.contains { folderName in
+                    if MultitaskManager.isUsing(container: folderName) || MultitaskDockManager.shared.hasWindow(container: folderName) {
+                        return true
+                    }
+                    if #available(iOS 16.1, *) {
+                        return MultitaskWindowManager.hasWindowRemains(dataUUID: folderName)
+                    }
+                    return false
+                }
+            }
+            for _ in 0..<100 where remains() {
+                for folderName in folderNames {
+                    MultitaskDockManager.shared.forceCloseWindow(container: folderName)
+                    if #available(iOS 16.1, *) {
+                        MultitaskWindowManager.closeAppWindow(dataUUID: folderName)
+                    }
+                }
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            LCUtils.zcLog("[ZC] self-update relaunch \(folder) via desktop open path")
-            _ = await open(app)
+            LCUtils.zcLog("[ZC] self-update relaunch \(folder) purged remains=\(remains())")
+            // A windowed app relaunches into a window, asked
+            // outright so no stale setting read can drop it to
+            // the classic transform; a classic app keeps the
+            // desktop tap path.
+            if app.appInfo.defaultClassicMode == 0 && app.shouldLaunchInMultitaskMode {
+                do {
+                    try await app.runApp(multitask: true, containerFolderName: app.uiSelectedContainer?.folderName)
+                    LCUtils.zcLog("[ZC] self-update relaunch \(folder) window launch done")
+                } catch {
+                    LCUtils.zcLog("[ZC] self-update relaunch \(folder) window launch failed: \(error.localizedDescription)")
+                    errorMessage = error.localizedDescription
+                }
+            } else {
+                LCUtils.zcLog("[ZC] self-update relaunch \(folder) via desktop open path")
+                _ = await open(app)
+            }
         }
     }
 

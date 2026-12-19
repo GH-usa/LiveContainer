@@ -107,7 +107,7 @@ extension AppLaunchCoordinator {
     func terminateRunningWindows(of app: LCAppModel) async {
         let folderNames = app.uiContainers.map(\.folderName)
         for folderName in folderNames {
-            _ = MultitaskDockManager.shared.closeWindow(container: folderName)
+            MultitaskDockManager.shared.forceCloseWindow(container: folderName)
             // Native windows too (2.0.0.21): a disconnected
             // native session left behind is what the
             // post-install relaunch reconnected to, and the
@@ -118,8 +118,11 @@ extension AppLaunchCoordinator {
             }
         }
         // Guests end asynchronously; wait for the containers
-        // to free up, a few seconds at most.
-        for _ in 0..<60 {
+        // to free up. The wait covers the guest's SIGKILL
+        // escalation (3s) with room to spare (2.0.0.22):
+        // expiring first failed the install as "still
+        // running" and relaunched the old copy.
+        for _ in 0..<120 {
             let classicRunning = folderNames.contains { LCSharedUtils.getContainerUsingLCScheme(withFolderName: $0) != nil }
             let multitaskUsing = folderNames.contains { MultitaskManager.isUsing(container: $0) }
             if !classicRunning && !multitaskUsing {

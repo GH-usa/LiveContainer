@@ -20,6 +20,9 @@ API_AVAILABLE(ios(16.0))
 /// Whether the window is tucked into the side of the screen, as macOS tucks
 /// away Picture in Picture, with a tab at the edge that brings it back.
 @property(nonatomic, readonly) BOOL isStashed;
+/// Whether closing this window was asked for: its guest is ending and
+/// the window is on its way out, so nothing may raise it again.
+@property(nonatomic, readonly) BOOL isAppTerminationRequested;
 - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC;
 /// Closes the window, ending its app, as its red dot does.
 - (void)closeWindow;
