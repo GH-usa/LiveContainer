@@ -976,7 +976,10 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     if(isManual || skipTerminationScreen) {
         
         MultitaskDockManager *dock = [MultitaskDockManager shared];
-        [dock removeRunningApp:self.dataUUID];
+        // Identity-checked (2.0.0.27): this window's late exit
+        // must not drop a relaunched window's entry for the
+        // same container.
+        [dock removeRunningApp:self.dataUUID view:self.view];
         [LCWindowSnapManager.shared releaseWindow:self];
         [self stopListeningForAppTouches];
         

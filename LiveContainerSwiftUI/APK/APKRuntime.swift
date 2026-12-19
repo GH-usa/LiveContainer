@@ -340,10 +340,10 @@ enum APKRuntimeSupport {
                 "package": package,
                 "apkFiles": ["ZCModules/ZCDroid/Apps/\(package)/base.apk"],
                 "dataDir": "ZCModules/ZCDroid/Apps/\(package)/data",
-                "appName": app.displayName,
+                "displayName": app.displayName,
             ]
             if fm.fileExists(atPath: iconDestination.path) {
-                launch["iconPath"] = "icon.png"
+                launch["iconPath"] = "ZCModules/ZCDroid/Apps/\(package)/icon.png"
             }
             let data = try JSONSerialization.data(withJSONObject: launch, options: [.sortedKeys])
             try data.write(

@@ -87,7 +87,15 @@ final class AppLaunchCoordinator {
                 return
             }
             let folderNames = app.uiContainers.map(\.folderName)
-            LCUtils.zcLog("[ZC] self-update relaunch \(folder) containers=\(folderNames) using=\(folderNames.filter { MultitaskManager.isUsing(container: $0) }) dock=\(folderNames.filter { MultitaskDockManager.shared.hasWindow(container: $0) })")
+            // The presentation to restore, read before the
+            // purge tears it down (2.0.0.27): an app that
+            // was in a multitask window when its update
+            // landed comes back in a multitask window,
+            // whatever a post-install settings read says.
+            let wasInMultitaskWindow = folderNames.contains {
+                MultitaskManager.isUsing(container: $0) || MultitaskDockManager.shared.hasWindow(container: $0)
+            }
+            LCUtils.zcLog("[ZC] self-update relaunch \(folder) containers=\(folderNames) using=\(folderNames.filter { MultitaskManager.isUsing(container: $0) }) dock=\(folderNames.filter { MultitaskDockManager.shared.hasWindow(container: $0) }) wasWindowed=\(wasInMultitaskWindow)")
             for folderName in folderNames {
                 MultitaskDockManager.shared.forceCloseWindow(container: folderName)
                 if #available(iOS 16.1, *) {
@@ -110,7 +118,12 @@ final class AppLaunchCoordinator {
                     return false
                 }
             }
-            for _ in 0..<100 where remains() {
+            // Session destruction is the slow trace: give
+            // it ten seconds, because opening while the
+            // old session still stands reconnects that
+            // scene instead of making the fresh multitask
+            // window the relaunch owes (2.0.0.27).
+            for _ in 0..<200 where remains() {
                 for folderName in folderNames {
                     MultitaskDockManager.shared.forceCloseWindow(container: folderName)
                     if #available(iOS 16.1, *) {
@@ -123,11 +136,23 @@ final class AppLaunchCoordinator {
             // A windowed app relaunches into a window, asked
             // outright so no stale setting read can drop it to
             // the classic transform; a classic app keeps the
-            // desktop tap path.
-            if app.appInfo.defaultClassicMode == 0 && app.shouldLaunchInMultitaskMode {
+            // desktop tap path. An app that was in a
+            // multitask window when the update landed
+            // returns to one (2.0.0.27) even when its
+            // per-app setting would now read otherwise.
+            if app.appInfo.defaultClassicMode == 0 && (wasInMultitaskWindow || app.shouldLaunchInMultitaskMode) {
                 do {
                     try await app.runApp(multitask: true, containerFolderName: app.uiSelectedContainer?.folderName)
                     LCUtils.zcLog("[ZC] self-update relaunch \(folder) window launch done")
+                    // The mode restored, verified rather
+                    // than assumed (2.0.0.27): the window
+                    // counts as a multitask window only
+                    // with its container registered and
+                    // its dock entry standing.
+                    try? await Task.sleep(for: .milliseconds(600))
+                    let registered = folderNames.filter { MultitaskManager.isUsing(container: $0) }
+                    let docked = folderNames.filter { MultitaskDockManager.shared.hasWindow(container: $0) }
+                    LCUtils.zcLog("[ZC] self-update relaunch \(folder) mode check registered=\(registered) dock=\(docked)")
                 } catch {
                     LCUtils.zcLog("[ZC] self-update relaunch \(folder) window launch failed: \(error.localizedDescription)")
                     errorMessage = error.localizedDescription
@@ -136,6 +161,11 @@ final class AppLaunchCoordinator {
                 LCUtils.zcLog("[ZC] self-update relaunch \(folder) via desktop open path")
                 _ = await open(app)
             }
+            // The relaunched window reuses the host's dock bar
+            // (2.0.0.27): re-assert its presentation at the
+            // configured width, whatever the purge's show/hide
+            // churn left behind.
+            MultitaskDockManager.shared.refreshPresentation()
         }
     }
 

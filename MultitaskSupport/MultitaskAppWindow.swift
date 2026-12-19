@@ -346,8 +346,39 @@ struct MultitaskAppWindow: View {
                 show = false
             }
         }
+        .onAppear {
+            adoptCurrentLaunch()
+        }
+        .onChange(of: MultitaskWindowManager.appDict[appInfo?.dataUUID ?? ""]?.launchID) {
+            adoptCurrentLaunch()
+        }
     }
     
+    /// Adopts the window manager's current entry when
+    /// it is a newer launch than the one this view
+    /// holds (2.0.0.27). A scene iOS reconnects after
+    /// a self-update relaunch keeps this view's state:
+    /// `show` stayed false from the old window's
+    /// disconnect and the held entry was the replaced
+    /// copy's, so the relaunched app came back as a
+    /// lone window without its multitask identity —
+    /// no live entry for pid, session or dock. A newer
+    /// launch's entry resets the view to showing it.
+    private func adoptCurrentLaunch() {
+        guard let dataUUID = appInfo?.dataUUID,
+              let current = MultitaskWindowManager.appDict[dataUUID],
+              current.launchID != appInfo?.launchID else {
+            return
+        }
+        LCUtils.zcLog("[ZC] multitask window adopted fresh launch \(dataUUID)")
+        appInfo = current
+        pid = 0
+        errorMessage = nil
+        hasScheduledAutoClose = false
+        didRequestManualClose = false
+        show = true
+    }
+
     private func requestSceneDestruction(isManual: Bool = false) {
         // Manual-close marking happens at the Button call sites:
         // @State cannot be assigned from this non-mutating method.

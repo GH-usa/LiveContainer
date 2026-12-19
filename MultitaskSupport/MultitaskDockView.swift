@@ -581,9 +581,25 @@ class AppInfoProvider {
     }
     
     @objc public func removeRunningApp(_ appUUID: String) {
+        removeRunningApp(appUUID, view: nil)
+    }
+
+    /// Removes a window's dock entry, but only for the window that
+    /// owns it (2.0.0.27): entries are keyed by container, and a
+    /// replaced copy's late exit used to drop the relaunched
+    /// window's entry for the same container, hiding the dock
+    /// under the new window and leaving its presentation to be
+    /// rebuilt by the next show. A nil view (the legacy call)
+    /// and entries without a view (native windows) remove as
+    /// before.
+    @objc public func removeRunningApp(_ appUUID: String, view: UIView?) {
         guard isDockEnabled() else { return }
-        
+
         DispatchQueue.main.async {
+            guard let entry = self.apps.first(where: { $0.appUUID == appUUID }),
+                  entry.view == nil || view == nil || entry.view === view else {
+                return
+            }
             withAnimation(Constants.appsAnimation) {
                 self.apps.removeAll { $0.appUUID == appUUID }
             }
@@ -601,20 +617,38 @@ class AppInfoProvider {
         }
     }
     
+    /// Which show or hide the dock's presentation belongs to
+    /// (2.0.0.27). Show and hide both animate asynchronously and
+    /// flip `isVisible` in completions, so a relaunch that showed
+    /// the dock while a hide was still in flight could end with
+    /// the hide's completion flipping visibility back off under a
+    /// dock the show had put on screen — the bar rendered at the
+    /// entrance scale (0.8, so 75 wide showed as ~60) instead of
+    /// the configured width. Every show and hide takes the next
+    /// generation; a completion that no longer holds it leaves
+    /// the presentation alone.
+    private var presentationGeneration = 0
+
     @objc public func showDock() {
         noteDockInteraction()
         guard isDockEnabled() else { return }
-        guard !isVisible, let hostingController = hostingController else { return }
-        
+        guard let hostingController = hostingController else { return }
+
         guard let keyWindow = self.keyWindow else { return }
-        
+
         DispatchQueue.main.async {
+            self.presentationGeneration += 1
+            let generation = self.presentationGeneration
+            let wasVisible = self.isVisible
             self.isVisible = true
-            
+            // A hide still in flight loses its completion here:
+            // its animation is cancelled and its generation stale.
+            hostingController.view.layer.removeAllAnimations()
+
             let screenBounds = keyWindow.bounds
             let currentDockWidth = self.dockWidth
             let initialHeight = Constants.initialDockShowHeight
-            
+
             // If not already in view hierarchy, add it
             if hostingController.view.superview == nil {
                 keyWindow.addSubview(hostingController.view)
@@ -625,15 +659,24 @@ class AppInfoProvider {
                     height: initialHeight
                 )
             }
-            
-            self.updateDockFrame(animated: false) 
-            
+
+            self.updateDockFrame(animated: false)
+
             self.setupEdgeGestureRecognizers()
-            
+
+            // Already on screen: reuse the presentation as it is,
+            // at the configured width, instead of replaying the
+            // entrance (a relaunch reuses the host's bar).
+            if wasVisible {
+                hostingController.view.alpha = 1
+                hostingController.view.transform = .identity
+                return
+            }
+
             hostingController.view.alpha = 0
             let initialScale = Constants.initialScale
             hostingController.view.transform = CGAffineTransform(scaleX: initialScale, y: initialScale)
-            
+
             UIView.animate(
                 withDuration: Constants.standardAnimationDuration,
                 delay: 0,
@@ -643,14 +686,20 @@ class AppInfoProvider {
             ) {
                 hostingController.view.alpha = 1
                 hostingController.view.transform = .identity
+            } completion: { _ in
+                guard self.presentationGeneration == generation else { return }
+                hostingController.view.alpha = 1
+                hostingController.view.transform = .identity
             }
         }
     }
-    
+
     @objc public func hideDock() {
         guard isVisible, let hostingController = hostingController else { return }
-        
+
         DispatchQueue.main.async {
+            self.presentationGeneration += 1
+            let generation = self.presentationGeneration
             UIView.animate(
                 withDuration: Constants.standardAnimationDuration,
                 delay: 0,
@@ -668,8 +717,24 @@ class AppInfoProvider {
                 let targetY = hostingController.view.frame.origin.y // Keep current Y
                 hostingController.view.frame.origin = CGPoint(x: targetX, y: targetY)
             } completion: { _ in
+                guard self.presentationGeneration == generation else { return }
                 self.isVisible = false
                 hostingController.view.transform = .identity
+            }
+        }
+    }
+
+    /// Re-asserts the dock's presentation for the windows now
+    /// open (2.0.0.27): the post-update relaunch calls this so
+    /// the relaunched window reuses the host's bar at its
+    /// configured width, whatever show/hide churn the purge
+    /// left behind.
+    @objc public func refreshPresentation() {
+        DispatchQueue.main.async {
+            if self.apps.isEmpty {
+                self.hideDock()
+            } else {
+                self.showDock()
             }
         }
     }
@@ -803,19 +868,28 @@ class AppInfoProvider {
 
     @objc public func addRunningAppWithInfo(_ appInfo: LCAppInfo?, appUUID: String, view: UIView?) {
         guard isDockEnabled() else { return }
-        
-        if apps.contains(where: { $0.appUUID == appUUID }) {
-            return
-        }
-        
+
         let appName = appInfo?.displayName() ?? "Unknown App"
         let appModel = DockAppModel(appName: appName, appUUID: appUUID, appInfo: appInfo, view: view)
-        
+
         DispatchQueue.main.async {
+            // A relaunched window for a container whose entry
+            // survived takes the entry over (2.0.0.27): the entry
+            // must point at the window now on screen, or raising
+            // and closing act on the replaced copy's dead view
+            // and the dock's presentation belongs to no window.
+            if let index = self.apps.firstIndex(where: { $0.appUUID == appUUID }) {
+                if self.apps[index].view !== view {
+                    self.apps[index] = appModel
+                }
+                self.showDock()
+                return
+            }
+
             withAnimation(Constants.appsAnimation) {
                 self.apps.append(appModel)
             }
-            
+
             if self.apps.count == 1 {
                 self.showDock()
             } else if self.isVisible {
@@ -1173,7 +1247,10 @@ public struct MultitaskDockSwiftView: View {
             // every language, which keeps the chevron on the visible side.
             .environment(\.colorScheme, .dark)
             .environment(\.layoutDirection, .leftToRight)
-            .scaleEffect(dockManager.isVisible ? 1.0 : 0.8)
+            // No scale keyed on visibility (2.0.0.27): the hosting
+            // view's transform already runs the entrance, and a
+            // second scale left the bar at 0.8 of its configured
+            // width whenever visibility and presentation disagreed.
             .offset(dragOffset)
             .frame(width: g.size.width, height: g.size.height, alignment: panelAlignment)
         }
