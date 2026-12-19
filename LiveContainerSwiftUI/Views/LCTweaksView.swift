@@ -251,6 +251,7 @@ struct LCTweakFolderView : View {
                 }
             }
         }
+        .lcWallpaperBackground()
         .onAppear {
             refreshSignedStates()
         }

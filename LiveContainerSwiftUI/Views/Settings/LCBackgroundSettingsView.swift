@@ -208,3 +208,29 @@ struct LCPhotoPicker: UIViewControllerRepresentable {
         }
     }
 }
+
+extension View {
+    @ViewBuilder
+    func lcWallpaperBackground() -> some View {
+        if #available(iOS 16.0, *) {
+            self
+                .scrollContentBackground(.hidden)
+                .background(LCBackgroundView())
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+        } else {
+            self.background(LCBackgroundView())
+        }
+    }
+
+    @ViewBuilder
+    func lcTabBarMaterial() -> some View {
+        if #available(iOS 16.0, *) {
+            self
+                .toolbarBackground(.visible, for: .tabBar)
+                .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+        } else {
+            self
+        }
+    }
+}

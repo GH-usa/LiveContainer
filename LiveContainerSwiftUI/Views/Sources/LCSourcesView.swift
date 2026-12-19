@@ -122,6 +122,7 @@ struct LCSourcesView: View {
                 }
             }
             .navigationTitle("lc.tabView.sources".loc)
+            .lcWallpaperBackground()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if viewModel.isRefreshingAll || (refreshTargetItem?.isLoading ?? false) {

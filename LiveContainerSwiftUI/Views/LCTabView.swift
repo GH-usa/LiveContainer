@@ -158,6 +158,7 @@ struct LCTabView: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
         }
+        .lcTabBarMaterial()
         .task {
             migrateDownloadsPageSwitch()
             clearSideStoreLeftoverNotifications()

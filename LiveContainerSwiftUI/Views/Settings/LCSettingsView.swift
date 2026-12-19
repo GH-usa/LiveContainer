@@ -431,6 +431,7 @@ struct LCSettingsView: View {
                     }
                 }
             }
+            .lcWallpaperBackground()
             .navigationBarTitle("lc.tabView.settings".loc)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
