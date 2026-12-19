@@ -661,6 +661,16 @@ static void ZCRemovePreLaunchCover(void) {
 
 // lc can be something like livecontainer or livecontainer2.liveprocess, such that one LC can jump to another LC hosting the multitask app when user presses run while it's running
 + (void)setContainerUsingByLC:(NSString*)lc folderName:(NSString*)folderName auditToken:(uint64_t)val57 {
+    // A nil scheme or folder name crashes the dictionary
+    // writes below (2.0.0.29): on a rapid guest switch
+    // the LiveProcess handoff can arrive with the host
+    // scheme already consumed. The lock record is
+    // advisory, so skipping it is safe; crashing the
+    // guest launch is not.
+    if (!lc || !folderName) {
+        NSLog(@"[ZC] setContainerUsingByLC skipped: lc=%@ folderName=%@", lc ?: @"(nil)", folderName ?: @"(nil)");
+        return;
+    }
     NSURL* infoPath = [self containerLockPath];
     
     NSMutableDictionary *info = [NSMutableDictionary dictionaryWithContentsOfFile:infoPath.path];

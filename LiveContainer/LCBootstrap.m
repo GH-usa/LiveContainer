@@ -522,6 +522,49 @@ static BOOL ZCIsSignatureRefusal(const char *error) {
     return NO;
 }
 
+// Loads the built-in SideStoreTranslator into the SS guest
+// (2.0.0.29): the payload is the bundled Frameworks copy the
+// install signed with the host team, loaded directly by the
+// host assist — no Tweaks module file stands between. The
+// Settings > General toggle (zc.translatorEnabled, on unless
+// turned off) gates it, and the same quarantine as the
+// global modules applies, so a translator that ever killed
+// this guest is skipped on the next launch and SideStore
+// still opens (renewal first). The table still comes from
+// Documents; only the payload's home changed.
+static void ZCLoadBuiltInTranslatorIntoSideStoreGuest(void) {
+    id enabled = [lcUserDefaults objectForKey:@"zc.translatorEnabled"];
+    if (enabled && ![enabled boolValue]) {
+        ZCSSLog(@"[ZC] translator builtin skipped (disabled in settings)");
+        return;
+    }
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *modulePath = [ZCHostFrameworksPath() stringByAppendingPathComponent:@"SideStoreTranslator.dylib"];
+    if (![fm fileExistsAtPath:modulePath]) {
+        ZCSSLog(@"[ZC] translator builtin missing at Frameworks/SideStoreTranslator.dylib, skipped");
+        return;
+    }
+    NSString *identity = ZCModuleFileIdentity(modulePath);
+    NSString *markerPath = ZCModuleAttemptMarkerPath(@"SideStoreTranslator");
+    NSString *attempted = markerPath ? [NSString stringWithContentsOfFile:markerPath encoding:NSUTF8StringEncoding error:nil] : nil;
+    if (identity && attempted && [attempted isEqualToString:identity]) {
+        ZCSSLog([NSString stringWithFormat:@"[ZC] module quarantine: skipped SideStoreTranslator.dylib (previous attempt did not complete) identity=%@", identity]);
+        return;
+    }
+    if (identity && markerPath) {
+        [identity writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+    void *existing = dlopen(modulePath.UTF8String, RTLD_LAZY|RTLD_NOLOAD);
+    void *handle = dlopen(modulePath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+    const char *dlError = handle ? NULL : dlerror();
+    ZCSSLog([NSString stringWithFormat:@"[ZC] module inject guest=builtinSideStore module=SideStoreTranslator.dylib builtin=1 preloaded=%d dlopen=%@%@",
+             existing ? 1 : 0, handle ? @"ok" : @"failed",
+             dlError ? [NSString stringWithFormat:@" err=%s", dlError] : @""]);
+    if (!handle && markerPath) {
+        [fm removeItemAtPath:markerPath error:nil];
+    }
+}
+
 // Loads the user's global modules into the SS guest. The SS
 // guest carries dontInjectTweakLoader=YES, so TweakLoader
 // skips global modules and the classic-launch preload chain
@@ -546,6 +589,11 @@ static void ZCLoadGlobalModulesIntoSideStoreGuest(NSString *tweakFolder) {
         } else {
             continue;
         }
+        // The translator is built in (2.0.0.29) and loads
+        // from the bundle above; a same-named file someone
+        // copied into Tweaks must not load a second copy
+        // over it.
+        if ([entry isEqualToString:@"SideStoreTranslator.dylib"]) continue;
         NSString *disabledPath = [[tweakFolder stringByAppendingPathComponent:entry] stringByAppendingString:@".disabled"];
         if ([fm fileExistsAtPath:disabledPath]) continue;
         if (![fm fileExistsAtPath:modulePath]) continue;
@@ -1236,7 +1284,14 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     
     if(isLiveProcess && !isSideStore) {
-        lcAppUrlScheme = [lcUserDefaults stringForKey:@"hostUrlScheme"];
+        // Keep the bundle scheme when the handoff value
+        // is missing (2.0.0.29): a rapid switch can
+        // consume it before this guest reads it, and a
+        // nil scheme crashed the container lock write.
+        NSString* hostUrlScheme = [lcUserDefaults stringForKey:@"hostUrlScheme"];
+        if(hostUrlScheme) {
+            lcAppUrlScheme = hostUrlScheme;
+        }
         [lcUserDefaults removeObjectForKey:@"hostUrlScheme"];
     }
     
@@ -1598,7 +1653,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         ZCSSLog([NSString stringWithFormat:@"[ZC] module inject guest=builtinSideStore tweakloader=%@ liveprocess=%d",
                  tweakLoader ? @"ok" : @"failed", isLiveProcess ? 1 : 0]);
         // Global modules load explicitly under quarantine
-        // (TweakLoader skips them for this guest).
+        // (TweakLoader skips them for this guest). The
+        // built-in translator goes first, from the bundle
+        // (2.0.0.29).
+        ZCLoadBuiltInTranslatorIntoSideStoreGuest();
         ZCLoadGlobalModulesIntoSideStoreGuest(tweakFolder);
     }
 

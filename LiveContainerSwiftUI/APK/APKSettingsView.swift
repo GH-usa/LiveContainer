@@ -18,6 +18,7 @@ struct APKSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var dataSize: String = "—"
+    @State private var cacheSize: String = "—"
     @State private var isConfirmingClearData = false
 
     var body: some View {
@@ -37,7 +38,12 @@ struct APKSettingsView: View {
                     home.openZCDroidSettings()
                 }
                 Button("zc.apk.open".loc, systemImage: "play.fill") {
-                    dismiss()
+                    // Close the screen over the desktop
+                    // first (2.0.0.29): dismiss() only
+                    // popped this page, leaving Settings
+                    // covering the desktop while the core
+                    // window opened behind it.
+                    home.presentedScreen = nil
                     home.launch(model, from: model.homeKey.map(HomeItem.app))
                 }
             } footer: {
@@ -72,6 +78,16 @@ struct APKSettingsView: View {
             }
 
             Section {
+                Button {
+                    clearCache()
+                } label: {
+                    HStack {
+                        Label("zc.apk.clearCache".loc, systemImage: "eraser")
+                        Spacer()
+                        Text(cacheSize)
+                            .foregroundStyle(.gray)
+                    }
+                }
                 Button("zc.apk.clearData".loc, systemImage: "trash", role: .destructive) {
                     isConfirmingClearData = true
                 }
@@ -86,6 +102,7 @@ struct APKSettingsView: View {
         }
         .task {
             dataSize = await Self.formattedDataSize(of: model)
+            cacheSize = await Self.formattedCacheSize(of: model, sharedModel: home.sharedModel)
         }
         .confirmationDialog(
             "zc.apk.clearDataTitle".loc,
@@ -202,6 +219,77 @@ struct APKSettingsView: View {
         Task {
             dataSize = await Self.formattedDataSize(of: model)
         }
+    }
+
+    /// The cache folders an APK keeps (2.0.0.29): its
+    /// Android cache and code_cache under its data in
+    /// the core's container, its external cache under
+    /// Shared Storage, and its iOS container's caches.
+    /// Clearing empties them without touching the
+    /// app's data.
+    private static func cacheFolders(of model: LCAppModel, sharedModel: SharedModel) -> [URL] {
+        var folders: [URL] = []
+        for container in model.uiContainers {
+            folders.append(container.containerURL.appending(path: "Library/Caches", directoryHint: .isDirectory))
+            folders.append(container.containerURL.appending(path: "tmp", directoryHint: .isDirectory))
+        }
+        if let package = model.appInfo.apkPackage,
+           let core = ZCDroidCoreManager.guestApp(in: sharedModel),
+           let container = APKRuntimeSupport.container(of: core) {
+            let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+            let dataDirs = [
+                documents
+                    .appending(path: "ZCModules", directoryHint: .isDirectory)
+                    .appending(path: "ZCDroid", directoryHint: .isDirectory)
+                    .appending(path: "Apps", directoryHint: .isDirectory)
+                    .appending(path: package, directoryHint: .isDirectory)
+                    .appending(path: "data", directoryHint: .isDirectory),
+                documents
+                    .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+                    .appending(path: package, directoryHint: .isDirectory)
+                    .appending(path: "data", directoryHint: .isDirectory),
+            ]
+            for data in dataDirs {
+                folders.append(data.appending(path: "cache", directoryHint: .isDirectory))
+                folders.append(data.appending(path: "code_cache", directoryHint: .isDirectory))
+            }
+            folders.append(documents
+                .appending(path: "Shared Storage", directoryHint: .isDirectory)
+                .appending(path: "Android/data", directoryHint: .isDirectory)
+                .appending(path: package, directoryHint: .isDirectory)
+                .appending(path: "cache", directoryHint: .isDirectory))
+        }
+        return folders
+    }
+
+    /// Empties the app's cache folders, keeping the
+    /// folders themselves and all of its data
+    /// (2.0.0.29).
+    private func clearCache() {
+        let fm = FileManager.default
+        for folder in Self.cacheFolders(of: model, sharedModel: home.sharedModel) {
+            let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+            for name in names {
+                try? fm.removeItem(at: folder.appending(path: name, directoryHint: .isDirectory))
+            }
+        }
+        if let package = model.appInfo.apkPackage {
+            LCUtils.zcLog("[ZC] zcdroid cleared cache for \(package)")
+        }
+        Task {
+            dataSize = await Self.formattedDataSize(of: model)
+            cacheSize = await Self.formattedCacheSize(of: model, sharedModel: home.sharedModel)
+        }
+    }
+
+    private static func formattedCacheSize(of model: LCAppModel, sharedModel: SharedModel) async -> String {
+        let urls = cacheFolders(of: model, sharedModel: sharedModel)
+        let bytes = await Task.detached(priority: .utility) {
+            urls.reduce(Int64(0)) { total, url in
+                total + directorySize(url)
+            }
+        }.value
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private static func formattedDataSize(of model: LCAppModel) async -> String {

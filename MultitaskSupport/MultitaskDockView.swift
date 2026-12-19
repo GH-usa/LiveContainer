@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import Combine
+import CoreMotion
 
 // MARK: - App Info Provider
 class AppInfoProvider {
@@ -97,6 +98,67 @@ class AppInfoProvider {
     /// Picture, by their container. The dock fades them and drops their dot.
     @Published var hiddenAppUUIDs: Set<String> = []
     @Published var settingsChanged: Bool = false
+
+    // Shake to hide/show the dock (2.0.0.29): the
+    // 快捷栏摇一摇关闭 setting, on unless turned off.
+    // The motion monitor runs only while apps are in
+    // the dock, and reads the setting at trigger time
+    // so the toggle takes effect at once.
+    private let motionManager = CMMotionManager()
+    private var shakePeakTimes: [TimeInterval] = []
+    private var lastShakePeakSign = 0
+    private var lastShakeToggle: TimeInterval = 0
+
+    private var shakeToHideEnabled: Bool {
+        LCUtils.appGroupUserDefault.object(forKey: "ZCDockShakeToHide") as? Bool ?? true
+    }
+
+    /// Starts the shake monitor while the dock holds
+    /// apps, stops it when the dock empties.
+    func refreshShakeMonitor() {
+        guard !apps.isEmpty, motionManager.isDeviceMotionAvailable else {
+            if motionManager.isDeviceMotionActive {
+                motionManager.stopDeviceMotionUpdates()
+            }
+            return
+        }
+        guard !motionManager.isDeviceMotionActive else { return }
+        motionManager.deviceMotionUpdateInterval = 0.05
+        motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let self, let motion else { return }
+            self.handleMotion(motion)
+        }
+    }
+
+    /// A shake is three hard direction reversals inside
+    /// a second and a half (2.0.0.29): peaks of user
+    /// acceleration past 2.2g whose dominant axis flips
+    /// sign. Toggles the dock to the side and back,
+    /// with a cooldown so one shake flips it once.
+    private func handleMotion(_ motion: CMDeviceMotion) {
+        let a = motion.userAcceleration
+        let magnitude = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
+        guard magnitude > 2.2 else { return }
+        let dominant = [a.x, a.y, a.z].max(by: { abs($0) < abs($1) }) ?? 0
+        let sign = dominant >= 0 ? 1 : -1
+        let now = ProcessInfo.processInfo.systemUptime
+        if sign == lastShakePeakSign, let last = shakePeakTimes.last, now - last < 0.3 {
+            return
+        }
+        lastShakePeakSign = sign
+        shakePeakTimes.append(now)
+        shakePeakTimes.removeAll { now - $0 > 1.5 }
+        guard shakePeakTimes.count >= 3, now - lastShakeToggle > 1.5 else { return }
+        shakePeakTimes = []
+        lastShakeToggle = now
+        guard shakeToHideEnabled, isVisible, !apps.isEmpty else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if isDockHidden {
+            showDockFromHidden()
+        } else {
+            hideDockToSide()
+        }
+    }
 
     /// The view the virtual windows live in, on the main window. Reading it
     /// first puts it there when it isn't yet, since the main window may not
@@ -602,6 +664,7 @@ class AppInfoProvider {
             }
             withAnimation(Constants.appsAnimation) {
                 self.apps.removeAll { $0.appUUID == appUUID }
+                self.refreshShakeMonitor()
             }
             
             if self.apps.isEmpty {
@@ -630,6 +693,7 @@ class AppInfoProvider {
     private var presentationGeneration = 0
 
     @objc public func showDock() {
+        refreshShakeMonitor()
         noteDockInteraction()
         guard isDockEnabled() else { return }
         guard let hostingController = hostingController else { return }
@@ -934,6 +998,7 @@ class AppInfoProvider {
             decoratedVC.appSceneVC.appTerminationCleanUp()
         }
         apps.removeAll { $0.appUUID == container }
+        refreshShakeMonitor()
         if apps.isEmpty {
             hideDock()
         }
@@ -1471,6 +1536,9 @@ struct AppIconView: View {
     @State private var isPressed = false
     @State private var appIcon: UIImage?
     @State private var isLoading = true
+    /// For the ZC Droid core guest, the running APK's name,
+    /// shown in place of the core's (2.0.0.29).
+    @State private var apkName: String?
     /// Whether the finger whose long press closed the app is still
     /// down, so lifting it isn't taken for a tap.
     @State private var isHoldingAfterLongPress = false
@@ -1546,7 +1614,7 @@ struct AppIconView: View {
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(app.appName)
+        .accessibilityLabel(apkName ?? app.appName)
         .accessibilityValue(Text(isWindowHidden ? "zc.multitask.minimized".loc : "zc.multitask.open".loc))
         .accessibilityAddTraits(.isButton)
     }
@@ -1586,6 +1654,17 @@ struct AppIconView: View {
     /// thread.
     private func loadAppIcon() {
         if let appInfo = app.appInfo {
+            // The ZC Droid core guest runs one APK at a
+            // time; the dock shows that APK's own icon
+            // and name, as it shows an IPA guest's own
+            // (2.0.0.29), not the core's generic mark.
+            if appInfo.bundleIdentifier() == "com.jonny.zcdroid",
+               let running = runningAPKIcon() {
+                appIcon = running.icon
+                apkName = running.name
+                isLoading = false
+                return
+            }
             showIcon(of: appInfo)
             return
         }
@@ -1596,12 +1675,43 @@ struct AppIconView: View {
             let found = AppInfoProvider.shared.findAppInfo(appName: appName, dataUUID: appUUID)
             DispatchQueue.main.async {
                 if let found {
-                    showIcon(of: found)
+                    if found.bundleIdentifier() == "com.jonny.zcdroid",
+                       let running = runningAPKIcon() {
+                        appIcon = running.icon
+                        apkName = running.name
+                        isLoading = false
+                    } else {
+                        showIcon(of: found)
+                    }
                 } else {
                     isLoading = false
                 }
             }
         }
+    }
+
+    /// The running APK's desktop icon and name, from the
+    /// launch contract the host staged for the core: the
+    /// icon.png beside base.apk is the same normalized
+    /// icon the desktop shows (2.0.0.29).
+    private func runningAPKIcon() -> (icon: UIImage, name: String?)? {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let launchURL = documents.appendingPathComponent("ZCModules/ZCDroid/launch.json")
+        guard let data = try? Data(contentsOf: launchURL),
+              let launch = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        var iconPath = launch["iconPath"] as? String
+        if iconPath == nil, let package = launch["package"] as? String {
+            iconPath = "ZCModules/ZCDroid/Apps/\(package)/icon.png"
+        }
+        guard let iconPath,
+              let icon = UIImage(contentsOfFile: documents.appendingPathComponent(iconPath).path) else {
+            return nil
+        }
+        return (icon, launch["displayName"] as? String)
     }
 
     private func showIcon(of appInfo: LCAppInfo) {

@@ -6,26 +6,25 @@
 //  Restore: every guest app and its data is deleted and
 //  third-party modules are removed, the way a fresh
 //  install starts. What stays is whitelisted by name:
-//  zContainer's own core modules (SideStoreTranslator,
-//  StikJIT, TweakLoader), the ZCModules data they keep,
-//  the built-in SideStore container (Documents/SideStore,
-//  so renewal keeps working), and the logs. Deletion
-//  only ever walks Applications, Data and Tweaks — the
-//  SideStore container and ZCModules are never in the
-//  deletion set.
+//  TweakLoader in Tweaks, the ZCModules data zContainer's
+//  built-in pieces keep (the StikJIT payload and its
+//  data, the 汉化词表， module settings), the built-in
+//  SideStore container (Documents/SideStore, so renewal
+//  keeps working), and the logs. Deletion only ever
+//  walks Applications, Data and Tweaks — the SideStore
+//  container and ZCModules are never in the deletion
+//  set.
 //
 
 import Foundation
 
 extension AppLaunchCoordinator {
-    /// The module files Restore keeps: zContainer's own
-    /// core modules and the loader they run through.
+    /// The module files Restore keeps in Tweaks: the
+    /// loader third-party modules run through. The
+    /// built-in translator payload ships in the bundle
+    /// and the StikJIT payload lives under ZCModules
+    /// (2.0.0.29), so neither stands in Tweaks to keep.
     private static let restoreKeptModules: Set<String> = [
-        "SideStoreTranslator.dylib",
-        "SideStoreTranslator.dylib.disabled",
-        "ZCJIT.framework",
-        "ZCJIT.framework.disabled",
-        "ZCJIT.framework.module.json",
         "TweakLoader.dylib",
     ]
 
@@ -79,8 +78,8 @@ extension AppLaunchCoordinator {
         }
         sharedModel.appDataFolderNames = []
 
-        // Modules: zContainer's own stay, everything else
-        // in Tweaks goes — third-party modules and the
+        // Modules: TweakLoader stays, everything else in
+        // Tweaks goes — third-party modules and the
         // per-app folders alike.
         var tweakRoots = [LCPath.tweakPath]
         if isPrimary, LCPath.lcGroupTweakPath.standardizedFileURL != LCPath.tweakPath.standardizedFileURL {

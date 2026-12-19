@@ -325,25 +325,29 @@ extension LCUtils {
         }
     }
 
-    /// 使用点签名（2.0.0.21）：LiveProcess 客体（SideStore
-    /// 窗口、内置 JIT 载荷）载入模块之前，同步把汉化模块与
-    /// ZCJIT 载荷按宿主团队签好。启动扫描是异步的且有尝试
-    /// 上限，.20 真机上没赶在载入前生效；这里在用之前签，
-    /// 且只签团队不对的（force 绕过上限，不停用失败项）。
-    /// 无证书时跳过：包内 Frameworks 副本在安装时已按宿主
-    /// 团队签名，引导层与 spawner 会回退到它。
+    /// 使用点签名（2.0.0.21）：内置 JIT 载荷被 LiveProcess
+    /// 客体载入之前，同步把 ZCJIT 载荷副本按宿主团队签好。
+    /// 启动扫描是异步的且有尝试上限，.20 真机上没赶在载入
+    /// 前生效；这里在用之前签，且只签团队不对的（force 绕过
+    /// 上限，不停用失败项）。无证书时跳过：包内 Frameworks
+    /// 副本在安装时已按宿主团队签名，spawner 会回退到它。
+    /// 汉化载荷自 2.0.0.29 起直接载入包内副本，不再需要
+    /// 使用点签名。
     public static func ensureLiveProcessModulesSigned() async {
         guard hasSigningCertificate else {
             zcLog("point-of-use sign skipped (no certificate), bundled fallback armed")
             return
         }
         let fm = FileManager.default
+        // The translator needs no point-of-use signing
+        // (2.0.0.29): the host assist loads the bundled
+        // Frameworks copy, which install signing already
+        // gave the host team. The ZCJIT payload copy in
+        // its ZCModules home is the fallback the spawner
+        // signs here.
         var targets: [URL] = []
-        for name in ["SideStoreTranslator.dylib", "ZCJIT.framework"] {
-            let item = LCPath.tweakPath.appendingPathComponent(name)
-            if fm.fileExists(atPath: item.path) {
-                targets.append(item)
-            }
+        if fm.fileExists(atPath: ZCJITModule.moduleURL.path) {
+            targets.append(ZCJITModule.moduleURL)
         }
         guard !targets.isEmpty else {
             return

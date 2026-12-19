@@ -95,7 +95,10 @@ final class ModuleUpdateCenter {
     }
 
     /// Every enabled module file under the tweaks folder that
-    /// carries a settings declaration with an update feed.
+    /// carries a settings declaration with an update feed,
+    /// plus the built-in StikJIT payload in its ZCModules
+    /// home (2.0.0.29): its feed updates and badges run
+    /// through here exactly as when it sat in Tweaks.
     private static func declaredModules() -> [(declaration: ModuleDeclaration, url: URL)] {
         let fm = FileManager.default
         let root = LCPath.tweakPath
@@ -117,6 +120,11 @@ final class ModuleUpdateCenter {
                 continue
             }
             modules.append((declaration, url))
+        }
+        if ZCJITModule.isAvailable,
+           let declaration = ZCJITModule.declaration,
+           declaration.updateURL != nil {
+            modules.append((declaration, ZCJITModule.moduleURL))
         }
         return modules
     }

@@ -23,6 +23,37 @@ extern const CFStringRef kSecCodeInfoTeamIdentifier;
 
 extern void ZCSSLog(NSString *message);
 
+static NSString *ZCJITDocumentsPath(void);
+
+// StikJIT's own log (2.0.0.29): every spawner line also
+// lands in Documents/Logs/StikJIT.log, so all zContainer
+// logs sit in one folder under stable names. Capped like
+// ZCSS.log: past 256KB the older half goes.
+static void ZCJITAppendLogFile(NSString *message) {
+    NSString *logs = [ZCJITDocumentsPath() stringByAppendingPathComponent:@"Logs"];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:logs withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *path = [logs stringByAppendingPathComponent:@"StikJIT.log"];
+    if (![fm fileExistsAtPath:path]) {
+        [fm createFileAtPath:path contents:nil attributes:nil];
+    }
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (!handle) return;
+    unsigned long long size = [handle seekToEndOfFile];
+    if (size > 256 * 1024) {
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        NSData *tail = [data subdataWithRange:NSMakeRange(data.length / 2, data.length - data.length / 2)];
+        [handle truncateFileAtOffset:0];
+        [handle writeData:tail];
+        [handle seekToEndOfFile];
+    }
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+    NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [formatter stringFromDate:NSDate.date], message];
+    [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    [handle closeFile];
+}
+
 static void ZCJITLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 static void ZCJITLog(NSString *format, ...) {
     va_list args;
@@ -30,6 +61,7 @@ static void ZCJITLog(NSString *format, ...) {
     NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
     va_end(args);
     ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin %@", message]);
+    ZCJITAppendLogFile(message);
 }
 
 static NSString *ZCJITDocumentsPath(void) {
@@ -40,8 +72,12 @@ static NSString *ZCJITDocumentsPath(void) {
     return NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject ?: @"";
 }
 
+// The payload copy's home (2.0.0.29): ZCModules/StikJIT,
+// beside the module's data. Earlier builds seeded it into
+// Tweaks, where module management listed it as a shell;
+// the host migrates that copy here on first launch.
 static NSString *ZCJITModulePath(void) {
-    return [ZCJITDocumentsPath() stringByAppendingPathComponent:@"Tweaks/ZCJIT.framework"];
+    return [ZCJITDocumentsPath() stringByAppendingPathComponent:@"ZCModules/StikJIT/ZCJIT.framework"];
 }
 
 // The bundled module copy, in the host bundle's Frameworks/
@@ -352,7 +388,7 @@ static void ZCJITSweepStaleResults(NSString *zcjitDir) {
     }
     if (![self moduleAvailable]) {
         return [self moduleDisabled]
-            ? @"StikJIT 模块已禁用。请在模块管理里启用 StikJIT，或切回 StikDebug。"
+            ? @"StikJIT 模块已禁用。请在 JIT 设置里启用 StikJIT，或切回 StikDebug。"
             : @"StikJIT 模块不存在。请在 JIT 设置页恢复StikJIT 模块，或切回 StikDebug。";
     }
     NSString *pairingSource = nil;
@@ -473,6 +509,14 @@ static void ZCJITSweepStaleResults(NSString *zcjitDir) {
         NSExtensionItem *first = [extensionItems.firstObject isKindOfClass:NSExtensionItem.class] ? extensionItems.firstObject : nil;
         NSDictionary *res = [first.userInfo isKindOfClass:NSDictionary.class] ? first.userInfo : @{@"success": @YES};
         ZCJITLog(@"helper completed pid=%d success=%d stage=%@", pid, [res[@"success"] boolValue], res[@"stage"] ?: @"?");
+        // The payload's own log lines ride the result;
+        // keep them in StikJIT.log instead of dropping
+        // them with the result file (2.0.0.29).
+        for (id entry in ([res[@"logs"] isKindOfClass:NSArray.class] ? res[@"logs"] : @[])) {
+            if ([entry isKindOfClass:NSString.class]) {
+                ZCJITAppendLogFile([NSString stringWithFormat:@"payload: %@", entry]);
+            }
+        }
         signalDone(res, nil);
         // The helper is done and its result consumed: its
         // scratch files go (2.0.0.25).

@@ -296,18 +296,18 @@ def copy_prebuilt(app):
         # repository stores them as plain blobs); dyld needs it.
         os.chmod(os.path.join(app, 'Frameworks', 'SideStoreApp.framework', 'SideStore'), 0o755)
         # The original SideStoreTranslator module rides in
-        # Frameworks/ (2.0.0.21; bundle root in 2.0.0.12-.20);
-        # the host seeds it into Tweaks on first launch when
-        # no copy exists there, and the bootstrap falls back
-        # to this copy when the seeded one is refused by the
-        # appex. Bytes are Jonny's original
-        # (md5 2aa692451b905a90056630973cd1e734).
+        # Frameworks/ (2.0.0.21; bundle root in 2.0.0.12-.20).
+        # Since 2.0.0.29 this copy is the payload: the host
+        # assist loads it into the SideStore guest directly,
+        # gated by the Settings > General toggle. Bytes are
+        # Jonny's original (md5 2aa692451b905a90056630973cd1e734).
         shutil.copyfile(os.path.join(REPO, 'Resources/Frameworks/SideStoreTranslator.dylib'),
                         os.path.join(app, 'Frameworks', 'SideStoreTranslator.dylib'))
-        note('Frameworks/SideStoreTranslator.dylib (bundled original, seeded on first launch)')
+        note('Frameworks/SideStoreTranslator.dylib (bundled original, loaded built-in by the host assist)')
     # The built-in JIT module seed rides in Frameworks/ in
-    # both variants (2.0.0.21); the host seeds it into Tweaks
-    # once. StikJIT.framework embeds inside it, headers and
+    # both variants (2.0.0.21); the host seeds it into
+    # ZCModules/StikJIT once (Tweaks before 2.0.0.29).
+    # StikJIT.framework embeds inside it, headers and
     # modules stripped like the other prebuilts.
     zcjit = os.path.join(app, 'Frameworks', 'ZCJIT.framework')
     if os.path.isdir(zcjit):

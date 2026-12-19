@@ -75,7 +75,12 @@ struct AdvancedSettingsView: View {
                     ZCDroidSettingsView()
                         .settingsPageMargins()
                 } label: {
-                    LabeledContent("zc.zcdroid.settingsTitle".loc, value: zcdroid.coreVersion ?? "zc.zcdroid.notInstalled".loc)
+                    HStack {
+                        LabeledContent("zc.zcdroid.settingsTitle".loc, value: zcdroid.coreVersion ?? "zc.zcdroid.notInstalled".loc)
+                        if zcdroid.coreInstalled && zcdroid.updateAvailable {
+                            ModuleUpdateBadge(count: 1)
+                        }
+                    }
                 }
             } footer: {
                 Text("zc.zcdroid.advancedFooter".loc)
@@ -86,7 +91,13 @@ struct AdvancedSettingsView: View {
                     JITSettingsView()
                         .settingsPageMargins()
                 } label: {
-                    LabeledContent("zc.settings.advanced.jit".loc, value: jitEnabler.displayName)
+                    HStack {
+                        LabeledContent("zc.settings.advanced.jit".loc, value: jitEnabler.displayName)
+                        if let declaration = ZCJITModule.declaration,
+                           ModuleUpdateCenter.shared.updateVersion(for: declaration) != nil {
+                            ModuleUpdateBadge(count: 1)
+                        }
+                    }
                 }
 
                 Picker("zc.settings.advanced.emulator".loc, selection: $selected32BitEmulator) {

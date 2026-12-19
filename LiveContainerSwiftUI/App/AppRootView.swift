@@ -54,14 +54,19 @@ struct AppRootView: View {
             // and ZC Droid staging move in, and the table's
             // legacy read path becomes a link.
             ZCModulesMigration.runIfNeeded()
-            // First launch carries the original translator
-            // module (2.0.0.12): seed the bundled bytes into
-            // Tweaks when no copy exists there. An existing
-            // module file — updated, replaced or disabled by
-            // hand — is never overwritten.
-            TranslatorModuleSeeder.seedIfAbsent()
-            // The built-in JIT module seeds the same way, once:
-            // deleting it sticks (ZCJITModuleSeeded tombstone).
+            // The translator is built in (2.0.0.29): the
+            // host assist loads the bundled payload into
+            // SideStore, so the seeded Tweaks copy from
+            // earlier builds is retired here — a disabled
+            // copy keeps it off through the settings
+            // toggle.
+            TranslatorBuiltIn.migrateShellIfNeeded()
+        TranslatorBuiltIn.syncLogToHostLogs()
+            // The built-in JIT payload seeds into its
+            // ZCModules home the same way, once: deleting
+            // it sticks (ZCJITModuleSeeded tombstone), and
+            // a Tweaks copy from earlier builds migrates
+            // there first.
             ZCJITModule.seedIfAbsent()
             // SideStore posts this the moment it publishes a
             // (re-)paired UDID; DeviceInfo.json refreshes then,

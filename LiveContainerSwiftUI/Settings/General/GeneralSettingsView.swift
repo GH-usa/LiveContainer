@@ -15,7 +15,10 @@ struct GeneralSettingsView: View {
     @State private var isCheckingUpdate = false
     @State private var showZCUpdate = false
     @State private var showModules = false
+    @State private var showTranslator = false
+    @State private var showZCDroid = false
     @State private var showUpToDate = false
+    @State private var tableCenter = TranslatorTableCenter.shared
 
     var body: some View {
         List {
@@ -54,6 +57,28 @@ struct GeneralSettingsView: View {
                 .disabled(isCheckingUpdate)
             } footer: {
                 Text("lc.settings.warning".loc)
+            }
+
+            // The built-in SideStore 汉化 (2.0.0.29): the
+            // combined build's translator lives here, not
+            // in module management — its toggle and the
+            // 汉化词表 channel on one page. The standalone
+            // build has no SideStore and no row.
+            if ZCSideStoreSupport.isAvailable {
+                Section {
+                    NavigationLink {
+                        TranslatorSettingsView()
+                            .settingsPageMargins()
+                    } label: {
+                        SettingsRow(title: "SideStore 汉化", systemImage: "character.book.closed.fill", color: .indigo) {
+                            if tableCenter.available != nil {
+                                ModuleUpdateBadge(count: 1)
+                            } else if let version = tableCenter.installedVersion {
+                                Text(version)
+                            }
+                        }
+                    }
+                }
             }
 
             Section {
@@ -104,6 +129,31 @@ struct GeneralSettingsView: View {
                     }
             }
         }
+        .sheet(isPresented: $showTranslator) {
+            NavigationStack {
+                TranslatorSettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("lc.common.done".loc) { showTranslator = false }
+                        }
+                    }
+            }
+        }
+        .sheet(isPresented: $showZCDroid) {
+            NavigationStack {
+                ZCDroidSettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("lc.common.done".loc) { showZCDroid = false }
+                        }
+                    }
+            }
+        }
+        .task {
+            if ZCSideStoreSupport.isAvailable {
+                await tableCenter.check()
+            }
+        }
         .alert("zc.settings.softwareUpdate.upToDate".loc, isPresented: $showUpToDate) {
             Button("lc.common.ok".loc) { }
         } message: {
@@ -113,8 +163,10 @@ struct GeneralSettingsView: View {
 
     /// Checks every update channel now, then opens the flow
     /// for what is waiting — the zContainer sheet first, then
-    /// module management for module and 汉化词表 updates — or
-    /// says the build is current.
+    /// wherever the waiting update is taken: module
+    /// management for module updates, the 汉化 page for the
+    /// table, ZCDroid settings for the core — or says the
+    /// build is current.
     private func checkForUpdate() {
         isCheckingUpdate = true
         Task {
@@ -123,8 +175,12 @@ struct GeneralSettingsView: View {
             let center = DesktopUpdateCenter.shared
             if center.zcUpdate != nil {
                 showZCUpdate = true
-            } else if center.moduleUpdateCount > 0 || center.tableUpdateVersion != nil || center.coreUpdateVersion != nil {
+            } else if center.moduleUpdateCount > 0 {
                 showModules = true
+            } else if center.tableUpdateVersion != nil {
+                showTranslator = true
+            } else if center.coreUpdateVersion != nil {
+                showZCDroid = true
             } else {
                 showUpToDate = true
             }

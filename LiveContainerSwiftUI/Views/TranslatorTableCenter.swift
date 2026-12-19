@@ -207,20 +207,31 @@ final class TranslatorTableCenter {
     }
 }
 
-/// The 汉化词表 panel behind the SideStoreTranslator
-/// module row's gear (2.0.0.25), in the module settings
-/// page's shape: current table version up top, an explicit
-/// 检查更新 that answers 已是最新 when nothing waits, and
-/// the update prompt before anything is written. The table
-/// channel and its checks are unchanged; only the entry
-/// moved from the list's top card onto the module's row.
-struct TranslatorTableSettingsView: View {
+/// Settings > General > SideStore 汉化 (2.0.0.29): the
+/// built-in translator's page. The toggle is the one
+/// switch the host assist reads before loading the
+/// payload into SideStore; below it the 汉化词表 panel
+/// keeps its shape — current table version up top, an
+/// explicit 检查更新 that answers 已是最新 when nothing
+/// waits, and the update prompt before anything is
+/// written. The table channel and its checks are
+/// unchanged; only the entry moved off the module list.
+struct TranslatorSettingsView: View {
     @State private var center = TranslatorTableCenter.shared
+    @State private var translatorEnabled = TranslatorBuiltIn.isEnabled
     @State private var showPrompt = false
     @State private var showUpToDate = false
 
     var body: some View {
         List {
+            Section {
+                Toggle("启用汉化", isOn: $translatorEnabled)
+                    .onChange(of: translatorEnabled) { _, newValue in
+                        TranslatorBuiltIn.isEnabled = newValue
+                    }
+            } footer: {
+                Text("关闭后 SideStore 显示英文界面，下次打开 SideStore 生效。")
+            }
             Section {
                 header
                 if center.available != nil {
@@ -285,9 +296,10 @@ struct TranslatorTableSettingsView: View {
                 }
             }
         }
-        .navigationTitle("汉化词表")
+        .navigationTitle("SideStore 汉化")
         .navigationBarTitleDisplayMode(.inline)
         .task {
+            TranslatorBuiltIn.syncLogToHostLogs()
             await center.check()
         }
         .alert("汉化词表", isPresented: $showUpToDate) {

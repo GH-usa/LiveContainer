@@ -16,6 +16,7 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = true
     @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = true
     @AppStorage("LCMaxOneAppOnStage", store: LCUtils.appGroupUserDefault) var onlyOneAppOnStage = true
+    @AppStorage("ZCDockShakeToHide", store: LCUtils.appGroupUserDefault) var shakeToHide = true
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 75
     @AppStorage("LCDockOpacity", store: LCUtils.appGroupUserDefault) var dockOpacity: Double = 1
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
@@ -66,6 +67,9 @@ struct LCMultitaskSettingView: View {
             }
             
             Section {
+                Toggle(isOn: $shakeToHide) {
+                    Text("快捷栏摇一摇关闭")
+                }
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("lc.settings.dockWidth".loc)

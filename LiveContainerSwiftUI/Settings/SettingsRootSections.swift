@@ -40,6 +40,12 @@ struct SettingsRootSections: View {
         Section {
             SettingsPageLink(page: .general) {
                 SettingsRow(page: .general)
+                    .overlay(alignment: .trailing) {
+                        // The updates General takes (2.0.0.29):
+                        // a zContainer update and the 汉化词表.
+                        ModuleUpdateBadge(count: (DesktopUpdateCenter.shared.zcUpdate == nil ? 0 : 1) + (DesktopUpdateCenter.shared.tableUpdateVersion == nil ? 0 : 1))
+                            .padding(.trailing, 4)
+                    }
             }
 
             SettingsPageLink(page: .appearance) {
@@ -63,7 +69,10 @@ struct SettingsRootSections: View {
             SettingsPageLink(page: .advanced) {
                 SettingsRow(page: .advanced)
                     .overlay(alignment: .trailing) {
-                        ModuleUpdateBadge(count: ModuleUpdateCenter.shared.updateCount)
+                        // Module updates (StikJIT's feed
+                        // included) and the ZCDroid core
+                        // update, both taken under Advanced.
+                        ModuleUpdateBadge(count: ModuleUpdateCenter.shared.updateCount + (DesktopUpdateCenter.shared.coreUpdateVersion == nil ? 0 : 1))
                             .padding(.trailing, 4)
                     }
             }

@@ -2,12 +2,16 @@
 //  ZCJITModule.swift
 //  LiveContainerSwiftUI
 //
-//  Host side of the built-in JIT module (2.0.0.19 trial): seeding
-//  the bundled ZCJIT.framework into Tweaks, its status for the
-//  JIT settings page, and the attach call the launch paths use.
-//  The module is removable: deleting it in module management
-//  sticks (a tombstone keeps the seeder from resurrecting it),
-//  and the settings page can restore it on request.
+//  Host side of the built-in JIT module (2.0.0.19 trial): the
+//  bundled ZCJIT.framework's home under ZCModules/StikJIT
+//  (2.0.0.29 — no module-list shell in Tweaks), its status
+//  for the JIT settings page, and the attach call the launch
+//  paths use. The payload stays removable from JIT settings:
+//  disabling or deleting it sticks (a tombstone keeps the
+//  seeder from resurrecting it), and the settings page can
+//  restore it on request. Updates ride the module feed into
+//  the same home; the spawner loads the bundled Frameworks
+//  copy first and this copy only as fallback.
 //
 
 import Foundation
@@ -16,15 +20,21 @@ enum ZCJITModule {
     static let seededKey = "ZCJITModuleSeeded"
 
     static var moduleURL: URL {
-        LCPath.tweakPath.appendingPathComponent("ZCJIT.framework")
+        LCPath.stikJITPath.appendingPathComponent("ZCJIT.framework")
     }
 
     static var disabledURL: URL {
-        LCPath.tweakPath.appendingPathComponent("ZCJIT.framework\(LCTweakItem.disabledSuffix)")
+        LCPath.stikJITPath.appendingPathComponent("ZCJIT.framework\(LCTweakItem.disabledSuffix)")
     }
 
     static var sidecarURL: URL {
-        LCPath.tweakPath.appendingPathComponent("ZCJIT.framework.module.json")
+        LCPath.stikJITPath.appendingPathComponent("ZCJIT.framework.module.json")
+    }
+
+    /// The declaration the settings page and the update
+    /// center read for the built-in module.
+    static var declaration: ModuleDeclaration? {
+        ModuleDeclarationLoader.declaration(for: isDisabled ? disabledURL : moduleURL)
     }
 
     /// The module's data home under ZCModules/ (2.0.0.25):
@@ -76,10 +86,12 @@ enum ZCJITModule {
         ZCJITSpawner.warmUp()
     }
 
-    /// First-launch seeding: copy the bundled module into Tweaks
-    /// once. The tombstone makes a later delete stick; an existing
-    /// copy (updated, replaced or disabled) is never overwritten.
+    /// First-launch seeding: copy the bundled module into
+    /// its ZCModules home once. The tombstone makes a later
+    /// delete stick; an existing copy (updated, replaced or
+    /// disabled) is never overwritten.
     static func seedIfAbsent() {
+        migrateShellIfNeeded()
         refreshSidecarIfBundledNewer()
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: seededKey) else {
@@ -91,13 +103,75 @@ enum ZCJITModule {
         }
         if copyBundledModule() {
             defaults.set(true, forKey: seededKey)
-            LCUtils.zcLog("[ZC] JITBuiltin module seeded into Tweaks")
+            LCUtils.zcLog("[ZC] JITBuiltin module seeded into ZCModules/StikJIT")
             // The seeded copy is signed by the build team, not
             // this install's: sign it at the point of use so
             // the LiveProcess payload load accepts it; with
             // no certificate the spawner falls back to the
             // bundled Frameworks copy (2.0.0.21).
             Task { await LCUtils.ensureLiveProcessModulesSigned() }
+        }
+    }
+
+    /// One-time shell migration (2.0.0.29): the payload
+    /// copy earlier builds seeded into Tweaks moves into
+    /// ZCModules/StikJIT with its declaration sidecar, so
+    /// module management no longer lists it. A disabled
+    /// copy moves disabled; the spawner and the update
+    /// center read the new home from here on.
+    private static func migrateShellIfNeeded() {
+        let fm = FileManager.default
+        let legacy = LCPath.tweakPath.appendingPathComponent("ZCJIT.framework")
+        let legacyDisabled = LCPath.tweakPath.appendingPathComponent("ZCJIT.framework\(LCTweakItem.disabledSuffix)")
+        let legacySidecar = LCPath.tweakPath.appendingPathComponent("ZCJIT.framework.module.json")
+        guard fm.fileExists(atPath: legacy.path) || fm.fileExists(atPath: legacyDisabled.path) else {
+            return
+        }
+        do {
+            try fm.createDirectory(at: LCPath.stikJITPath, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: legacy.path), !fm.fileExists(atPath: moduleURL.path) {
+                try fm.moveItem(at: legacy, to: moduleURL)
+            } else {
+                try? fm.removeItem(at: legacy)
+            }
+            if fm.fileExists(atPath: legacyDisabled.path), !fm.fileExists(atPath: disabledURL.path) {
+                try fm.moveItem(at: legacyDisabled, to: disabledURL)
+            } else {
+                try? fm.removeItem(at: legacyDisabled)
+            }
+            if fm.fileExists(atPath: legacySidecar.path) {
+                if !fm.fileExists(atPath: sidecarURL.path) {
+                    try fm.moveItem(at: legacySidecar, to: sidecarURL)
+                } else {
+                    try? fm.removeItem(at: legacySidecar)
+                }
+            }
+            LCUtils.zcLog("[ZC] JITBuiltin shell migrated: payload home is ZCModules/StikJIT")
+        } catch {
+            LCUtils.zcLog("[ZC] JITBuiltin shell migration failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// The JIT settings toggle: enable or disable the
+    /// payload by the same rename the module list used,
+    /// in its ZCModules home. Enabling signs it at the
+    /// point of use, as seeding does.
+    static func setEnabled(_ enabled: Bool) -> Bool {
+        let fm = FileManager.default
+        do {
+            if enabled {
+                guard isDisabled else { return isAvailable }
+                try fm.moveItem(at: disabledURL, to: moduleURL)
+                Task { await LCUtils.ensureLiveProcessModulesSigned() }
+            } else {
+                guard isAvailable else { return true }
+                try fm.moveItem(at: moduleURL, to: disabledURL)
+            }
+            LCUtils.zcLog("[ZC] JITBuiltin module \(enabled ? "enabled" : "disabled") from settings")
+            return true
+        } catch {
+            LCUtils.zcLog("[ZC] JITBuiltin toggle failed: \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -178,7 +252,7 @@ enum ZCJITModule {
             return false
         }
         do {
-            try fm.createDirectory(at: LCPath.tweakPath, withIntermediateDirectories: true)
+            try fm.createDirectory(at: LCPath.stikJITPath, withIntermediateDirectories: true)
             try fm.copyItem(at: bundled, to: moduleURL)
             let bundledSidecar = Bundle.main.bundleURL.appendingPathComponent("ZCJIT.framework.module.json")
             if fm.fileExists(atPath: bundledSidecar.path) {
@@ -192,8 +266,8 @@ enum ZCJITModule {
         }
     }
 
-    /// Module deletion hook (module management): the DDI cache
-    /// and the declaration sidecar go with the module.
+    /// Deleting the payload from JIT settings: the DDI
+    /// cache and the declaration sidecar go with it.
     static func cleanupAfterDelete() {
         let fm = FileManager.default
         try? fm.removeItem(at: ddiDir)

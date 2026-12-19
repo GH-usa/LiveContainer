@@ -222,6 +222,64 @@ final class ZCDroidCoreManager: ObservableObject {
     }
 
     /// Re-reads the installed core's version from its bundle.
+    /// Copies the core's logs into the host's
+    /// Documents/Logs (2.0.0.29): the core writes them in
+    /// its guest container (Documents root, its Logs
+    /// folder, its ZCModules mirror), and its own mirror
+    /// to the host Logs folder did not land on device —
+    /// the guest-side path derivation resolves against
+    /// the guest home, not the host's. The host knows
+    /// every candidate location, so it gathers the
+    /// newest copy of each log under its stable name.
+    func syncLogsToHostLogs() {
+        guard let sharedModel, let guest = Self.realCoreApp(in: sharedModel) else {
+            return
+        }
+        let fm = FileManager.default
+        let hostLogs = LCPath.docPath.appending(path: "Logs", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: hostLogs, withIntermediateDirectories: true)
+        var sources: [URL] = []
+        if let container = APKRuntimeSupport.container(of: guest) {
+            let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+            sources.append(documents)
+            sources.append(documents.appending(path: "Logs", directoryHint: .isDirectory))
+            sources.append(documents.appending(path: "ZCModules/ZCDroid/Logs", directoryHint: .isDirectory))
+        }
+        sources.append(LCPath.zcModulesPath.appending(path: "ZCDroid/Logs", directoryHint: .isDirectory))
+        for name in ["zcdroid.log", "zcdroid-prev.log", "zcdroid-native.log", "zcdroid-native-prev.log"] {
+            var best: (url: URL, date: Date)?
+            for dir in sources {
+                let candidate = dir.appending(path: name, directoryHint: .notDirectory)
+                guard let attrs = try? fm.attributesOfItem(atPath: candidate.path),
+                      let date = attrs[.modificationDate] as? Date,
+                      (attrs[.size] as? Int64 ?? 0) > 0 else {
+                    continue
+                }
+                if best == nil || date > best!.date {
+                    best = (candidate, date)
+                }
+            }
+            guard let best else {
+                continue
+            }
+            let destination = hostLogs.appending(path: name, directoryHint: .notDirectory)
+            if best.url.standardizedFileURL == destination.standardizedFileURL {
+                continue
+            }
+            if let destDate = (try? fm.attributesOfItem(atPath: destination.path))?[.modificationDate] as? Date,
+               destDate >= best.date {
+                continue
+            }
+            try? fm.removeItem(at: destination)
+            do {
+                try fm.copyItem(at: best.url, to: destination)
+                LCUtils.zcLog("[ZC] zcdroid log synced \(name) to Documents/Logs")
+            } catch {
+                LCUtils.zcLog("[ZC] zcdroid log sync failed \(name): \(error.localizedDescription)")
+            }
+        }
+    }
+
     func refreshState() {
         guard let sharedModel else {
             return
@@ -234,6 +292,7 @@ final class ZCDroidCoreManager: ObservableObject {
             coreVersion = nil
         }
         updateAvailable = latestVersion.map { Self.compareVersions($0, coreVersion ?? "0") > 0 } ?? false
+        syncLogsToHostLogs()
     }
 
     // MARK: Enabling and the placeholder
@@ -483,44 +542,157 @@ final class ZCDroidCoreManager: ObservableObject {
     // MARK: Downloading
 
     /// Downloads the release's IPA: a multi-connection ranged
-    /// download when the server allows ranges (8–16
-    /// connections, FluxDown-style), else one stream.
+    /// download when the server allows ranges, else one
+    /// stream. The ranged path follows the FluxDown model
+    /// (2.0.0.29): a pool of URLSessions (one data task per
+    /// session = one real TCP connection each), workers
+    /// pulling segments with work-stealing splits, and a
+    /// 4 -> 32 connection ramp on throughput feedback.
+    /// The .28 downloader ran every chunk on
+    /// `URLSession.shared` and iterated `bytes(for:)` one
+    /// byte at a time: HTTP/2 collapsed all chunks onto a
+    /// single TCP connection and the byte loop capped what
+    /// little was left, so the core arrived at ~0.5 MB/s —
+    /// one connection's worth — on a 54 MB/s line.
     private func download(release: ZCDroidCoreRelease) async throws -> URL {
         guard let url = URL(string: release.downloadURL) else {
             throw "zc.zcdroid.manifestFailed".loc
         }
         let destination = FileManager.default.temporaryDirectory
             .appending(path: "ZCDroidCore-\(release.version)-\(UUID().uuidString).ipa", directoryHint: .notDirectory)
-        if let length = try? await Self.probeLength(url: url), length > 0 {
+        // Two ranged attempts: the second re-probes, which
+        // re-walks the redirect chain — GitHub's signed CDN
+        // URLs expire, and a stale one fails every segment.
+        for attempt in 1...2 {
+            guard let probe = try? await Self.probe(url: url), probe.length > 0 else {
+                break
+            }
+            let meter = DownloadMeter(total: probe.length)
+            meter.onUpdate = { [weak self] progress, speed in
+                self?.downloadProgress = progress
+                self?.downloadSpeed = speed
+            }
+            let engine = CoreDownloadEngine(finalURL: probe.finalURL, length: probe.length, destination: destination, meter: meter)
             do {
-                try await rangedDownload(url: url, length: length, to: destination)
+                try await withTaskCancellationHandler {
+                    try await engine.run()
+                } onCancel: {
+                    engine.cancel()
+                }
+                downloadProgress = 1
                 return destination
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                LCUtils.zcLog("[ZC] zcdroid ranged download failed (\(error.localizedDescription)), falling back to one stream")
+                LCUtils.zcLog("[ZC] zcdroid ranged download failed (\(error.localizedDescription)) attempt \(attempt)")
                 try? FileManager.default.removeItem(at: destination)
+                try Task.checkCancellation()
             }
         }
         try await singleStreamDownload(url: url, to: destination)
         return destination
     }
 
-    /// The file's length when the server answers a range
-    /// probe with one, else nil.
-    private static func probeLength(url: URL) async throws -> Int64? {
+    /// Resolves the download URL: walks redirects manually
+    /// (GitHub Releases 302s to a signed CDN URL) and
+    /// probes `Range: bytes=0-0` on the final URL, reading
+    /// the total length from Content-Range. Segment
+    /// requests then go straight to the final URL instead
+    /// of re-walking the chain per chunk.
+    private static func probe(url: URL) async throws -> (finalURL: URL, length: Int64)? {
+        var current = url
+        for _ in 0..<6 {
+            let hop = try await probeHop(url: current)
+            switch hop {
+            case .redirect(let next):
+                current = next
+            case .range(let total):
+                return (current, total)
+            case .unsupported:
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private enum ProbeHop {
+        case redirect(URL)
+        case range(Int64)
+        case unsupported
+    }
+
+    private static func probeHop(url: URL) async throws -> ProbeHop {
+        let stopper = RedirectStopper()
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.httpAdditionalHeaders = ["Accept-Encoding": "identity"]
+        let session = URLSession(configuration: config, delegate: stopper, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)
-        request.httpMethod = "HEAD"
-        request.timeoutInterval = 30
-        let (_, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            return nil
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        let task = session.dataTask(with: request)
+        let response = try await stopper.response(for: task)
+        guard let http = response as? HTTPURLResponse else {
+            return .unsupported
         }
-        let ranges = http.value(forHTTPHeaderField: "Accept-Ranges")?.lowercased() ?? ""
-        guard ranges.contains("bytes"), http.expectedContentLength > 0 else {
-            return nil
+        if (300..<400).contains(http.statusCode),
+           let location = http.value(forHTTPHeaderField: "Location"),
+           let next = URL(string: location, relativeTo: url)?.absoluteURL {
+            return .redirect(next)
         }
-        return http.expectedContentLength
+        guard http.statusCode == 206,
+              let range = http.value(forHTTPHeaderField: "Content-Range"),
+              let total = range.split(separator: "/").last.flatMap({ Int64($0) }),
+              total > 0 else {
+            return .unsupported
+        }
+        return .range(total)
+    }
+
+    /// Stops URLSession from following redirects and
+    /// surfaces the first response, so the probe can walk
+    /// the chain itself.
+    private final class RedirectStopper: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private var continuation: CheckedContinuation<URLResponse, Error>?
+        private var resumed = false
+        private let lock = NSLock()
+
+        func response(for task: URLSessionDataTask) async throws -> URLResponse {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.lock()
+                self.continuation = continuation
+                lock.unlock()
+                task.resume()
+            }
+        }
+
+        private func finish(_ result: Result<URLResponse, Error>) {
+            lock.lock()
+            guard !resumed, let continuation else {
+                lock.unlock()
+                return
+            }
+            resumed = true
+            self.continuation = nil
+            lock.unlock()
+            continuation.resume(with: result)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            finish(.success(response))
+            completionHandler(nil)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            finish(.success(response))
+            completionHandler(.cancel)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if let error {
+                finish(.failure(error))
+            }
+        }
     }
 
     /// Counts downloaded bytes across connections and reports
@@ -567,294 +739,597 @@ final class ZCDroidCoreManager: ObservableObject {
             let update = onUpdate
             Task { @MainActor in update?(progress, speed) }
         }
+
+        var totalBytes: Int64 {
+            lock.lock()
+            defer { lock.unlock() }
+            return bytes
+        }
     }
 
-    /// One ranged chunk's live state, for the stall
-    /// watchdog: bytes written so far and when the last
-    /// byte arrived.
-    private final class ChunkState: @unchecked Sendable {
+    /// The ranged download engine (2.0.0.29, FluxDown
+    /// model, after SourceBox's proven engine):
+    ///
+    /// - A pool of up to 32 ephemeral URLSessions, one data
+    ///   task per session. Each session owns an independent
+    ///   connection pool, so N sessions yield N real TCP
+    ///   connections; HTTP/2 cannot collapse them onto one
+    ///   (the .28 single-shared-session failure).
+    /// - Segments of ~2 MB are pulled by workers, not
+    ///   pre-assigned. An idle worker steals: the segment
+    ///   with the most bytes left is split at its midpoint,
+    ///   the donor reissues its shrunk remainder and the
+    ///   thief takes the tail, so one slow connection never
+    ///   gates the finish.
+    /// - Worker count ramps 4 -> 8 -> 16 -> 32 on 2-second
+    ///   throughput feedback (grow while throughput improves
+    ///   >5%, halve on collapse).
+    /// - Watchdogs: a connection with no byte for 5s (10s
+    ///   before its first byte) is cut and its segment
+    ///   retried from the written offset with backoff; a
+    ///   download with zero bytes after 10s fails over to
+    ///   the single-stream path.
+    /// - Bytes arrive through the data delegate in system
+    ///   chunks and land at segment offsets in one
+    ///   preallocated file.
+    private final class CoreDownloadEngine: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private struct Segment {
+            var start: Int64
+            var end: Int64
+            var written: Int64 = 0
+            var attempts = 0
+            var retryAt = Date.distantPast
+            var owner: Int? = nil
+            var length: Int64 { end - start + 1 }
+            var remaining: Int64 { length - written }
+            var isComplete: Bool { written >= length }
+        }
+
+        private final class Worker {
+            let session: URLSession
+            var task: URLSessionDataTask?
+            var segment: Int?
+            var handle: FileHandle?
+            var taskStartedAt = Date()
+            var lastByteAt = Date()
+            var gotFirstByte = false
+            var stealReissue = false
+            init(session: URLSession) { self.session = session }
+        }
+
+        private let finalURL: URL
+        private let length: Int64
+        private let destination: URL
+        private let meter: DownloadMeter
         private let lock = NSLock()
-        private var written: Int64 = 0
-        private var lastByteAt = Date()
+        private var segments: [Segment] = []
+        private var workers: [Worker] = []
+        private var workerCap = 4
+        private var continuation: CheckedContinuation<Void, Error>?
         private var finished = false
+        private var cancelled = false
+        private var startedAt = Date()
+        private var rampWindowStart = Date()
+        private var rampWindowBytes: Int64 = 0
+        private var rampPrevRate: Double = 0
+        private var tickTask: Task<Void, Never>?
 
-        func note(bytes: Int64) {
-            lock.lock()
-            written = bytes
-            lastByteAt = Date()
-            lock.unlock()
+        private static let maxWorkers = 32
+        private static let segmentSize: Int64 = 2 * 1024 * 1024
+        private static let stealMinRemaining: Int64 = 1024 * 1024
+        private static let stallSeconds: TimeInterval = 5
+        private static let firstByteSeconds: TimeInterval = 10
+        private static let segmentAttempts = 5
+
+        init(finalURL: URL, length: Int64, destination: URL, meter: DownloadMeter) {
+            self.finalURL = finalURL
+            self.length = length
+            self.destination = destination
+            self.meter = meter
+            super.init()
         }
 
-        func markFinished() {
-            lock.lock()
-            finished = true
-            lock.unlock()
+        func run() async throws {
+            let fm = FileManager.default
+            fm.createFile(atPath: destination.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: destination)
+            try handle.truncate(atOffset: UInt64(length))
+            try handle.close()
+
+            var start: Int64 = 0
+            while start < length {
+                let end = min(start + Self.segmentSize, length) - 1
+                segments.append(Segment(start: start, end: end))
+                start = end + 1
+            }
+            startedAt = Date()
+            rampWindowStart = startedAt
+            LCUtils.zcLog("[ZC] zcdroid ranged download segments=\(segments.count) connections=4..32")
+
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                self.continuation = continuation
+                lock.unlock()
+                tickTask = Task { [weak self] in
+                    while let self, !self.isFinished {
+                        self.tick()
+                        try? await Task.sleep(for: .milliseconds(250))
+                    }
+                }
+                tick()
+            }
         }
 
-        var isFinished: Bool {
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let tasks = workers.compactMap(\.task)
+            lock.unlock()
+            tasks.forEach { $0.cancel() }
+            finish(.failure(CancellationError()))
+        }
+
+        private var isFinished: Bool {
             lock.lock()
             defer { lock.unlock() }
             return finished
         }
 
-        var secondsSinceByte: TimeInterval {
+        private func finish(_ result: Result<Void, Error>) {
             lock.lock()
-            defer { lock.unlock() }
-            return Date().timeIntervalSince(lastByteAt)
-        }
-
-        var bytesWritten: Int64 {
-            lock.lock()
-            defer { lock.unlock() }
-            return written
-        }
-    }
-
-    /// How long a connection may go without a byte before
-    /// the watchdog cuts it and retries (2.0.0.28). The
-    /// old download had no watchdog: one hung chunk held
-    /// the whole group, the meter sat at 0 KB/s, and only
-    /// URLSession's 120-second idle timeout eventually
-    /// rescued it — into a from-scratch fallback.
-    private static let stallSeconds: TimeInterval = 15
-    private static let chunkAttempts = 3
-
-    private func rangedDownload(url: URL, length: Int64, to destination: URL) async throws {
-        let fm = FileManager.default
-        fm.createFile(atPath: destination.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: destination)
-        try handle.truncate(atOffset: UInt64(length))
-        try handle.close()
-
-        let chunkCount = min(16, max(8, Int(length / (8 * 1024 * 1024))))
-        let chunkSize = (length + Int64(chunkCount) - 1) / Int64(chunkCount)
-        let meter = DownloadMeter(total: length)
-        meter.onUpdate = { [weak self] progress, speed in
-            self?.downloadProgress = progress
-            self?.downloadSpeed = speed
-        }
-        LCUtils.zcLog("[ZC] zcdroid ranged download connections=\(chunkCount)")
-
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            var start: Int64 = 0
-            while start < length {
-                let end = min(start + chunkSize, length) - 1
-                let rangeStart = start
-                let rangeEnd = end
-                group.addTask {
-                    try await Self.downloadChunk(
-                        url: url, start: rangeStart, end: rangeEnd,
-                        to: destination, meter: meter
-                    )
-                }
-                start = end + 1
-            }
-            try await group.waitForAll()
-        }
-        downloadProgress = 1
-    }
-
-    /// Downloads one byte range, streaming bytes to the
-    /// file as they arrive. A connection that goes
-    /// `stallSeconds` without a byte is cut and the chunk
-    /// retried from where it stopped (a fresh Range for
-    /// the remainder), up to `chunkAttempts` times, so a
-    /// hung connection never holds the download at 0.
-    private static func downloadChunk(url: URL, start: Int64, end: Int64, to destination: URL, meter: DownloadMeter) async throws {
-        let state = ChunkState()
-        var attempt = 0
-        while true {
-            attempt += 1
-            let from = start + state.bytesWritten
-            if from > end {
-                state.markFinished()
+            guard !finished, let continuation else {
+                lock.unlock()
                 return
             }
-            let attemptTask = Task {
-                try await streamRange(url: url, start: from, end: end, to: destination, state: state, meter: meter)
+            finished = true
+            self.continuation = nil
+            let sessions = workers.map(\.session)
+            lock.unlock()
+            tickTask?.cancel()
+            sessions.forEach { $0.invalidateAndCancel() }
+            continuation.resume(with: result)
+        }
+
+        // MARK: Coordinator tick
+
+        private func tick() {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !finished else { return }
+            if cancelled {
+                finishLocked(.failure(CancellationError()))
+                return
             }
-            let watchdog = Task {
-                while !state.isFinished {
-                    try? await Task.sleep(for: .seconds(2))
-                    if state.secondsSinceByte > stallSeconds {
-                        attemptTask.cancel()
-                        return
-                    }
+            let now = Date()
+
+            // Zero-byte watchdog: nothing landed at all.
+            if meter.totalBytes == 0, now.timeIntervalSince(startedAt) > 10 {
+                finishLocked(.failure("zc.zcdroid.manifestFailed".loc))
+                return
+            }
+
+            // Stall watchdog.
+            for worker in workers {
+                guard worker.task != nil else { continue }
+                let limit = worker.gotFirstByte ? Self.stallSeconds : Self.firstByteSeconds
+                let reference = worker.gotFirstByte ? worker.lastByteAt : worker.taskStartedAt
+                if now.timeIntervalSince(reference) > limit {
+                    worker.task?.cancel()
                 }
+            }
+
+            ramp(now: now)
+            assign(now: now)
+
+            if segments.allSatisfy(\.isComplete) {
+                finishLocked(.success(()))
+            }
+        }
+
+        private func finishLocked(_ result: Result<Void, Error>) {
+            // Caller holds the lock; hop out before finishing
+            // so session invalidation callbacks can re-enter.
+            DispatchQueue.global().async { [weak self] in
+                self?.finish(result)
+            }
+        }
+
+        private func ramp(now: Date) {
+            let elapsed = now.timeIntervalSince(rampWindowStart)
+            guard elapsed >= 2 else { return }
+            let bytes = meter.totalBytes
+            let rate = Double(bytes - rampWindowBytes) / elapsed
+            if rampPrevRate > 0 {
+                if rate > rampPrevRate * 1.05, workerCap < Self.maxWorkers {
+                    workerCap = min(Self.maxWorkers, workerCap * 2)
+                    LCUtils.zcLog("[ZC] zcdroid download ramp connections=\(workerCap) rate=\(Int(rate / 1024))KB/s")
+                } else if rate < rampPrevRate * 0.5, workerCap > 4 {
+                    workerCap = max(4, workerCap / 2)
+                    LCUtils.zcLog("[ZC] zcdroid download ramp rollback connections=\(workerCap) rate=\(Int(rate / 1024))KB/s")
+                }
+            }
+            rampPrevRate = rate
+            rampWindowBytes = bytes
+            rampWindowStart = now
+        }
+
+        private func assign(now: Date) {
+            var active = workers.filter { $0.task != nil }.count
+            for worker in workers where worker.task == nil {
+                guard active < workerCap else { return }
+                if let index = segments.firstIndex(where: { $0.owner == nil && !$0.isComplete && $0.retryAt <= now }) {
+                    start(worker: worker, segment: index, now: now)
+                    active += 1
+                } else if steal(into: worker, now: now) {
+                    active += 1
+                } else {
+                    return
+                }
+            }
+            while active < workerCap, workers.count < Self.maxWorkers {
+                guard segments.contains(where: { $0.owner == nil && !$0.isComplete && $0.retryAt <= now }) || canSteal else {
+                    return
+                }
+                let worker = makeWorker()
+                workers.append(worker)
+                if let index = segments.firstIndex(where: { $0.owner == nil && !$0.isComplete && $0.retryAt <= now }) {
+                    start(worker: worker, segment: index, now: now)
+                    active += 1
+                } else if steal(into: worker, now: now) {
+                    active += 1
+                } else {
+                    return
+                }
+            }
+        }
+
+        private var canSteal: Bool {
+            segments.contains { $0.owner != nil && $0.remaining > Self.stealMinRemaining }
+        }
+
+        /// Splits the in-flight segment with the most bytes
+        /// left: the donor reissues its shrunk remainder,
+        /// the thief takes the tail.
+        private func steal(into thief: Worker, now: Date) -> Bool {
+            guard let donorIndex = segments.indices
+                .filter({ segments[$0].owner != nil && segments[$0].remaining > Self.stealMinRemaining })
+                .max(by: { segments[$0].remaining < segments[$1].remaining }),
+                  let donorOwner = segments[donorIndex].owner else {
+                return false
+            }
+            let donor = workers[donorOwner]
+            let segment = segments[donorIndex]
+            let writtenAt = segment.start + segment.written
+            var split = writtenAt + segment.remaining / 2
+            split -= split % (64 * 1024)
+            guard split > writtenAt + 256 * 1024, split <= segment.end else {
+                return false
+            }
+            segments[donorIndex].end = split - 1
+            segments.append(Segment(start: split, end: segment.end))
+            let tailIndex = segments.count - 1
+            donor.stealReissue = true
+            donor.task?.cancel()
+            LCUtils.zcLog("[ZC] zcdroid download steal segment=\(donorIndex) split=\(split)")
+            start(worker: thief, segment: tailIndex, now: now)
+            return true
+        }
+
+        private func makeWorker() -> Worker {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpMaximumConnectionsPerHost = 1
+            config.urlCache = nil
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.timeoutIntervalForRequest = 60
+            config.timeoutIntervalForResource = 3600
+            config.waitsForConnectivity = false
+            config.httpAdditionalHeaders = ["Accept-Encoding": "identity"]
+            let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+            return Worker(session: session)
+        }
+
+        private func start(worker: Worker, segment index: Int, now: Date) {
+            guard let workerIndex = workers.firstIndex(where: { $0 === worker }) else { return }
+            segments[index].owner = workerIndex
+            worker.segment = index
+            worker.taskStartedAt = now
+            worker.lastByteAt = now
+            worker.gotFirstByte = false
+            let from = segments[index].start + segments[index].written
+            var request = URLRequest(url: finalURL)
+            request.setValue("bytes=\(from)-\(segments[index].end)", forHTTPHeaderField: "Range")
+            request.timeoutInterval = 60
+            let task = worker.session.dataTask(with: request)
+            worker.task = task
+            task.resume()
+        }
+
+        // MARK: URLSessionDataDelegate
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            lock.lock()
+            guard let worker = workers.first(where: { $0.session === session }),
+                  let index = worker.segment else {
+                lock.unlock()
+                completionHandler(.cancel)
+                return
+            }
+            let http = response as? HTTPURLResponse
+            guard http?.statusCode == 206 else {
+                lock.unlock()
+                completionHandler(.cancel)
+                return
             }
             do {
-                // The user's cancel reaches the attempt
-                // too: an unstructured task would
-                // otherwise stream on past it.
-                try await withTaskCancellationHandler {
-                    try await attemptTask.value
-                } onCancel: {
-                    attemptTask.cancel()
-                }
-                watchdog.cancel()
-                state.markFinished()
-                return
-            } catch is CancellationError {
-                watchdog.cancel()
-                try Task.checkCancellation()
-                // The watchdog cut a stalled connection:
-                // retry the remainder while attempts last.
-                guard attempt < chunkAttempts else {
-                    LCUtils.zcLog("[ZC] zcdroid chunk \(start)-\(end) stalled out after \(attempt) attempts")
-                    throw "zc.zcdroid.manifestFailed".loc
-                }
-                LCUtils.zcLog("[ZC] zcdroid chunk \(start)-\(end) stalled at \(state.bytesWritten) bytes, retry \(attempt + 1)")
+                let handle = try FileHandle(forWritingTo: destination)
+                try handle.seek(toOffset: UInt64(segments[index].start + segments[index].written))
+                worker.handle = handle
+                lock.unlock()
+                completionHandler(.allow)
             } catch {
-                watchdog.cancel()
-                guard attempt < chunkAttempts else {
-                    throw error
-                }
-                LCUtils.zcLog("[ZC] zcdroid chunk \(start)-\(end) failed (\(error.localizedDescription)), retry \(attempt + 1)")
-                try? await Task.sleep(for: .seconds(1))
+                lock.unlock()
+                completionHandler(.cancel)
             }
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let worker = workers.first(where: { $0.session === session }),
+                  let index = worker.segment,
+                  let handle = worker.handle else {
+                return
+            }
+            worker.gotFirstByte = true
+            worker.lastByteAt = Date()
+            // A donor shrunk by a steal may still deliver
+            // bytes past its new end until the cancel lands;
+            // cap the write at the segment end — the thief
+            // fetches the tail itself.
+            let room = segments[index].remaining
+            guard room > 0 else { return }
+            let slice = data.count <= room ? data : data.prefix(Int(room))
+            do {
+                try handle.write(contentsOf: slice)
+                segments[index].written += Int64(slice.count)
+                meter.add(Int64(slice.count))
+            } catch {
+                worker.task?.cancel()
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let worker = workers.first(where: { $0.session === session }),
+                  let index = worker.segment else {
+                return
+            }
+            try? worker.handle?.close()
+            worker.handle = nil
+            worker.task = nil
+            worker.segment = nil
+            guard !finished, !cancelled else { return }
+
+            if segments[index].isComplete {
+                segments[index].owner = nil
+                return
+            }
+            if worker.stealReissue {
+                // The donor's segment was shrunk under it:
+                // reissue the remainder immediately.
+                worker.stealReissue = false
+                start(worker: worker, segment: index, now: Date())
+                return
+            }
+            segments[index].owner = nil
+            segments[index].attempts += 1
+            let attempts = segments[index].attempts
+            if attempts >= Self.segmentAttempts {
+                LCUtils.zcLog("[ZC] zcdroid segment \(segments[index].start)-\(segments[index].end) failed after \(attempts) attempts (\(error?.localizedDescription ?? "short read"))")
+                finishLocked(.failure("zc.zcdroid.manifestFailed".loc))
+                return
+            }
+            let backoff = min(16.0, pow(2.0, Double(attempts)))
+            segments[index].retryAt = Date().addingTimeInterval(backoff)
+            LCUtils.zcLog("[ZC] zcdroid segment \(segments[index].start)-\(segments[index].end) stalled at \(segments[index].written) bytes, retry \(attempts + 1)")
         }
     }
 
-    /// Streams one Range response into the file at its
-    /// offset, reporting bytes as they land.
-    private static func streamRange(url: URL, start: Int64, end: Int64, to destination: URL, state: ChunkState, meter: DownloadMeter) async throws {
-        var request = URLRequest(url: url)
-        request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
-        request.timeoutInterval = 60
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 206 else {
-            throw "zc.zcdroid.manifestFailed".loc
-        }
-        let writer = try FileHandle(forWritingTo: destination)
-        defer { try? writer.close() }
-        try writer.seek(toOffset: UInt64(start))
-        // The chunk-relative count the retry resumes
-        // from: what earlier attempts wrote, plus this
-        // attempt's bytes as they land.
-        let base = state.bytesWritten
-        var written: Int64 = 0
-        var buffer = Data()
-        buffer.reserveCapacity(256 * 1024)
-        for try await byte in bytes {
-            buffer.append(byte)
-            if buffer.count >= 256 * 1024 {
-                try writer.write(contentsOf: buffer)
-                written += Int64(buffer.count)
-                state.note(bytes: base + written)
-                meter.add(Int64(buffer.count))
-                buffer.removeAll(keepingCapacity: true)
-            }
-        }
-        if !buffer.isEmpty {
-            try writer.write(contentsOf: buffer)
-            written += Int64(buffer.count)
-            state.note(bytes: base + written)
-            meter.add(Int64(buffer.count))
-        }
-        guard written == end - start + 1 else {
-            throw "zc.zcdroid.manifestFailed".loc
-        }
-    }
-
-    /// One-stream fallback, streamed with the same stall
-    /// watchdog (2.0.0.28): the old `download(from:)`
-    /// reported nothing until it finished, so the UI sat
-    /// at 0 KB/s for the whole transfer. A stall retries
-    /// with a Range resume when the server allows it.
+    /// One-stream fallback, delegate-streamed with a stall
+    /// watchdog and Range resume (2.0.0.29; the .28 version
+    /// iterated `bytes(for:)` byte by byte). A connection
+    /// that goes 15s without a byte is cut and retried from
+    /// where it stopped, up to 3 attempts.
     private func singleStreamDownload(url: URL, to destination: URL) async throws {
         let meter = DownloadMeter(total: 0)
         meter.onUpdate = { [weak self] _, speed in
             self?.downloadSpeed = speed
         }
-        let state = ChunkState()
-        var attempt = 0
-        while true {
-            attempt += 1
-            let attemptTask = Task {
-                try await Self.streamWhole(url: url, to: destination, state: state, meter: meter)
-            }
-            let watchdog = Task {
-                while !state.isFinished {
-                    try? await Task.sleep(for: .seconds(2))
-                    if state.secondsSinceByte > Self.stallSeconds {
-                        attemptTask.cancel()
-                        return
-                    }
-                }
-            }
-            do {
-                try await withTaskCancellationHandler {
-                    try await attemptTask.value
-                } onCancel: {
-                    attemptTask.cancel()
-                }
-                watchdog.cancel()
-                state.markFinished()
-                break
-            } catch is CancellationError {
-                watchdog.cancel()
-                try Task.checkCancellation()
-                guard attempt < Self.chunkAttempts else {
-                    LCUtils.zcLog("[ZC] zcdroid single-stream stalled out after \(attempt) attempts")
-                    throw "zc.zcdroid.manifestFailed".loc
-                }
-                LCUtils.zcLog("[ZC] zcdroid single-stream stalled at \(state.bytesWritten) bytes, retry \(attempt + 1)")
-            } catch {
-                watchdog.cancel()
-                guard attempt < Self.chunkAttempts else {
-                    throw error
-                }
-                LCUtils.zcLog("[ZC] zcdroid single-stream failed (\(error.localizedDescription)), retry \(attempt + 1)")
-                try? await Task.sleep(for: .seconds(1))
-            }
+        let downloader = SingleStreamDownloader(url: url, destination: destination, meter: meter)
+        try await withTaskCancellationHandler {
+            try await downloader.run()
+        } onCancel: {
+            downloader.cancel()
         }
         downloadProgress = 1
     }
 
-    /// Streams the whole file (resuming from the bytes
-    /// already written when the server honors Range),
-    /// reporting progress as bytes land.
-    private static func streamWhole(url: URL, to destination: URL, state: ChunkState, meter: DownloadMeter) async throws {
-        let resumeFrom = state.bytesWritten
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 60
-        if resumeFrom > 0 {
-            request.setValue("bytes=\(resumeFrom)-", forHTTPHeaderField: "Range")
+    private final class SingleStreamDownloader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let url: URL
+        private let destination: URL
+        private let meter: DownloadMeter
+        private let lock = NSLock()
+        private var session: URLSession?
+        private var task: URLSessionDataTask?
+        private var handle: FileHandle?
+        private var written: Int64 = 0
+        private var attempts = 0
+        private var lastByteAt = Date()
+        private var continuation: CheckedContinuation<Void, Error>?
+        private var finished = false
+        private var cancelled = false
+        private var watchdog: Task<Void, Never>?
+
+        init(url: URL, destination: URL, meter: DownloadMeter) {
+            self.url = url
+            self.destination = destination
+            self.meter = meter
+            super.init()
         }
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw "zc.zcdroid.manifestFailed".loc
-        }
-        let resuming = resumeFrom > 0 && http.statusCode == 206
-        guard http.statusCode == 200 || resuming else {
-            throw "zc.zcdroid.manifestFailed".loc
-        }
-        let fm = FileManager.default
-        if !resuming {
-            fm.createFile(atPath: destination.path, contents: nil)
-            state.note(bytes: 0)
-        }
-        let writer = try FileHandle(forWritingTo: destination)
-        defer { try? writer.close() }
-        try writer.seek(toOffset: UInt64(resuming ? resumeFrom : 0))
-        var written: Int64 = resuming ? resumeFrom : 0
-        var buffer = Data()
-        buffer.reserveCapacity(256 * 1024)
-        for try await byte in bytes {
-            buffer.append(byte)
-            if buffer.count >= 256 * 1024 {
-                try writer.write(contentsOf: buffer)
-                written += Int64(buffer.count)
-                state.note(bytes: written)
-                meter.add(Int64(buffer.count))
-                buffer.removeAll(keepingCapacity: true)
+
+        func run() async throws {
+            FileManager.default.createFile(atPath: destination.path, contents: nil)
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 60
+            config.timeoutIntervalForResource = 3600
+            config.httpAdditionalHeaders = ["Accept-Encoding": "identity"]
+            let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+            self.session = session
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                self.continuation = continuation
+                let wasCancelled = cancelled
+                lock.unlock()
+                if wasCancelled {
+                    finish(.failure(CancellationError()))
+                    return
+                }
+                watchdog = Task { [weak self] in
+                    while let self, !self.isFinished {
+                        try? await Task.sleep(for: .seconds(2))
+                        self.lock.lock()
+                        let stalled = Date().timeIntervalSince(self.lastByteAt) > 15
+                        let task = self.task
+                        self.lock.unlock()
+                        if stalled {
+                            task?.cancel()
+                        }
+                    }
+                }
+                startAttempt()
             }
         }
-        if !buffer.isEmpty {
-            try writer.write(contentsOf: buffer)
-            written += Int64(buffer.count)
-            state.note(bytes: written)
-            meter.add(Int64(buffer.count))
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let task = self.task
+            lock.unlock()
+            task?.cancel()
+            finish(.failure(CancellationError()))
+        }
+
+        private var isFinished: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return finished
+        }
+
+        private func finish(_ result: Result<Void, Error>) {
+            lock.lock()
+            guard !finished, let continuation else {
+                lock.unlock()
+                return
+            }
+            finished = true
+            self.continuation = nil
+            lock.unlock()
+            watchdog?.cancel()
+            session?.invalidateAndCancel()
+            continuation.resume(with: result)
+        }
+
+        private func startAttempt() {
+            lock.lock()
+            attempts += 1
+            lastByteAt = Date()
+            let resumeFrom = written
+            lock.unlock()
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 60
+            if resumeFrom > 0 {
+                request.setValue("bytes=\(resumeFrom)-", forHTTPHeaderField: "Range")
+            }
+            let task = session?.dataTask(with: request)
+            lock.lock()
+            self.task = task
+            lock.unlock()
+            task?.resume()
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            guard let http = response as? HTTPURLResponse else {
+                completionHandler(.cancel)
+                return
+            }
+            lock.lock()
+            let resuming = written > 0 && http.statusCode == 206
+            guard http.statusCode == 200 || resuming else {
+                lock.unlock()
+                completionHandler(.cancel)
+                return
+            }
+            if !resuming {
+                written = 0
+            }
+            do {
+                let handle = try FileHandle(forWritingTo: destination)
+                if resuming {
+                    try handle.seek(toOffset: UInt64(written))
+                } else {
+                    try handle.truncate(atOffset: 0)
+                }
+                self.handle = handle
+                lock.unlock()
+                completionHandler(.allow)
+            } catch {
+                lock.unlock()
+                completionHandler(.cancel)
+            }
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let handle else { return }
+            lastByteAt = Date()
+            do {
+                try handle.write(contentsOf: data)
+                written += Int64(data.count)
+                meter.add(Int64(data.count))
+            } catch {
+                task?.cancel()
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            lock.lock()
+            try? handle?.close()
+            handle = nil
+            self.task = nil
+            let done = !cancelled && error == nil
+            let attempts = self.attempts
+            let written = self.written
+            lock.unlock()
+            if done {
+                finish(.success(()))
+                return
+            }
+            lock.lock()
+            let isCancelled = cancelled
+            lock.unlock()
+            guard !isCancelled else { return }
+            guard attempts < 3 else {
+                LCUtils.zcLog("[ZC] zcdroid single-stream failed after \(attempts) attempts at \(written) bytes")
+                finish(.failure(error ?? "zc.zcdroid.manifestFailed".loc))
+                return
+            }
+            LCUtils.zcLog("[ZC] zcdroid single-stream stalled at \(written) bytes, retry \(attempts + 1)")
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.startAttempt()
+            }
         }
     }
 
@@ -974,6 +1449,9 @@ final class ZCDroidCoreManager: ObservableObject {
             return
         }
         await coordinator.terminateRunningWindows(of: guest)
+        // The core's last logs reach the host Logs folder
+        // before its container data goes (2.0.0.29).
+        syncLogsToHostLogs()
 
         let fm = FileManager.default
         if let container = APKRuntimeSupport.container(of: guest) {

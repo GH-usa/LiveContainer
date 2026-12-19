@@ -34,8 +34,8 @@ final class DesktopUpdateCenter {
     /// A newer 汉化词表 waiting on its channel (2.0.0.12).
     private(set) var tableUpdateVersion: String?
     /// A newer ZCDroid core waiting on its channel
-    /// (2.0.0.26): counted with the modules, since the
-    /// ZCTweaks entry is where its update is taken.
+    /// (2.0.0.26): counted with the modules; its update
+    /// is taken in ZCDroid settings.
     private(set) var coreUpdateVersion: String?
 
     @ObservationIgnored private var moduleSignature = ""
@@ -175,6 +175,8 @@ private struct ZCSourceProbe: Decodable {
 /// swipe up both dismiss this update set.
 struct DesktopUpdateBanner: View {
     @State private var showModules = false
+    @State private var showTranslator = false
+    @State private var showZCDroid = false
     @State private var showZCUpdate = false
     @State private var dragOffset: CGFloat = 0
 
@@ -219,10 +221,18 @@ struct DesktopUpdateBanner: View {
             .padding(.horizontal, 10)
             .contentShape(.rect)
             .onTapGesture {
+                // Land where the waiting update is taken
+                // (2.0.0.29): module management only for
+                // module updates; the table and the core
+                // open their own settings pages.
                 if center.zcUpdate != nil {
                     showZCUpdate = true
-                } else {
+                } else if center.moduleUpdateCount > 0 {
                     showModules = true
+                } else if center.tableUpdateVersion != nil {
+                    showTranslator = true
+                } else if center.coreUpdateVersion != nil {
+                    showZCDroid = true
                 }
             }
             .offset(y: dragOffset)
@@ -245,6 +255,26 @@ struct DesktopUpdateBanner: View {
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("完成") { showModules = false }
+                            }
+                        }
+                }
+            }
+            .sheet(isPresented: $showTranslator) {
+                NavigationStack {
+                    TranslatorSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("完成") { showTranslator = false }
+                            }
+                        }
+                }
+            }
+            .sheet(isPresented: $showZCDroid) {
+                NavigationStack {
+                    ZCDroidSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("完成") { showZCDroid = false }
                             }
                         }
                 }

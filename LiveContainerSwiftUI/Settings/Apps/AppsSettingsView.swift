@@ -35,12 +35,17 @@ struct AppsSettingsView: View {
             // The ZCDroid core guest stands here as its
             // own row (2.0.0.27): it stays hidden from
             // the desktop, but Settings > Apps names it,
-            // with a red Android 核心 capsule, and opens
-            // its settings instead of a guest page.
+            // with a red Android 核心 capsule. It opens
+            // the standard app detail page (2.0.0.29),
+            // like every other app here; the ZCDroid
+            // settings live in the settings panel, not
+            // duplicated on this row.
             if let core = zcdroidGuest, matchesCoreSearch {
                 Section {
                     NavigationLink {
-                        ZCDroidSettingsView()
+                        LCAppSettingsView(model: core)
+                            .settingsPageMargins()
+                            .navigationBarTitleDisplayMode(.inline)
                     } label: {
                         HStack {
                             Label {
