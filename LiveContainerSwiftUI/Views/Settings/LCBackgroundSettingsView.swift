@@ -155,15 +155,18 @@ struct LCBackgroundSettingsView: View {
         .navigationTitle("自定义背景")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPicker) {
-            LCPhotoPicker { img in
+            LCPhotoPicker(onPick: { img in
                 manager.save(img)
-            }
+            }, onFinish: {
+                showPicker = false
+            })
         }
     }
 }
 
 struct LCPhotoPicker: UIViewControllerRepresentable {
     var onPick: (UIImage) -> Void
+    var onFinish: () -> Void
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var config = PHPickerConfiguration(photoLibrary: .shared())
@@ -190,11 +193,16 @@ struct LCPhotoPicker: UIViewControllerRepresentable {
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             picker.dismiss(animated: true)
             guard let provider = results.first?.itemProvider,
-                  provider.canLoadObject(ofClass: UIImage.self) else { return }
+                  provider.canLoadObject(ofClass: UIImage.self) else {
+                DispatchQueue.main.async { self.parent.onFinish() }
+                return
+            }
             provider.loadObject(ofClass: UIImage.self) { object, _ in
-                guard let image = object as? UIImage else { return }
                 DispatchQueue.main.async {
-                    self.parent.onPick(image)
+                    if let image = object as? UIImage {
+                        self.parent.onPick(image)
+                    }
+                    self.parent.onFinish()
                 }
             }
         }
