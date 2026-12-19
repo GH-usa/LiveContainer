@@ -1029,6 +1029,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
             [self presentViewController:alert animated:YES completion:nil];
         } else {
             self.pid = vc.pid;
+            // The guest connected: clear its relaunch cap
+            // once it has survived thirty seconds
+            // (2.0.0.33). The virtual window never cleared
+            // it before, so two deaths capped auto-relaunch
+            // for good.
+            [MultitaskRelaunchManager noteGuestConnectedWithDataUUID:self.dataUUID pid:vc.pid];
             [self updateOriginalFrame];
             if (self.pidAvailableHandler) {
                 self.pidAvailableHandler(@(self.pid), nil);
@@ -1895,7 +1901,13 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// AndroidNavBarSetting's and AndroidNavBarMetrics' on
 /// the Swift side; the two must agree.
 - (CGFloat)androidNavBarBottomInset {
-    if (![self.appSceneVC.bundleId isEqualToString:@"com.jonny.zcdroid"]) {
+    // The guest identity is the relative bundle path
+    // (`com.jonny.zcdroid.app`), not the bundle ID
+    // (2.0.0.33): strip one extension before comparing,
+    // as ZCDroidCoreManager.isCoreGuestBundleID does.
+    NSString *guestBundleID = self.appSceneVC.bundleId;
+    if (![guestBundleID isEqualToString:@"com.jonny.zcdroid"] &&
+        ![guestBundleID.stringByDeletingPathExtension isEqualToString:@"com.jonny.zcdroid"]) {
         return 0;
     }
     id enabled = [NSUserDefaults.lcSharedDefaults objectForKey:@"zc.zcdroid.navBar.enabled"];

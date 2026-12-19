@@ -166,9 +166,12 @@ struct HomeSpringboard: View {
         // A page turn leaves a different desktop behind
         // (2.0.0.32): refresh the snapshot once the new
         // page settles, so the next cold start's cover
-        // shows the page actually left.
+        // shows the page actually left. Thirty frames
+        // (~0.5s) puts the render past the settle
+        // animation (2.0.0.33); the capture also defers
+        // while paging.
         .onChange(of: model.page) {
-            DesktopSnapshot.afterPresentedFrames(2) {
+            DesktopSnapshot.afterPresentedFrames(30) {
                 guard MainWindow.isMain(MainWindow.window?.windowScene) else { return }
                 DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"))
             }

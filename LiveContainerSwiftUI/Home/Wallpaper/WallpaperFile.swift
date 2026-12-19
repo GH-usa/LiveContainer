@@ -433,9 +433,11 @@ enum WallpaperFile {
     /// How much smaller the blurred copy is made.
     private static let blurScale = 0.25
 
-    /// The blur's radius on the smaller copy, in its pixels: about the 24
-    /// points search blurs the icons by, on a 3x screen.
-    private static let blurRadius = 18.0
+    /// The blur's radius on the smaller copy, in its pixels: past the 24
+    /// points search blurs the icons by, on a 3x screen, so the
+    /// backdrop never reads sharper than the pages over it
+    /// (2.0.0.33).
+    private static let blurRadius = 26.0
 
     /// Deletes the saved wallpaper video, whichever
     /// extension it has. The kept original stays: a

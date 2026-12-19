@@ -18,22 +18,39 @@ enum DesktopSnapshot {
     private static var lastCaptureAt: Date = .distantPast
     private static var frameWaiters: Set<FrameWaiter> = []
 
+    /// Whether the desktop is mid-gesture (paging, a
+    /// search pull, scrubbing): a capture then would
+    /// render a moving desktop and hitch the gesture
+    /// (2.0.0.33). The model sets it from its scroll
+    /// phase; captures defer until it clears.
+    static var desktopBusy = false
+
+    /// The one deferred capture waiting for an idle
+    /// desktop, coalesced so churn schedules one retry,
+    /// not a queue.
+    private static var idleRetry: (page: Int?, wallpaperID: String?, force: Bool, attempts: Int)?
+
     /// Saves the main window as it stands. Only the main
     /// window renders, so the floating button's window and any
     /// cover standing over the desktop stay out of the picture.
-    /// Captures closer than five seconds apart collapse into
+    /// Captures closer than eight seconds apart collapse into
     /// one, so layout churn doesn't keep re-rendering it
     /// (2.0.0.21 power audit: a full-screen render plus PNG
     /// encode is the desktop's priciest idle-adjacent work;
-    /// forced captures before a swap are unaffected).
+    /// forced captures before a swap keep a three-second
+    /// floor). A capture never renders while the desktop is
+    /// paging or covered by guest windows (2.0.0.33): the
+    /// render is the priciest main-thread work the desktop
+    /// does, a covered desktop renders black anyway, and
+    /// both used to fire every couple of seconds through
+    /// guest runs and page swipes, dropping frames.
     static func capture(page: Int?, wallpaperID: String?, force: Bool = false) {
+        if desktopBusy || WallpaperCoverageMonitor.shared.lastShare >= 0.5 {
+            deferCapture(page: page, wallpaperID: wallpaperID, force: force)
+            return
+        }
         let now = Date.now
-        // Forced captures (departures, swaps) still respect
-        // a two-second floor (2.0.0.32): resign-active fires
-        // for banners and Control Center too, and a
-        // full-screen render per banner is a hitch the
-        // desktop doesn't need.
-        guard now.timeIntervalSince(lastCaptureAt) > (force ? 2 : 5) else { return }
+        guard now.timeIntervalSince(lastCaptureAt) > (force ? 3 : 8) else { return }
         guard let window = MainWindow.window, window.bounds.width > 0, window.bounds.height > 0 else { return }
         lastCaptureAt = now
         let bounds = window.bounds
@@ -56,8 +73,7 @@ enum DesktopSnapshot {
             LCUtils.zcLog("[ZC] desktop snapshot skipped: render is black")
             return
         }
-        guard let png = image.pngData(),
-              let groupID = LCSharedUtils.appGroupID() as String?,
+        guard let groupID = LCSharedUtils.appGroupID() as String?,
               let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) else {
             return
         }
@@ -79,13 +95,56 @@ enum DesktopSnapshot {
         let landscape = bounds.width > bounds.height
         let imageName = landscape ? "DesktopSnapshotLandscape.png" : "DesktopSnapshot.png"
         let metadataName = landscape ? "DesktopSnapshotLandscape.json" : "DesktopSnapshot.json"
-        do {
-            try png.write(to: groupURL.appending(path: imageName, directoryHint: .notDirectory), options: .atomic)
-            let metadataData = try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
-            try metadataData.write(to: groupURL.appending(path: metadataName, directoryHint: .notDirectory), options: .atomic)
-            LCUtils.zcLog("[ZC] desktop snapshot saved \(Int(bounds.width))x\(Int(bounds.height)) page=\(page ?? 0)")
-        } catch {
-            LCUtils.zcLog("[ZC] desktop snapshot save failed: \(error.localizedDescription)")
+        // The PNG encode and writes leave the main thread
+        // (2.0.0.33): encoding a full-screen image there
+        // was a visible hitch after every page swipe.
+        let pageForLog = page ?? 0
+        Task.detached(priority: .utility) {
+            guard let png = image.pngData() else { return }
+            do {
+                try png.write(to: groupURL.appending(path: imageName, directoryHint: .notDirectory), options: .atomic)
+                let metadataData = try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
+                try metadataData.write(to: groupURL.appending(path: metadataName, directoryHint: .notDirectory), options: .atomic)
+                LCUtils.zcLog("[ZC] desktop snapshot saved \(Int(bounds.width))x\(Int(bounds.height)) page=\(pageForLog)")
+            } catch {
+                LCUtils.zcLog("[ZC] desktop snapshot save failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Holds a capture until the desktop is idle and
+    /// uncovered, retrying briefly; a desktop that stays
+    /// busy or covered drops it — the saved snapshot from
+    /// the last idle moment is the one worth keeping.
+    private static func deferCapture(page: Int?, wallpaperID: String?, force: Bool) {
+        if var pending = idleRetry {
+            pending.page = page
+            pending.wallpaperID = wallpaperID
+            pending.force = pending.force || force
+            idleRetry = pending
+            return
+        }
+        idleRetry = (page, wallpaperID, force, 0)
+        scheduleIdleRetry()
+    }
+
+    private static func scheduleIdleRetry() {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard var pending = idleRetry else { return }
+            if desktopBusy || WallpaperCoverageMonitor.shared.lastShare >= 0.5 {
+                pending.attempts += 1
+                if pending.attempts >= 8 {
+                    idleRetry = nil
+                    LCUtils.zcLog("[ZC] desktop snapshot deferred: desktop stayed busy or covered, dropped")
+                    return
+                }
+                idleRetry = pending
+                scheduleIdleRetry()
+                return
+            }
+            idleRetry = nil
+            capture(page: pending.page, wallpaperID: pending.wallpaperID, force: pending.force)
         }
     }
 

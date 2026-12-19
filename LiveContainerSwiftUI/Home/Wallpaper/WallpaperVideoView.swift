@@ -462,6 +462,22 @@ final class WallpaperCoverageMonitor {
     /// desktop (80% to cover, 50% to uncover).
     private(set) var isCovered = false
 
+    /// The covered share the last refresh measured,
+    /// for readers that gate on the desktop being
+    /// visible at all (the snapshot capture).
+    private(set) var lastShare = 0.0
+
+    /// A cover verdict waiting out its sustain time
+    /// (2.0.0.33): guest windows churning through
+    /// rotations flipped coverage 46%↔100% every few
+    /// seconds, pausing and resuming the wallpaper
+    /// video each time. A verdict must hold for
+    /// `sustain` before it flips playback.
+    @ObservationIgnored private var pendingCovered: Bool?
+    @ObservationIgnored private var pendingSince: Date?
+    @ObservationIgnored private var sustainWork: DispatchWorkItem?
+    private static let sustain: TimeInterval = 1.2
+
     /// The desktop window coverage is measured
     /// against, registered by the wallpaper views
     /// that live in it.
@@ -575,15 +591,50 @@ final class WallpaperCoverageMonitor {
             }
         }
         let share = Self.coveredShare(of: ownBounds, by: rects)
-        let wasCovered = isCovered
+        lastShare = share
+        let desired: Bool
         if share >= 0.8 {
-            isCovered = true
+            desired = true
         } else if share <= 0.5 {
-            isCovered = false
+            desired = false
+        } else {
+            desired = isCovered
         }
-        guard isCovered != wasCovered else {
+        guard desired != isCovered else {
+            pendingCovered = nil
+            pendingSince = nil
+            sustainWork?.cancel()
+            sustainWork = nil
             return
         }
+        // The verdict must hold before it flips playback
+        // (2.0.0.33): window churn during guest
+        // rotations crossed both thresholds every few
+        // seconds, and each flip restarted the wallpaper
+        // video. A one-shot re-check lands the flip
+        // promptly once the share settles.
+        let now = Date.now
+        if pendingCovered != desired {
+            pendingCovered = desired
+            pendingSince = now
+            sustainWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.refresh()
+                }
+            }
+            sustainWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.sustain, execute: work)
+            return
+        }
+        guard let since = pendingSince, now.timeIntervalSince(since) >= Self.sustain else {
+            return
+        }
+        pendingCovered = nil
+        pendingSince = nil
+        sustainWork?.cancel()
+        sustainWork = nil
+        isCovered = desired
         ZCSideStoreSupport.log("wallpaper coverage \(Int((share * 100).rounded()))% -> \(isCovered ? "pause" : "resume")")
         NotificationCenter.default.post(name: .wallpaperCoverageDidChange, object: self)
     }

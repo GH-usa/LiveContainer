@@ -198,7 +198,7 @@ final class AndroidNavBarController {
         let hostView = MultitaskDockManager.shared.windowHostingView
         for subview in hostView.subviews.reversed() {
             guard let decorated = subview._viewDelegate() as? DecoratedAppSceneViewController,
-                  decorated.appSceneVC.bundleId == ZCDroidCoreManager.bundleID else {
+                  ZCDroidCoreManager.isCoreGuestBundleID(decorated.appSceneVC.bundleId) else {
                 continue
             }
             if decorated.view.isHidden { return "core window hidden" }
@@ -241,7 +241,7 @@ final class AndroidNavBarController {
             guard let decorated = subview._viewDelegate() as? DecoratedAppSceneViewController else {
                 continue
             }
-            if decorated.appSceneVC.bundleId == ZCDroidCoreManager.bundleID {
+            if ZCDroidCoreManager.isCoreGuestBundleID(decorated.appSceneVC.bundleId) {
                 core = decorated
                 break
             }
@@ -413,7 +413,7 @@ final class AndroidNavBarController {
         let hostView = MultitaskDockManager.shared.windowHostingView
         for subview in hostView.subviews {
             guard let decorated = subview._viewDelegate() as? DecoratedAppSceneViewController,
-                  decorated.appSceneVC.bundleId == ZCDroidCoreManager.bundleID else {
+                  ZCDroidCoreManager.isCoreGuestBundleID(decorated.appSceneVC.bundleId) else {
                 continue
             }
             decorated.refreshSceneInsets()

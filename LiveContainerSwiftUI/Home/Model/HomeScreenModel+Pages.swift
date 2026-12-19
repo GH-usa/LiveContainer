@@ -61,6 +61,10 @@ extension HomeScreenModel {
     /// after they stop, unless a finger is still scrubbing along them. iOS 18
     /// and later report the scrolling directly.
     func scrollPhaseChanged(isScrolling: Bool) {
+        // Snapshot captures defer while pages move
+        // (2.0.0.33): a full-screen render mid-swipe
+        // dropped frames.
+        DesktopSnapshot.desktopBusy = isScrolling || isScrubbingPages || searchPull > 0
         guard pageCount > 1, isScrolling || !isScrubbingPages else {
             return
         }
@@ -110,6 +114,7 @@ extension HomeScreenModel {
             return
         }
         isScrubbingPages = true
+        DesktopSnapshot.desktopBusy = true
         pageDotsTask?.cancel()
         if !showsPageDots {
             withAnimation(HomeDesign.modeChange) {
@@ -127,6 +132,7 @@ extension HomeScreenModel {
     /// Ends scrubbing: the dots go away shortly, as after a swipe.
     func scrubEnded() {
         isScrubbingPages = false
+        DesktopSnapshot.desktopBusy = searchPull > 0
         scrollPhaseChanged(isScrolling: false)
     }
 }

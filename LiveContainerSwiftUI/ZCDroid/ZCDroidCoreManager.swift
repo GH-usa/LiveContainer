@@ -94,6 +94,20 @@ final class ZCDroidCoreManager: ObservableObject {
 
     /// The core guest's bundle ID, shared by the placeholder.
     static let bundleID = "com.jonny.zcdroid"
+
+    /// Whether a guest window's bundle ID names the core.
+    /// A window's guest identity is the app's relative
+    /// bundle path (`com.jonny.zcdroid.app`), not the
+    /// bundle ID itself (2.0.0.33): comparing the two
+    /// directly never matched, so the Android nav bar
+    /// found "no core window" forever and the guest's
+    /// bottom inset never applied. The path is the
+    /// bundle ID with its `.app` extension, so strip
+    /// one extension before comparing.
+    static func isCoreGuestBundleID(_ guestBundleID: String) -> Bool {
+        guestBundleID == bundleID
+            || (guestBundleID as NSString).deletingPathExtension == bundleID
+    }
     /// Where the core's version manifest lives.
     static let manifestURL = URL(string: "https://raw.githubusercontent.com/Jonny-Zhou/Source/main/ZCDroid/core/version.json")!
 
@@ -330,32 +344,45 @@ final class ZCDroidCoreManager: ObservableObject {
     /// Reopens the APK the core was running when it died
     /// (2.0.0.31), through the ordinary APK open so the
     /// launch staging, JIT and window identity are the
-    /// same as a fresh tap. Capped at two consecutive
-    /// deaths per APK, like the multitask relaunch cap;
-    /// a successful open clears the count. Returns true
-    /// when a relaunch was started.
+    /// same as a fresh tap. Capped at three deaths per
+    /// APK inside five minutes (2.0.0.33, windowed like
+    /// the multitask relaunch cap); a boot that finds
+    /// the previous run clean clears the count. Returns
+    /// true when a relaunch was started.
     @discardableResult
     func relaunchLastAPKIfDied() async -> Bool {
         guard enabled, let coordinator, let sharedModel,
-              previousRunDiedUncleanly(),
-              let bundleID = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.lastAPKBundleID"),
-              let app = (sharedModel.apps + sharedModel.hiddenApps).first(where: { $0.uiIsAPKApp && $0.bundleIdentifier == bundleID })
+              let bundleID = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.lastAPKBundleID")
         else {
             return false
         }
         let attemptsKey = "zc.zcdroid.relaunchAttempts.\(bundleID)"
-        let attempts = LCUtils.appGroupUserDefault.integer(forKey: attemptsKey)
-        guard attempts < 2 else {
+        let windowKey = "zc.zcdroid.relaunchWindowStart.\(bundleID)"
+        guard previousRunDiedUncleanly() else {
+            // The previous run ended cleanly (or long
+            // ago): whatever death streak there was is
+            // over.
+            LCUtils.appGroupUserDefault.removeObject(forKey: attemptsKey)
+            LCUtils.appGroupUserDefault.removeObject(forKey: windowKey)
+            return false
+        }
+        guard let app = (sharedModel.apps + sharedModel.hiddenApps).first(where: { $0.uiIsAPKApp && $0.bundleIdentifier == bundleID }) else {
+            return false
+        }
+        let now = Date().timeIntervalSince1970
+        var attempts = LCUtils.appGroupUserDefault.integer(forKey: attemptsKey)
+        let windowStart = LCUtils.appGroupUserDefault.double(forKey: windowKey)
+        if windowStart == 0 || now - windowStart > 300 {
+            attempts = 0
+            LCUtils.appGroupUserDefault.set(now, forKey: windowKey)
+        }
+        guard attempts < 3 else {
             LCUtils.zcLog("[ZC] zcdroid relaunch cap reached for \(bundleID)")
             return false
         }
         LCUtils.appGroupUserDefault.set(attempts + 1, forKey: attemptsKey)
         LCUtils.zcLog("[ZC] zcdroid guest died; relaunching \(bundleID) (attempt \(attempts + 1))")
-        let opened = await coordinator.openAPKApp(app, willLaunch: nil)
-        if opened {
-            LCUtils.appGroupUserDefault.removeObject(forKey: attemptsKey)
-        }
-        return opened
+        return await coordinator.openAPKApp(app, willLaunch: nil)
     }
 
     func refreshState() {

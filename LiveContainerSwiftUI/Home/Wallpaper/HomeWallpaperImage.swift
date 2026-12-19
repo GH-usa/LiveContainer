@@ -104,27 +104,35 @@ struct HomeWallpaperImage: View {
                         }
 
                         // The search backdrop, full-bleed
-                        // (2.0.0.31): the pre-blurred copy
-                        // when it exists, the picture blurred
-                        // live when it doesn't — a missing
-                        // copy used to leave the sharp
-                        // wallpaper showing past the scaled
-                        // pages' edge as a crisp strip. The
-                        // slight overscale pushes the blur's
-                        // edge falloff off screen.
-                        Group {
-                            if let blurred = wallpaper.blurredImage {
-                                Image(uiImage: blurred)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .blur(radius: HomeDesign.searchBlur)
+                        // (2.0.0.31, hardened 2.0.0.33): the
+                        // pre-blurred copy when it exists,
+                        // the picture blurred live when it
+                        // doesn't. The layer is laid out at
+                        // 135% of the screen and centered,
+                        // so no edge of it — a blur's
+                        // falloff, a fill's rounding — can
+                        // land on screen: the scaled pages
+                        // shrink inside it and the strip
+                        // past their edge is backdrop, not
+                        // sharp wallpaper. (The .31
+                        // scaleEffect overscale still left a
+                        // sharp strip on the right edge.)
+                        GeometryReader { geo in
+                            Group {
+                                if let blurred = wallpaper.blurredImage {
+                                    Image(uiImage: blurred)
+                                        .resizable()
+                                        .scaledToFill()
+                                } else {
+                                    Image(uiImage: image)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .blur(radius: HomeDesign.searchBlur * 1.3)
+                                }
                             }
+                            .frame(width: geo.size.width * 1.35, height: geo.size.height * 1.35)
+                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
                         }
-                        .scaleEffect(1 + 0.08 * model.searchBackdropPresence)
                         .opacity(model.searchBackdropPresence)
 
                         Color.black

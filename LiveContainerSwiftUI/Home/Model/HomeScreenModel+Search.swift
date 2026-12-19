@@ -41,11 +41,13 @@ extension HomeScreenModel {
             return
         }
         searchPull = progress
+        DesktopSnapshot.desktopBusy = progress > 0
     }
 
     /// Ends a pull down on the pages: search opens from where the pull left
     /// it, or goes back away.
     func searchPullEnded(opens: Bool) {
+        DesktopSnapshot.desktopBusy = false
         guard searchPull > 0 else {
             return
         }
