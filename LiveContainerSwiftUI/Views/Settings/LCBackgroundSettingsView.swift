@@ -21,6 +21,10 @@ final class LCBackgroundManager: ObservableObject {
     @Published var blur: Double {
         didSet { LCUtils.appGroupUserDefault.set(blur, forKey: "LCCustomBackgroundBlur") }
     }
+
+    @Published var frost: Double {
+        didSet { LCUtils.appGroupUserDefault.set(frost, forKey: "LCCustomBackgroundFrost") }
+    }
     @Published var image: UIImage?
 
     private var fileURL: URL {
@@ -36,6 +40,7 @@ final class LCBackgroundManager: ObservableObject {
         enabled = (d.object(forKey: "LCCustomBackgroundEnabled") as? Bool) ?? false
         dim = (d.object(forKey: "LCCustomBackgroundDim") as? Double) ?? 0.35
         blur = (d.object(forKey: "LCCustomBackgroundBlur") as? Double) ?? 0.0
+        frost = (d.object(forKey: "LCCustomBackgroundFrost") as? Double) ?? 0.28
         image = UIImage(contentsOfFile: fileURL.path)
     }
 
@@ -56,6 +61,7 @@ final class LCBackgroundManager: ObservableObject {
 }
 
 struct LCBackgroundView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var manager = LCBackgroundManager.shared
 
     var body: some View {
@@ -68,6 +74,15 @@ struct LCBackgroundView: View {
                     .clipped()
                     .blur(radius: manager.blur * 20)
                     .overlay(Color.black.opacity(manager.dim))
+                    .overlay((colorScheme == .dark ? Color.black : Color.white).opacity(manager.frost))
+                    .overlay(alignment: .top) {
+                        LinearGradient(colors: [(colorScheme == .dark ? Color.black : Color.white).opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 150)
+                    }
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(colors: [.clear, (colorScheme == .dark ? Color.black : Color.white).opacity(0.3)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 110)
+                    }
             }
         }
         .clipped()
@@ -139,6 +154,15 @@ struct LCBackgroundSettingsView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
+                        Text("淡化")
+                        Spacer()
+                        Text("\(Int(manager.frost * 100))%")
+                            .foregroundColor(.secondary)
+                    }
+                    Slider(value: $manager.frost, in: 0...0.8)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
                         Text("模糊")
                         Spacer()
                         Text("\(Int(manager.blur * 100))%")
@@ -149,7 +173,7 @@ struct LCBackgroundSettingsView: View {
             } header: {
                 Text("显示效果")
             } footer: {
-                Text("背景仅显示在应用列表页面，深色遮罩可保证图标文字清晰。")
+                Text("背景应用于所有主页面；淡化蒙版与深色遮罩可保证文字清晰。")
             }
         }
         .navigationTitle("自定义背景")
@@ -216,19 +240,16 @@ extension View {
             self
                 .scrollContentBackground(.hidden)
                 .background(LCBackgroundView())
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+                .toolbarBackground(.hidden, for: .navigationBar)
         } else {
             self.background(LCBackgroundView())
         }
     }
 
     @ViewBuilder
-    func lcTabBarMaterial() -> some View {
+    func lcTabBarSeamless() -> some View {
         if #available(iOS 16.0, *) {
-            self
-                .toolbarBackground(.visible, for: .tabBar)
-                .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+            self.toolbarBackground(.hidden, for: .tabBar)
         } else {
             self
         }
