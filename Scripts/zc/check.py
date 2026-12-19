@@ -704,6 +704,24 @@ class Checker:
         self.ok(f'{len(infoplist)} InfoPlist.strings')
 
 
+    def permissions(self, source_path):
+        # AltStore refuses installs whose entitlements/privacy keys the
+        # source never declared; keep apps.json appPermissions covering the IPA.
+        import inject_permissions
+        if not self.args.path.endswith('.ipa'):
+            self.fail('--source gate needs an .ipa input')
+            return
+        need = inject_permissions.ipa_permissions(self.args.path)
+        with open(source_path) as f:
+            declared = (json.load(f)['apps'][0].get('appPermissions') or {})
+        missing_ent = [e for e in need['entitlements'] if e not in declared.get('entitlements', [])]
+        missing_priv = [k for k in need['privacy'] if k not in declared.get('privacy', {})]
+        self.expect(not missing_ent, f'source declares all {len(need["entitlements"])} entitlements',
+                    f'missing: {missing_ent}')
+        self.expect(not missing_priv, f'source declares all {len(need["privacy"])} privacy keys',
+                    f'missing: {missing_priv}')
+
+
 def main():
     env = os.environ
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -715,6 +733,7 @@ def main():
     parser.add_argument('--url-scheme', default=env.get('ZC_URL_SCHEME') or 'zcontainer')
     parser.add_argument('--min-ios', default=env.get('ZC_MIN_IOS', '17.0'))
     parser.add_argument('--sdk', default=env.get('ZC_RECORDED_SDK', '26.2'), help='SDK version the binaries record')
+    parser.add_argument('--source', default='', help='apps.json to verify appPermissions against the IPA')
     parser.add_argument('--signing', choices=['adhoc', 'none', 'other'],
                         default='none' if env.get('ZC_ADHOC_SIGN') == '0' else 'adhoc',
                         help='adhoc: the build\'s own signatures; none: unsigned; other: re-signed by another tool')
@@ -738,6 +757,8 @@ def main():
         checker.plists()
         checker.strings()
         checker.identity()
+        if args.source:
+            checker.permissions(args.source)
     finally:
         if tmp:
             shutil.rmtree(tmp)
