@@ -1,0 +1,36 @@
+name: build-custom
+on:
+  push:
+    branches: [ custom-bg ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Build archive
+        run: |
+          xcodebuild archive \
+            -project LiveContainer.xcodeproj \
+            -scheme LiveContainer \
+            -sdk iphoneos -arch arm64 \
+            -configuration Release \
+            -archivePath /tmp/LC.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tail -80
+      - name: Package IPA
+        run: |
+          ls /tmp/LC.xcarchive/Products/Applications
+          mkdir -p Payload
+          cp -R /tmp/LC.xcarchive/Products/Applications/LiveContainer.app Payload/
+          zip -qry LiveContainer-custom.ipa Payload
+          ls -lh LiveContainer-custom.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveContainer-custom
+          path: LiveContainer-custom.ipa

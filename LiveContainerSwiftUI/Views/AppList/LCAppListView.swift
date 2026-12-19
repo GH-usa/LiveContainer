@@ -337,6 +337,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
             }
             .coordinateSpace(name: "scroll")
+            .background(LCBackgroundView())
             .onAppear {
                 if !didAppear {
                     onAppear()

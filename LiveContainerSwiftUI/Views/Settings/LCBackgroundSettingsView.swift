@@ -1,0 +1,202 @@
+//
+//  LCBackgroundSettingsView.swift
+//  LiveContainerSwiftUI
+//
+//  自定义应用列表背景
+//
+
+import SwiftUI
+import UIKit
+import PhotosUI
+
+final class LCBackgroundManager: ObservableObject {
+    static let shared = LCBackgroundManager()
+
+    @Published var enabled: Bool {
+        didSet { LCUtils.appGroupUserDefault.set(enabled, forKey: "LCCustomBackgroundEnabled") }
+    }
+    @Published var dim: Double {
+        didSet { LCUtils.appGroupUserDefault.set(dim, forKey: "LCCustomBackgroundDim") }
+    }
+    @Published var blur: Double {
+        didSet { LCUtils.appGroupUserDefault.set(blur, forKey: "LCCustomBackgroundBlur") }
+    }
+    @Published var image: UIImage?
+
+    private var fileURL: URL {
+        let name = "LCCustomBackground.jpg"
+        if let group = LCSharedUtils.appGroupPath() {
+            return group.appendingPathComponent(name)
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+    }
+
+    private init() {
+        let d = LCUtils.appGroupUserDefault
+        enabled = (d.object(forKey: "LCCustomBackgroundEnabled") as? Bool) ?? false
+        dim = (d.object(forKey: "LCCustomBackgroundDim") as? Double) ?? 0.35
+        blur = (d.object(forKey: "LCCustomBackgroundBlur") as? Double) ?? 0.0
+        image = UIImage(contentsOfFile: fileURL.path)
+    }
+
+    func save(_ img: UIImage) {
+        let scaled = img.lc_downscaled(maxDimension: 2200)
+        if let data = scaled.jpegData(compressionQuality: 0.9) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+        image = scaled
+        enabled = true
+    }
+
+    func clear() {
+        try? FileManager.default.removeItem(at: fileURL)
+        image = nil
+        enabled = false
+    }
+}
+
+struct LCBackgroundView: View {
+    @ObservedObject private var manager = LCBackgroundManager.shared
+
+    var body: some View {
+        GeometryReader { geo in
+            if manager.enabled, let img = manager.image {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .blur(radius: manager.blur * 20)
+                    .overlay(Color.black.opacity(manager.dim))
+            }
+        }
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+extension UIImage {
+    func lc_downscaled(maxDimension: CGFloat) -> UIImage {
+        let largest = Swift.max(size.width, size.height)
+        guard largest > maxDimension, largest > 0 else { return self }
+        let scale = maxDimension / largest
+        let newSize = CGSize(width: size.width * scale, height: size.height * scale)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: newSize, format: format).image { _ in
+            draw(in: CGRect(origin: .zero, size: newSize))
+        }
+    }
+}
+
+struct LCBackgroundSettingsView: View {
+    @ObservedObject private var manager = LCBackgroundManager.shared
+    @State private var showPicker = false
+
+    var body: some View {
+        Form {
+            Section {
+                if let img = manager.image {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 190)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                } else {
+                    Text("还没有选择背景图")
+                        .foregroundColor(.secondary)
+                }
+                Button {
+                    showPicker = true
+                } label: {
+                    Label(manager.image == nil ? "选择图片" : "更换图片", systemImage: "photo.on.rectangle")
+                }
+                if manager.image != nil {
+                    Button(role: .destructive) {
+                        manager.clear()
+                    } label: {
+                        Label("移除背景", systemImage: "trash")
+                    }
+                }
+            } header: {
+                Text("背景图")
+            }
+
+            Section {
+                Toggle("启用自定义背景", isOn: $manager.enabled)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("变暗")
+                        Spacer()
+                        Text("\(Int(manager.dim * 100))%")
+                            .foregroundColor(.secondary)
+                    }
+                    Slider(value: $manager.dim, in: 0...0.8)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("模糊")
+                        Spacer()
+                        Text("\(Int(manager.blur * 100))%")
+                            .foregroundColor(.secondary)
+                    }
+                    Slider(value: $manager.blur, in: 0...1)
+                }
+            } header: {
+                Text("显示效果")
+            } footer: {
+                Text("背景仅显示在应用列表页面，深色遮罩可保证图标文字清晰。")
+            }
+        }
+        .navigationTitle("自定义背景")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showPicker) {
+            LCPhotoPicker { img in
+                manager.save(img)
+            }
+        }
+    }
+}
+
+struct LCPhotoPicker: UIViewControllerRepresentable {
+    var onPick: (UIImage) -> Void
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.filter = .images
+        config.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        private let parent: LCPhotoPicker
+
+        init(_ parent: LCPhotoPicker) {
+            self.parent = parent
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            picker.dismiss(animated: true)
+            guard let provider = results.first?.itemProvider,
+                  provider.canLoadObject(ofClass: UIImage.self) else { return }
+            provider.loadObject(ofClass: UIImage.self) { object, _ in
+                guard let image = object as? UIImage else { return }
+                DispatchQueue.main.async {
+                    self.parent.onPick(image)
+                }
+            }
+        }
+    }
+}

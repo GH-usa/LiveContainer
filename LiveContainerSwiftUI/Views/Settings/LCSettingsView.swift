@@ -263,6 +263,18 @@ struct LCSettingsView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 7))
                         }
                     }
+                    NavigationLink {
+                        LCBackgroundSettingsView()
+                    } label: {
+                        HStack {
+                            Text("自定义背景")
+                            Spacer()
+                            if LCBackgroundManager.shared.enabled {
+                                Text("已启用")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 } header: {
                     Text("lc.settings.interface".loc)
                 }
