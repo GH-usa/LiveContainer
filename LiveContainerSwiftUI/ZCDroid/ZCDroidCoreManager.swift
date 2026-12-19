@@ -524,11 +524,15 @@ final class ZCDroidCoreManager: ObservableObject {
     }
 
     /// Counts downloaded bytes across connections and reports
-    /// progress and speed to the manager.
+    /// progress and speed to the manager. Speed is measured
+    /// over a rolling window (2.0.0.28): the old total-over-
+    /// elapsed average decayed toward 0 while chunks were in
+    /// flight, so a working download read as 0 KB/s.
     private final class DownloadMeter: @unchecked Sendable {
         private let lock = NSLock()
         private var bytes: Int64 = 0
-        private let started = Date()
+        private var samples: [(Date, Int64)] = []
+        private var lastReport = Date.distantPast
         let total: Int64
         var onUpdate: (@MainActor (Double, Double) -> Void)?
 
@@ -537,17 +541,83 @@ final class ZCDroidCoreManager: ObservableObject {
         }
 
         func add(_ count: Int64) {
+            let now = Date()
             lock.lock()
             bytes += count
             let done = bytes
+            samples.append((now, done))
+            while samples.count > 2, let first = samples.first, now.timeIntervalSince(first.0) > 2 {
+                samples.removeFirst()
+            }
+            let speed: Double
+            if let first = samples.first, samples.count > 1, now.timeIntervalSince(first.0) > 0.2 {
+                speed = Double(done - first.1) / now.timeIntervalSince(first.0)
+            } else {
+                speed = 0
+            }
+            let shouldReport = now.timeIntervalSince(lastReport) >= 0.25
+            if shouldReport {
+                lastReport = now
+            }
             lock.unlock()
-            let elapsed = max(Date().timeIntervalSince(started), 0.001)
+            guard shouldReport else {
+                return
+            }
             let progress = total > 0 ? Double(done) / Double(total) : 0
-            let speed = Double(done) / elapsed
             let update = onUpdate
             Task { @MainActor in update?(progress, speed) }
         }
     }
+
+    /// One ranged chunk's live state, for the stall
+    /// watchdog: bytes written so far and when the last
+    /// byte arrived.
+    private final class ChunkState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var written: Int64 = 0
+        private var lastByteAt = Date()
+        private var finished = false
+
+        func note(bytes: Int64) {
+            lock.lock()
+            written = bytes
+            lastByteAt = Date()
+            lock.unlock()
+        }
+
+        func markFinished() {
+            lock.lock()
+            finished = true
+            lock.unlock()
+        }
+
+        var isFinished: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return finished
+        }
+
+        var secondsSinceByte: TimeInterval {
+            lock.lock()
+            defer { lock.unlock() }
+            return Date().timeIntervalSince(lastByteAt)
+        }
+
+        var bytesWritten: Int64 {
+            lock.lock()
+            defer { lock.unlock() }
+            return written
+        }
+    }
+
+    /// How long a connection may go without a byte before
+    /// the watchdog cuts it and retries (2.0.0.28). The
+    /// old download had no watchdog: one hung chunk held
+    /// the whole group, the meter sat at 0 KB/s, and only
+    /// URLSession's 120-second idle timeout eventually
+    /// rescued it — into a from-scratch fallback.
+    private static let stallSeconds: TimeInterval = 15
+    private static let chunkAttempts = 3
 
     private func rangedDownload(url: URL, length: Int64, to destination: URL) async throws {
         let fm = FileManager.default
@@ -572,19 +642,10 @@ final class ZCDroidCoreManager: ObservableObject {
                 let rangeStart = start
                 let rangeEnd = end
                 group.addTask {
-                    var request = URLRequest(url: url)
-                    request.setValue("bytes=\(rangeStart)-\(rangeEnd)", forHTTPHeaderField: "Range")
-                    request.timeoutInterval = 120
-                    let (data, response) = try await URLSession.shared.data(for: request)
-                    guard let http = response as? HTTPURLResponse, http.statusCode == 206,
-                          Int64(data.count) == rangeEnd - rangeStart + 1 else {
-                        throw "zc.zcdroid.manifestFailed".loc
-                    }
-                    let writer = try FileHandle(forWritingTo: destination)
-                    defer { try? writer.close() }
-                    try writer.seek(toOffset: UInt64(rangeStart))
-                    try writer.write(contentsOf: data)
-                    meter.add(Int64(data.count))
+                    try await Self.downloadChunk(
+                        url: url, start: rangeStart, end: rangeEnd,
+                        to: destination, meter: meter
+                    )
                 }
                 start = end + 1
             }
@@ -593,18 +654,208 @@ final class ZCDroidCoreManager: ObservableObject {
         downloadProgress = 1
     }
 
+    /// Downloads one byte range, streaming bytes to the
+    /// file as they arrive. A connection that goes
+    /// `stallSeconds` without a byte is cut and the chunk
+    /// retried from where it stopped (a fresh Range for
+    /// the remainder), up to `chunkAttempts` times, so a
+    /// hung connection never holds the download at 0.
+    private static func downloadChunk(url: URL, start: Int64, end: Int64, to destination: URL, meter: DownloadMeter) async throws {
+        let state = ChunkState()
+        var attempt = 0
+        while true {
+            attempt += 1
+            let from = start + state.bytesWritten
+            if from > end {
+                state.markFinished()
+                return
+            }
+            let attemptTask = Task {
+                try await streamRange(url: url, start: from, end: end, to: destination, state: state, meter: meter)
+            }
+            let watchdog = Task {
+                while !state.isFinished {
+                    try? await Task.sleep(for: .seconds(2))
+                    if state.secondsSinceByte > stallSeconds {
+                        attemptTask.cancel()
+                        return
+                    }
+                }
+            }
+            do {
+                // The user's cancel reaches the attempt
+                // too: an unstructured task would
+                // otherwise stream on past it.
+                try await withTaskCancellationHandler {
+                    try await attemptTask.value
+                } onCancel: {
+                    attemptTask.cancel()
+                }
+                watchdog.cancel()
+                state.markFinished()
+                return
+            } catch is CancellationError {
+                watchdog.cancel()
+                try Task.checkCancellation()
+                // The watchdog cut a stalled connection:
+                // retry the remainder while attempts last.
+                guard attempt < chunkAttempts else {
+                    LCUtils.zcLog("[ZC] zcdroid chunk \(start)-\(end) stalled out after \(attempt) attempts")
+                    throw "zc.zcdroid.manifestFailed".loc
+                }
+                LCUtils.zcLog("[ZC] zcdroid chunk \(start)-\(end) stalled at \(state.bytesWritten) bytes, retry \(attempt + 1)")
+            } catch {
+                watchdog.cancel()
+                guard attempt < chunkAttempts else {
+                    throw error
+                }
+                LCUtils.zcLog("[ZC] zcdroid chunk \(start)-\(end) failed (\(error.localizedDescription)), retry \(attempt + 1)")
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Streams one Range response into the file at its
+    /// offset, reporting bytes as they land.
+    private static func streamRange(url: URL, start: Int64, end: Int64, to destination: URL, state: ChunkState, meter: DownloadMeter) async throws {
+        var request = URLRequest(url: url)
+        request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+        request.timeoutInterval = 60
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 206 else {
+            throw "zc.zcdroid.manifestFailed".loc
+        }
+        let writer = try FileHandle(forWritingTo: destination)
+        defer { try? writer.close() }
+        try writer.seek(toOffset: UInt64(start))
+        // The chunk-relative count the retry resumes
+        // from: what earlier attempts wrote, plus this
+        // attempt's bytes as they land.
+        let base = state.bytesWritten
+        var written: Int64 = 0
+        var buffer = Data()
+        buffer.reserveCapacity(256 * 1024)
+        for try await byte in bytes {
+            buffer.append(byte)
+            if buffer.count >= 256 * 1024 {
+                try writer.write(contentsOf: buffer)
+                written += Int64(buffer.count)
+                state.note(bytes: base + written)
+                meter.add(Int64(buffer.count))
+                buffer.removeAll(keepingCapacity: true)
+            }
+        }
+        if !buffer.isEmpty {
+            try writer.write(contentsOf: buffer)
+            written += Int64(buffer.count)
+            state.note(bytes: base + written)
+            meter.add(Int64(buffer.count))
+        }
+        guard written == end - start + 1 else {
+            throw "zc.zcdroid.manifestFailed".loc
+        }
+    }
+
+    /// One-stream fallback, streamed with the same stall
+    /// watchdog (2.0.0.28): the old `download(from:)`
+    /// reported nothing until it finished, so the UI sat
+    /// at 0 KB/s for the whole transfer. A stall retries
+    /// with a Range resume when the server allows it.
     private func singleStreamDownload(url: URL, to destination: URL) async throws {
         let meter = DownloadMeter(total: 0)
         meter.onUpdate = { [weak self] _, speed in
             self?.downloadSpeed = speed
         }
-        let (file, response) = try await URLSession.shared.download(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+        let state = ChunkState()
+        var attempt = 0
+        while true {
+            attempt += 1
+            let attemptTask = Task {
+                try await Self.streamWhole(url: url, to: destination, state: state, meter: meter)
+            }
+            let watchdog = Task {
+                while !state.isFinished {
+                    try? await Task.sleep(for: .seconds(2))
+                    if state.secondsSinceByte > Self.stallSeconds {
+                        attemptTask.cancel()
+                        return
+                    }
+                }
+            }
+            do {
+                try await withTaskCancellationHandler {
+                    try await attemptTask.value
+                } onCancel: {
+                    attemptTask.cancel()
+                }
+                watchdog.cancel()
+                state.markFinished()
+                break
+            } catch is CancellationError {
+                watchdog.cancel()
+                try Task.checkCancellation()
+                guard attempt < Self.chunkAttempts else {
+                    LCUtils.zcLog("[ZC] zcdroid single-stream stalled out after \(attempt) attempts")
+                    throw "zc.zcdroid.manifestFailed".loc
+                }
+                LCUtils.zcLog("[ZC] zcdroid single-stream stalled at \(state.bytesWritten) bytes, retry \(attempt + 1)")
+            } catch {
+                watchdog.cancel()
+                guard attempt < Self.chunkAttempts else {
+                    throw error
+                }
+                LCUtils.zcLog("[ZC] zcdroid single-stream failed (\(error.localizedDescription)), retry \(attempt + 1)")
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        downloadProgress = 1
+    }
+
+    /// Streams the whole file (resuming from the bytes
+    /// already written when the server honors Range),
+    /// reporting progress as bytes land.
+    private static func streamWhole(url: URL, to destination: URL, state: ChunkState, meter: DownloadMeter) async throws {
+        let resumeFrom = state.bytesWritten
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 60
+        if resumeFrom > 0 {
+            request.setValue("bytes=\(resumeFrom)-", forHTTPHeaderField: "Range")
+        }
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else {
             throw "zc.zcdroid.manifestFailed".loc
         }
-        meter.add((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int64 ?? 0)
-        try FileManager.default.moveItem(at: file, to: destination)
-        downloadProgress = 1
+        let resuming = resumeFrom > 0 && http.statusCode == 206
+        guard http.statusCode == 200 || resuming else {
+            throw "zc.zcdroid.manifestFailed".loc
+        }
+        let fm = FileManager.default
+        if !resuming {
+            fm.createFile(atPath: destination.path, contents: nil)
+            state.note(bytes: 0)
+        }
+        let writer = try FileHandle(forWritingTo: destination)
+        defer { try? writer.close() }
+        try writer.seek(toOffset: UInt64(resuming ? resumeFrom : 0))
+        var written: Int64 = resuming ? resumeFrom : 0
+        var buffer = Data()
+        buffer.reserveCapacity(256 * 1024)
+        for try await byte in bytes {
+            buffer.append(byte)
+            if buffer.count >= 256 * 1024 {
+                try writer.write(contentsOf: buffer)
+                written += Int64(buffer.count)
+                state.note(bytes: written)
+                meter.add(Int64(buffer.count))
+                buffer.removeAll(keepingCapacity: true)
+            }
+        }
+        if !buffer.isEmpty {
+            try writer.write(contentsOf: buffer)
+            written += Int64(buffer.count)
+            state.note(bytes: written)
+            meter.add(Int64(buffer.count))
+        }
     }
 
     // MARK: Self-check
