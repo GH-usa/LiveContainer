@@ -16,6 +16,12 @@ enum ZeusRequestKind: String, Decodable, Sendable {
     /// UDID-unlocked sources). Sends nothing; the answer is the
     /// file plus the usual result.
     case deviceInfo = "device-info"
+    /// Asks zContainer to uninstall the app it names
+    /// (2.0.0.23, for SourceBox's uninstall): the running
+    /// copy's window closes first, then the bundle, its data
+    /// containers and their keychain items go, as the Home
+    /// Screen's own removal does. Sends no file.
+    case uninstall
 
     /// The file next to request.json that carries what the request sends.
     /// A device-info request sends no file.
@@ -25,7 +31,7 @@ enum ZeusRequestKind: String, Decodable, Sendable {
             ZeusGroupLayout.appPayloadFileName
         case .certificate:
             ZeusGroupLayout.certificatePayloadFileName
-        case .deviceInfo:
+        case .deviceInfo, .uninstall:
             ""
         }
     }
@@ -37,7 +43,7 @@ enum ZeusRequestKind: String, Decodable, Sendable {
         switch self {
         case .app:
             fromLink ? ZeusGroupLayout.appRequestLinkLifetime : ZeusGroupLayout.appRequestRescanLifetime
-        case .certificate, .deviceInfo:
+        case .certificate, .deviceInfo, .uninstall:
             ZeusGroupLayout.certificateLifetime
         }
     }

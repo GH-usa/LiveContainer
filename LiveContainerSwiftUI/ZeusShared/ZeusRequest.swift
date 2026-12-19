@@ -34,13 +34,18 @@ struct ZeusRequest: Decodable, Equatable, Sendable {
     /// (2.0.0.9). Absent means no, as requests written before them mean.
     let silent: Bool?
     let terminateRunning: Bool?
+    /// Uninstall requests only: whether the app's data
+    /// containers and keychain items go with the bundle
+    /// (2.0.0.23). Absent means they go, as the request that
+    /// introduced the field asks.
+    let deletingData: Bool?
 }
 
 extension ZeusRequest {
     private enum CodingKeys: String, CodingKey {
         case format, id, kind, createdAt, payload
         case bundleIdentifier, name, replacesFolder, size, sha256
-        case silent, terminateRunning
+        case silent, terminateRunning, deletingData
     }
 
     /// Decodes request.json. The id has to be written the way Zeus writes
@@ -67,5 +72,6 @@ extension ZeusRequest {
         sha256 = try container.decodeIfPresent(String.self, forKey: .sha256)
         silent = try container.decodeIfPresent(Bool.self, forKey: .silent)
         terminateRunning = try container.decodeIfPresent(Bool.self, forKey: .terminateRunning)
+        deletingData = try container.decodeIfPresent(Bool.self, forKey: .deletingData)
     }
 }

@@ -26,6 +26,7 @@ enum ShortcutSeeder {
     /// seeded. Runs before the apps are loaded, so the Home
     /// Screen finds them installed.
     static func seedIfNeeded() {
+        refreshDarkIconsIfNeeded()
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: seededKey) else {
             return
@@ -66,9 +67,10 @@ enum ShortcutSeeder {
     /// Writes a shortcut's bundle folder: the Info.plist that
     /// names it and carries its icon the way an app's does,
     /// the settings file that marks it a shortcut, and the
-    /// icon in the files the icon pipeline reads first. The
-    /// dark icon files are left out, so IconServices draws
-    /// the dark variant from the official artwork, as it does
+    /// icon in the files the icon pipeline reads first. A
+    /// shortcut carrying a dark icon (2.0.0.23) gets the
+    /// dark files too; without them IconServices draws the
+    /// dark variant from the official artwork, as it does
     /// for an app that ships no dark icon of its own.
     private static func writeBundle(_ definition: ShortcutDefinition, to folder: URL) throws {
         let info: [String: Any] = [
@@ -112,6 +114,48 @@ enum ShortcutSeeder {
         }
         for name in ["AppIcon60x60@2x.png", "AppIcon60x60@3x.png",
                      "LCAppIconLight.png", "LCAppHomeScreenIconLight.png"] {
+            try? iconPNG.write(to: folder.appending(path: name, directoryHint: .notDirectory))
+        }
+        writeDarkIcon(definition, to: folder)
+    }
+
+    /// The defaults key that says the carried dark icons
+    /// were written into shortcut folders seeded before
+    /// they existed (2.0.0.23).
+    private static let darkIconsKey = "zc.shortcutDarkIcons.v1"
+
+    /// Writes the carried dark icons into shortcut folders
+    /// seeded before they existed, once. The files replace
+    /// whatever dark icon IconServices drew and saved there,
+    /// which for Muse's white artwork is the light icon
+    /// again. Runs before the apps load, like seeding, so
+    /// no in-memory icon cache holds the old drawing.
+    private static func refreshDarkIconsIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: darkIconsKey) else {
+            return
+        }
+        defaults.set(true, forKey: darkIconsKey)
+        for definition in ShortcutDefinition.dockOrder where definition.darkIconResource != nil {
+            let folder = LCPath.bundlePath.appending(path: "\(definition.bundleID).app", directoryHint: .isDirectory)
+            guard FileManager.default.fileExists(atPath: folder.path) else {
+                continue
+            }
+            writeDarkIcon(definition, to: folder)
+            LCUtils.zcLog("[ZC] shortcut dark icon written \(definition.id)")
+        }
+    }
+
+    /// Writes a shortcut's carried dark icon into its
+    /// folder, in the files the icon pipeline reads for
+    /// the dark version.
+    private static func writeDarkIcon(_ definition: ShortcutDefinition, to folder: URL) {
+        guard let resource = definition.darkIconResource,
+              let iconURL = Bundle.main.url(forResource: resource, withExtension: "png"),
+              let iconPNG = try? Data(contentsOf: iconURL) else {
+            return
+        }
+        for name in ["LCAppIconDark.png", "LCAppHomeScreenIconDark.png"] {
             try? iconPNG.write(to: folder.appending(path: name, directoryHint: .notDirectory))
         }
     }

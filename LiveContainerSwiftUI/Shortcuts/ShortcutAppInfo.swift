@@ -26,6 +26,13 @@ struct ShortcutDefinition {
     /// Its icon in the app bundle, the target's official
     /// artwork at 180 pixels.
     let iconResource: String
+    /// Its dark icon in the app bundle, when IconServices'
+    /// own dark drawing of the official artwork doesn't
+    /// darken it (2.0.0.23): Muse's white artwork stays
+    /// white under that drawing, so its dark version is
+    /// carried. AltStore's and WeChat's darken correctly
+    /// and carry none.
+    var darkIconResource: String? = nil
 
     /// The shortcut's own bundle ID, which names its folder.
     var bundleID: String {
@@ -47,7 +54,8 @@ struct ShortcutDefinition {
             displayName: "Muse",
             targetBundleID: "com.facebook.hatch",
             scheme: "hatch",
-            iconResource: "shortcut-muse"
+            iconResource: "shortcut-muse",
+            darkIconResource: "shortcut-muse-dark"
         ),
         ShortcutDefinition(
             id: "wechat",

@@ -92,6 +92,8 @@ extension HomeRouter {
                 await reviewZeusCertificate(request)
             case .deviceInfo:
                 answerDeviceInfo(request)
+            case .uninstall:
+                await performZeusUninstall(request)
             }
         }
     }
@@ -138,6 +140,38 @@ extension HomeRouter {
                 failure: .unreadable,
                 message: "zc.zeusRequest.deviceInfoUnavailable".loc
             ))
+        }
+    }
+
+    /// Carries out an uninstall request: the coordinator
+    /// closes the named copy's running window and removes
+    /// it, and the result says how it came out. No question
+    /// is asked — the person already chose the uninstall in
+    /// the sending app, as a silent install's replace is
+    /// chosen there; a locked or hidden copy still asks for
+    /// Face ID inside the coordinator, as an install naming
+    /// it does.
+    private func performZeusUninstall(_ request: ZeusRequest) async {
+        guard let bundleIdentifier = request.bundleIdentifier else {
+            ZeusGroup.writeResult(ZeusRequestResult(
+                id: request.id,
+                outcome: .failed,
+                failure: .unreadable,
+                message: "zc.zeusRequest.uninstallNotFound".loc
+            ))
+            return
+        }
+        let outcome = await coordinator.uninstallForZeus(
+            bundleIdentifier: bundleIdentifier,
+            replacesFolder: request.replacesFolder,
+            deletingData: request.deletingData ?? true
+        )
+        switch outcome {
+        case .removed:
+            ZeusGroup.writeResult(ZeusRequestResult(id: request.id, outcome: .completed))
+        case .failed(let failure, let message):
+            ZeusGroup.writeResult(ZeusRequestResult(id: request.id, outcome: .failed, failure: failure, message: message))
+            launchProblem = message
         }
     }
 

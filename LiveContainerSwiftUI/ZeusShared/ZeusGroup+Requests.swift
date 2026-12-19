@@ -67,6 +67,11 @@ extension ZeusGroup {
                 throw ZeusGroupError.unreadable
             }
         }
+        if request.kind == .uninstall {
+            guard hasValidUninstallFields(request) else {
+                throw ZeusGroupError.unreadable
+            }
+        }
         return request
     }
 
@@ -166,6 +171,15 @@ extension ZeusGroup {
         guard let bundleIdentifier = request.bundleIdentifier, ZeusGroupRules.isBundleIdentifier(bundleIdentifier),
               let size = request.size, (1...ZeusGroupLayout.maxAppPayloadSize).contains(size),
               let sha256 = request.sha256, ZeusGroupRules.isSHA256(sha256) else {
+            return false
+        }
+        return request.replacesFolder.map(ZeusGroupRules.isFolder) ?? true
+    }
+
+    /// Whether an uninstall request names what zContainer needs: a valid
+    /// bundle ID, and a valid folder when it gives one to pick the copy.
+    private static func hasValidUninstallFields(_ request: ZeusRequest) -> Bool {
+        guard let bundleIdentifier = request.bundleIdentifier, ZeusGroupRules.isBundleIdentifier(bundleIdentifier) else {
             return false
         }
         return request.replacesFolder.map(ZeusGroupRules.isFolder) ?? true

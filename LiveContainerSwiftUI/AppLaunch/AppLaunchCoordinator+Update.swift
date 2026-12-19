@@ -205,7 +205,7 @@ extension AppLaunchCoordinator {
     /// Asks for Face ID before an install names a locked or hidden app,
     /// unless hidden apps are unlocked already. Returns whether the person
     /// got through.
-    private func unlock(_ apps: [LCAppModel]) async throws -> Bool {
+    func unlock(_ apps: [LCAppModel]) async throws -> Bool {
         guard !sharedModel.isHiddenAppUnlocked,
               apps.contains(where: { $0.appInfo.isLocked || $0.appInfo.isHidden }) else {
             return true

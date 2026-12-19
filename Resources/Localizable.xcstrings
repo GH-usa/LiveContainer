@@ -31072,6 +31072,96 @@
           }
         }
       }
+    },
+    "zc.zeusRequest.uninstallNotFound": {
+      "comment": "Zeus asked zContainer to uninstall an app it doesn't hold.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer doesn't hold the app Zeus asked to uninstall. It may already be gone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer 中找不到要卸载的应用，可能已被删除。"
+          }
+        }
+      }
+    },
+    "zc.zeusRequest.uninstallMultiple": {
+      "comment": "Zeus asked zContainer to uninstall an app it holds more than one copy of, without naming the copy.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer holds more than one copy of this app, so it can't tell which to uninstall."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer 中有多个该应用的副本，无法确定要卸载哪一个。"
+          }
+        }
+      }
+    },
+    "zc.zeusRequest.uninstallShared": {
+      "comment": "Zeus asked zContainer to uninstall a shared app, which has to be made private first.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a shared app. Make it private in zContainer first, then uninstall it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该应用是共享应用，请先在 zContainer 中改为私有后再卸载。"
+          }
+        }
+      }
+    },
+    "zc.zeusRequest.uninstallLocked": {
+      "comment": "Zeus asked zContainer to uninstall a locked or hidden app, and authentication didn't pass.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app is locked or hidden, and authentication didn't pass, so it wasn't uninstalled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该应用已锁定或隐藏，验证未通过，未卸载。"
+          }
+        }
+      }
+    },
+    "zc.zeusRequest.uninstallFailed": {
+      "comment": "An uninstall Zeus asked for didn't finish.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The uninstall didn't finish. Try again in zContainer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸载未完成，请在 zContainer 中重试。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
