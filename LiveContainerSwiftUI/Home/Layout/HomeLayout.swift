@@ -107,15 +107,18 @@ struct HomeLayout: Codable, Equatable, Sendable {
         return nil
     }
 
-    /// The slot a new app takes: the first free one on the last page, or the
-    /// first on a new page when the last page is full.
+    /// The slot a new app takes: the first free one across the pages
+    /// in order, so an app installed after an uninstall fills the
+    /// gap the uninstall left instead of landing at the very end
+    /// (2.0.0.35). Pages fill in order, so the first page with room
+    /// holds the first empty slot, right after its last icon. Only
+    /// when every page is full does the app start a new page.
+    /// Icons already placed never move for this.
     var nextFreeSlot: HomeSlot {
-        let lastPage = max(pages.count - 1, 0)
-        let items = pages.last ?? []
-        if fits(items + [.app("")]) {
-            return .page(lastPage, index: items.count)
+        for (page, items) in pages.enumerated() where fits(items + [.app("")]) {
+            return .page(page, index: items.count)
         }
-        return .page(lastPage + 1, index: 0)
+        return .page(pages.count, index: 0)
     }
 
     /// The grids a page has to fit, which iOS lays its icons out in: an

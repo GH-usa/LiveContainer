@@ -532,6 +532,53 @@ enum APKRuntimeSupport {
 }
 
 extension AppLaunchCoordinator {
+    /// Stops the running ZCDroid core guest before another
+    /// APK opens (2.0.0.35): the core runs one app at a
+    /// time, so the switch is serialized — close the core
+    /// window (a manual termination, which the death
+    /// relaunch leaves alone), wait for the dock and the
+    /// native-window registry to drop it, then let the
+    /// caller stage and launch the new app into a fresh
+    /// guest. Reopening the same APK leaves the guest
+    /// alone; bringing its window forward is the whole
+    /// job there.
+    private func stopRunningCoreGuest(for runtimeApp: LCAppModel, switchingTo app: LCAppModel) async {
+        guard #available(iOS 16.0, *) else { return }
+        guard let container = runtimeApp.uiSelectedContainer?.folderName
+                ?? runtimeApp.uiContainers.first?.folderName else { return }
+        let dock = MultitaskDockManager.shared
+        let dockHas = dock.hasWindow(container: container)
+        let nativeHas = MultitaskWindowManager.hasWindowRemains(dataUUID: container)
+        guard dockHas || nativeHas else { return }
+        // The record was already moved to the new app;
+        // the guest still running is the previous one
+        // whenever its window is up and this open is not
+        // a plain bring-forward of the same app. The
+        // caller sets previousAPKBundleID before moving
+        // the record (see openAPKApp).
+        let wasSameApp = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.previousAPKBundleID") == app.bundleIdentifier
+        if wasSameApp { return }
+        LCUtils.zcLog("[ZC] APK switch: stopping core guest for \(app.bundleIdentifier)")
+        await MainActor.run {
+            dock.forceCloseWindow(container: container)
+            MultitaskWindowManager.closeAppWindow(dataUUID: container)
+        }
+        // Wait for the guest to actually be gone (dock
+        // entry dropped, native session destroyed), up to
+        // a few seconds; launching into a half-dead guest
+        // is what crashed.
+        for _ in 0..<40 {
+            let stillThere = await MainActor.run {
+                dock.hasWindow(container: container)
+                    || MultitaskWindowManager.hasWindowRemains(dataUUID: container)
+            }
+            if !stillThere { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        LCUtils.zcLog("[ZC] APK switch: core guest stopped")
+    }
+
     /// Opens an APK app through its runtime guest, with the same
     /// zoom hand-off as any app. The caller has already asked
     /// Face ID when the app is locked, and checked the runtime
@@ -541,6 +588,20 @@ extension AppLaunchCoordinator {
         guard let runtimeApp = APKRuntimeSupport.runtimeApp(for: app, in: sharedModel) else {
             errorMessage = "zc.zcdroid.coreMissing".loc
             return false
+        }
+        // One APK at a time (2.0.0.35): opening another
+        // APK while the core guest runs one must stop the
+        // running guest cleanly first and wait for it to
+        // be gone — handing the live core a new launch
+        // crashed it outright. The last-APK record moves
+        // first, so a death-relaunch racing the switch
+        // reopens the new app, not the old one.
+        if runtime == .zcdroid {
+            let previousAPK = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.lastAPKBundleID")
+            LCUtils.appGroupUserDefault.set(previousAPK, forKey: "zc.zcdroid.previousAPKBundleID")
+            LCUtils.appGroupUserDefault.set(app.bundleIdentifier, forKey: "zc.zcdroid.lastAPKBundleID")
+            LCUtils.appGroupUserDefault.set(Date().timeIntervalSince1970, forKey: "zc.zcdroid.lastAPKOpenedAt")
+            await stopRunningCoreGuest(for: runtimeApp, switchingTo: app)
         }
         // A ZCDroid staging failure aborts the open
         // (2.0.0.26): the core reads launch.json, and a
@@ -553,14 +614,8 @@ extension AppLaunchCoordinator {
         if runtime == .husk, JITEnablerType.current == .BuiltIn {
             APKRuntimeSupport.seedHuskJITMethod(for: runtimeApp)
         }
-        // The last APK opened, for the host's guest-death
-        // relaunch (2.0.0.31): if the core guest dies under
-        // this APK, the host reopens the same app instead
-        // of leaving a dead window.
-        if runtime == .zcdroid {
-            LCUtils.appGroupUserDefault.set(app.bundleIdentifier, forKey: "zc.zcdroid.lastAPKBundleID")
-            LCUtils.appGroupUserDefault.set(Date().timeIntervalSince1970, forKey: "zc.zcdroid.lastAPKOpenedAt")
-        }
+        // The last-APK record for the guest-death relaunch
+        // (2.0.0.31) is written above, before the switch.
         LCUtils.zcLog("[ZC] APK open \(app.bundleIdentifier) via \(runtime.rawValue)")
         let urlStr: String?
         switch runtime {

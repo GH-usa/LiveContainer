@@ -9,9 +9,10 @@ extension HomeLayout {
     /// The layout the Home Screen starts with when none is saved, and
     /// the one Reset Home Screen Layout lays out again. The dock
     /// starts with Settings and the built-in shortcuts that are
-    /// still installed, in their fixed order; in the combined
-    /// build SideStore takes the second dock slot and the Muse
-    /// shortcut joins the pages instead. Everything else is on
+    /// still installed, in their fixed order (2.0.0.35): the
+    /// combined build docks Settings, SideStore, Muse, WeChat —
+    /// AltStore joins the pages; the standalone build docks
+    /// Settings, AltStore, Muse, WeChat. Everything else is on
     /// the pages sorted by name.
     @MainActor
     static func firstLaunch(apps: [LCAppModel]) -> HomeLayout {
@@ -22,7 +23,7 @@ extension HomeLayout {
         }
         var dockedKeys = Set<String>()
         for definition in ShortcutDefinition.dockOrder {
-            if combined, definition.id == "muse" {
+            if combined, definition.id == "altstore" {
                 continue
             }
             guard let app = apps.first(where: { $0.appInfo.shortcutID == definition.id }),

@@ -94,6 +94,10 @@ class AppInfoProvider {
     @Published var apps: [DockAppModel] = []
     @Published var isVisible: Bool = false
     @Published var isDockHidden: Bool = false
+    /// Shaken fully away (2.0.0.35): the dock and its tucked
+    /// tab （小耳朵） are both off screen; only another shake
+    /// (or a new app showing the dock) brings them back.
+    @Published var isShakeHidden: Bool = false
     /// The apps whose windows are out of sight, minimized or in Picture in
     /// Picture, by their container. The dock fades them and drops their dot.
     @Published var hiddenAppUUIDs: Set<String> = []
@@ -153,10 +157,10 @@ class AppInfoProvider {
         lastShakeToggle = now
         guard shakeToHideEnabled, isVisible, !apps.isEmpty else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if isDockHidden {
+        if isShakeHidden {
             showDockFromHidden()
         } else {
-            hideDockToSide()
+            shakeHideDock()
         }
     }
 
@@ -550,7 +554,7 @@ class AppInfoProvider {
             }
             
             if isDockHidden {
-                ans += self.dockHiddenOffset
+                ans += self.isShakeHidden ? dockWidth + 40 : self.dockHiddenOffset
             }
         } else {
             ans = 0
@@ -558,7 +562,7 @@ class AppInfoProvider {
                 ans += safeInsets.left
             }
             if isDockHidden {
-                ans -= self.dockHiddenOffset
+                ans -= self.isShakeHidden ? dockWidth + 40 : self.dockHiddenOffset
             }
         }
         
@@ -707,6 +711,10 @@ class AppInfoProvider {
             let generation = self.presentationGeneration
             let wasVisible = self.isVisible
             self.isVisible = true
+            // Showing the dock (a new app, a relaunch) also
+            // ends a shake-hide: the dock comes back whole.
+            self.isShakeHidden = false
+            self.isDockHidden = false
             // A hide still in flight loses its completion here:
             // its animation is cancelled and its generation stale.
             hostingController.view.layer.removeAllAnimations()
@@ -1202,7 +1210,7 @@ class AppInfoProvider {
     /// into the Dock. While the dock is tucked away, the tab it's tucked
     /// into. Null when the dock isn't showing.
     @objc public func iconFrame(forAppUUID appUUID: String, in view: UIView) -> CGRect {
-        guard isVisible,
+        guard isVisible, !isShakeHidden,
               let hostingView = hostingController?.view,
               let container = hostingView.superview,
               let index = apps.firstIndex(where: { $0.appUUID == appUUID }) else {
@@ -1257,6 +1265,7 @@ class AppInfoProvider {
 
     @objc public func showDockFromHidden() {
         DispatchQueue.main.async {
+            self.isShakeHidden = false
             self.isDockHidden = false
             self.noteDockInteraction()
             self.updateDockFrame()
@@ -1271,6 +1280,20 @@ class AppInfoProvider {
             self.setupEdgeGestureRecognizers()
         }
     }
+
+    /// A shake puts the whole dock away, tab and all
+    /// (2.0.0.35): fully off screen, no edge tab left
+    /// behind and no edge swipe to recall it — another
+    /// shake brings it back.
+    func shakeHideDock() {
+        DispatchQueue.main.async {
+            self.isShakeHidden = true
+            self.isDockHidden = true
+            self.autoHideWork?.cancel()
+            self.updateDockFrame()
+            self.setupEdgeGestureRecognizers()
+        }
+    }
     
     // Add edge gesture recognition areas when dock is hidden
     private func setupEdgeGestureRecognizers() {
@@ -1280,7 +1303,7 @@ class AppInfoProvider {
             return gesture is UITapGestureRecognizer || gesture is UIScreenEdgePanGestureRecognizer
         }
         
-        if isDockHidden {
+        if isDockHidden && !isShakeHidden {
             let leftEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
             leftEdgeGesture.edges = .left
             keyWindow.addGestureRecognizer(leftEdgeGesture)

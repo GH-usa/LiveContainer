@@ -32,30 +32,21 @@ struct HomeScreenPresentation: ViewModifier {
         }
     }
 
-    /// A screen covering the Home Screen, over the wallpaper. While the zoom
-    /// scales the screen, the parts it doesn't cover yet — its corners
-    /// rounding out of the icon's squircle, and the frame around it while it
-    /// shrinks back — show the wallpaper, in both directions, instead of the
-    /// cover window's own white or black. The screen keeps its own
-    /// grouped-list background for the area it covers, so it reads light or
-    /// dark as the appearance setting says; only the uncovered area changes.
-    /// A video wallpaper stays paused here, on its poster frame, as it does
-    /// under the covered Home Screen.
+    /// A screen covering the Home Screen. While the zoom scales the
+    /// screen, the parts it doesn't cover yet — its corners rounding
+    /// out of the icon's squircle, and the frame around it while it
+    /// shrinks back — show the screen's own grouped-list color, the
+    /// same color the screen's background is (2.0.0.35): the wallpaper
+    /// copies that used to sit there never matched the desktop's
+    /// rendering exactly, and their edge read as a frame outline
+    /// around the scaling screen. One flat color behind and inside
+    /// the snapshot leaves no edge to see, in either direction.
     private func coveredScreen(_ screen: HomePresentedScreen) -> some View {
-        ZStack {
-            // Poster only: these copies of the wallpaper never
-            // play, so they build no player for a video nobody
-            // is watching (the desktop's own player is paused
-            // under the screen meanwhile).
-            HomeWallpaperImage(playsVideo: false, buildsPlayerWhenPaused: false)
-            HomePresentedScreenView(screen: screen)
-        }
-        // The presentation's own background is what shows around the
-        // scaling screen during the zoom, so it is the wallpaper too:
-        // the zoom snapshot alone can't cover its own corners.
-        .presentationBackground {
-            HomeWallpaperImage(playsVideo: false, buildsPlayerWhenPaused: false)
-        }
+        HomePresentedScreenView(screen: screen)
+            .presentationBackground {
+                Color(uiColor: .systemGroupedBackground)
+                    .ignoresSafeArea()
+            }
     }
 
     /// The floating Home button over a presented screen lives in

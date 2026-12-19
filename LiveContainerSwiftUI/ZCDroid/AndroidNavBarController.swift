@@ -69,12 +69,17 @@ enum AndroidNavBarSetting {
 /// inset: the keys' strip is 48pt, as Android's
 /// three-button bar is 48dp.
 enum AndroidNavBarMetrics {
-    /// The keys' strip height. The bar grows by the
-    /// screen's bottom safe area when its bottom edge is
-    /// the screen's, so the keys clear the Home
-    /// indicator; the guest's inset grows the same way
-    /// (screen safe bottom + this).
+    /// The keys' strip height. When the bar's bottom edge
+    /// is the screen's, the bar adds `bottomPadding`
+    /// under the keys — enough to clear the Home
+    /// indicator without floating the keys a whole safe
+    /// area up (2.0.0.35: it grew by the full bottom
+    /// safe area before, and the keys sat too high). The
+    /// guest's bottom inset is keysHeight + bottomPadding
+    /// there, matching the bar it can see.
     static let keysHeight: CGFloat = 48
+    /// The room under the keys at the screen's bottom.
+    static let bottomPadding: CGFloat = 12
     /// The window bar's height when it sits at a floating
     /// window's bottom (LCMultitaskBottomWindowBar): the
     /// nav bar rests on top of it instead of covering it.
@@ -107,6 +112,16 @@ final class AndroidNavBarController {
     /// window change instead of every frame.
     private weak var targetWindow: DecoratedAppSceneViewController?
     private var lastBarFrame: CGRect = .null
+    /// The app's edge colors, sampled from its rendered
+    /// frame (2.0.0.35): the bar and the strip behind the
+    /// status bar wear them, so the chrome reads as part
+    /// of the app instead of a gray bar under a black
+    /// status strip. Sampled a few times a second, not
+    /// per frame.
+    private var sampledTopColor: UIColor?
+    private var sampledBottomColor: UIColor?
+    private var lastColorSample: TimeInterval = 0
+    private var lastStatusFrame: CGRect = .null
     private var lastBackDispatch: TimeInterval = 0
     private var lastHomeDispatch: TimeInterval = 0
     private var lastRecentsDispatch: TimeInterval = 0
@@ -164,21 +179,107 @@ final class AndroidNavBarController {
         noteVerdict("shown")
         if target !== targetWindow {
             targetWindow = target
+            sampledTopColor = nil
+            sampledBottomColor = nil
+            lastColorSample = 0
             target.refreshSceneInsets()
         }
         showWindow()
-        if frame != lastBarFrame {
+        sampleEdgeColorsIfNeeded(from: target)
+        let statusFrame = statusBackingFrame(for: target)
+        if frame != lastBarFrame || statusFrame != lastStatusFrame {
             lastBarFrame = frame
-            barController?.layoutBar(frame: frame, cornerRadius: barCornerRadius(for: target, frame: frame))
+            lastStatusFrame = statusFrame
+            barController?.layoutBar(frame: frame, cornerRadius: barCornerRadius(for: target, frame: frame),
+                                     statusFrame: statusFrame)
             window?.resizeCornerExclusion = resizeExclusion(for: target, barFrame: frame)
         }
+        barController?.applyColors(top: sampledTopColor, bottom: sampledBottomColor)
         window?.isHidden = false
     }
 
     private func hideBar() {
         window?.isHidden = true
         lastBarFrame = .null
+        lastStatusFrame = .null
         targetWindow = nil
+    }
+
+    /// The strip behind the iOS status bar the host
+    /// tints with the app's top color: the core window's
+    /// top safe-area band, only while the window runs
+    /// edge to edge at the screen's top (maximized,
+    /// portrait). Elsewhere the app's own top is nowhere
+    /// near the status bar and no strip is drawn.
+    private func statusBackingFrame(for decorated: DecoratedAppSceneViewController) -> CGRect {
+        guard decorated.isMaximized, decorated.snapSlot == 0,
+              let window = decorated.view.window else { return .null }
+        let windowFrame = decorated.view.convert(decorated.view.bounds, to: nil)
+        guard windowFrame.minY < 1, window.safeAreaInsets.top > 0 else { return .null }
+        return CGRect(x: windowFrame.minX, y: 0,
+                      width: windowFrame.width, height: window.safeAreaInsets.top)
+    }
+
+    /// Samples the app's top and bottom edge colors from
+    /// its rendered frame, a few times a second: the
+    /// window's hierarchy drawn small, the top rows and
+    /// the rows just above the bar averaged. The core
+    /// reports no statusBarColor to the host, so the
+    /// frame itself is the source; a failed sample keeps
+    /// the last colors, and no sample at all leaves both
+    /// strips the bar's fallback dark.
+    private func sampleEdgeColorsIfNeeded(from decorated: DecoratedAppSceneViewController) {
+        let now = CACurrentMediaTime()
+        guard now - lastColorSample >= 0.4 else { return }
+        lastColorSample = now
+        let view: UIView = decorated.view
+        guard view.bounds.width > 8, view.bounds.height > 32, view.window != nil else { return }
+        let sampleWidth: CGFloat = 48
+        let scale = sampleWidth / view.bounds.width
+        let sampleHeight = max(16, (view.bounds.height * scale).rounded())
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: sampleWidth, height: sampleHeight))
+        let image = renderer.image { _ in
+            view.drawHierarchy(in: CGRect(x: 0, y: 0, width: sampleWidth, height: sampleHeight),
+                               afterScreenUpdates: false)
+        }
+        guard let cg = image.cgImage,
+              let data = cg.dataProvider?.data as Data? else { return }
+        let bytesPerPixel = 4
+        let bytesPerRow = cg.bytesPerRow
+        let width = cg.width
+        let height = cg.height
+        guard width > 0, height > 8, data.count >= bytesPerRow * height else { return }
+        // The renderer's pixels are BGRA on little-endian
+        // (alpha first, 32-bit little byte order); read the
+        // channels in the order the bitmap declares.
+        let alphaFirst = cg.alphaInfo == .premultipliedFirst || cg.alphaInfo == .first
+        let littleEndian = cg.bitmapInfo.contains(.byteOrder32Little)
+        let bgr = alphaFirst == littleEndian
+        func average(rows: Range<Int>) -> UIColor? {
+            var r = 0.0, g = 0.0, b = 0.0, n = 0.0
+            for y in rows where y >= 0 && y < height {
+                for x in 0..<width {
+                    let i = y * bytesPerRow + x * bytesPerPixel
+                    guard i + 2 < data.count else { continue }
+                    if bgr {
+                        b += Double(data[i]); g += Double(data[i + 1]); r += Double(data[i + 2])
+                    } else {
+                        r += Double(data[i]); g += Double(data[i + 1]); b += Double(data[i + 2])
+                    }
+                    n += 1
+                }
+            }
+            guard n > 0 else { return nil }
+            return UIColor(red: CGFloat(r / n / 255), green: CGFloat(g / n / 255),
+                           blue: CGFloat(b / n / 255), alpha: 1)
+        }
+        // The bottom sample sits just above the bar, in
+        // the app's own last rows of content.
+        let barRows = Int((AndroidNavBarMetrics.keysHeight * scale).rounded())
+        if let top = average(rows: 1..<4) { sampledTopColor = top }
+        if let bottom = average(rows: max(0, height - barRows - 4)..<max(1, height - barRows - 1)) {
+            sampledBottomColor = bottom
+        }
     }
 
     /// Why resolveTarget found nothing, in gate order,
@@ -288,8 +389,13 @@ final class AndroidNavBarController {
     private func bottomStrip(of decorated: DecoratedAppSceneViewController) -> CGRect {
         let frame = decorated.view.frame
         let bottom = frame.maxY - windowBarInset(for: decorated)
-        return CGRect(x: frame.minX, y: bottom - AndroidNavBarMetrics.keysHeight,
-                      width: frame.width, height: AndroidNavBarMetrics.keysHeight)
+        var height = AndroidNavBarMetrics.keysHeight
+        if let window = decorated.view.window,
+           abs(frame.maxY - window.bounds.height) < 1 {
+            height += AndroidNavBarMetrics.bottomPadding
+        }
+        return CGRect(x: frame.minX, y: bottom - height,
+                      width: frame.width, height: height)
     }
 
     /// How far the bar's bottom rests above the window's
@@ -316,11 +422,11 @@ final class AndroidNavBarController {
             return nil
         }
         var height = AndroidNavBarMetrics.keysHeight
-        // The bar's bottom edge is the screen's: grow by
-        // the bottom safe area so the keys clear the Home
-        // indicator, as Android's bar pads for its own.
+        // The bar's bottom edge is the screen's: pad under
+        // the keys just enough to clear the Home indicator
+        // (2.0.0.35).
         if abs(windowFrame.maxY - window.bounds.height) < 1 {
-            height += window.safeAreaInsets.bottom
+            height += AndroidNavBarMetrics.bottomPadding
         }
         let bottom = windowFrame.maxY - windowBarInset(for: decorated)
         return CGRect(x: windowFrame.minX, y: bottom - height,
@@ -383,9 +489,11 @@ final class AndroidNavBarController {
         model?.goHome()
     }
 
-    /// 最近任务: the multitask dock out, or tucked away
-    /// when it is already out — the dock is where every
-    /// running window, APK and IPA alike, is switched.
+    /// 最近任务: the background card manager (2.0.0.35),
+    /// the same cards the quick bar's home double-tap
+    /// opens — swipe between apps, swipe up to close.
+    /// With no cards to show (nothing else running), the
+    /// dock comes out instead.
     private func recentsPressed() {
         let now = CACurrentMediaTime()
         guard now - lastRecentsDispatch >= AndroidNavBarMetrics.keyDebounce else { return }
@@ -393,9 +501,7 @@ final class AndroidNavBarController {
         guard #available(iOS 16.0, *) else { return }
         let dock = MultitaskDockManager.shared
         LCUtils.zcLog("[ZC] android nav recents")
-        if dock.isVisible && !dock.isDockHidden {
-            dock.hideDockToSide()
-        } else {
+        if !dock.openTaskSwitcher() {
             dock.showDockFromHidden()
         }
     }
@@ -471,8 +577,42 @@ final class AndroidNavBarController {
         sceneObservers.append(center.addObserver(
             forName: UIScene.didActivateNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refreshSurface() }
+            Task { @MainActor in
+                self?.refreshSurface()
+                self?.restoreCoreSurfaces()
+            }
         })
+        sceneObservers.append(center.addObserver(
+            forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.restoreCoreSurfaces() }
+        })
+    }
+
+    /// Brings the core guest's surface back after the app
+    /// returns from the background (2.0.0.35): coming
+    /// back sometimes left the APK black or dead, its
+    /// surface torn down with the backgrounding and never
+    /// recreated. Re-asserting the scene's frame and
+    /// insets makes the guest rebuild its surface and
+    /// resume rendering instead of sitting on a stale
+    /// one.
+    private func restoreCoreSurfaces() {
+        guard #available(iOS 16.0, *) else { return }
+        let hostView = MultitaskDockManager.shared.windowHostingView
+        for subview in hostView.subviews {
+            guard let decorated = subview._viewDelegate() as? DecoratedAppSceneViewController,
+                  ZCDroidCoreManager.isCoreGuestBundleID(decorated.appSceneVC.bundleId),
+                  !decorated.view.isHidden,
+                  decorated.appSceneVC.pid > 0 else {
+                continue
+            }
+            LCUtils.zcLog("[ZC] core surface restore on foreground")
+            decorated.refreshSceneInsets()
+            decorated.view.setNeedsLayout()
+            decorated.view.layoutIfNeeded()
+            decorated.view.setNeedsDisplay()
+        }
     }
 }
 
@@ -509,6 +649,10 @@ final class AndroidNavBarViewController: UIViewController {
     var recentsHandler: (() -> Void)?
 
     private let bar = AndroidNavBarView()
+    /// The strip behind the iOS status bar, wearing the
+    /// app's top color so the status area reads as part
+    /// of the app (2.0.0.35). Never takes touches.
+    private let statusBacking = UIView()
 
     override func loadView() {
         let view = UIView()
@@ -521,13 +665,28 @@ final class AndroidNavBarViewController: UIViewController {
         bar.backKey.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
         bar.homeKey.addTarget(self, action: #selector(homeTapped), for: .touchUpInside)
         bar.recentsKey.addTarget(self, action: #selector(recentsTapped), for: .touchUpInside)
+        statusBacking.isUserInteractionEnabled = false
+        statusBacking.isHidden = true
+        view.addSubview(statusBacking)
         view.addSubview(bar)
     }
 
-    func layoutBar(frame: CGRect, cornerRadius: CGFloat) {
+    func layoutBar(frame: CGRect, cornerRadius: CGFloat, statusFrame: CGRect) {
         bar.frame = frame
         bar.bottomCornerRadius = cornerRadius
         bar.setNeedsLayout()
+        statusBacking.frame = statusFrame
+        statusBacking.isHidden = statusFrame.isNull || statusFrame.isEmpty
+    }
+
+    /// Wears the app's sampled edge colors (2.0.0.35):
+    /// the bar its bottom color, the status strip its
+    /// top color. With no sample yet both take the same
+    /// fallback dark, so the two strips never clash.
+    func applyColors(top: UIColor?, bottom: UIColor?) {
+        let fallback = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
+        statusBacking.backgroundColor = top ?? fallback
+        bar.applyColor(bottom ?? fallback, sampled: bottom != nil)
     }
 
     @objc private func backTapped() { backHandler?() }
@@ -589,10 +748,17 @@ final class AndroidNavBarView: UIView {
     }
 
     private let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+    /// The app's sampled bottom color under the glass
+    /// (2.0.0.35): the bar wears the app's own edge
+    /// color; the glass stays as a faint sheen over it.
+    private let colorView = UIView()
     private let hairline = UIView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        colorView.isUserInteractionEnabled = false
+        colorView.alpha = 0
+        addSubview(colorView)
         glass.isUserInteractionEnabled = false
         addSubview(glass)
         hairline.backgroundColor = UIColor(white: 1, alpha: 0.1)
@@ -612,8 +778,31 @@ final class AndroidNavBarView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Wears the app's bottom edge color (2.0.0.35):
+    /// solid under a faint glass sheen, keys flipped
+    /// dark on a light app edge. Unsampled, the bar
+    /// keeps its dark glass.
+    func applyColor(_ color: UIColor, sampled: Bool) {
+        colorView.backgroundColor = color
+        colorView.alpha = sampled ? 1 : 0
+        glass.alpha = sampled ? 0.18 : 1
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let luminance = 0.299 * r + 0.587 * g + 0.114 * b
+        let glyph = sampled && luminance > 0.6
+            ? UIColor(white: 0.15, alpha: 0.9)
+            : UIColor(white: 1, alpha: 0.92)
+        for key in [backKey, homeKey, recentsKey] {
+            key.setGlyphColor(glyph)
+        }
+        hairline.backgroundColor = sampled && luminance > 0.6
+            ? UIColor(white: 0, alpha: 0.12)
+            : UIColor(white: 1, alpha: 0.1)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        colorView.frame = bounds
         glass.frame = bounds
         hairline.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0.5)
         let third = bounds.width / 3
@@ -631,6 +820,9 @@ final class AndroidNavBarView: UIView {
         let mask = CAShapeLayer()
         mask.path = path.cgPath
         glass.layer.mask = mask
+        let colorMask = CAShapeLayer()
+        colorMask.path = path.cgPath
+        colorView.layer.mask = colorMask
         layer.shadowPath = path.cgPath
     }
 }
@@ -670,6 +862,10 @@ final class AndroidNavKey: UIControl {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func setGlyphColor(_ color: UIColor) {
+        glyphLayer.strokeColor = color.cgColor
     }
 
     override func layoutSubviews() {

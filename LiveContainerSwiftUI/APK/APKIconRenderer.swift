@@ -3,21 +3,35 @@
 //  LiveContainerSwiftUI
 //
 //  Turning an APK's icon into the square PNG the Home Screen icon
-//  pipeline caches: the densest raster the APK ships when it has
-//  one, else its adaptive icon composited the way Android does —
-//  background and foreground layers on a 108dp canvas, the middle
-//  72dp kept. A foreground drawn as a vector drawable is rendered
-//  from its paths.
+//  pipeline caches: its adaptive icon composited the way Android
+//  does — background and foreground layers on a 108dp canvas, the
+//  middle 96dp kept — or the densest raster it ships. A foreground
+//  drawn as a vector drawable is rendered from its paths. Either
+//  way the result is normalized onto one canvas, one squircle
+//  and one glyph size, so desktop APK icons sit alike.
 //
 
 import UIKit
 
 enum APKIconRenderer {
     /// The icon for a resource id as PNG data, or nil when nothing
-    /// readable stands behind it.
+    /// readable stands behind it. The adaptive icon wins when the
+    /// APK ships one (2.0.0.35): its layers composite to the art
+    /// Android launchers show, while the legacy raster beside it
+    /// is often a small unmasked square — the mix of the two was
+    /// why desktop APK icons looked inconsistent. Every result
+    /// goes through the normalization below, so all desktop APK
+    /// icons share one canvas, one squircle and one glyph size.
     static func renderIcon(resourceID: UInt32, resources: APKResources, zip: APKZip) -> Data? {
         let values = resources.valuesByDensity(forResource: resourceID)
-        // A raster beats the adaptive XML: it is the finished art.
+        for (_, value) in values.reversed() {
+            guard case .string(let path) = value, path.hasSuffix(".xml"),
+                  let data = zip.data(forEntry: path),
+                  let image = renderAdaptiveIcon(xmlData: data, resources: resources, zip: zip) else {
+                continue
+            }
+            return normalizedPNG(image, adaptive: true)
+        }
         for (_, value) in values.reversed() {
             guard case .string(let path) = value,
                   isRasterPath(path),
@@ -25,21 +39,13 @@ enum APKIconRenderer {
                   let image = UIImage(data: data) else {
                 continue
             }
-            return normalizedPNG(image)
-        }
-        for (_, value) in values.reversed() {
-            guard case .string(let path) = value, path.hasSuffix(".xml"),
-                  let data = zip.data(forEntry: path),
-                  let image = renderAdaptiveIcon(xmlData: data, resources: resources, zip: zip) else {
-                continue
-            }
-            return normalizedPNG(image)
+            return normalizedPNG(image, adaptive: false)
         }
         // The icon may itself be a plain drawable reference chain.
         if case .string(let path)? = resources.resolvedValue(forResource: resourceID),
            let data = zip.data(forEntry: path),
            let image = UIImage(data: data) {
-            return normalizedPNG(image)
+            return normalizedPNG(image, adaptive: false)
         }
         return nil
     }
@@ -50,16 +56,314 @@ enum APKIconRenderer {
             || lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg")
     }
 
-    /// The image at the size the Home Screen cache keeps, PNG.
-    private static func normalizedPNG(_ image: UIImage) -> Data? {
-        let side: CGFloat = 512
+    /// The icon normalized for the desktop (2.0.0.35), PNG at
+    /// 1024: the iOS squircle (22.37% continuous corner), and
+    /// one glyph size across icons — a glyph on a solid ground
+    /// is extracted and scaled so its long edge is 68.4% of the
+    /// canvas, centered on its sampled ground color; artwork
+    /// cover-fills the canvas. Adaptive icons arrive already
+    /// composited and cropped, their glyph at the same 68%
+    /// by construction, so they only take the canvas and clip.
+    /// The Android badge is drawn over the result by the Home
+    /// Screen, never baked in.
+    static func normalizedPNG(_ image: UIImage, adaptive: Bool) -> Data? {
+        normalize(image, adaptive: adaptive)?.pngData()
+    }
+
+    static func normalize(_ image: UIImage, adaptive: Bool) -> UIImage? {
+        let canvas: CGFloat = 1024
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
-        let rendered = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
-            image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: canvas, height: canvas), format: format)
+        if adaptive {
+            return renderer.image { context in
+                clipSquircle(context.cgContext, side: canvas)
+                drawCoverFill(image, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), overscan: 1)
+            }
         }
-        return rendered.pngData()
+        guard let analysis = IconAnalysis(image: image) else {
+            return renderer.image { context in
+                clipSquircle(context.cgContext, side: canvas)
+                drawCoverFill(image, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), overscan: 1.05)
+            }
+        }
+        return renderer.image { context in
+            let cg = context.cgContext
+            clipSquircle(cg, side: canvas)
+            switch analysis.kind {
+            case .glyph(let background, let glyph):
+                cg.setFillColor(background.cgColor)
+                cg.fill(CGRect(x: 0, y: 0, width: canvas, height: canvas))
+                let target: CGFloat = 700
+                let scale = target / max(glyph.size.width, glyph.size.height)
+                let size = CGSize(width: glyph.size.width * scale, height: glyph.size.height * scale)
+                glyph.draw(in: CGRect(x: (canvas - size.width) / 2, y: (canvas - size.height) / 2,
+                                      width: size.width, height: size.height))
+            case .cover(let content):
+                drawCoverFill(content, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), overscan: 1)
+            case .artwork(let base):
+                cg.setFillColor(base.cgColor)
+                cg.fill(CGRect(x: 0, y: 0, width: canvas, height: canvas))
+                drawCoverFill(image, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), overscan: 1.05)
+            }
+        }
+    }
+
+    private static func clipSquircle(_ context: CGContext, side: CGFloat) {
+        let path = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side),
+                                cornerRadius: side * 0.2237)
+        context.addPath(path.cgPath)
+        context.clip()
+    }
+
+    private static func drawCoverFill(_ image: UIImage, in rect: CGRect, overscan: CGFloat) {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return }
+        let scale = max(rect.width / size.width, rect.height / size.height) * overscan
+        let drawn = CGSize(width: size.width * scale, height: size.height * scale)
+        image.draw(in: CGRect(x: rect.midX - drawn.width / 2, y: rect.midY - drawn.height / 2,
+                              width: drawn.width, height: drawn.height))
+    }
+
+    /// What a raster icon is, read off a downscaled copy: a glyph
+    /// on a solid ground, non-square artwork to cover-fill, or
+    /// full-bleed artwork. The thresholds are the approved mock's.
+    private struct IconAnalysis {
+        enum Kind {
+            case glyph(background: UIColor, glyph: UIImage)
+            case cover(content: UIImage)
+            case artwork(base: UIColor)
+        }
+
+        var kind: Kind
+
+        init?(image: UIImage) {
+            guard let small = PixelBuffer(image: image, side: 256) else {
+                return nil
+            }
+            // Non-square content (a screenshot-style icon) cover-fills.
+            if let bbox = small.contentBBox() {
+                let aspect = CGFloat(bbox.width) / max(1, CGFloat(bbox.height))
+                if aspect < 0.90 || aspect > 1.11 {
+                    let scaleX = image.size.width / 256
+                    let scaleY = image.size.height / 256
+                    let crop = CGRect(x: CGFloat(bbox.minX) * scaleX, y: CGFloat(bbox.minY) * scaleY,
+                                      width: CGFloat(bbox.width) * scaleX, height: CGFloat(bbox.height) * scaleY)
+                    if let cropped = image.cgImage?.cropping(to: crop) {
+                        kind = .cover(content: UIImage(cgImage: cropped))
+                        return
+                    }
+                }
+            }
+            let corners = small.cornerColors()
+            let opaque = corners.compactMap { $0 }
+            var background: (r: Double, g: Double, b: Double)?
+            if opaque.count >= 3 {
+                var maxDistance = 0.0
+                for a in opaque {
+                    for b in opaque {
+                        maxDistance = max(maxDistance, PixelBuffer.distance(a, b))
+                    }
+                }
+                if maxDistance <= 42 {
+                    background = PixelBuffer.median(opaque)
+                }
+            }
+            if background == nil, opaque.count < 4 {
+                // Transparent corners (a circular icon): the ground
+                // is the dominant color inside the shape.
+                background = small.dominantColor()
+            }
+            if let background,
+               let glyph = PixelBuffer(image: image, side: 512)?.glyphImage(against: background) {
+                kind = .glyph(background: UIColor(red: background.r / 255, green: background.g / 255,
+                                                  blue: background.b / 255, alpha: 1),
+                              glyph: glyph)
+                return
+            }
+            let base = small.dominantColor() ?? (128, 128, 128)
+            kind = .artwork(base: UIColor(red: base.r / 255, green: base.g / 255, blue: base.b / 255, alpha: 1))
+        }
+    }
+
+    /// An image's pixels at a fixed square size, RGBA, colors
+    /// un-premultiplied where alpha allows.
+    private struct PixelBuffer {
+        let side: Int
+        var pixels: [UInt8]
+
+        init?(image: UIImage, side: Int) {
+            self.side = side
+            pixels = [UInt8](repeating: 0, count: side * side * 4)
+            guard let context = CGContext(data: &pixels, width: side, height: side,
+                                          bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let cgImage = image.cgImage else {
+                return nil
+            }
+            context.interpolationQuality = .high
+            // Flip so buffer row 0 is the image's top row, the
+            // order every reader here (and the data provider
+            // below) works in.
+            context.translateBy(x: 0, y: CGFloat(side))
+            context.scaleBy(x: 1, y: -1)
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            // Un-premultiply so colors compare as authored.
+            for index in stride(from: 0, to: pixels.count, by: 4) {
+                let alpha = Double(pixels[index + 3])
+                if alpha > 0, alpha < 255 {
+                    for channel in 0..<3 {
+                        pixels[index + channel] = UInt8(min(255, Double(pixels[index + channel]) * 255 / alpha))
+                    }
+                }
+            }
+        }
+
+        func pixel(_ x: Int, _ y: Int) -> (r: Double, g: Double, b: Double, a: Double) {
+            let index = (y * side + x) * 4
+            return (Double(pixels[index]), Double(pixels[index + 1]),
+                    Double(pixels[index + 2]), Double(pixels[index + 3]))
+        }
+
+        static func distance(_ a: (r: Double, g: Double, b: Double),
+                             _ b: (r: Double, g: Double, b: Double)) -> Double {
+            let dr = a.r - b.r, dg = a.g - b.g, db = a.b - b.b
+            return (dr * dr + dg * dg + db * db).squareRoot()
+        }
+
+        static func median(_ colors: [(r: Double, g: Double, b: Double)]) -> (r: Double, g: Double, b: Double) {
+            guard !colors.isEmpty else { return (0, 0, 0) }
+            func channel(_ keyPath: KeyPath<(r: Double, g: Double, b: Double), Double>) -> Double {
+                colors.map { $0[keyPath: keyPath] }.sorted()[colors.count / 2]
+            }
+            return (channel(\.r), channel(\.g), channel(\.b))
+        }
+
+        /// The median opaque color of each corner patch (20% inset,
+        /// 5% patch), nil where a corner is transparent.
+        func cornerColors() -> [(r: Double, g: Double, b: Double)?] {
+            let patch = max(4, side / 20)
+            let inset = side / 5
+            var colors: [(r: Double, g: Double, b: Double)?] = []
+            for (cx, cy) in [(inset, inset), (side - inset, inset), (inset, side - inset), (side - inset, side - inset)] {
+                var samples: [(r: Double, g: Double, b: Double)] = []
+                for y in max(0, cy - patch / 2)..<min(side, cy + patch / 2) {
+                    for x in max(0, cx - patch / 2)..<min(side, cx + patch / 2) {
+                        let p = pixel(x, y)
+                        if p.a >= 200 {
+                            samples.append((p.r, p.g, p.b))
+                        }
+                    }
+                }
+                colors.append(samples.isEmpty ? nil : Self.median(samples))
+            }
+            return colors
+        }
+
+        func dominantColor() -> (r: Double, g: Double, b: Double)? {
+            var samples: [(r: Double, g: Double, b: Double)] = []
+            for y in stride(from: 0, to: side, by: 4) {
+                for x in stride(from: 0, to: side, by: 4) {
+                    let p = pixel(x, y)
+                    if p.a > 200 {
+                        samples.append((p.r, p.g, p.b))
+                    }
+                }
+            }
+            return samples.isEmpty ? nil : Self.median(samples)
+        }
+
+        /// The box of rows and columns more than 40% opaque.
+        func contentBBox() -> CGRect? {
+            var columns = [Int](repeating: 0, count: side)
+            var rows = [Int](repeating: 0, count: side)
+            for y in 0..<side {
+                for x in 0..<side where pixel(x, y).a > 200 {
+                    columns[x] += 1
+                    rows[y] += 1
+                }
+            }
+            let threshold = side * 2 / 5
+            guard let minX = columns.firstIndex(where: { $0 > threshold }),
+                  let maxX = columns.lastIndex(where: { $0 > threshold }),
+                  let minY = rows.firstIndex(where: { $0 > threshold }),
+                  let maxY = rows.lastIndex(where: { $0 > threshold }) else {
+                return nil
+            }
+            return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        }
+
+        /// The glyph lifted off its ground: alpha feathered by
+        /// color distance (18…38), the ground's own shadow
+        /// suppressed, cropped to the strong pixels' box.
+        func glyphImage(against background: (r: Double, g: Double, b: Double)) -> UIImage? {
+            func luminance(_ c: (r: Double, g: Double, b: Double)) -> Double {
+                0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+            }
+            func saturation(_ c: (r: Double, g: Double, b: Double)) -> Double {
+                let maxChannel = max(c.r, c.g, c.b)
+                return maxChannel > 0 ? (maxChannel - min(c.r, c.g, c.b)) / maxChannel : 0
+            }
+            let backgroundLuminance = luminance(background)
+            let backgroundSaturation = saturation(background)
+            var output = [UInt8](repeating: 0, count: side * side * 4)
+            var strongColumns = [Int](repeating: 0, count: side)
+            var strongRows = [Int](repeating: 0, count: side)
+            for y in 0..<side {
+                for x in 0..<side {
+                    let p = pixel(x, y)
+                    guard p.a >= 10 else { continue }
+                    let color = (p.r, p.g, p.b)
+                    let distance = Self.distance(color, background)
+                    let shadowLike = backgroundSaturation > 0.15
+                        && luminance(color) < backgroundLuminance
+                        && saturation(color) >= backgroundSaturation - 0.05
+                    var alpha = min(255, max(0, (distance - 18) / 20 * 255))
+                    alpha = min(alpha, p.a)
+                    if shadowLike {
+                        alpha = 0
+                    }
+                    guard alpha > 8 else { continue }
+                    let index = (y * side + x) * 4
+                    // Premultiply for the context that reads this back.
+                    output[index] = UInt8(p.r * alpha / 255)
+                    output[index + 1] = UInt8(p.g * alpha / 255)
+                    output[index + 2] = UInt8(p.b * alpha / 255)
+                    output[index + 3] = UInt8(alpha)
+                    if distance > 50, p.a > 200,
+                       abs(luminance(color) - backgroundLuminance) > 25
+                        || backgroundSaturation - saturation(color) > 0.16 {
+                        strongColumns[x] += 1
+                        strongRows[y] += 1
+                    }
+                }
+            }
+            let trim = max(1, side / 200)
+            guard let minX = strongColumns.firstIndex(where: { $0 > trim }),
+                  let maxX = strongColumns.lastIndex(where: { $0 > trim }),
+                  let minY = strongRows.firstIndex(where: { $0 > trim }),
+                  let maxY = strongRows.lastIndex(where: { $0 > trim }) else {
+                return nil
+            }
+            let pad = side / 50
+            let box = CGRect(x: max(0, minX - pad), y: max(0, minY - pad),
+                             width: min(side - 1, maxX + pad) - max(0, minX - pad) + 1,
+                             height: min(side - 1, maxY + pad) - max(0, minY - pad) + 1)
+            guard box.width > 4, box.height > 4,
+                  let provider = CGDataProvider(data: Data(output) as CFData),
+                  let full = CGImage(width: side, height: side, bitsPerComponent: 8,
+                                     bitsPerPixel: 32, bytesPerRow: side * 4,
+                                     space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                     provider: provider, decode: nil, shouldInterpolate: true,
+                                     intent: .defaultIntent),
+                  let cropped = full.cropping(to: box) else {
+                return nil
+            }
+            return UIImage(cgImage: cropped)
+        }
     }
 
     /// An adaptive icon: layers on a 108dp canvas, center 72dp kept.
@@ -80,8 +384,11 @@ enum APKIconRenderer {
                 drawLayer(drawable, resources: resources, zip: zip, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), context: context.cgContext)
             }
         }
-        // Android shows the middle 72 of the 108 canvas.
-        let inset = canvas * (18.0 / 108.0)
+        // The middle 96 of the 108 canvas (2.0.0.35): Android's
+        // 72dp window would crop the glyph to 66/72 of the icon;
+        // keeping 96 leaves the safe-zone glyph at 66/96 ≈ 68%,
+        // the size every normalized icon shares.
+        let inset = canvas * (6.0 / 108.0)
         let visible = CGRect(x: inset, y: inset, width: canvas - inset * 2, height: canvas - inset * 2)
         guard let cropped = full.cgImage?.cropping(to: visible) else {
             return full
@@ -115,6 +422,57 @@ enum APKIconRenderer {
             }
         default:
             break
+        }
+    }
+}
+
+/// Re-normalizing the icons of APK apps installed before
+/// normalization existed (2.0.0.35): each APK bundle carries a
+/// marker with the normalization version its icon files were
+/// written under; a bundle behind the current version gets its
+/// icon re-rendered from its own APK once, off the main thread,
+/// and its cached icons dropped so the desktop redraws it.
+enum APKIconMigration {
+    static let markerName = "icon-normalize-version.txt"
+    static let currentVersion = "2"
+
+    private static var didRun = false
+
+    @MainActor
+    static func runOnce(apps: [LCAppModel]) {
+        guard !didRun else { return }
+        didRun = true
+        let stale = apps.filter { app in
+            guard app.uiIsAPKApp, let bundlePath = app.appInfo.bundlePath() else {
+                return false
+            }
+            let marker = URL(filePath: bundlePath).appending(path: markerName, directoryHint: .notDirectory)
+            return (try? String(contentsOf: marker, encoding: .utf8)) != currentVersion
+        }
+        guard !stale.isEmpty else { return }
+        LCUtils.zcLog("[ZC] re-normalizing \(stale.count) APK icons")
+        Task.detached(priority: .utility) {
+            for app in stale {
+                guard let apkURL = app.appInfo.apkFileURL,
+                      let metadata = try? readAPKMetadata(at: apkURL),
+                      let iconPNG = metadata.iconPNG,
+                      let bundlePath = app.appInfo.bundlePath() else {
+                    continue
+                }
+                let folder = URL(filePath: bundlePath)
+                await MainActor.run {
+                    app.appInfo.clearIconCache()
+                    for name in ["LCAppHomeScreenIconLight.png", "LCAppHomeScreenIconDark.png",
+                                 "LCAppIconLight.png", "LCAppIconDark.png"] {
+                        try? iconPNG.write(to: folder.appending(path: name, directoryHint: .notDirectory))
+                    }
+                    try? currentVersion.write(
+                        to: folder.appending(path: markerName, directoryHint: .notDirectory),
+                        atomically: true, encoding: .utf8)
+                    app.objectWillChange.send()
+                }
+            }
+            LCUtils.zcLog("[ZC] APK icon re-normalization done")
         }
     }
 }

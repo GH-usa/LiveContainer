@@ -375,6 +375,7 @@ final class HomeScreenModel {
         defer {
             clampPage()
         }
+        APKIconMigration.runOnce(apps: newApps)
         var lookup: [String: LCAppModel] = [:]
         var keys: [String] = []
         for app in newApps {
@@ -452,11 +453,11 @@ final class HomeScreenModel {
     /// of a layout saved before they existed, as a first
     /// launch starts with them there.
     private func placeSeededShortcutsInDock() {
-        // In the combined build the Muse shortcut starts on
+        // In the combined build the AltStore shortcut starts on
         // the pages, as a first launch lays it out; reconcile
         // has already placed it there by name order's end.
         let definitions = ShortcutDefinition.dockOrder.filter {
-            !ZCSideStoreSupport.isAvailable || $0.id != "muse"
+            !ZCSideStoreSupport.isAvailable || $0.id != "altstore"
         }
         let keys = definitions.compactMap { definition in
             apps.values.first { $0.appInfo.shortcutID == definition.id }?.homeKey

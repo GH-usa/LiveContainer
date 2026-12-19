@@ -228,18 +228,22 @@ extension AppLaunchCoordinator {
                      "LCAppIconLight.png", "LCAppIconDark.png"] {
             try? iconPNG.write(to: folder.appending(path: name, directoryHint: .notDirectory))
         }
+        try? APKIconMigration.currentVersion.write(
+            to: folder.appending(path: APKIconMigration.markerName, directoryHint: .notDirectory),
+            atomically: true, encoding: .utf8)
     }
 
     /// The icon for an APK whose own couldn't be read: its
-    /// label's first letter on Android green.
+    /// label's first letter on Android green, normalized like
+    /// any other APK icon.
     private static func placeholderIconPNG(label: String) -> Data {
-        let size = CGSize(width: 180, height: 180)
+        let size = CGSize(width: 512, height: 512)
         let image = UIGraphicsImageRenderer(size: size).image { rendererContext in
             UIColor(red: 0x3d / 255, green: 0xdc / 255, blue: 0x84 / 255, alpha: 1).setFill()
             rendererContext.fill(CGRect(origin: .zero, size: size))
             let letter = String(label.first ?? "A").uppercased() as NSString
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 96, weight: .semibold),
+                .font: UIFont.systemFont(ofSize: 256, weight: .semibold),
                 .foregroundColor: UIColor(red: 0x0a / 255, green: 0x3d / 255, blue: 0x23 / 255, alpha: 1),
             ]
             let letterSize = letter.size(withAttributes: attributes)
@@ -248,6 +252,6 @@ extension AppLaunchCoordinator {
                 withAttributes: attributes
             )
         }
-        return image.pngData() ?? Data()
+        return APKIconRenderer.normalizedPNG(image, adaptive: false) ?? image.pngData() ?? Data()
     }
 }

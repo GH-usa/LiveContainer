@@ -1287,6 +1287,16 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [UIView performWithoutAnimation:^{
         [self updateVerticalConstraints];
     }];
+    // A core guest's surface rides through the card
+    // borrow scaled and frozen (2.0.0.35): re-assert
+    // its frame and insets on the way back so it
+    // recreates the surface at full size instead of
+    // resuming on the card's.
+    if ([self isZCDroidCoreGuest]) {
+        [self refreshSceneInsets];
+        [self.view setNeedsLayout];
+        [self.view setNeedsDisplay];
+    }
 }
 
 - (void)updateVerticalConstraints {
@@ -1859,7 +1869,6 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 - (UIEdgeInsets)updateMaximizedSafeAreaWithSettings:(UIMutableApplicationSceneSettings *)settings {
     BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
     UIEdgeInsets safeAreaInsets = self.view.window.safeAreaInsets;
-    CGFloat screenBottom = safeAreaInsets.bottom;
     if(self.navigationBar.hidden) {
         settings.peripheryInsets = safeAreaInsets;
         safeAreaInsets = UIEdgeInsetsZero;
@@ -1874,14 +1883,30 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     }
     // The Android navigation bar closes a full-screen core
     // window's bottom (2.0.0.30): the guest keeps clear
-    // of the whole bar — the screen's bottom safe area
-    // the bar stands in, plus its keys' strip — whichever
-    // branch above left the bottom inset at.
+    // of the whole bar — its keys' strip plus the small
+    // bottom padding the keys stand on (2.0.0.35: the bar
+    // no longer grows by the whole bottom safe area, so
+    // the keys sit lower and the guest's room matches the
+    // bar it can see).
     CGFloat navBarInset = [self androidNavBarBottomInset];
     if (navBarInset > 0) {
         UIEdgeInsets periphery = settings.peripheryInsets;
-        periphery.bottom = MAX(periphery.bottom, screenBottom) + navBarInset;
+        periphery.bottom = navBarInset + 12.0;
         settings.peripheryInsets = periphery;
+    }
+    // A full-screen core window runs edge to edge at the
+    // top (2.0.0.35): the frame reaches the screen's top
+    // and the guest hears an Android-sized status bar
+    // inset (24pt) instead of the iPhone's taller safe
+    // area, so its content starts higher; the host tints
+    // the strip behind the iOS status bar with the app's
+    // own top color (AndroidNavBarController).
+    if ([self isZCDroidCoreGuest] &&
+        UIInterfaceOrientationIsPortrait(UIApp.statusBarOrientation)) {
+        UIEdgeInsets periphery = settings.peripheryInsets;
+        periphery.top = 24.0;
+        settings.peripheryInsets = periphery;
+        safeAreaInsets.top = 0;
     }
 
     // scale peripheryInsets to match the scale ratio
@@ -1922,14 +1947,19 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// The switch's key and the strip's height are
 /// AndroidNavBarSetting's and AndroidNavBarMetrics' on
 /// the Swift side; the two must agree.
-- (CGFloat)androidNavBarBottomInset {
-    // The guest identity is the relative bundle path
-    // (`com.jonny.zcdroid.app`), not the bundle ID
-    // (2.0.0.33): strip one extension before comparing,
-    // as ZCDroidCoreManager.isCoreGuestBundleID does.
+/// Whether this window's guest is the ZCDroid core. The
+/// guest identity is the relative bundle path
+/// (`com.jonny.zcdroid.app`), not the bundle ID
+/// (2.0.0.33): strip one extension before comparing, as
+/// ZCDroidCoreManager.isCoreGuestBundleID does.
+- (BOOL)isZCDroidCoreGuest {
     NSString *guestBundleID = self.appSceneVC.bundleId;
-    if (![guestBundleID isEqualToString:@"com.jonny.zcdroid"] &&
-        ![guestBundleID.stringByDeletingPathExtension isEqualToString:@"com.jonny.zcdroid"]) {
+    return [guestBundleID isEqualToString:@"com.jonny.zcdroid"] ||
+        [guestBundleID.stringByDeletingPathExtension isEqualToString:@"com.jonny.zcdroid"];
+}
+
+- (CGFloat)androidNavBarBottomInset {
+    if (![self isZCDroidCoreGuest]) {
         return 0;
     }
     id enabled = [NSUserDefaults.lcSharedDefaults objectForKey:@"zc.zcdroid.navBar.enabled"];
@@ -1999,6 +2029,19 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // bottom room at full screen, so the strip alone is
     // the addition in every layout.
     CGFloat bottom = [self androidNavBarBottomInset];
+    if (self.isMaximized && [self isZCDroidCoreGuest]) {
+        // Edge-to-edge core window (2.0.0.35): the view's
+        // own safe area is the screen's; top it up to an
+        // Android status bar's 24pt at the top and to the
+        // nav bar's whole 60pt at the bottom, matching
+        // the periphery insets the scene path sends.
+        if (UIInterfaceOrientationIsPortrait(UIApp.statusBarOrientation)) {
+            top = MAX(0, 24.0 - self.view.safeAreaInsets.top);
+        }
+        if (bottom > 0) {
+            bottom = MAX(0, bottom + 12.0 - self.view.safeAreaInsets.bottom);
+        }
+    }
     self.appSceneVC.additionalSafeAreaInsets = UIEdgeInsetsMake(top, 0, bottom, 0);
 }
 
