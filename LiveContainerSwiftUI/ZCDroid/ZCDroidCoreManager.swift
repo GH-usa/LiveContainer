@@ -44,7 +44,12 @@ struct ZCDroidCoreManifest: Decodable {
 }
 
 /// The manifest inside an installed core bundle, listing the
-/// files the self-check verifies.
+/// files the self-check verifies. Data files (the .dex/.dat/
+/// .apk payloads) are verified by size and SHA-256; Mach-O
+/// entries (the core executable, Frameworks/*.dylib) are
+/// verified by presence and non-zero size only, because
+/// zContainer re-signs every guest at install and a re-signed
+/// Mach-O never matches the hash recorded before signing.
 struct ZCDroidCoreBundleManifest: Decodable {
     struct File: Decodable {
         let path: String
@@ -552,8 +557,13 @@ final class ZCDroidCoreManager: ObservableObject {
     // MARK: Self-check
 
     /// Verifies the installed core against the
-    /// core-manifest.json in its bundle: every listed file
-    /// present, the size it says, and the SHA-256 it says.
+    /// core-manifest.json in its bundle. Every listed file
+    /// must be present. Data files must also match the size
+    /// and SHA-256 the manifest says. Mach-O entries are
+    /// checked for presence and non-zero size only:
+    /// zContainer re-signs guests at install, so a Mach-O's
+    /// bytes (and size) after signing never match the
+    /// manifest recorded before signing.
     nonisolated static func selfCheck(core: LCAppModel) -> SelfCheck {
         guard let bundlePath = core.appInfo.bundlePath() else {
             return .failed("bundle")
@@ -569,14 +579,22 @@ final class ZCDroidCoreManager: ObservableObject {
             LCUtils.zcLog("[ZC] zcdroid self-check failed: manifest version \(manifest.version) != bundle \(version)")
             return .failed("version")
         }
+        let executableName = (NSDictionary(contentsOf: bundle.appending(path: "Info.plist", directoryHint: .notDirectory))?["CFBundleExecutable"] as? String)
         for file in manifest.files {
             let url = bundle.appending(path: file.path, directoryHint: .notDirectory)
             guard FileManager.default.fileExists(atPath: url.path) else {
                 LCUtils.zcLog("[ZC] zcdroid self-check failed: missing \(file.path)")
                 return .failed(file.path)
             }
-            if let size = file.size,
-               ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64) != size {
+            let actualSize = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64
+            if isMachO(path: file.path, url: url, executableName: executableName) {
+                guard let actualSize, actualSize > 0 else {
+                    LCUtils.zcLog("[ZC] zcdroid self-check failed: empty mach-o \(file.path)")
+                    return .failed(file.path)
+                }
+                continue
+            }
+            if let size = file.size, actualSize != size {
                 LCUtils.zcLog("[ZC] zcdroid self-check failed: size \(file.path)")
                 return .failed(file.path)
             }
@@ -586,6 +604,36 @@ final class ZCDroidCoreManager: ObservableObject {
             }
         }
         return .passed
+    }
+
+    /// Whether a manifest entry is a Mach-O binary: by its
+    /// magic bytes (fat CAFEBABE/CAFEBABF, 64-bit
+    /// FEEDFACF/CFFAEDFE, 32-bit FEEDFACE/CEFAEDFE), or by
+    /// where it sits (under Frameworks/, or the bundle's
+    /// executable). Re-signing rewrites a Mach-O, so the
+    /// self-check must not hash it.
+    nonisolated static func isMachO(path: String, url: URL, executableName: String?) -> Bool {
+        if path.hasPrefix("Frameworks/") || path.contains("/Frameworks/") {
+            return true
+        }
+        if let executableName, path == executableName {
+            return true
+        }
+        guard let handle = try? FileHandle(forReadingFrom: url),
+              let magic = try? handle.read(upToCount: 4), magic.count == 4 else {
+            return false
+        }
+        try? handle.close()
+        let bytes = [UInt8](magic)
+        let magics: [[UInt8]] = [
+            [0xCA, 0xFE, 0xBA, 0xBE], // fat
+            [0xCA, 0xFE, 0xBA, 0xBF], // fat64
+            [0xFE, 0xED, 0xFA, 0xCF], // 64-bit, big-endian
+            [0xCF, 0xFA, 0xED, 0xFE], // 64-bit, little-endian
+            [0xFE, 0xED, 0xFA, 0xCE], // 32-bit, big-endian
+            [0xCE, 0xFA, 0xED, 0xFE], // 32-bit, little-endian
+        ]
+        return magics.contains(bytes)
     }
 
     /// Runs the self-check again, for the settings page.
