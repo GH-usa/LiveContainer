@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
@@ -14,7 +14,9 @@ jobs:
       - name: Show Xcode
         run: xcodebuild -version
       - name: Build archive
+        shell: bash
         run: |
+          set -o pipefail
           xcodebuild archive \
             -project LiveContainer.xcodeproj \
             -scheme LiveContainer \
@@ -22,7 +24,13 @@ jobs:
             -configuration Release \
             -archivePath /tmp/LC.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            2>&1 | tail -80
+            2>&1 | tee build.log
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
       - name: Package IPA
         run: |
           ls /tmp/LC.xcarchive/Products/Applications
