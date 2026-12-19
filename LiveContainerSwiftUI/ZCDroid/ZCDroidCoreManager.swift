@@ -2,7 +2,8 @@
 //  ZCDroidCoreManager.swift
 //  LiveContainerSwiftUI
 //
-//  Host side of ZCDroid (2.0.0.24): the Android translation
+//  Host side of ZCDroid (2.0.0.24; self-check Mach-O
+//  handling fixed in 2.0.0.26): the Android translation
 //  core that runs APK apps as a hidden guest. The core is
 //  not bundled; this manager seeds the placeholder guest
 //  (ZCDroidStub.app, the core's bundle ID) when ZCDroid is
