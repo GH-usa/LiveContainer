@@ -245,19 +245,18 @@ struct HomeSearchView: View {
     /// Shows the Home button when the field still hasn't got the keyboard a
     /// moment after search opened, so it never stays missing. On iPad it goes
     /// by whether an on-screen keyboard came up.
+    // No Home button on the search page (2.0.0.31): the
+    // white circle under the field read as a stray
+    // floating button; edge back and tapping beside the
+    // results close search. The state stays for the
+    // iPad edge placement's layout, pinned off.
     private func showHomeButtonIfUnfocused() async {
-        try? await Task.sleep(for: HomeDesign.searchFocusWait)
-        guard !Task.isCancelled else {
-            return
-        }
-        showsHomeButton = SharedModel.isPhone ? !isFieldFocused : !isKeyboardUp
+        showsHomeButton = false
     }
 
     private func fieldFocusChanged(from wasFocused: Bool, to isFocused: Bool) {
-        guard SharedModel.isPhone else {
-            return
-        }
-        showsHomeButton = !isFocused
+        // Pinned off (2.0.0.31): no Home button on search.
+        showsHomeButton = false
     }
 
     /// Follows whether an on-screen keyboard is up, not the shortcuts bar a
@@ -265,10 +264,8 @@ struct HomeSearchView: View {
     /// button shows whenever none covers the bottom, focused field or not.
     private func keyboardChanged(_ notification: Notification) {
         isKeyboardUp = OnScreenKeyboard.isUp(after: notification)
-        guard !SharedModel.isPhone else {
-            return
-        }
-        showsHomeButton = !isKeyboardUp
+        // Pinned off (2.0.0.31): no Home button on search.
+        showsHomeButton = false
     }
 }
 

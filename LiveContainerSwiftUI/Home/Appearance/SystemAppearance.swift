@@ -33,6 +33,11 @@ final class SystemAppearance {
                     return
                 }
                 Self.give(self.chosen, to: scene)
+                // Read the scene's appearance at connect, before
+                // the first frame renders: waiting for the Home
+                // Screen to ask left the first frame's glass
+                // lit for the wrong appearance (2.0.0.31).
+                self.update(from: scene)
             }
         }
     }

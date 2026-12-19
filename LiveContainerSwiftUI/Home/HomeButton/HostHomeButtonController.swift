@@ -87,7 +87,13 @@ final class HostHomeButtonController {
         if model.presentedScreen != nil {
             return true
         }
-        return LCUtils.appGroupUserDefault.bool(forKey: HomeButtonSetting.key)
+        // The desktop itself shows no floating button
+        // (2.0.0.31): the pill row and edge back carry
+        // Home there, and the button over the search
+        // pill's ground read as a stray artifact after
+        // paging. The toggle still governs presented
+        // screens above and guests in their own process.
+        return false
     }
 
     private func showWindow() {

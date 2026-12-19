@@ -73,6 +73,11 @@ struct AppRootView: View {
             // a Tweaks copy from earlier builds migrates
             // there first.
             ZCJITModule.seedIfAbsent()
+            // The core guest died under an APK (2.0.0.31):
+            // reopen the same APK instead of landing on a
+            // dead session. The death marker + log recency
+            // keep this to deaths that just happened.
+            await ZCDroidCoreManager.shared.relaunchLastAPKIfDied()
             // SideStore posts this the moment it publishes a
             // (re-)paired UDID; DeviceInfo.json refreshes then,
             // not at the next launch or Zeus query (2.0.0.10).

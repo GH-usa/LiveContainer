@@ -146,6 +146,14 @@ struct HomeSpringboard: View {
                 // dropping the cover then flashed the desktop
                 // mid-launch (2.0.0.8).
                 model.cancelLaunchZoom()
+                // The desktop as it was left (2.0.0.31): the
+                // next cold start's cover reads this snapshot,
+                // so save it at departure in the orientation
+                // the desktop is actually in — the settled
+                // capture from launch can be a rotation stale.
+                if MainWindow.isMain(sceneDelegate.window?.windowScene) {
+                    DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"), force: true)
+                }
             }
         }
         .onChange(of: showsDockRecents) {

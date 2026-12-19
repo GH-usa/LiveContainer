@@ -659,6 +659,7 @@ static BOOL ZCHostCoverDesktopFrame = NO;
 static NSInteger ZCHostCoverReadyPolls = 0;
 static NSTimeInterval ZCHostCoverUpAt = 0;
 static BOOL ZCHostCoverContentLogged = NO;
+static BOOL ZCHostCoverFromWallpaper = NO;
 
 // The desktop snapshot the Home Screen saved before the swap
 // (2.0.0.10), for a scene of `sceneSize` points; nil when none
@@ -671,7 +672,14 @@ static id ZCDesktopSnapshotImageForScene(id scene) {
         }
         id coordinateSpace = ((id (*)(id, SEL))objc_msgSend)(scene, @selector(coordinateSpace));
         CGRect sceneBounds = ((CGRect (*)(id, SEL))objc_msgSend)(coordinateSpace, @selector(bounds));
-        NSString *metadataPath = [lcAppGroupPath stringByAppendingPathComponent:@"DesktopSnapshot.json"];
+        // One snapshot per orientation (2.0.0.31): read the
+        // file matching this scene's shape first, so a
+        // landscape capture can't evict the portrait desktop
+        // a portrait cold start needs.
+        BOOL sceneLandscape = sceneBounds.size.width > sceneBounds.size.height;
+        NSString *metadataName = sceneLandscape ? @"DesktopSnapshotLandscape.json" : @"DesktopSnapshot.json";
+        NSString *imageName = sceneLandscape ? @"DesktopSnapshotLandscape.png" : @"DesktopSnapshot.png";
+        NSString *metadataPath = [lcAppGroupPath stringByAppendingPathComponent:metadataName];
         NSData *metadataData = [NSData dataWithContentsOfFile:metadataPath];
         NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
         double width = [metadata[@"width"] doubleValue];
@@ -690,7 +698,7 @@ static id ZCDesktopSnapshotImageForScene(id scene) {
             ZCSSLog([NSString stringWithFormat:@"[ZC] desktop snapshot rejected snapshot=%.0fx%.0f scene=%.0fx%.0f", width, height, sceneBounds.size.width, sceneBounds.size.height]);
             return nil;
         }
-        NSString *imagePath = [lcAppGroupPath stringByAppendingPathComponent:@"DesktopSnapshot.png"];
+        NSString *imagePath = [lcAppGroupPath stringByAppendingPathComponent:imageName];
         return ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
     } @catch (__unused NSException *exception) {
         return nil;
@@ -877,10 +885,32 @@ static void ZCPollHostCover(void) {
     }
     BOOL active = ZCHostCoverActivated && ZCCoverSceneIsActive(ZCHostCoverScene);
     NSTimeInterval elapsed = [NSDate date].timeIntervalSince1970 - ZCHostCoverUpAt;
+    // The system's glass tint （色调更深） rides in on the scene's
+    // trait collection a beat after activation; revealing the
+    // desktop before it lands shows clear glass flipping to
+    // tinted (2.0.0.31). The cover stays until the trait
+    // collection stops changing, so the flip happens under the
+    // snapshot, which already carries the settled look.
+    static NSUInteger ZCHostCoverTraitHash = 0;
+    static NSInteger ZCHostCoverTraitStablePolls = 0;
+    NSUInteger traitHash = 0;
+    @try {
+        id traits = ((id (*)(id, SEL))objc_msgSend)(ZCHostCoverScene, @selector(traitCollection));
+        traitHash = traits ? (NSUInteger)((NSUInteger (*)(id, SEL))objc_msgSend)(traits, @selector(hash)) : 0;
+    } @catch (__unused NSException *exception) {
+        traitHash = 0;
+    }
+    if (traitHash != 0 && traitHash == ZCHostCoverTraitHash) {
+        ZCHostCoverTraitStablePolls++;
+    } else {
+        ZCHostCoverTraitHash = traitHash;
+        ZCHostCoverTraitStablePolls = 0;
+    }
+    BOOL traitsSettled = ZCHostCoverTraitStablePolls >= 4 || traitHash == 0;
     // The desktop's presented-frame signal is the release
     // (2.0.0.10); a visible window alone only stands in after
     // 2.5s, when the signal itself must have been lost.
-    BOOL contentReady = (ZCHostCoverDesktopFrame && active && showsContent) ||
+    BOOL contentReady = (ZCHostCoverDesktopFrame && active && showsContent && traitsSettled) ||
         (elapsed > 2.5 && active && showsContent);
     if (contentReady) {
         if (++ZCHostCoverReadyPolls >= 2) {
@@ -1050,6 +1080,10 @@ static void ZCInstallHostLaunchCover(void) {
                     NSString *wallpaperPath = supportDirs.firstObject ? [supportDirs.firstObject stringByAppendingPathComponent:@"Wallpaper.jpg"] : nil;
                     if (wallpaperPath.length) {
                         image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), wallpaperPath);
+                        ZCHostCoverFromWallpaper = image != nil;
+                        if (!image) {
+                            ZCSSLog([NSString stringWithFormat:@"[ZC] host cover wallpaper unreadable at %@", wallpaperPath]);
+                        }
                     }
                 }
                 if (!image) {
@@ -1080,7 +1114,7 @@ static void ZCInstallHostLaunchCover(void) {
             if (ZCHostCoverUpAt == 0) {
                 ZCHostCoverUpAt = [NSDate date].timeIntervalSince1970;
             }
-            ZCSSLog([NSString stringWithFormat:@"[ZC] host launch cover up snapshot=%d scene=%@ t=%.3f", fromSnapshot, ZCCoverSceneID(scene), [NSDate date].timeIntervalSince1970]);
+            ZCSSLog([NSString stringWithFormat:@"[ZC] host launch cover up snapshot=%d wallpaper=%d scene=%@ t=%.3f", fromSnapshot, ZCHostCoverFromWallpaper, ZCCoverSceneID(scene), [NSDate date].timeIntervalSince1970]);
             ZCPollHostCover();
             NSTimeInterval remaining = 5 - ([NSDate date].timeIntervalSince1970 - ZCHostCoverUpAt);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(remaining, 0.1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{

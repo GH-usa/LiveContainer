@@ -103,12 +103,29 @@ struct HomeWallpaperImage: View {
                                 .id(tendiesPackage.id)
                         }
 
-                        if let blurred = wallpaper.blurredImage {
-                            Image(uiImage: blurred)
-                                .resizable()
-                                .scaledToFill()
-                                .opacity(model.searchBackdropPresence)
+                        // The search backdrop, full-bleed
+                        // (2.0.0.31): the pre-blurred copy
+                        // when it exists, the picture blurred
+                        // live when it doesn't — a missing
+                        // copy used to leave the sharp
+                        // wallpaper showing past the scaled
+                        // pages' edge as a crisp strip. The
+                        // slight overscale pushes the blur's
+                        // edge falloff off screen.
+                        Group {
+                            if let blurred = wallpaper.blurredImage {
+                                Image(uiImage: blurred)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .blur(radius: HomeDesign.searchBlur)
+                            }
                         }
+                        .scaleEffect(1 + 0.08 * model.searchBackdropPresence)
+                        .opacity(model.searchBackdropPresence)
 
                         Color.black
                             .opacity(isDimmed ? HomeDesign.wallpaperDimming : 0)

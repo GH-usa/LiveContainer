@@ -456,7 +456,17 @@ class MultitaskRelaunchManager: NSObject {
         else {
             return
         }
-        
+
+        // The ZCDroid core guest relaunches through the APK
+        // open (2.0.0.31): a plain runApp would restart the
+        // core with no launch staging, so the window would
+        // come back empty instead of reopening the APK that
+        // was running when the guest died.
+        if appModel.bundleIdentifier == ZCDroidCoreManager.bundleID {
+            await ZCDroidCoreManager.shared.relaunchLastAPKIfDied()
+            return
+        }
+
         do {
             try await appModel.runApp(multitask: true, containerFolderName: dataUUID)
         } catch {

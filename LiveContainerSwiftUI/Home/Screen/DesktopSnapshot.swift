@@ -55,10 +55,19 @@ enum DesktopSnapshot {
             "wallpaperID": wallpaperID ?? "",
             "timestamp": now.timeIntervalSince1970,
         ]
+        // One file per orientation (2.0.0.31): a single file
+        // meant a landscape capture (rotation churn while a
+        // guest ran) evicted the portrait one, and the next
+        // portrait cold start rejected the snapshot on aspect
+        // and fell back past the desktop. Portrait keeps the
+        // legacy name the guest covers already read.
+        let landscape = bounds.width > bounds.height
+        let imageName = landscape ? "DesktopSnapshotLandscape.png" : "DesktopSnapshot.png"
+        let metadataName = landscape ? "DesktopSnapshotLandscape.json" : "DesktopSnapshot.json"
         do {
-            try png.write(to: groupURL.appending(path: "DesktopSnapshot.png", directoryHint: .notDirectory), options: .atomic)
+            try png.write(to: groupURL.appending(path: imageName, directoryHint: .notDirectory), options: .atomic)
             let metadataData = try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
-            try metadataData.write(to: groupURL.appending(path: "DesktopSnapshot.json", directoryHint: .notDirectory), options: .atomic)
+            try metadataData.write(to: groupURL.appending(path: metadataName, directoryHint: .notDirectory), options: .atomic)
             LCUtils.zcLog("[ZC] desktop snapshot saved \(Int(bounds.width))x\(Int(bounds.height)) page=\(page ?? 0)")
         } catch {
             LCUtils.zcLog("[ZC] desktop snapshot save failed: \(error.localizedDescription)")

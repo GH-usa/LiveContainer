@@ -8,10 +8,13 @@ import SwiftUI
 /// The masked copies of Home Screen icons, by the unmasked image they
 /// came from. An icon is masked once and kept; the unmasked image is
 /// replaced only when the app's icon is drawn again, which replaces
-/// its identity here too.
+/// its identity here too. The source is kept beside its masked copy:
+/// keyed by ObjectIdentifier alone, a deallocated source's address
+/// could be reused by another app's icon, serving it the wrong
+/// masked copy (the share panel's identical icons, 2.0.0.31).
 @MainActor
 private enum HomeIconMaskCache {
-    static var masked: [ObjectIdentifier: UIImage] = [:]
+    static var masked: [ObjectIdentifier: (source: UIImage, masked: UIImage)] = [:]
 }
 
 /// An icon image with its corners made transparent inside the Home
@@ -37,8 +40,8 @@ private enum HomeIconMaskCache {
 @MainActor
 func homeMaskedIcon(_ icon: UIImage) -> UIImage {
     let key = ObjectIdentifier(icon)
-    if let masked = HomeIconMaskCache.masked[key] {
-        return masked
+    if let entry = HomeIconMaskCache.masked[key], entry.source === icon {
+        return entry.masked
     }
     guard let cgImage = icon.cgImage else {
         return icon
@@ -67,7 +70,7 @@ func homeMaskedIcon(_ icon: UIImage) -> UIImage {
     if HomeIconMaskCache.masked.count > 256 {
         HomeIconMaskCache.masked.removeAll()
     }
-    HomeIconMaskCache.masked[key] = masked
+    HomeIconMaskCache.masked[key] = (source: icon, masked: masked)
     return masked
 }
 
@@ -78,11 +81,18 @@ extension UIImage {
     /// edges — the common case, and every case that isn't provably
     /// the inset shape.
     fileprivate static func homeIconArtworkCrop(_ cgImage: CGImage) -> CGImage? {
-        let width = cgImage.width
-        let height = cgImage.height
-        guard width >= 32, height >= 32, width == height else {
+        let sourceWidth = cgImage.width
+        let sourceHeight = cgImage.height
+        guard sourceWidth >= 32, sourceHeight >= 32, sourceWidth == sourceHeight else {
             return nil
         }
+        // The scan runs on a 64-pixel copy (2.0.0.31): the
+        // surround is flat and its edge sharp, so the small
+        // copy decides the same inset, and the first frame
+        // stops paying a full-size rasterization per icon.
+        // The crop itself still cuts the original pixels.
+        let width = 64
+        let height = 64
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         guard let context = CGContext(
             data: &pixels, width: width, height: height, bitsPerComponent: 8,
@@ -91,6 +101,7 @@ extension UIImage {
         ) else {
             return nil
         }
+        context.interpolationQuality = .none
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
         func pixel(_ x: Int, _ y: Int) -> (Int, Int, Int, Int) {
             let offset = (y * width + x) * 4
@@ -144,7 +155,13 @@ extension UIImage {
               insets.allSatisfy({ abs($0 - mean) <= max(2, width / 64) }) else {
             return nil
         }
-        let crop = CGRect(x: mean, y: mean, width: width - mean * 2, height: height - mean * 2)
+        // The inset was measured on the 64-pixel copy; scale
+        // it back to the original's pixels for the crop.
+        let scaledMean = Int((Double(mean) * Double(sourceWidth) / Double(width)).rounded())
+        guard scaledMean >= 2, scaledMean <= sourceWidth / 8 else {
+            return nil
+        }
+        let crop = CGRect(x: scaledMean, y: scaledMean, width: sourceWidth - scaledMean * 2, height: sourceHeight - scaledMean * 2)
         return cgImage.cropping(to: crop)
     }
 }

@@ -553,6 +553,14 @@ extension AppLaunchCoordinator {
         if runtime == .husk, JITEnablerType.current == .BuiltIn {
             APKRuntimeSupport.seedHuskJITMethod(for: runtimeApp)
         }
+        // The last APK opened, for the host's guest-death
+        // relaunch (2.0.0.31): if the core guest dies under
+        // this APK, the host reopens the same app instead
+        // of leaving a dead window.
+        if runtime == .zcdroid {
+            LCUtils.appGroupUserDefault.set(app.bundleIdentifier, forKey: "zc.zcdroid.lastAPKBundleID")
+            LCUtils.appGroupUserDefault.set(Date().timeIntervalSince1970, forKey: "zc.zcdroid.lastAPKOpenedAt")
+        }
         LCUtils.zcLog("[ZC] APK open \(app.bundleIdentifier) via \(runtime.rawValue)")
         let urlStr: String?
         switch runtime {

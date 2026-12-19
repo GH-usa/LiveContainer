@@ -8,6 +8,8 @@
 #import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
 #import <Security/Security.h>
+#include <errno.h>
+#include <signal.h>
 
 // iOS SDK 的 Security 框架不带 SecCode.h，手工声明用到的部分
 // （同 LCMachOUtils.m）。
@@ -349,6 +351,26 @@ static void ZCJITSweepStaleResults(NSString *zcjitDir) {
         ZCJITLog(@"attach helper interrupted pid=%d; retrying once", pid);
         [NSThread sleepForTimeInterval:1.0];
         error = [self attachOnceToPID:pid scriptBase64:scriptBase64 forceScript:forceScript interactive:interactive prepareOnly:NO interrupted:&interrupted progress:progress];
+    }
+    if (error && ([error containsString:@"vAttach"] || [error containsString:@"E96"])) {
+        // vAttach E96 (2.0.0.31): debugserver refused the
+        // attach. After guest crash churn the pid can be
+        // stale (the guest died before the attach landed)
+        // or the debug channel can still hold the previous
+        // session. A live pid gets one retry once the
+        // channel settles; a dead one is reported as what
+        // it is instead of a bare E96.
+        BOOL alive = kill(pid, 0) == 0 || errno == EPERM;
+        ZCJITLog(@"attach vAttach failed pid=%d alive=%d; %@", pid, alive, alive ? @"retrying once" : @"guest process is gone");
+        if (alive) {
+            [NSThread sleepForTimeInterval:1.0];
+            error = [self attachOnceToPID:pid scriptBase64:scriptBase64 forceScript:forceScript interactive:interactive prepareOnly:NO interrupted:&interrupted progress:progress];
+            if (error && ([error containsString:@"vAttach"] || [error containsString:@"E96"])) {
+                error = @"JIT 附加失败（E96）：调试通道被占用或客体状态异常，已重试一次仍失败。请重新打开应用再试。";
+            }
+        } else {
+            error = @"JIT 附加失败（E96）：客体进程已退出，附加无从进行。重新打开应用即可。";
+        }
     }
     return error;
 }

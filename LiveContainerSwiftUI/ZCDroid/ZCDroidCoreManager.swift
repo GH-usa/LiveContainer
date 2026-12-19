@@ -280,6 +280,84 @@ final class ZCDroidCoreManager: ObservableObject {
         }
     }
 
+    /// Whether the core guest's last run died without a
+    /// clean exit, recently enough that it was the session
+    /// in front (2.0.0.31). The core writes a death marker
+    /// beside its log: "clean …" on orderly exits, "crash
+    /// …" from its handlers, still "running" after a
+    /// SIGKILL. The log's heartbeat keeps its mtime fresh
+    /// while the core lives, so an unclean marker with a
+    /// log touched in the last minute means the guest died
+    /// under the person, not that they swiped it away
+    /// hours ago.
+    func previousRunDiedUncleanly() -> Bool {
+        guard let sharedModel, let guest = Self.realCoreApp(in: sharedModel),
+              let container = APKRuntimeSupport.container(of: guest) else {
+            return false
+        }
+        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+        let fm = FileManager.default
+        let markerDirs = [
+            documents,
+            documents.appending(path: "Logs", directoryHint: .isDirectory),
+            documents.appending(path: "ZCModules/ZCDroid/Logs", directoryHint: .isDirectory),
+        ]
+        var marker: String?
+        for dir in markerDirs {
+            if let text = try? String(contentsOf: dir.appending(path: "zcdroid-death-marker.txt"), encoding: .utf8) {
+                marker = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+        guard let marker, !marker.isEmpty, !marker.hasPrefix("clean") else {
+            return false
+        }
+        var logDate: Date?
+        for dir in markerDirs {
+            let candidate = dir.appending(path: "zcdroid.log")
+            if let date = (try? fm.attributesOfItem(atPath: candidate.path))?[.modificationDate] as? Date,
+               logDate == nil || date > logDate! {
+                logDate = date
+            }
+        }
+        guard let logDate, Date().timeIntervalSince(logDate) < 120 else {
+            return false
+        }
+        LCUtils.zcLog("[ZC] zcdroid previous run died uncleanly (\(marker))")
+        return true
+    }
+
+    /// Reopens the APK the core was running when it died
+    /// (2.0.0.31), through the ordinary APK open so the
+    /// launch staging, JIT and window identity are the
+    /// same as a fresh tap. Capped at two consecutive
+    /// deaths per APK, like the multitask relaunch cap;
+    /// a successful open clears the count. Returns true
+    /// when a relaunch was started.
+    @discardableResult
+    func relaunchLastAPKIfDied() async -> Bool {
+        guard enabled, let coordinator, let sharedModel,
+              previousRunDiedUncleanly(),
+              let bundleID = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.lastAPKBundleID"),
+              let app = (sharedModel.apps + sharedModel.hiddenApps).first(where: { $0.uiIsAPKApp && $0.bundleIdentifier == bundleID })
+        else {
+            return false
+        }
+        let attemptsKey = "zc.zcdroid.relaunchAttempts.\(bundleID)"
+        let attempts = LCUtils.appGroupUserDefault.integer(forKey: attemptsKey)
+        guard attempts < 2 else {
+            LCUtils.zcLog("[ZC] zcdroid relaunch cap reached for \(bundleID)")
+            return false
+        }
+        LCUtils.appGroupUserDefault.set(attempts + 1, forKey: attemptsKey)
+        LCUtils.zcLog("[ZC] zcdroid guest died; relaunching \(bundleID) (attempt \(attempts + 1))")
+        let opened = await coordinator.openAPKApp(app, willLaunch: nil)
+        if opened {
+            LCUtils.appGroupUserDefault.removeObject(forKey: attemptsKey)
+        }
+        return opened
+    }
+
     func refreshState() {
         guard let sharedModel else {
             return

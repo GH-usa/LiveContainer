@@ -158,8 +158,11 @@ final class HostEdgeBackController: NSObject {
     /// Decides the surface from the state in front right now.
     /// Called by the hit test for every touch and again at commit
     /// time, so the action always matches the surface the finger
-    /// ends on.
-    private func resolveSurface() -> Surface {
+    /// ends on. `edge` is the edge the touch starts on: the
+    /// discrete fallback for a poppable stack is right-edge
+    /// only, since the left edge always belongs to the system's
+    /// own pop.
+    private func resolveSurface(edge: UIRectEdge) -> Surface {
         guard EdgeBackSetting.isEnabled, let model else { return .passthrough }
         if onboarding?.isPresented == true { return .passthrough }
         // A guest on stage owns its edges; the guest side handles
@@ -200,9 +203,18 @@ final class HostEdgeBackController: NSObject {
             if nav.viewControllers.count > 1 {
                 // The stack can pop: hands off. The left edge is
                 // the system's pop; the right edge is the mirror's
-                // scrub. Only a disabled interactive pop leaves
-                // the step to the discrete recognizer.
-                return nav.interactivePopGestureRecognizer?.isEnabled == true ? .passthrough : .pop(nav)
+                // scrub. A disabled interactive pop leaves the
+                // step to the discrete recognizer on both edges,
+                // and so does a mirror that couldn't be built —
+                // on the right edge only, so the system's pop
+                // keeps the left (2.0.0.31).
+                if nav.interactivePopGestureRecognizer?.isEnabled != true {
+                    return .pop(nav)
+                }
+                if edge == .right && !Self.hasMirror(on: nav) {
+                    return .pop(nav)
+                }
+                return .passthrough
             }
         }
 
@@ -239,7 +251,9 @@ final class HostEdgeBackController: NSObject {
     fileprivate func shouldClaimEdgeTouch(at point: CGPoint) -> Bool {
         guard EdgeBackSetting.isEnabled else { return false }
         if Self.homeButtonFrame()?.contains(point) == true { return false }
-        switch resolveSurface() {
+        let width = MainWindow.window?.bounds.width ?? 0
+        let edge: UIRectEdge = point.x > width / 2 ? .right : .left
+        switch resolveSurface(edge: edge) {
         case .passthrough:
             return false
         case .desktop, .closePresentedScreen, .dismiss, .pop:
@@ -250,11 +264,26 @@ final class HostEdgeBackController: NSObject {
     @objc private func edgePanned(_ recognizer: UIScreenEdgePanGestureRecognizer) {
         guard recognizer.state == .ended, EdgeBackSetting.isEnabled else { return }
         let translation = recognizer.translation(in: recognizer.view)
-        let inward = recognizer.edges.contains(.left) ? translation.x : -translation.x
+        let edge: UIRectEdge = recognizer.edges.contains(.right) ? .right : .left
+        let inward = edge == .left ? translation.x : -translation.x
         // 15pt inward and horizontal-dominant: an edge-start
         // page swipe commits, a pull down or a drift does not.
         guard inward > Self.commitDistance, abs(translation.x) > abs(translation.y) else { return }
-        switch resolveSurface() {
+        let surface = resolveSurface(edge: edge)
+        // One line per committed trigger (2.0.0.31), so a
+        // device test can tell the edges apart — the left
+        // edge's native pop masks failures the right edge
+        // and root-level steps would expose.
+        let surfaceLabel: String
+        switch surface {
+        case .passthrough: surfaceLabel = "passthrough"
+        case .desktop: surfaceLabel = "desktop"
+        case .closePresentedScreen: surfaceLabel = "closeScreen"
+        case .dismiss: surfaceLabel = "dismiss"
+        case .pop: surfaceLabel = "pop"
+        }
+        LCUtils.zcLog("[ZC] edge-back host \(edge == .left ? "left" : "right") commit surface=\(surfaceLabel)")
+        switch surface {
         case .passthrough:
             break
         case .desktop, .closePresentedScreen:
@@ -288,13 +317,51 @@ final class HostEdgeBackController: NSObject {
         }
     }
 
+    /// Whether `nav` carries a working mirror recognizer.
+    private static func hasMirror(on nav: UINavigationController) -> Bool {
+        objc_getAssociatedObject(nav, &hostEdgeBackMirrorKey) != nil
+    }
+
+    /// The interactive pop's own target/action pairs, read from
+    /// its private target list — the same pairs the guest side
+    /// copies (2.0.0.31). Targeting the navigation controller's
+    /// `handleNavigationTransition:` directly left the right
+    /// edge dead on device: the handler only drives the
+    /// transition for its own recognizer's targets, so the
+    /// mirror must fire the transition object itself. Pairs
+    /// whose receiver no longer answers are dropped.
+    private static func popTargets(of nav: UINavigationController) -> [(AnyObject, Selector)] {
+        guard let pop = nav.interactivePopGestureRecognizer,
+              let targets = pop.value(forKey: "_targets") as? [AnyObject] else {
+            return []
+        }
+        var pairs: [(AnyObject, Selector)] = []
+        for target in targets {
+            guard let targetIvar = class_getInstanceVariable(type(of: target), "_target"),
+                  let actionIvar = class_getInstanceVariable(type(of: target), "_action") else {
+                continue
+            }
+            let receiver = object_getIvar(target, targetIvar) as AnyObject?
+            let actionBits = object_getIvar(target, actionIvar)
+            guard let receiver, let actionBits else { continue }
+            let action = unsafeBitCast(actionBits, to: Selector.self)
+            if receiver.responds(to: action) {
+                pairs.append((receiver, action))
+            }
+        }
+        return pairs
+    }
+
     private func installMirrorIfNeeded(on nav: UINavigationController) {
-        guard nav.viewIfLoaded != nil,
-              objc_getAssociatedObject(nav, &hostEdgeBackMirrorKey) == nil,
-              nav.responds(to: Self.transitionHandler) else {
+        guard nav.viewIfLoaded != nil, !Self.hasMirror(on: nav) else {
             return
         }
-        let mirror = MirrorEdgePanGestureRecognizer(target: nav, action: Self.transitionHandler)
+        let pairs = Self.popTargets(of: nav)
+        guard let first = pairs.first else { return }
+        let mirror = MirrorEdgePanGestureRecognizer(target: first.0, action: first.1)
+        for pair in pairs.dropFirst() {
+            mirror.addTarget(pair.0, action: pair.1)
+        }
         mirror.edges = .right
         mirror.delegate = self
         mirror.name = "zc.edgeBack.mirror"

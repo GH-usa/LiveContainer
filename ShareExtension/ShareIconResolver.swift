@@ -189,9 +189,13 @@ enum ShareIconResolver {
 }
 
 /// The masked copies of icons, by the unmasked image they came from.
+/// The source image is kept beside its masked copy: keyed by
+/// ObjectIdentifier alone, a source that deallocated left its
+/// address free for the next app's icon to reuse, and every later
+/// app was served the first app's masked icon (2.0.0.31).
 @MainActor
 private enum ShareIconMaskCache {
-    static var masked: [ObjectIdentifier: UIImage] = [:]
+    static var masked: [ObjectIdentifier: (source: UIImage, masked: UIImage)] = [:]
 }
 
 /// An icon image with its corners made transparent inside the Home
@@ -206,8 +210,8 @@ private enum ShareIconMaskCache {
 @MainActor
 func shareMaskedIcon(_ icon: UIImage) -> UIImage {
     let key = ObjectIdentifier(icon)
-    if let masked = ShareIconMaskCache.masked[key] {
-        return masked
+    if let entry = ShareIconMaskCache.masked[key], entry.source === icon {
+        return entry.masked
     }
     guard let cgImage = icon.cgImage else {
         return icon
@@ -234,7 +238,7 @@ func shareMaskedIcon(_ icon: UIImage) -> UIImage {
     if ShareIconMaskCache.masked.count > 256 {
         ShareIconMaskCache.masked.removeAll()
     }
-    ShareIconMaskCache.masked[key] = masked
+    ShareIconMaskCache.masked[key] = (source: icon, masked: masked)
     return masked
 }
 
