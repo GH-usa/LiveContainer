@@ -245,6 +245,7 @@ struct LCMultitaskSettingView: View {
                 }
             }
         }
+        .lcWallpaperBackground()
         .navigationTitle("lc.appBanner.multitask".loc)
         .navigationBarTitleDisplayMode(.inline)
         // The color picker is a CENTERED popup, not a

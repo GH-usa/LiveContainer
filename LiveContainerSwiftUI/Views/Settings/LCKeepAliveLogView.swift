@@ -47,6 +47,7 @@ struct LCKeepAliveLogView: View {
                 }
             }
         }
+        .lcWallpaperBackground()
         .navigationTitle("lc.keepAlive.logView".loc)
         .toolbar {
             // Ann 定版布局：删除（清空日志）与复制都放右上。

@@ -79,6 +79,7 @@ struct LCKeepAliveSettingsView: View {
                 }
             }
         }
+        .lcWallpaperBackground()
         .navigationTitle("lc.keepAlive.entry".loc)
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             states = CZFHostKeepAlive.readAllStates()

@@ -838,6 +838,7 @@ struct LCAppIconPickerView: View {
                 }
             }
         }
+        .lcWallpaperBackground(frosted: false)
         .navigationTitle("lc.settings.appIcon".loc)
         .navigationBarTitleDisplayMode(.inline)
     }

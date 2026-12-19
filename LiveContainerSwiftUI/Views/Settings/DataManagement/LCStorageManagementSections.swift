@@ -364,6 +364,7 @@ private struct LCAppStorageDetailView: View {
                 }
             }
         }
+        .lcWallpaperBackground()
         .navigationTitle(appItem.appModel.displayName)
         .navigationBarTitleDisplayMode(.inline)
     }

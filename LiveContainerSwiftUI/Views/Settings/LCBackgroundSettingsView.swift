@@ -25,6 +25,10 @@ final class LCBackgroundManager: ObservableObject {
     @Published var frost: Double {
         didSet { LCUtils.appGroupUserDefault.set(frost, forKey: "LCCustomBackgroundFrost") }
     }
+    /// Frost behind list/Form content so section titles and footers stay readable.
+    @Published var contentFrost: Double {
+        didSet { LCUtils.appGroupUserDefault.set(contentFrost, forKey: "LCCustomBackgroundContentFrost") }
+    }
     @Published var image: UIImage?
 
     private var fileURL: URL {
@@ -41,6 +45,7 @@ final class LCBackgroundManager: ObservableObject {
         dim = (d.object(forKey: "LCCustomBackgroundDim") as? Double) ?? 0.35
         blur = (d.object(forKey: "LCCustomBackgroundBlur") as? Double) ?? 0.0
         frost = (d.object(forKey: "LCCustomBackgroundFrost") as? Double) ?? 0.28
+        contentFrost = (d.object(forKey: "LCCustomBackgroundContentFrost") as? Double) ?? 0.75
         image = UIImage(contentsOfFile: fileURL.path)
     }
 
@@ -170,12 +175,22 @@ struct LCBackgroundSettingsView: View {
                     }
                     Slider(value: $manager.blur, in: 0...1)
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("内容磨砂")
+                        Spacer()
+                        Text("\(Int(manager.contentFrost * 100))%")
+                            .foregroundColor(.secondary)
+                    }
+                    Slider(value: $manager.contentFrost, in: 0...1)
+                }
             } header: {
                 Text("显示效果")
             } footer: {
-                Text("背景应用于所有主页面；淡化蒙版与深色遮罩可保证文字清晰。")
+                Text("背景应用于所有页面。内容磨砂用于保证分区标题和说明文字可读，调低会让壁纸更通透。")
             }
         }
+        .lcWallpaperBackground()
         .navigationTitle("自定义背景")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPicker) {
@@ -234,24 +249,39 @@ struct LCPhotoPicker: UIViewControllerRepresentable {
 }
 
 extension View {
+    func lcWallpaperBackground(frosted: Bool = true) -> some View {
+        self.modifier(LCWallpaperBackgroundModifier(frosted: frosted))
+    }
+}
+
+private struct LCWallpaperBackgroundModifier: ViewModifier {
+    let frosted: Bool
+    @ObservedObject private var manager = LCBackgroundManager.shared
+
     @ViewBuilder
-    func lcWallpaperBackground() -> some View {
-        if #available(iOS 16.0, *) {
-            self
-                .scrollContentBackground(.hidden)
-                .background(LCBackgroundView())
-                .toolbarBackground(.hidden, for: .navigationBar)
+    func body(content: Content) -> some View {
+        if manager.enabled && manager.image != nil {
+            if #available(iOS 16.0, *) {
+                content
+                    .scrollContentBackground(.hidden)
+                    .background(materialLayer)
+                    .background(LCBackgroundView())
+            } else {
+                content
+                    .background(LCBackgroundView())
+            }
         } else {
-            self.background(LCBackgroundView())
+            content
         }
     }
 
     @ViewBuilder
-    func lcTabBarSeamless() -> some View {
-        if #available(iOS 16.0, *) {
-            self.toolbarBackground(.hidden, for: .tabBar)
-        } else {
-            self
+    private var materialLayer: some View {
+        if frosted && manager.contentFrost > 0.01 {
+            Rectangle()
+                .fill(.thinMaterial)
+                .opacity(manager.contentFrost)
+                .allowsHitTesting(false)
         }
     }
 }

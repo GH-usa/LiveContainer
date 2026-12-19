@@ -165,6 +165,7 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate, LCAppMode
                 ActivityViewController(activityItems: [shareURL])
             }
         }
+        .lcWallpaperBackground()
         .navigationTitle("lc.settings.multiLC".loc)
         .navigationBarTitleDisplayMode(.inline)
     }
