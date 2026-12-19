@@ -1,8 +1,22 @@
 @import Darwin;
 @import Foundation;
 @import MachO;
+#import <Security/Security.h>
 #import "../litehook/src/litehook.h"
 #import "LCUtils.h"
+#import "LCSharedUtils.h"
+
+// iOS SDK 的 Security 框架不带 SecCode.h，符号可链接，手工声明
+// 用到的部分（同 Tweaks/Dyld.m）。
+typedef const struct __SecStaticCode *SecStaticCodeRef;
+typedef uint32_t SecCSFlags;
+enum {
+    kSecCSDefaultFlags = 0,
+    kSecCSSigningInformation = 1 << 1,
+};
+extern OSStatus SecStaticCodeCreateWithPath(CFURLRef path, SecCSFlags flags, SecStaticCodeRef *staticCode);
+extern OSStatus SecCodeCopySigningInformation(SecStaticCodeRef code, SecCSFlags flags, CFDictionaryRef *information);
+extern const CFStringRef kSecCodeInfoTeamIdentifier;
 #include "dyld_cache_format.h"
 
 static uint32_t rnd32(uint32_t v, uint32_t r) {
@@ -581,6 +595,33 @@ bool checkCodeSignature(const char* path) {
         }
     });
     return ans;
+}
+
+bool checkCodeSignatureForHostTeam(const char* path) {
+    if(!checkCodeSignature(path)) {
+        return false;
+    }
+    NSString* hostTeam = LCSharedUtils.teamIdentifier;
+    if(!hostTeam.length) {
+        // No team to compare against (simulator): library
+        // validation is all there is.
+        return true;
+    }
+    NSURL* url = [NSURL fileURLWithPath:@(path)];
+    SecStaticCodeRef code = NULL;
+    if(SecStaticCodeCreateWithPath((__bridge CFURLRef)url, kSecCSDefaultFlags, &code) != errSecSuccess || !code) {
+        return false;
+    }
+    CFDictionaryRef info = NULL;
+    OSStatus status = SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info);
+    CFRelease(code);
+    if(status != errSecSuccess || !info) {
+        return false;
+    }
+    NSString* team = (__bridge NSString*)CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier);
+    bool match = [team isEqualToString:hostTeam];
+    CFRelease(info);
+    return match;
 }
 
 NSString* getExecutableEntitlementXML(NSString* path) {

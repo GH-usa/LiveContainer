@@ -25177,19 +25177,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Get Husk"
+            "value": "Download and Install Husk"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "获取 Husk"
+            "value": "下载并安装 Husk"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "取得 Husk"
+            "value": "下載並安裝 Husk"
           }
         }
       }
@@ -25223,19 +25223,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "APK apps open through Husk, the Android runtime. Install Husk, then tap this app again."
+            "value": "APK apps open through Husk, the Android runtime. Download Husk from its official release and install it here, then this app opens."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "APK 应用通过安卓运行时 Husk 打开。安装 Husk 后，再点这个应用。"
+            "value": "APK 应用通过安卓运行时 Husk 打开。从 Husk 官方发布下载并在这里安装，装好后这个应用会自动打开。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "APK 應用透過安卓執行環境 Husk 開啟。安裝 Husk 後，再點這個應用。"
+            "value": "APK 應用透過安卓執行環境 Husk 開啟。從 Husk 官方發佈下載並在這裡安裝，裝好後這個應用會自動開啟。"
           }
         }
       }
@@ -31046,6 +31046,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "zContainer 无法读取 Zeus 发送的内容。请从 Zeus 重新发送。"
+          }
+        }
+      }
+    },
+    "zc.apk.deleteKeepsHuskData": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its Husk entry holds split or expansion files you added there, so that entry stays in Husk."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在 Husk 里的条目含有你后来添加的分包或扩展文件，该条目会保留在 Husk 里。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在 Husk 裡的條目含有你後來新增的分包或擴充檔案，該條目會保留在 Husk 裡。"
           }
         }
       }

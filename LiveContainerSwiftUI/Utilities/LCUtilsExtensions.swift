@@ -172,7 +172,13 @@ extension LCUtils {
         var result = TweakSignResult()
         var toSign: [TweakSignCandidate] = []
         for candidate in candidates {
-            if !force && checkCodeSignature((candidate.executableURL.path as NSString).utf8String) {
+            // Team match, not just library validation: a foreign
+            // or ad-hoc signature passes F_CHECK_LV in this
+            // development-signed host but is refused by a
+            // LiveProcess appex, which is where the SideStore
+            // window and the built-in JIT payload load modules
+            // (2.0.0.20).
+            if !force && checkCodeSignatureForHostTeam((candidate.executableURL.path as NSString).utf8String) {
                 continue
             }
             if !force {
@@ -233,7 +239,7 @@ extension LCUtils {
         }
 
         for candidate in toSign {
-            if checkCodeSignature((candidate.executableURL.path as NSString).utf8String) {
+            if checkCodeSignatureForHostTeam((candidate.executableURL.path as NSString).utf8String) {
                 result.signedItems.append(candidate.itemURL)
             } else {
                 result.failedItems.append(candidate.itemURL)

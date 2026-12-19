@@ -533,6 +533,12 @@ struct LCTweakFolderView : View {
                 fm.fileExists(atPath: fileUrl.path, isDirectory: &isFolder)
                 let isEnabled = !fileName.hasSuffix(LCTweakItem.disabledSuffix)
                 let baseName = isEnabled ? fileName : String(fileName.dropLast(LCTweakItem.disabledSuffix.count))
+                // A module's .module.json sidecar is part of
+                // its module row (declaration, settings,
+                // updates), not a row of its own (2.0.0.20).
+                if baseName.hasSuffix(".module.json") {
+                    continue
+                }
                 let isFramework = isFolder.boolValue && baseName.hasSuffix(".framework")
                 let isTweak = !isFolder.boolValue && baseName.hasSuffix(".dylib")
                 tmpTweakItems.append(LCTweakItem(fileUrl: fileUrl, isFolder: isFolder.boolValue, isFramework: isFramework, isTweak: isTweak, isEnabled: isEnabled))

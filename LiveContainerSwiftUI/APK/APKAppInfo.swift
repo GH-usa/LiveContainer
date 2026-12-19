@@ -47,6 +47,17 @@ extension LCAppInfo {
         }
     }
 
+    /// The Husk library folder zContainer staged this app
+    /// into, once it has. The registry sync reads it to tell
+    /// "never staged" from "deleted inside Husk".
+    var huskLibraryID: String? {
+        get { info()["huskLibraryID"] as? String }
+        set {
+            info()["huskLibraryID"] = newValue
+            save()
+        }
+    }
+
     /// The APK file inside an APK app's folder.
     var apkFileURL: URL? {
         guard isAPKApp, let bundlePath = bundlePath() else {

@@ -22,6 +22,9 @@ import SwiftUI
         // last run, off the launch path.
         Task {
             await LCUtils.autoSignScanTweaks(reason: "launch")
+            // After signing, so the warm-up helper loads a
+            // module the appex accepts (2.0.0.20).
+            ZCJITModule.warmUpIfNeeded()
         }
 
         // allow new scene pop up as a new fullscreen window

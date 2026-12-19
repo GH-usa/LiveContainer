@@ -88,6 +88,61 @@ enum APKRuntimeSupport {
         return nil
     }
 
+    /// Every Husk library folder holding this package. Husk
+    /// lists one entry per folder and never merges two
+    /// folders of one package, so zContainer keeps the count
+    /// at one: the registry sync's single source of truth.
+    static func huskFolders(for package: String, documents: URL) -> [URL] {
+        let root = documents.appending(path: "TranslationLayer", directoryHint: .isDirectory)
+        let existing = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        return existing.filter { dir in
+            let held = (try? String(contentsOf: dir.appending(path: "package.txt", directoryHint: .notDirectory), encoding: .utf8))?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return held == package
+        }
+    }
+
+    /// Whether a Husk folder holds more than zContainer put
+    /// there: split APKs, expansion files, or an APK under
+    /// another name than zContainer's base.apk. Such a
+    /// folder is the person's own Husk entry and is never
+    /// removed or rewritten by the sync.
+    static func huskFolderHasUserData(_ dir: URL) -> Bool {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: dir.appending(path: "obb", directoryHint: .isDirectory).path) {
+            return true
+        }
+        let apks = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
+            .filter { $0.pathExtension.lowercased() == "apk" }
+        return apks.count > 1 || apks.contains { $0.lastPathComponent != "base.apk" }
+    }
+
+    /// The marker zContainer leaves in folders it created, so
+    /// the sync can tell its own entries from Husk's.
+    private static let managedMarker = "zc-managed.txt"
+
+    /// Folds duplicate folders of one package back to one:
+    /// a folder with the person's own data wins, else the
+    /// first; other folders zContainer created go. Returns
+    /// the surviving folder, if any.
+    @discardableResult
+    static func dedupeHuskFolders(for package: String, documents: URL) -> URL? {
+        let folders = huskFolders(for: package, documents: documents)
+        guard folders.count > 1 else {
+            return folders.first
+        }
+        let keep = folders.first { huskFolderHasUserData($0) } ?? folders[0]
+        for folder in folders where folder != keep {
+            if huskFolderHasUserData(folder) {
+                LCUtils.zcLog("[ZC] APK husk sync \(package): keeping extra folder \(folder.lastPathComponent) (holds user data)")
+            } else {
+                try? FileManager.default.removeItem(at: folder)
+                LCUtils.zcLog("[ZC] APK husk sync \(package): removed duplicate folder \(folder.lastPathComponent)")
+            }
+        }
+        return keep
+    }
+
     /// The Husk library folder for this app's package, made
     /// when Husk holds none for it yet. A folder the user
     /// added inside Husk is reused as it stands when it holds
@@ -104,12 +159,7 @@ enum APKRuntimeSupport {
         let root = documents.appending(path: "TranslationLayer", directoryHint: .isDirectory)
         do {
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
-            let existing = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-            let folder = existing.first { dir in
-                let held = (try? String(contentsOf: dir.appending(path: "package.txt", directoryHint: .notDirectory), encoding: .utf8))?
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                return held == package
-            }
+            let folder = dedupeHuskFolders(for: package, documents: documents)
             let dir = folder ?? root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
 
@@ -126,6 +176,7 @@ enum APKRuntimeSupport {
                 ((try? fm.attributesOfItem(atPath: $0.path))?[.size] as? Int) == sourceSize
             }
             if heldAPKs.count > 1 || hasOBB || (folder != nil && heldSameSize && stagedSize == nil) {
+                app.appInfo.huskLibraryID = dir.lastPathComponent
                 LCUtils.zcLog("[ZC] APK husk library \(package) id=\(dir.lastPathComponent) kept as Husk holds it")
                 return dir.lastPathComponent
             }
@@ -153,6 +204,8 @@ enum APKRuntimeSupport {
                 try? fm.removeItem(at: dir.appending(path: "scan-version.txt", directoryHint: .notDirectory))
             }
             try package.write(to: dir.appending(path: "package.txt", directoryHint: .notDirectory), atomically: true, encoding: .utf8)
+            try package.write(to: dir.appending(path: managedMarker, directoryHint: .notDirectory), atomically: true, encoding: .utf8)
+            app.appInfo.huskLibraryID = dir.lastPathComponent
             let labelURL = dir.appending(path: "label.txt", directoryHint: .notDirectory)
             if !fm.fileExists(atPath: labelURL.path) {
                 try (app.appInfo.displayName() ?? package).write(to: labelURL, atomically: true, encoding: .utf8)
@@ -174,6 +227,83 @@ enum APKRuntimeSupport {
         }
     }
 
+    /// Points Husk's JIT method at its built-in StikJIT when
+    /// zContainer's own built-in JIT will attach: Husk then
+    /// never opens external StikDebug, and zContainer's
+    /// pre-attach (CS_DEBUGGED set before Husk's main) is
+    /// what its ready check accepts. Husk's own helper
+    /// cannot run inside a container (it gates on
+    /// LC_HOME_PATH), so the method only steers Husk away
+    /// from the StikDebug hand-off; the attach is ours.
+    /// A method the person chose beyond automatic/StikDebug
+    /// is left alone.
+    static func seedHuskJITMethod(for husk: LCAppModel) {
+        guard let container = container(of: husk) else {
+            return
+        }
+        let preferences = container.containerURL
+            .appending(path: "Library/Preferences", directoryHint: .isDirectory)
+            .appending(path: "\(husk.bundleIdentifier).plist", directoryHint: .notDirectory)
+        let fm = FileManager.default
+        var defaults = (NSDictionary(contentsOf: preferences) as? [String: Any]) ?? [:]
+        let current = defaults["husk.jitMethod"] as? String
+        guard current == nil || current == "automatic" || current == "stikDebug" else {
+            return
+        }
+        defaults["husk.jitMethod"] = "builtIn"
+        do {
+            try fm.createDirectory(at: preferences.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try PropertyListSerialization.data(fromPropertyList: defaults, format: .binary, options: 0)
+            try data.write(to: preferences, options: .atomic)
+            LCUtils.zcLog("[ZC] APK husk JIT method seeded builtIn (was \(current ?? "unset"))")
+        } catch {
+            LCUtils.zcLog("[ZC] APK husk JIT method seed failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Whether uninstalling this APK app would leave a Husk
+    /// entry behind because it holds the person's own splits
+    /// or expansion files. The removal question says so.
+    static func huskEntryHasUserData(for app: LCAppModel, in sharedModel: SharedModel) -> Bool {
+        guard app.appInfo.apkRuntime == .husk, let package = app.appInfo.apkPackage,
+              let husk = huskApp(in: sharedModel), let container = container(of: husk) else {
+            return false
+        }
+        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+        return huskFolders(for: package, documents: documents).contains { huskFolderHasUserData($0) }
+    }
+
+    /// Takes an uninstalled APK app out of its runtime's
+    /// library: the Husk folders zContainer created for the
+    /// package go; a folder holding the person's own splits
+    /// or expansion files stays whole, as Husk's entry, and
+    /// the Andarium Documents copy goes too.
+    static func removeRuntimeEntry(for app: LCAppModel, in sharedModel: SharedModel) {
+        let fm = FileManager.default
+        if let husk = huskApp(in: sharedModel), let package = app.appInfo.apkPackage,
+           let container = container(of: husk) {
+            let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+            for folder in huskFolders(for: package, documents: documents) {
+                if huskFolderHasUserData(folder) {
+                    LCUtils.zcLog("[ZC] APK husk sync \(package): uninstall kept folder \(folder.lastPathComponent) (holds user data)")
+                } else {
+                    try? fm.removeItem(at: folder)
+                    LCUtils.zcLog("[ZC] APK husk sync \(package): uninstall removed folder \(folder.lastPathComponent)")
+                }
+            }
+        }
+        if let andarium = andariumApp(in: sharedModel), let apkFile = app.appInfo.apkFileURL,
+           let container = container(of: andarium) {
+            let staged = container.containerURL
+                .appending(path: "Documents", directoryHint: .isDirectory)
+                .appending(path: apkFile.lastPathComponent, directoryHint: .notDirectory)
+            if fm.fileExists(atPath: staged.path) {
+                try? fm.removeItem(at: staged)
+                LCUtils.zcLog("[ZC] APK andarium sync \(app.bundleIdentifier): uninstall removed staged copy")
+            }
+        }
+    }
+
     /// The link an APK app opens its runtime with. Husk's
     /// open_app route opens the game's page and starts it;
     /// the package route is the fallback when the game
@@ -187,6 +317,11 @@ enum APKRuntimeSupport {
             return "husk://open_app?unique_identifier=\(huskLibraryID)"
         }
         return "husk://game/\(package)"
+    }
+
+    /// The Husk guest's data container, for the registry sync.
+    static func huskContainer(of app: LCAppModel) -> LCContainer? {
+        container(of: app)
     }
 
     /// The runtime guest's data container, made when it has none
@@ -225,6 +360,9 @@ extension AppLaunchCoordinator {
             return false
         }
         let huskLibraryID = APKRuntimeSupport.stageAPK(of: app, for: runtimeApp)
+        if app.appInfo.apkRuntime == .husk, JITEnablerType.current == .BuiltIn {
+            APKRuntimeSupport.seedHuskJITMethod(for: runtimeApp)
+        }
         LCUtils.zcLog("[ZC] APK open \(app.bundleIdentifier) via \(app.appInfo.apkRuntime.rawValue)")
         do {
             try await runtimeApp.runApp(

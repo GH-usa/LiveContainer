@@ -123,6 +123,10 @@ extension AppLaunchCoordinator {
             Task { @MainActor in
                 APKRuntimeSupport.stageAPK(of: newAppModel, for: runtimeApp)
             }
+        } else {
+            // No runtime to open it with: offer the Husk
+            // download instead of a dead end (2.0.0.20).
+            onAPKInstalledMissingRuntime(newAppModel)
         }
         if let appToReplace {
             if appToReplace.uiIsHidden {

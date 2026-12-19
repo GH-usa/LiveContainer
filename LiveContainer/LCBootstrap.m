@@ -529,8 +529,10 @@ static void ZCLoadGlobalModulesIntoSideStoreGuest(NSString *tweakFolder) {
         }
         void *existing = dlopen(modulePath.UTF8String, RTLD_LAZY|RTLD_NOLOAD);
         void *handle = dlopen(modulePath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
-        ZCSSLog([NSString stringWithFormat:@"[ZC] module inject guest=builtinSideStore module=%@ preloaded=%d dlopen=%@",
-                 entry, existing ? 1 : 0, handle ? @"ok" : @"failed"]);
+        const char *dlError = handle ? NULL : dlerror();
+        ZCSSLog([NSString stringWithFormat:@"[ZC] module inject guest=builtinSideStore module=%@ preloaded=%d dlopen=%@%@",
+                 entry, existing ? 1 : 0, handle ? @"ok" : @"failed",
+                 dlError ? [NSString stringWithFormat:@" err=%s", dlError] : @""]);
         if (!handle && markerPath) {
             [fm removeItemAtPath:markerPath error:nil];
         }
@@ -984,7 +986,7 @@ static void ZCInstallHostLaunchCover(void) {
 // the raw CS_DEBUGGED flag, not checkJITEnabled: the
 // ignore-JIT switch governs waiting, not whether an attach that
 // already happened counts.
-static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *selectedApp) {
+static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *selectedApp, NSString *bundlePath) {
     BOOL needsJIT = [guestInfo[@"isJITNeeded"] boolValue] || [guestInfo[@"is32bit"] boolValue];
     // forceJIT launches (APK -> Husk) name the guest in shared
     // defaults at launch-key time; the plist flag alone misses them.
@@ -1007,6 +1009,22 @@ static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *s
     NSString *script = guestInfo[@"jitLaunchScriptJs"];
     if (![script isKindOfClass:NSString.class]) {
         script = nil;
+    }
+    if (!script.length && bundlePath.length) {
+        // A guest that ships its own StikDebug script (Husk's
+        // husk-jit.js) gets exactly that script: it is what
+        // the guest would hand StikDebug, trap handlers
+        // included, so its JIT region claim is serviced the
+        // way it expects (2.0.0.20).
+        for (NSString *relative in @[@"husk-jit.js", @"Resources/husk-jit.js"]) {
+            NSString *candidate = [bundlePath stringByAppendingPathComponent:relative];
+            NSString *source = [NSString stringWithContentsOfFile:candidate encoding:NSUTF8StringEncoding error:nil];
+            if (source.length) {
+                script = [[source dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0];
+                ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin using guest script %@", relative]);
+                break;
+            }
+        }
     }
     BOOL forceScript = script.length > 0 || [guestInfo[@"is32bit"] boolValue] || [ZCJITSpawner forceScriptSetting];
     if (isLiveProcess) {
@@ -1094,7 +1112,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
 
     if (!isSideStore) {
-        NSString *jitError = ZCBuiltInJITAttachIfNeeded(guestAppInfo, selectedApp);
+        NSString *jitError = ZCBuiltInJITAttachIfNeeded(guestAppInfo, selectedApp, bundlePath);
         if (jitError) {
             return jitError;
         }

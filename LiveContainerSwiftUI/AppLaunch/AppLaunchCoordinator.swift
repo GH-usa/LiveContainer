@@ -26,6 +26,10 @@ final class AppLaunchCoordinator {
     /// apps Zeus reads.
     @ObservationIgnored var onAppsChanged: @MainActor () -> Void = {}
 
+    /// An APK app just installed whose runtime isn't here:
+    /// the Home Screen offers the Husk download (2.0.0.20).
+    @ObservationIgnored var onAPKInstalledMissingRuntime: @MainActor (LCAppModel) -> Void = { _ in }
+
     /// The error to show, as the person reads it, or nil when there is none.
     var errorMessage: String?
 
@@ -825,6 +829,13 @@ final class AppLaunchCoordinator {
         }
         removeApp(app: app)
 
+        // An APK app's runtime entry goes with it (2.0.0.20):
+        // the Husk folder zContainer staged is removed, one
+        // holding the person's own splits stays.
+        if app.uiIsAPKApp {
+            APKRuntimeSupport.removeRuntimeEntry(for: app, in: sharedModel)
+        }
+
         guard deletingData else {
             return
         }
@@ -847,6 +858,47 @@ final class AppLaunchCoordinator {
             }
             LCUtils.removeAppKeychain(dataUUID: folderName)
             sharedModel.appDataFolderNames.removeAll { $0 == folderName }
+        }
+    }
+
+    /// The last registry reconcile, so foreground churn
+    /// doesn't rescan Husk's library every scene change.
+    private var lastAPKReconcile: Date?
+
+    /// Keeps the desktop and Husk's library saying the same
+    /// thing (2.0.0.20): an APK app zContainer staged into
+    /// Husk whose folder is gone was deleted inside Husk,
+    /// so its desktop entry goes too; duplicate folders of
+    /// one package fold back to one. Runs at launch and on
+    /// return to the desktop. An app never staged (no
+    /// recorded folder) is left alone.
+    func reconcileAPKRegistry() async {
+        if let lastAPKReconcile, Date().timeIntervalSince(lastAPKReconcile) < 5 {
+            return
+        }
+        lastAPKReconcile = Date()
+        guard !isInstalling, let husk = APKRuntimeSupport.huskApp(in: sharedModel) else {
+            return
+        }
+        var deletedInHusk: [LCAppModel] = []
+        for app in sharedModel.apps + sharedModel.hiddenApps {
+            guard app.uiIsAPKApp, app.appInfo.apkRuntime == .husk,
+                  app.appInfo.huskLibraryID != nil, let package = app.appInfo.apkPackage,
+                  let container = APKRuntimeSupport.huskContainer(of: husk) else {
+                continue
+            }
+            let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+            if let surviving = APKRuntimeSupport.dedupeHuskFolders(for: package, documents: documents) {
+                if app.appInfo.huskLibraryID != surviving.lastPathComponent {
+                    app.appInfo.huskLibraryID = surviving.lastPathComponent
+                }
+            } else {
+                deletedInHusk.append(app)
+            }
+        }
+        for app in deletedInHusk {
+            LCUtils.zcLog("[ZC] APK husk sync \(app.bundleIdentifier): deleted in Husk, removing desktop entry")
+            await uninstall(app, deletingData: true)
         }
     }
 

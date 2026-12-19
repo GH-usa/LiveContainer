@@ -157,11 +157,49 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
               forceScript:(BOOL)forceScript
               interactive:(BOOL)interactive
                  progress:(void (^)(NSString *line))progress {
+    BOOL interrupted = NO;
+    NSString *error = [self attachOnceToPID:pid scriptBase64:scriptBase64 forceScript:forceScript interactive:interactive prepareOnly:NO interrupted:&interrupted progress:progress];
+    if (error && interrupted) {
+        // The helper process died before answering: one
+        // fresh spawn, as a person tapping again would get.
+        ZCJITLog(@"attach helper interrupted pid=%d; retrying once", pid);
+        [NSThread sleepForTimeInterval:1.0];
+        error = [self attachOnceToPID:pid scriptBase64:scriptBase64 forceScript:forceScript interactive:interactive prepareOnly:NO interrupted:&interrupted progress:progress];
+    }
+    return error;
+}
+
++ (void)warmUp {
+    if (![self moduleAvailable]) {
+        return;
+    }
+    NSString *pairingSource = nil;
+    if (![self pairingFilePathWithSource:&pairingSource]) {
+        ZCJITLog(@"warmup skipped (no pairing file)");
+        return;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        BOOL interrupted = NO;
+        NSString *error = [self attachOnceToPID:0 scriptBase64:nil forceScript:NO interactive:NO prepareOnly:YES interrupted:&interrupted progress:^(NSString *line) {
+            ZCJITLog(@"warmup %@", line);
+        }];
+        ZCJITLog(@"warmup %@", error ? [NSString stringWithFormat:@"failed: %@", error] : @"ready");
+    });
+}
+
++ (NSString *)attachOnceToPID:(pid_t)pid
+                 scriptBase64:(NSString *)scriptBase64
+                  forceScript:(BOOL)forceScript
+                  interactive:(BOOL)interactive
+                  prepareOnly:(BOOL)prepareOnly
+                  interrupted:(BOOL *)interrupted
+                     progress:(void (^)(NSString *line))progress {
+    if (interrupted) *interrupted = NO;
     if (@available(iOS 17.4, *)) {
     } else {
         return @"内置 JIT 需要 iOS 17.4 或更高版本，可切回 StikDebug。";
     }
-    if (pid <= 0) {
+    if (!prepareOnly && pid <= 0) {
         return @"内置 JIT 目标 PID 无效。";
     }
     if (![self moduleAvailable]) {
@@ -203,7 +241,7 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
         return @"内置 JIT 无法取得模块目录的访问书签。可切回 StikDebug。";
     }
 
-    NSString *resultPath = [zcjitDir stringByAppendingPathComponent:[NSString stringWithFormat:@"result-%d.json", pid]];
+    NSString *resultPath = [zcjitDir stringByAppendingPathComponent:prepareOnly ? @"result-warmup.json" : [NSString stringWithFormat:@"result-%d.json", pid]];
     [fm removeItemAtPath:resultPath error:nil];
     [fm removeItemAtPath:[resultPath stringByAppendingString:@".progress"] error:nil];
 
@@ -220,6 +258,7 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
     userInfo[@"pairingPath"] = pairingPath;
     userInfo[@"ddiDir"] = ddiDir;
     userInfo[@"returnOnAttach"] = @(interactive);
+    userInfo[@"prepareOnly"] = @(prepareOnly);
     userInfo[@"resultPath"] = resultPath;
 
     NSExtensionItem *item = [NSExtensionItem new];
@@ -307,6 +346,7 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
         }
         NSError *interruptErr = [NSError errorWithDomain:@"ZCJIT" code:2
                                                 userInfo:@{NSLocalizedDescriptionKey: @"内置 JIT 辅助进程意外退出。可切回 StikDebug。"}];
+        if (interrupted) *interrupted = YES;
         ZCJITLog(@"helper interrupted pid=%d", pid);
         signalDone(nil, interruptErr);
     }];

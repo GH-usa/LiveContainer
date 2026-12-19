@@ -33,14 +33,17 @@ struct HomePresentations: ViewModifier {
                 if !app.uiContainers.isEmpty {
                     Text("zc.home.deleteKeepDataMessage".loc)
                 }
+                if app.uiIsAPKApp, APKRuntimeSupport.huskEntryHasUserData(for: app, in: model.sharedModel) {
+                    Text("zc.apk.deleteKeepsHuskData".loc)
+                }
             }
             .alert(
                 "zc.apk.huskPromptTitle".loc,
                 isPresented: Binding<Bool>.isPresented(for: $model.apkAppMissingRuntime),
                 presenting: model.apkAppMissingRuntime
-            ) { _ in
+            ) { app in
                 Button("zc.apk.downloadHusk".loc) {
-                    openURL(APKRuntimeSupport.huskDownloadURL)
+                    model.downloadHuskForAPKApp(app)
                 }
                 Button("lc.common.cancel".loc, role: .cancel) { }
             } message: { _ in

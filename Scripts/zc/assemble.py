@@ -310,7 +310,10 @@ def copy_prebuilt(app):
         shutil.copytree(os.path.join(REPO, 'Dependencies/StikJIT.xcframework/ios-arm64/StikJIT.framework'),
                         dst, ignore=shutil.ignore_patterns('Headers', 'PrivateHeaders', 'Modules', '_CodeSignature'))
         os.chmod(os.path.join(dst, 'StikJIT'), 0o755)
-        shutil.copyfile(os.path.join(REPO, 'ZCJIT/ZCJIT.framework.module.json'),
+        # ZCJIT sources live in LCTweaks; build.sh fetches the
+        # pinned copy and passes its folder as ZC_ZCJIT_SRC.
+        zcjit_src = os.environ.get('ZC_ZCJIT_SRC') or os.path.join(REPO, 'ZCJIT')
+        shutil.copyfile(os.path.join(zcjit_src, 'ZCJIT.framework.module.json'),
                         os.path.join(app, 'ZCJIT.framework.module.json'))
         note('ZCJIT.framework (built-in JIT module seed, StikJIT 2.0.1 embedded)')
 

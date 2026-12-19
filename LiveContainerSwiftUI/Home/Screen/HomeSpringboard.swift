@@ -121,6 +121,9 @@ struct HomeSpringboard: View {
                 // prompt earns its place (2.0.0.10); the check
                 // itself is throttled inside the center.
                 Task { await DesktopUpdateCenter.shared.refresh() }
+                // And when a Husk-side deletion shows up as a
+                // desktop icon to retire (2.0.0.20).
+                Task { await model.coordinator.reconcileAPKRegistry() }
             } else if scenePhase == .background {
                 // Only a real departure drops a launch zoom that
                 // hasn't handed over. Going inactive is transient

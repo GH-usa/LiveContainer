@@ -51,6 +51,52 @@ mkdir -p "$WORK"/{obj,gen,include,modules,logs,failed} "$APP/Frameworks" "$CACHE
 echo "Building $ZC_IPA_NAME: $ZC_BUNDLE_ID, extensions=$ZC_EXTENSIONS, iOS $ZC_MIN_IOS," \
     "SDK $ZC_SDK_VERSION (recorded as $ZC_RECORDED_SDK), ad-hoc signing=$ZC_ADHOC_SIGN, $ZC_JOBS jobs"
 
+# ZCJIT module sources live in Jonny-Zhou/LCTweaks (ZCJIT/), pinned by
+# Scripts/zc/zcjit-pin.txt (commit + per-file SHA-256). The fetch is
+# cached under $CACHE, so later builds run offline from the cache;
+# ZC_ZCJIT_SRC overrides with a local folder. A failed fetch with no
+# valid cache stops the build rather than compiling anything else.
+ZCJIT_PIN_COMMIT="$(awk '$1 == "commit" { print $2 }' "$ZC_SCRIPTS/zcjit-pin.txt")"
+zcjit_verify() {
+    local dir="$1" name hash
+    while read -r name hash; do
+        [[ "$name" == "commit" || "$name" == \#* || -z "$name" ]] && continue
+        [[ -f "$dir/$name" ]] || return 1
+        [[ "$(sha256sum "$dir/$name" | awk '{ print $1 }')" == "$hash" ]] || return 1
+    done < "$ZC_SCRIPTS/zcjit-pin.txt"
+    return 0
+}
+if [[ -n "${ZC_ZCJIT_SRC:-}" ]]; then
+    ZCJIT_SRC="$ZC_ZCJIT_SRC"
+    echo "ZCJIT sources: $ZCJIT_SRC (ZC_ZCJIT_SRC override)"
+else
+    ZCJIT_SRC="$CACHE/zcjit-$ZCJIT_PIN_COMMIT"
+    if zcjit_verify "$ZCJIT_SRC"; then
+        echo "ZCJIT sources: cache $ZCJIT_SRC (LCTweaks ${ZCJIT_PIN_COMMIT:0:7})"
+    else
+        echo "ZCJIT sources: fetching LCTweaks ${ZCJIT_PIN_COMMIT:0:7}"
+        mkdir -p "$ZCJIT_SRC"
+        if ! ZCJIT_SRC="$ZCJIT_SRC" ZCJIT_PIN_COMMIT="$ZCJIT_PIN_COMMIT" "$PYTHON" - <<'PYEOF'
+import os, sys, urllib.request
+base = f"https://raw.githubusercontent.com/Jonny-Zhou/LCTweaks/{os.environ['ZCJIT_PIN_COMMIT']}/ZCJIT/"
+for name in ["ZCJIT.swift", "ZCJIT-Bridging-Header.h", "ZCJIT.framework.module.json"]:
+    try:
+        data = urllib.request.urlopen(base + name, timeout=60).read()
+    except Exception as e:
+        print(f"fetch failed: {name}: {e}", file=sys.stderr)
+        sys.exit(1)
+    open(os.path.join(os.environ["ZCJIT_SRC"], name), "wb").write(data)
+PYEOF
+        then
+            echo "error: could not fetch ZCJIT sources and no valid cache exists." >&2
+            echo "Connect once, or set ZC_ZCJIT_SRC to a folder holding the three ZCJIT files." >&2
+            exit 1
+        fi
+        zcjit_verify "$ZCJIT_SRC" || { echo "error: fetched ZCJIT sources do not match zcjit-pin.txt" >&2; exit 1; }
+    fi
+fi
+export ZC_ZCJIT_SRC="$ZCJIT_SRC"
+
 # Which folders each product is built from. A folder holding a kind of file its
 # product doesn't compile stops the build instead of leaving the file out.
 declare -A FOLDERS=(
@@ -63,7 +109,7 @@ declare -A FOLDERS=(
     [ShareExtension]="ShareExtension"
     [LaunchAppExtension]="LaunchAppExtension"
     [SideStoreSupport]="SideStoreSupport"
-    [ZCJIT]="ZCJIT"
+    [ZCJIT]="$ZCJIT_SRC"
 )
 declare -A KINDS=(
     [LiveContainerShared]="m c" [LiveContainerSwiftUI]="swift m" [TweakLoader]="m" [TestJITLess]="m"
@@ -105,9 +151,12 @@ done
 # include/openssl points at OpenSSL's headers (Linux paths are case-sensitive).
 INCLUDES=(-I "$WORK/gen" -I "$WORK/include")
 while IFS= read -r dir; do
-    INCLUDES+=(-I "$ZC_REPO/$dir")
+    case "$dir" in
+        /*) INCLUDES+=(-I "$dir") ;;
+        *) INCLUDES+=(-I "$ZC_REPO/$dir") ;;
+    esac
 done < <(find LiveContainer LiveContainerSwiftUI MultitaskSupport TweakLoader TestJITLess ZSign \
-    LiveProcess ShareExtension LaunchAppExtension SideStoreSupport ZCJIT litehook/src litehook/external -name '*.h' -printf '%h\n' | LC_ALL=C sort -u)
+    LiveProcess ShareExtension LaunchAppExtension SideStoreSupport "$ZCJIT_SRC" litehook/src litehook/external -name '*.h' -printf '%h\n' | LC_ALL=C sort -u)
 ln -sfn "$ZC_OPENSSL/OpenSSL.framework/Headers" "$WORK/include/openssl"
 XCC=()
 for flag in "${INCLUDES[@]}"; do XCC+=(-Xcc "$flag"); done
@@ -253,11 +302,11 @@ for flag in "${SWIFTFLAGS[@]}"; do
 done
 mkdir -p "$WORK/obj/ZCJIT"
 job ZCJIT-swift "$SWIFTC" "${ZCJIT_SWIFTFLAGS[@]}" -module-name ZCJIT \
-    -import-objc-header ZCJIT/ZCJIT-Bridging-Header.h \
+    -import-objc-header "$ZCJIT_SRC/ZCJIT-Bridging-Header.h" \
     -emit-objc-header-path "$WORK/gen/ZCJIT-Swift.h" \
     -emit-module-path "$WORK/modules/ZCJIT.swiftmodule" \
     -F "$ZC_REPO/Dependencies/StikJIT.xcframework/ios-arm64" \
-    -c ZCJIT/ZCJIT.swift -o "$WORK/obj/ZCJIT/ZCJIT_ZCJIT.swift.o"
+    -c "$ZCJIT_SRC/ZCJIT.swift" -o "$WORK/obj/ZCJIT/ZCJIT_ZCJIT.swift.o"
 finish "compiled"
 
 # The Swift module job can outlive finish's wait on slow machines (the

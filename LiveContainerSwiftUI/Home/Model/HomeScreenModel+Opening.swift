@@ -125,6 +125,20 @@ extension HomeScreenModel {
         }
     }
 
+    /// Downloads Husk from its official release and installs
+    /// it through zContainer's own install flow, then opens
+    /// the APK app that asked for it (2.0.0.20). The app's
+    /// runtime becomes Husk, whichever it was set to.
+    func downloadHuskForAPKApp(_ app: LCAppModel) {
+        app.appInfo.apkRuntime = .husk
+        Task {
+            await coordinator.install(fromAddress: APKRuntimeSupport.huskDownloadURL.absoluteString)
+            if APKRuntimeSupport.huskApp(in: sharedModel) != nil {
+                launch(app)
+            }
+        }
+    }
+
     /// Plays the launch zoom and returns when it has filled the screen. The
     /// zoom view calls `launchZoomDidFinish()` at the end of its animation.
     private func playLaunchZoom(_ zoom: HomeLaunchZoom) async {

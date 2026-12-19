@@ -218,6 +218,9 @@ final class HomeScreenModel {
         }
         loadDockRecents()
         prerenderReturnPageIcons(returnPage: returnPage)
+        coordinator.onAPKInstalledMissingRuntime = { [weak self] app in
+            self?.apkAppMissingRuntime = app
+        }
     }
 
     /// Masks the return page's icons before the first frame

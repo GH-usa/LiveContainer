@@ -47,6 +47,13 @@ NS_ASSUME_NONNULL_BEGIN
                        interactive:(BOOL)interactive
                           progress:(nullable void (^)(NSString *line))progress;
 
+/// Warms the attach path without a target: the helper runs
+/// reachability, DDI download/mount and pairing validation
+/// only, so the first real attach starts from a ready
+/// device. Fire-and-forget; the outcome is logged. No-op
+/// when the module or pairing file is missing.
++ (void)warmUp;
+
 @end
 
 NS_ASSUME_NONNULL_END

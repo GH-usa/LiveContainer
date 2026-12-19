@@ -110,6 +110,12 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         _onboarding = State(initialValue: onboarding)
         _router = State(initialValue: HomeRouter(coordinator: coordinator, onboarding: onboarding))
         _home = State(initialValue: HomeScreenModel(coordinator: coordinator))
+
+        // Desktop and Husk's library agree from the start
+        // (2.0.0.20), off the launch path.
+        Task { @MainActor in
+            await coordinator.reconcileAPKRegistry()
+        }
     }
 
     /// Scans the data and tweak folder names off the launch path; only the

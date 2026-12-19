@@ -19,3 +19,10 @@ struct mach_header_64 *LCGetLoadedImageHeader(int i0, const char* name);
 NSString* getEntitlementXML(struct mach_header_64* header, void** entitlementXMLPtrOut);
 NSString* getExecutableEntitlementXML(NSString* path);
 bool checkCodeSignature(const char* path);
+/// Library validation passes AND the file is signed by this
+/// process's own team. F_CHECK_LV alone passes for foreign
+/// and ad-hoc signatures in a development-signed host, but a
+/// LiveProcess appex (and its sandbox's executable mapping)
+/// only accepts same-team code, so module signing must treat
+/// a foreign team as invalid and re-sign (2.0.0.20).
+bool checkCodeSignatureForHostTeam(const char* path);

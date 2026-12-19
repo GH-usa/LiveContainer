@@ -52,6 +52,17 @@ enum ZCJITModule {
         FileManager.default.fileExists(atPath: disabledURL.path)
     }
 
+    /// Warms the built-in JIT path at launch when it is the
+    /// chosen enabler: DDI downloaded and mounted, pairing
+    /// validated, so the first attach doesn't pay for it.
+    /// StikDebug starts its tunnel on appear the same way.
+    static func warmUpIfNeeded() {
+        guard JITEnablerType.current == .BuiltIn, isAvailable else {
+            return
+        }
+        ZCJITSpawner.warmUp()
+    }
+
     /// First-launch seeding: copy the bundled module into Tweaks
     /// once. The tombstone makes a later delete stick; an existing
     /// copy (updated, replaced or disabled) is never overwritten.
@@ -67,6 +78,10 @@ enum ZCJITModule {
         if copyBundledModule() {
             defaults.set(true, forKey: seededKey)
             LCUtils.zcLog("[ZC] JITBuiltin module seeded into Tweaks")
+            // The bundled copy is signed by the build team, not
+            // this install's: sign it now so the LiveProcess
+            // payload load accepts it (2.0.0.20).
+            Task { await LCUtils.autoSignScanTweaks(reason: "jitbuiltin-seed") }
         }
     }
 
