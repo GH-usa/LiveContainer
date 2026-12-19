@@ -27121,6 +27121,60 @@
         }
       }
     },
+    "zc.multitask.addAppSplit": {
+      "comment": "Accessibility action on the multitask dock's plus button: pick an app to open beside the one showing, in the split screen.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Split Screen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分屏打开"
+          }
+        }
+      }
+    },
+    "zc.multitask.appSwitcher": {
+      "comment": "Multitask dock: the app switcher the home button double tap brings up.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Switcher"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台切换"
+          }
+        }
+      }
+    },
+    "zc.multitask.closeAllApps": {
+      "comment": "Multitask dock: closing every running app from the home button long press.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close All Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭所有应用"
+          }
+        }
+      }
+    },
     "zc.multitask.closeApp %@": {
       "comment": "Multitask dock: VoiceOver name of a window's close badge. %@ is the app's name.",
       "extractionState": "manual",

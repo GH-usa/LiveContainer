@@ -5,6 +5,24 @@
 
 import SwiftUI
 
+/// What an app picked from the multitask dock's plus does.
+enum MultitaskAddMode {
+    /// Opens with multitasking, on its own.
+    case plain
+    /// Goes into the iPhone split screen's first half, and the second half
+    /// then offers the apps to open beside it.
+    case splitFirst
+    /// Goes into the iPhone split screen's second half, beside the app in
+    /// the first, in place of the app there if there is one.
+    case splitSecond
+    /// Snaps into the iPad screen's first half, and the offers then pick
+    /// the second half's app.
+    case padSplitFirst
+    /// Snaps into the iPad screen's second half, beside the app snapped
+    /// into the first.
+    case padSplitSecond
+}
+
 /// The apps that can run with multitasking, which the multitask dock's plus
 /// offers and the split screen picks from.
 extension HomeScreenModel {
@@ -52,21 +70,34 @@ extension HomeScreenModel {
         }
     }
 
+    /// Shows the apps the dock's plus offers, to open one with
+    /// multitasking on its own.
+    func beginAddingMultitaskApp() {
+        multitaskAddMode = .plain
+        isAddingMultitaskApp = true
+    }
+
     /// Opens an app picked from the dock's plus with multitasking, whatever
-    /// its setting, and it joins the dock. On iPhone it goes beside the app
-    /// that shows, in the split screen: an app filling the screen moves up to
-    /// the first half, and in a split screen the new app takes the second.
-    /// With no app showing it fills the screen, as it does in a window on
-    /// iPad.
+    /// its setting, and it joins the dock. A plain pick opens on its own;
+    /// a pick the plus's long press asked for goes into a half of the
+    /// split screen instead.
     func addToMultitasking(_ app: LCAppModel) {
         isAddingMultitaskApp = false
-        if canOpenInSplitScreen(app),
-           LCWindowSnapManager.shared.prepareToAddPhoneSplitApp(in: MultitaskDockManager.shared.windowHostingView) {
+        let mode = multitaskAddMode
+        multitaskAddMode = .plain
+        switch mode {
+        case .plain:
+            Task {
+                await coordinator.open(app, multitask: true)
+            }
+        case .splitFirst:
+            openForSplitScreen(app, into: .first)
+        case .splitSecond:
             openForSplitScreen(app, into: .second)
-            return
-        }
-        Task {
-            await coordinator.open(app, multitask: true)
+        case .padSplitFirst:
+            openForPadSplitScreen(app, into: .first)
+        case .padSplitSecond:
+            openForPadSplitScreen(app, into: .second)
         }
     }
 }

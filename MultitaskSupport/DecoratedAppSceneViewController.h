@@ -12,6 +12,14 @@ API_AVAILABLE(ios(16.0))
 
 @property(nonatomic) BOOL isMaximized;
 @property(nonatomic) CGFloat scaleRatio;
+/// Whether the card switcher has borrowed this window. While it has, the
+/// window's place on screen is the switcher's card to set, so scene
+/// settings updates must not re-frame the window or move its safe area
+/// until the switcher gives it back.
+@property(nonatomic) BOOL switcherBorrowed;
+/// The switcher gives the window back: frame management resumes and the
+/// window settles at its own place again.
+- (void)switcherDidRestore;
 /// The container the window's app runs in.
 @property(nonatomic, readonly) NSString *dataUUID;
 /// Which half of the screen the window is snapped to (an LCWindowSnapSlot),
@@ -26,6 +34,10 @@ API_AVAILABLE(ios(16.0))
 - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC;
 /// Closes the window, ending its app, as its red dot does.
 - (void)closeWindow;
+/// Toggles between full screen and a floating window, as its green
+/// button does. The dock's split-screen long press un-maximizes a
+/// window before snapping it into a half on iPad.
+- (void)maximizeWindow;
 - (void)minimizeWindow;
 /// Brings a minimized window back out of its app's icon in the multitask
 /// dock, the way it went in.

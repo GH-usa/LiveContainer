@@ -94,6 +94,9 @@
         launcherView.view.center = rootVC.view.center;
         // On iPhone it may be opening into a half of the split screen.
         [LCWindowSnapManager.shared claimPhoneSplitRequestForWindow:launcherView];
+        // On iPad the dock's split-screen long press may have asked
+        // for it in a half of the screen instead.
+        [LCWindowSnapManager.shared claimPadSnapRequestForWindow:launcherView];
     });
 }
 

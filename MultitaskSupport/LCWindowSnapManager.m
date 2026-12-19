@@ -60,6 +60,10 @@ static const NSTimeInterval LCPhoneSplitRequestLifetime = 30.0;
     /// was asked for.
     LCWindowSnapSlot _pendingSlot;
     NSDate *_pendingDate;
+    /// On iPad: the half the next window to open snaps into, and when
+    /// that was asked for, for the dock's split-screen long press.
+    LCWindowSnapSlot _pendingPadSlot;
+    NSDate *_pendingPadDate;
     /// On iPhone: the black behind the split screen's two apps.
     UIView *_phoneBackdrop;
     /// On iPhone: where the finger has the divider, as a share of the screen,
@@ -538,6 +542,39 @@ static const NSTimeInterval LCPhoneSplitRequestLifetime = 30.0;
         return YES;
     }
     return NO;
+}
+
+- (void)requestPadSnapSlot:(LCWindowSnapSlot)slot {
+    _pendingPadSlot = slot;
+    _pendingPadDate = NSDate.date;
+}
+
+- (void)cancelPadSnapRequest {
+    _pendingPadSlot = LCWindowSnapSlotNone;
+    _pendingPadDate = nil;
+}
+
+- (BOOL)hasPendingPadSnapRequest {
+    return _pendingPadSlot != LCWindowSnapSlotNone;
+}
+
+- (BOOL)claimPadSnapRequestForWindow:(DecoratedAppSceneViewController *)window {
+    LCWindowSnapSlot slot = _pendingPadSlot;
+    if (LCWindowSnapManager.usesPhoneLayout || slot == LCWindowSnapSlotNone || !window.view.superview) {
+        return NO;
+    }
+    BOOL isFresh = _pendingPadDate && -_pendingPadDate.timeIntervalSinceNow < LCPhoneSplitRequestLifetime;
+    [self cancelPadSnapRequest];
+    if (!isFresh) {
+        return NO;
+    }
+    // A maximized window's frame follows the full screen, not a half:
+    // it un-maximizes first, as its green button does, then snaps.
+    if (window.isMaximized) {
+        [window maximizeWindow];
+    }
+    [self snapWindow:window toSlot:slot];
+    return YES;
 }
 
 /// Puts a window into a half of the split screen. The first half starts a

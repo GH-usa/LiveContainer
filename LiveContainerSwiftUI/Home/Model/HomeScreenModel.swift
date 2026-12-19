@@ -177,6 +177,9 @@ final class HomeScreenModel {
     var isOpeningSplitApp = false
     /// Whether the apps the multitask dock's plus offers show.
     var isAddingMultitaskApp = false
+    /// What an app picked from those offers does: open on its own, or go
+    /// into a half of the split screen.
+    var multitaskAddMode: MultitaskAddMode = .plain
     @ObservationIgnored var launchZoomContinuation: CheckedContinuation<Void, Never>?
     /// Whether the launch zoom has filled the screen and handed the
     /// launch over: from then the zoom is the cover the process

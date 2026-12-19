@@ -34,7 +34,7 @@ struct HomeAddAppSheet: View {
                     .scrollIndicators(.hidden)
                 }
             }
-            .navigationTitle("zc.multitask.addApp".loc)
+            .navigationTitle(model.multitaskAddMode == .plain ? "zc.multitask.addApp".loc : "zc.splitScreen.chooseApp".loc)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

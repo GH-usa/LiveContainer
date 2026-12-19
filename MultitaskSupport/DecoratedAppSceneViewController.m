@@ -903,14 +903,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)maximizeWindow {
-    // On iPhone it goes into the split screen's first half, to wait for an
-    // app beside it, or out of the split screen to fill the screen.
-    if (LCWindowSnapManager.usesPhoneLayout) {
-        if (self.isPhoneSplit) {
-            [LCWindowSnapManager.shared makeFullScreenFromPhoneSplit:self];
-        } else {
-            [LCWindowSnapManager.shared startPhoneSplitWithWindow:self];
-        }
+    // Out of an iPhone split screen it fills the screen; otherwise it
+    // toggles between full screen and a floating window, on iPhone as
+    // on iPad. The split screen itself starts from the quick bar.
+    if (self.isPhoneSplit) {
+        [LCWindowSnapManager.shared makeFullScreenFromPhoneSplit:self];
         return;
     }
     void (^updateSettingsBlock)(UIMutableApplicationSceneSettings *settings);
@@ -1135,7 +1132,10 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)moveWindow:(UIPanGestureRecognizer*)sender {
-    if(_isMaximized || LCWindowSnapManager.usesPhoneLayout) return;
+    // A half of an iPhone split screen stays put: it leaves through the
+    // green dot or the divider, not by being dragged out (the split
+    // manager's release would leave its slot set under the finger).
+    if(_isMaximized || self.isPhoneSplit) return;
     UIView *hostView = self.view.superview;
     if (!hostView) return;
     LCWindowSnapManager *snapManager = LCWindowSnapManager.shared;
@@ -1163,7 +1163,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     switch (sender.state) {
         case UIGestureRecognizerStateBegan:
         case UIGestureRecognizerStateChanged:
-            [snapManager showPreviewForWindow:self fingerLocation:finger];
+            // No snap preview on iPhone: a floating window there doesn't
+            // snap into a half (the halves are the split screen's).
+            if (!LCWindowSnapManager.usesPhoneLayout) {
+                [snapManager showPreviewForWindow:self fingerLocation:finger];
+            }
             [self updateOriginalFrame];
             break;
         case UIGestureRecognizerStateEnded:
@@ -1184,7 +1188,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     LCWindowSnapManager *snapManager = LCWindowSnapManager.shared;
     BOOL isFlungSideways = fabs(velocity.x) > LCStashFlingVelocity && fabs(velocity.x) > fabs(velocity.y) * 1.5;
     LCWindowSnapSlot slot = [snapManager slotForFingerLocation:finger inView:self.view.superview];
-    if (slot != LCWindowSnapSlotNone && !isFlungSideways) {
+    // On iPhone the halves belong to the split screen, so a floating
+    // window let go at an edge stays floating (or tucks into the side).
+    if (slot != LCWindowSnapSlotNone && !isFlungSideways && !LCWindowSnapManager.usesPhoneLayout) {
         self.frameBeforeSnap = self.frameAtDragStart;
         [snapManager snapWindow:self toSlot:slot];
         return;
@@ -1213,7 +1219,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// finger, down to iPadOS's smallest window and out to the screen's safe
 /// area. The top-left corner stays where it is.
 - (void)resizeWindow:(UIPanGestureRecognizer*)sender {
-    if(_isMaximized || self.snapSlot != LCWindowSnapSlotNone || LCWindowSnapManager.usesPhoneLayout) return;
+    if(_isMaximized || self.snapSlot != LCWindowSnapSlotNone) return;
     UIView *hostView = self.view.superview;
     if (!hostView) return;
     if (sender.state == UIGestureRecognizerStateBegan) {
@@ -1274,6 +1280,15 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     }
 }
 
+- (void)switcherDidRestore {
+    self.switcherBorrowed = NO;
+    // Frame management resumes: the window takes its own place again at
+    // once, its frame and safe area as its settings compute them.
+    [UIView performWithoutAnimation:^{
+        [self updateVerticalConstraints];
+    }];
+}
+
 - (void)updateVerticalConstraints {
     [self.view layoutIfNeeded];
     [UIView animateWithDuration:0.3 animations:^{
@@ -1283,7 +1298,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         // its top-leading corner, and it drags by its top. Full screen, the
         // app goes edge to edge with the screen's safe area passed on to it.
         // Only a window bar at the bottom of the window keeps a title bar.
-        BOOL hideWindowBar = self.isMaximized || !bottomWindowBar || LCWindowSnapManager.usesPhoneLayout;
+        BOOL hideWindowBar = self.isMaximized || self.isPhoneSplit || !bottomWindowBar;
         CGFloat navBarHeight = hideWindowBar ? 0 : 44;
         self.navigationBar.alpha = hideWindowBar ? 0 : 1;
         self.navigationBar.hidden = hideWindowBar;
@@ -1569,7 +1584,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     LCWindowControlsCapsule *capsule = self.capsule;
     self.floatingControlsReveal++;
     [capsule setExpanded:NO animated:NO];
-    BOOL shows = !self.isMaximized && !bottomWindowBar && !LCWindowSnapManager.usesPhoneLayout;
+    BOOL shows = !self.isMaximized && !self.isPhoneSplit && !bottomWindowBar;
     capsule.alpha = shows ? 1 : 0;
     capsule.hidden = !shows;
     [self.view insertSubview:self.borderView aboveSubview:self.appSceneVC.view];
@@ -1618,7 +1633,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 
     BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
     self.topStrip.frame = CGRectMake(0, 0, width, LCWindowTopStripHeight);
-    self.topStrip.hidden = self.isMaximized || bottomWindowBar || LCWindowSnapManager.usesPhoneLayout;
+    self.topStrip.hidden = self.isMaximized || self.isPhoneSplit || bottomWindowBar;
 }
 
 /// Closes the window controls.
@@ -1808,8 +1823,8 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 - (void)updateMaximizeControl {
     NSString *symbol = self.isMaximized ? @"arrow.down.right.and.arrow.up.left" : @"arrow.up.left.and.arrow.down.right";
     NSString *label = self.isMaximized ? @"Exit Full Screen" : @"Full Screen";
-    if (LCWindowSnapManager.usesPhoneLayout) {
-        label = self.isPhoneSplit ? @"Full Screen" : @"Split Screen";
+    if (self.isPhoneSplit) {
+        label = @"Full Screen";
     }
     (void)symbol;
     [self.capsule setLabel:label ofButtonAtIndex:2];
@@ -1887,6 +1902,13 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)updateMaximizedFrameWithSettings:(UIMutableApplicationSceneSettings *)settings {
+    // Borrowed by the card switcher, the window's frame is its card's:
+    // the settings still take the safe area, but the window is not
+    // re-framed to full screen under the switcher's scaling.
+    if (self.switcherBorrowed) {
+        [self updateMaximizedSafeAreaWithSettings:settings];
+        return;
+    }
     CGRect maxFrame = UIEdgeInsetsInsetRect(self.view.window.frame, [self updateMaximizedSafeAreaWithSettings:settings]);
     self.view.frame = maxFrame;
 }
@@ -1942,7 +1964,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     UIEdgeInsets insets = UIEdgeInsetsMake(bottomWindowBar ? 0 : LCWindowTopStripHeight / _scaleRatio, 0, 0, 0);
     // A half of an iPhone's split screen has no strip: its app keeps clear
     // of the parts of the screen the half covers, as the status bar.
-    if (LCWindowSnapManager.usesPhoneLayout) {
+    if (self.isPhoneSplit) {
         UIEdgeInsets covered = self.view.safeAreaInsets;
         insets = UIEdgeInsetsMake(covered.top / _scaleRatio, covered.left / _scaleRatio, covered.bottom / _scaleRatio, covered.right / _scaleRatio);
     }
@@ -1965,8 +1987,13 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// The same for apps hosted with UIKit's scene hosting, which takes the
 /// app's safe area from its view's: the strip adds to it.
 - (void)updateAppSafeArea {
+    // Borrowed by the card switcher, the app keeps the safe area it had:
+    // the card's scaling must not read as a new safe area to the app.
+    if (self.switcherBorrowed) {
+        return;
+    }
     BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
-    CGFloat top = !self.isMaximized && !bottomWindowBar && !LCWindowSnapManager.usesPhoneLayout ? LCWindowTopStripHeight : 0;
+    CGFloat top = !self.isMaximized && !bottomWindowBar && !self.isPhoneSplit ? LCWindowTopStripHeight : 0;
     // The Android navigation bar's strip (2.0.0.30): the
     // view's own safe area already carries the screen's
     // bottom room at full screen, so the strip alone is
@@ -1979,6 +2006,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     UIEdgeInsets safeAreaInsets = self.view.window.safeAreaInsets;
     CGRect maxFrame = UIEdgeInsetsInsetRect(self.view.window.frame, safeAreaInsets);
     [self applyWindowedInsetsToSettings:settings];
+
+    // Borrowed by the card switcher, the window keeps its card's place.
+    if (self.switcherBorrowed) {
+        return;
+    }
 
     // A window being dragged goes where the finger takes it, however tall,
     // rather than back on screen.

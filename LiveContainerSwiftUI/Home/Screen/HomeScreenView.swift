@@ -116,7 +116,10 @@ struct HomeScreenView: View {
             model.phoneSplitDidChange()
         }
         .onReceive(NotificationCenter.default.publisher(for: .multitaskDockAddApp)) { _ in
-            model.isAddingMultitaskApp = true
+            model.beginAddingMultitaskApp()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .multitaskDockSplitApp)) { _ in
+            model.beginSplitScreenFromDock()
         }
         .onChange(of: coordinator.appSettingsCloseRequests) {
             model.closeAppSettings()

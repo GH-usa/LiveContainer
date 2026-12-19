@@ -111,4 +111,20 @@ API_AVAILABLE(ios(16.0))
 /// beside; with none, the new app fills the screen.
 - (BOOL)prepareToAddPhoneSplitAppInView:(UIView *)hostView NS_SWIFT_NAME(prepareToAddPhoneSplitApp(in:));
 
+#pragma mark iPad split screen from the dock
+
+/// Has the next window that opens, or the running app's window brought
+/// forward, snap into `slot` of the screen's halves on iPad, if one
+/// comes soon. The dock's plus long press asks for the second half
+/// beside the app that shows, which it snaps into the first.
+- (void)requestPadSnapSlot:(LCWindowSnapSlot)slot;
+/// Forgets a request no window took, as when the app didn't open.
+- (void)cancelPadSnapRequest;
+/// Snaps `window` into its half when a request is waiting for it, and
+/// says whether it did. A maximized window un-maximizes first, so its
+/// frame management follows the half instead of the full screen.
+- (BOOL)claimPadSnapRequestForWindow:(DecoratedAppSceneViewController *)window;
+/// Whether a request is still waiting for its window.
+@property(nonatomic, readonly) BOOL hasPendingPadSnapRequest;
+
 @end

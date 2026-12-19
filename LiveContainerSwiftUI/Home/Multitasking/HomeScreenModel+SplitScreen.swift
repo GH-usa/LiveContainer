@@ -23,6 +23,107 @@ extension HomeScreenModel {
         openForSplitScreen(app, into: .first)
     }
 
+    /// The multitask dock's plus, long pressed: makes room beside the app
+    /// that shows, and offers the apps to open there. With both halves
+    /// taken, the offers replace the second half's app; with no app
+    /// showing, the offers pick the first half's app, and the second half
+    /// offers its apps after it.
+    func beginSplitScreenFromDock() {
+        if SharedModel.isPhone {
+            beginPhoneSplitScreenFromDock()
+        } else {
+            beginPadSplitScreenFromDock()
+        }
+    }
+
+    /// The plus long press on iPhone. An app filling the screen makes
+    /// room and the second half offers its apps itself; a floating small
+    /// window does the same by starting the split screen on it, keeping
+    /// where it floated for when the split ends; with no app showing,
+    /// the offers pick the first half's app.
+    private func beginPhoneSplitScreenFromDock() {
+        let manager: LCWindowSnapManager = LCWindowSnapManager.shared
+        if manager.prepareToAddPhoneSplitApp(in: MultitaskDockManager.shared.windowHostingView) {
+            // Room made: the second half offers its apps itself.
+            guard !manager.isAwaitingSecondPhoneSplitApp else {
+                return
+            }
+            multitaskAddMode = .splitSecond
+        } else if let frontmost = frontmostWindow() {
+            // A floating small window showing: the split screen starts
+            // on it, and its second half offers its apps itself.
+            manager.startPhoneSplit(withWindow: frontmost)
+            return
+        } else {
+            multitaskAddMode = .splitFirst
+        }
+        isAddingMultitaskApp = true
+    }
+
+    /// The plus long press on iPad: the app that shows snaps into the
+    /// first half, and the offers pick the second half's app. With no
+    /// app showing, the offers pick the first half's app first, and the
+    /// second's after it.
+    private func beginPadSplitScreenFromDock() {
+        if let frontmost = frontmostWindow() {
+            if frontmost.isMaximized {
+                frontmost.maximizeWindow()
+            }
+            LCWindowSnapManager.shared.snapWindow(frontmost, to: .first)
+            multitaskAddMode = .padSplitSecond
+        } else {
+            multitaskAddMode = .padSplitFirst
+        }
+        isAddingMultitaskApp = true
+    }
+
+    /// The frontmost app's window showing: the first visible window
+    /// from the front of the windows' host view.
+    private func frontmostWindow() -> DecoratedAppSceneViewController? {
+        for view in MultitaskDockManager.shared.windowHostingView.subviews.reversed() {
+            guard let window = view._viewDelegate() as? DecoratedAppSceneViewController,
+                  !view.isHidden, view.alpha >= 0.01 else {
+                continue
+            }
+            return window
+        }
+        return nil
+    }
+
+    /// Opens an app picked for a half of the iPad screen, snapping its
+    /// window there as it opens or comes forward. A pick for the first
+    /// half then offers the second half's app, once the first has
+    /// landed; an app that doesn't open, or whose window never takes
+    /// its half, leaves the screen as it was.
+    func openForPadSplitScreen(_ app: LCAppModel, into slot: LCWindowSnapSlot) {
+        let manager: LCWindowSnapManager = LCWindowSnapManager.shared
+        manager.requestPadSnapSlot(slot)
+        Task {
+            let didOpen = await coordinator.open(app, multitask: true)
+            guard didOpen else {
+                manager.cancelPadSnapRequest()
+                return
+            }
+            guard slot == .first else {
+                return
+            }
+            // The first half's app is on its way: once its window has
+            // taken the half, the offers pick the second's. A window
+            // that never takes it — an open that landed elsewhere —
+            // ends the split here, with the app open on its own.
+            for _ in 0..<25 {
+                if !manager.hasPendingPadSnapRequest {
+                    multitaskAddMode = .padSplitSecond
+                    isAddingMultitaskApp = true
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            manager.cancelPadSnapRequest()
+            LCUtils.zcLog("[ZC] pad split: first app's window never took its half, second not offered")
+        }
+    }
+
     /// Opens the app picked for the split screen's second half.
     func openBesideSplitApp(_ app: LCAppModel) {
         guard !isOpeningSplitApp else {
