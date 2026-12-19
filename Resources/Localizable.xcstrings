@@ -25338,13 +25338,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open"
+            "value": "Run"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开"
+            "value": "运行"
           }
         },
         "zh-Hant": {
@@ -32011,6 +32011,384 @@
           "stringUnit": {
             "state": "translated",
             "value": "核心安装失败：%@"
+          }
+        }
+      }
+    },
+    "zc.settings.restore": {
+      "comment": "Settings > General: row and page title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.desktop": {
+      "comment": "Settings > General > Restore: button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Home Screen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原桌面"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.desktopTitle": {
+      "comment": "Settings > General > Restore: confirmation title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Home Screen?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原桌面？"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.desktopConfirm": {
+      "comment": "Settings > General > Restore: destructive confirm button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Home Screen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原桌面"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.desktopMessage": {
+      "comment": "Settings > General > Restore: confirmation message.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The layout goes back to the way it first was, the wallpaper returns to the default, and the built-in shortcuts come back. Apps and their data stay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "布局会回到最初的样子，壁纸恢复默认，内置快捷方式会回来。App 和它们的数据不受影响。"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.desktopFooter": {
+      "comment": "Settings > General > Restore: section footer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puts the Home Screen layout, wallpaper and built-in shortcuts back the way they first were."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将桌面布局、壁纸和内置快捷方式恢复到最初的样子。"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.zcontainer": {
+      "comment": "Settings > General > Restore: button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore zContainer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原 zContainer"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.zcontainerTitle": {
+      "comment": "Settings > General > Restore: confirmation title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore zContainer?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原 zContainer？"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.zcontainerContinue": {
+      "comment": "Settings > General > Restore: first confirmation button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.zcontainerConfirm": {
+      "comment": "Settings > General > Restore: final destructive confirm button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore zContainer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原 zContainer"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.zcontainerMessage": {
+      "comment": "Settings > General > Restore: first confirmation message.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All guest apps and their data will be deleted, along with third-party modules. This cannot be undone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将删除全部客体应用及其数据，以及第三方模块。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.zcontainerMessageAgain": {
+      "comment": "Settings > General > Restore: second confirmation message.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core modules stay (the translation table, StikJIT and ZCDroid), so signing and renewal keep working. Everything else goes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心模块会保留（汉化词表、StikJIT、ZCDroid），签名与续签不受影响。其余全部删除。"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.zcontainerFooter": {
+      "comment": "Settings > General > Restore: section footer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes every guest app and its data and removes third-party modules. The core modules stay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除全部客体应用及其数据，并移除第三方模块。核心模块保留。"
+          }
+        }
+      }
+    },
+    "zc.settings.restore.restoring": {
+      "comment": "Settings > General > Restore: progress row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restoring…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在还原…"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.stagingFailed": {
+      "comment": "APK open: ZCDroid staging failed.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The APK could not be prepared for ZCDroid, so it was not opened."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 未能准备好，ZCDroid 未打开它。"
+          }
+        }
+      }
+    },
+    "lc.tweakView.toggleFailed": {
+      "comment": "Modules list: enable/disable rename failed.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The module could not be turned on or off."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块开关失败。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.rechecking": {
+      "comment": "ZCDroid settings: re-check in progress.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自检中…"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.recheckPassed": {
+      "comment": "ZCDroid settings: re-check passed.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Self-check passed. The core is intact."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自检通过，核心完整。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.recheckFailed %@": {
+      "comment": "ZCDroid settings: re-check failed with reason.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Self-check failed: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自检失败：%@"
+          }
+        }
+      }
+    },
+    "zc.apk.dataFolderFooter": {
+      "comment": "APK settings: data section footer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The files this Android app keeps, in the ZCDroid core’s container. Opening shows them in Files."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个安卓应用保存的文件，位于 ZCDroid 核心容器内。点按在「文件」中打开。"
+          }
+        }
+      }
+    },
+    "zc.apk.dataFolderUnavailable": {
+      "comment": "APK settings: data folder row when no core guest exists.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install the ZCDroid core to see this app’s data folder."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 ZCDroid 核心后可查看此应用的数据文件夹。"
           }
         }
       }

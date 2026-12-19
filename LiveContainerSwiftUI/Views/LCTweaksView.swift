@@ -42,6 +42,35 @@ struct ModuleSettingsRoute: Hashable {
     let itemURL: URL
 }
 
+extension LCTweakItem {
+    /// The module files zContainer itself ships and keeps:
+    /// the SideStoreTranslator dylib and the StikJIT
+    /// framework. At the root they stand behind the
+    /// ZCTweaks entry (2.0.0.26) instead of rows of their
+    /// own, so they can't be deleted or renamed away.
+    var isZCCoreModule: Bool {
+        displayName == "SideStoreTranslator.dylib" || displayName == "ZCJIT.framework"
+    }
+
+    /// Renames the module file to turn it on or off, the
+    /// one enable path every switch uses. Returns the
+    /// item as it now stands, or nil when the rename
+    /// failed.
+    func settingEnabled(_ enabled: Bool, in baseUrl: URL) -> LCTweakItem? {
+        if isEnabled == enabled {
+            return self
+        }
+        let newName = enabled ? displayName : displayName + Self.disabledSuffix
+        let newUrl = baseUrl.appendingPathComponent(newName)
+        do {
+            try FileManager.default.moveItem(at: fileUrl, to: newUrl)
+        } catch {
+            return nil
+        }
+        return LCTweakItem(fileUrl: newUrl, isFolder: isFolder, isFramework: isFramework, isTweak: isTweak, isEnabled: enabled)
+    }
+}
+
 struct LCTweakFolderView : View {
     @State var baseUrl : URL
     @State private var tweakItems : [LCTweakItem] = []
@@ -82,6 +111,16 @@ struct LCTweakFolderView : View {
     @State private var showTablePrompt = false
     @State private var tableCenter = TranslatorTableCenter.shared
 
+    /// The ZCTweaks panel (2.0.0.26): zContainer's own
+    /// core modules — SideStoreTranslator, StikJIT and
+    /// ZCDroid — stand behind one entry at the root, with
+    /// their updates gathered on it. `zctweaksFocus` names
+    /// the section the panel opens at when the entry's
+    /// update capsule was tapped.
+    @State private var zctweaksShown = false
+    @State private var zctweaksFocus: ZCTweaksSection?
+    @ObservedObject private var coreManager = ZCDroidCoreManager.shared
+
     /// The module whose 更新 capsule was tapped, awaiting its
     /// confirm dialog (2.0.0.10): the capsule updates in
     /// place — confirm, download, replace — instead of only
@@ -103,10 +142,43 @@ struct LCTweakFolderView : View {
         self.isRoot = isRoot
     }
 
+    /// The rows the list shows: at the root the core
+    /// modules stand behind the ZCTweaks entry, so their
+    /// own rows are not listed (2.0.0.26).
+    private var visibleItems: [LCTweakItem] {
+        isRoot ? tweakItems.filter { !$0.isZCCoreModule } : tweakItems
+    }
+
+    /// The core modules' pending updates gathered on the
+    /// ZCTweaks entry: StikJIT's feed, the 汉化词表 and
+    /// the ZCDroid core.
+    private var zctweaksPending: [ZCTweaksSection] {
+        var pending: [ZCTweaksSection] = []
+        if tableCenter.available != nil {
+            pending.append(.translator)
+        }
+        if updateVersions["ZCJIT.framework"] != nil {
+            pending.append(.stikjit)
+        }
+        if coreManager.coreInstalled && coreManager.updateAvailable {
+            pending.append(.zcdroid)
+        }
+        return pending
+    }
+
     var body: some View {
         List {
+            if isRoot {
+                Section {
+                    zctweaksRow
+                } footer: {
+                    Text("zContainer 核心模块：SideStoreTranslator、StikJIT 与 ZCDroid，统一在这里管理与更新。")
+                        .foregroundStyle(.gray)
+                        .font(.system(size: 12))
+                }
+            }
             Section {
-                ForEach(tweakItems, id:\.self) { tweakItem in
+                ForEach(visibleItems, id:\.self) { tweakItem in
                     HStack(spacing: 10) {
                         moduleRowContent(tweakItem)
                             .layoutPriority(1)
@@ -161,7 +233,13 @@ struct LCTweakFolderView : View {
                     }
 
                 }.onDelete { indexSet in
-                    deleteTweakItem(indexSet: indexSet)
+                    // The offsets count the rows shown, which
+                    // at the root leave the core modules out
+                    // (2.0.0.26); delete by item, not by
+                    // position in the full list.
+                    for index in indexSet {
+                        deleteTweakItem(tweakItem: visibleItems[index])
+                    }
                 }
             } footer: {
                 if isRoot {
@@ -180,6 +258,9 @@ struct LCTweakFolderView : View {
         }
         .navigationDestination(isPresented: $translatorSettingsShown) {
             TranslatorTableSettingsView()
+        }
+        .navigationDestination(isPresented: $zctweaksShown) {
+            ZCTweaksSettingsView(focus: zctweaksFocus)
         }
         .alert("汉化词表更新", isPresented: $showTablePrompt) {
             Button("更新") {
@@ -339,6 +420,14 @@ struct LCTweakFolderView : View {
             if isRoot && ZCSideStoreSupport.isAvailable {
                 Task { await tableCenter.check() }
             }
+            // The ZCTweaks capsule gathers the core's
+            // channel too (2.0.0.26).
+            if isRoot {
+                coreManager.refreshState()
+                if coreManager.coreInstalled {
+                    Task { await coreManager.checkUpdate() }
+                }
+            }
         }
         // Modules copied in with the Files app while zContainer was
         // in the background show up (and get signed) on return.
@@ -350,6 +439,61 @@ struct LCTweakFolderView : View {
                 await checkModuleUpdates()
                 await autoSignScan()
             }
+        }
+    }
+
+    /// The ZCTweaks entry at the root (2.0.0.26): one row
+    /// for zContainer's core modules, their pending
+    /// updates gathered on its capsule. The capsule opens
+    /// the panel at the first module waiting; the gear
+    /// opens it at the top. No toggle, rename or delete:
+    /// the core modules are managed inside the panel.
+    private var zctweaksRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "shippingbox.fill")
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("ZCTweaks")
+                    .lineLimit(1)
+                Text(zctweaksPending.isEmpty ? "3 个核心模块" : "\(zctweaksPending.count) 个更新可用")
+                    .font(.caption)
+                    .foregroundStyle(zctweaksPending.isEmpty ? Color.secondary : Color.orange)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !zctweaksPending.isEmpty {
+                Button {
+                    zctweaksFocus = zctweaksPending.first
+                    zctweaksShown = true
+                } label: {
+                    Text("更新 \(zctweaksPending.count)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(Color.orange))
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .accessibilityLabel("ZCTweaks 有 \(zctweaksPending.count) 个更新")
+            }
+            Button {
+                zctweaksFocus = nil
+                zctweaksShown = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel("ZCTweaks 设置")
         }
     }
 
@@ -640,27 +784,18 @@ struct LCTweakFolderView : View {
     }
 
     func setTweakEnabled(tweakItem: LCTweakItem, enabled: Bool) {
-        if tweakItem.isEnabled == enabled {
-            return
-        }
-        let displayName = tweakItem.displayName
-        let newName = enabled ? displayName : displayName + LCTweakItem.disabledSuffix
-        let newUrl = baseUrl.appendingPathComponent(newName)
-        let fm = FileManager()
-        do {
-            try fm.moveItem(at: tweakItem.fileUrl, to: newUrl)
-        } catch {
+        guard let updated = tweakItem.settingEnabled(enabled, in: baseUrl) else {
             errorShow = true
-            errorInfo = error.localizedDescription
+            errorInfo = "lc.tweakView.toggleFailed".loc
             return
         }
         guard let index = tweakItems.firstIndex(of: tweakItem) else {
             return
         }
-        tweakItems[index] = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: enabled)
+        tweakItems[index] = updated
         // Enabling signs just this module right away.
         if enabled {
-            Task { await autoSignItem(newUrl) }
+            Task { await autoSignItem(updated.fileUrl) }
         }
     }
 

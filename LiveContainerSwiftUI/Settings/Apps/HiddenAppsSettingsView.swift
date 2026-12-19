@@ -16,7 +16,7 @@ struct HiddenAppsSettingsView: View {
     var body: some View {
         List {
             Section {
-                if sharedModel.hiddenApps.isEmpty {
+                if hiddenApps.isEmpty {
                     Text("zc.home.noHiddenApps".loc)
                         .foregroundStyle(.secondary)
                 } else {
@@ -42,10 +42,14 @@ struct HiddenAppsSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// The hidden apps by name.
+    /// The hidden apps by name. The ZCDroid core guest
+    /// is not listed here (2.0.0.27): Settings > Apps
+    /// carries its row, opening the ZCDroid settings.
     private var hiddenApps: [LCAppModel] {
-        sharedModel.hiddenApps.sorted { first, second in
-            first.displayName.localizedStandardCompare(second.displayName) == .orderedAscending
-        }
+        sharedModel.hiddenApps
+            .filter { $0.bundleIdentifier != ZCDroidCoreManager.bundleID }
+            .sorted { first, second in
+                first.displayName.localizedStandardCompare(second.displayName) == .orderedAscending
+            }
     }
 }

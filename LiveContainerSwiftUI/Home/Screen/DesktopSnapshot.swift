@@ -36,7 +36,10 @@ enum DesktopSnapshot {
         format.scale = window.traitCollection.displayScale
         format.opaque = true
         let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
-            window.drawHierarchy(in: bounds, afterScreenUpdates: false)
+            // Committed first (2.0.0.27): without the
+            // update pass the capture could catch layers
+            // whose icon artwork hadn't landed yet.
+            window.drawHierarchy(in: bounds, afterScreenUpdates: true)
         }
         guard let png = image.pngData(),
               let groupID = LCSharedUtils.appGroupID() as String?,

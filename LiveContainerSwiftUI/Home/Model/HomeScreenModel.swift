@@ -189,6 +189,14 @@ final class HomeScreenModel {
     /// the desktop and then SpringBoard).
     @ObservationIgnored var launchZoomHandedOff = false
 
+    /// Whether the desktop has presented its first
+    /// frame. Layout syncs before it land without
+    /// animation, so the first frame is the saved
+    /// arrangement itself, never a reflow toward it
+    /// (2.0.0.27). The springboard sets it once its
+    /// first frames have presented.
+    @ObservationIgnored var firstFramePresented = false
+
     /// The recent apps the iPad's dock keeps, as saved, including any that
     /// went into the dock since and don't show; `dockRecents` are those that do.
     var dockRecentsStore = HomeDockRecents()
@@ -254,14 +262,20 @@ final class HomeScreenModel {
         }
         let models = Array(Set(keys)).prefix(40).compactMap { apps[$0] }
         for app in models {
+            // An icon with no saved drawing is drawn now,
+            // synchronously (2.0.0.27): the async draw
+            // left plain placeholder tiles on the first
+            // frame, which read as a default desktop
+            // swapping to the real one. Bounded to the
+            // return page and the dock, as the masking is.
+            if app.appInfo.cachedHomeScreenIconIsDarkIcon(false) == nil {
+                _ = app.appInfo.homeScreenIconIsDarkIcon(false)
+            }
+            if app.appInfo.cachedHomeScreenIconIsDarkIcon(true) == nil {
+                _ = app.appInfo.homeScreenIconIsDarkIcon(true)
+            }
             _ = app.homeScreenIcon(isDark: false)
             _ = app.homeScreenIcon(isDark: true)
-        }
-        Task { @MainActor in
-            for app in models {
-                await app.drawHomeScreenIcon(isDark: false)
-                _ = app.homeScreenIcon(isDark: false)
-            }
         }
     }
 
@@ -375,7 +389,17 @@ final class HomeScreenModel {
         var updated = layout
         updated.reconcile(withAppKeys: keys)
         if updated != layout {
-            withAnimation(HomeDesign.reflow) {
+            // Syncs before the desktop's first presented
+            // frame land without animation (2.0.0.27):
+            // the apps publisher's opening emission runs
+            // as the desktop first appears, and an animated
+            // reflow there read as the desktop swapping
+            // from a default arrangement to the saved one.
+            if firstFramePresented {
+                withAnimation(HomeDesign.reflow) {
+                    layout = updated
+                }
+            } else {
                 layout = updated
             }
             HomeLayoutStorage.save(updated)

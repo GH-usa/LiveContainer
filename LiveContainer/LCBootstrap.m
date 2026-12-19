@@ -628,7 +628,18 @@ static id ZCDesktopSnapshotImageForScene(id scene) {
         NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
         double width = [metadata[@"width"] doubleValue];
         double height = [metadata[@"height"] doubleValue];
-        if (width <= 0 || height <= 0 || fabs(width - sceneBounds.size.width) > 1 || fabs(height - sceneBounds.size.height) > 1) {
+        // Exact size, or the same shape (2.0.0.27): the
+        // scene's bounds at connect time can still be
+        // settling (the launch screen's size, a rotation
+        // in flight), and rejecting the snapshot for a
+        // few points dropped the cover to the default
+        // wallpaper. The cover fills the screen either
+        // way, so a same-aspect snapshot stands.
+        BOOL exactSize = fabs(width - sceneBounds.size.width) <= 1 && fabs(height - sceneBounds.size.height) <= 1;
+        BOOL sameAspect = width > 0 && height > 0 && sceneBounds.size.width > 0 && sceneBounds.size.height > 0 &&
+            fabs((width / height) - (sceneBounds.size.width / sceneBounds.size.height)) < 0.02;
+        if (width <= 0 || height <= 0 || (!exactSize && !sameAspect)) {
+            ZCSSLog([NSString stringWithFormat:@"[ZC] desktop snapshot rejected snapshot=%.0fx%.0f scene=%.0fx%.0f", width, height, sceneBounds.size.width, sceneBounds.size.height]);
             return nil;
         }
         NSString *imagePath = [lcAppGroupPath stringByAppendingPathComponent:@"DesktopSnapshot.png"];
@@ -980,6 +991,19 @@ static void ZCInstallHostLaunchCover(void) {
                 // otherwise.
                 id image = ZCDesktopSnapshotImageForScene(scene);
                 fromSnapshot = image != nil;
+                if (!image && imageClass) {
+                    // The person's own wallpaper before the
+                    // halo (2.0.0.27): the saved JPEG (a
+                    // video's poster stands for the video)
+                    // is what the desktop will show, so the
+                    // cover never flashes the default
+                    // wallpaper on a cold start.
+                    NSArray *supportDirs = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
+                    NSString *wallpaperPath = supportDirs.firstObject ? [supportDirs.firstObject stringByAppendingPathComponent:@"Wallpaper.jpg"] : nil;
+                    if (wallpaperPath.length) {
+                        image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), wallpaperPath);
+                    }
+                }
                 if (!image) {
                     id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
                     long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;

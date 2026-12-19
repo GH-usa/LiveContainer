@@ -44,6 +44,33 @@ struct APKSettingsView: View {
                 Text("zc.zcdroid.apkStatusFooter".loc)
             }
 
+            // The data section, as a guest's page has it
+            // (2.0.0.27): the container row opens the
+            // app's data folder in Files. An APK's data
+            // lives in the ZCDroid core's container, under
+            // ZCModules/ZCDroid/Apps/<package>/data.
+            Section {
+                if let dataFolder = apkDataFolder {
+                    Button {
+                        openDataFolder(dataFolder)
+                    } label: {
+                        HStack {
+                            Label("lc.appBanner.openDataFolder".loc, systemImage: "folder")
+                            Spacer()
+                            Text(dataSize)
+                                .foregroundStyle(.gray)
+                        }
+                    }
+                } else {
+                    Text("zc.apk.dataFolderUnavailable".loc)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("lc.common.data".loc)
+            } footer: {
+                Text("zc.apk.dataFolderFooter".loc)
+            }
+
             Section {
                 Button("zc.apk.clearData".loc, systemImage: "trash", role: .destructive) {
                     isConfirmingClearData = true
@@ -91,6 +118,47 @@ struct APKSettingsView: View {
             return "—"
         }
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+    }
+
+    /// The app's data folder inside the ZCDroid core's
+    /// container, where the running app keeps its data.
+    /// Nil while no core guest is installed to hold it.
+    private var apkDataFolder: URL? {
+        guard let package = model.appInfo.apkPackage,
+              let core = ZCDroidCoreManager.guestApp(in: home.sharedModel),
+              let container = APKRuntimeSupport.container(of: core) else {
+            return nil
+        }
+        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+        let current = documents
+            .appending(path: "ZCModules", directoryHint: .isDirectory)
+            .appending(path: "ZCDroid", directoryHint: .isDirectory)
+            .appending(path: "Apps", directoryHint: .isDirectory)
+            .appending(path: package, directoryHint: .isDirectory)
+            .appending(path: "data", directoryHint: .isDirectory)
+        if FileManager.default.fileExists(atPath: current.path) {
+            return current
+        }
+        // Pre-.25 staging kept data under ZCDroidApps
+        // until the first stage moved it.
+        let legacy = documents
+            .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+            .appending(path: package, directoryHint: .isDirectory)
+            .appending(path: "data", directoryHint: .isDirectory)
+        return FileManager.default.fileExists(atPath: legacy.path) ? legacy : current
+    }
+
+    /// Opens the data folder in Files, the way a guest's
+    /// container page does. The folder is made first when
+    /// the app hasn't run yet, so Files has somewhere to
+    /// land.
+    private func openDataFolder(_ folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard let path = folder.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "shareddocuments://" + path) else {
+            return
+        }
+        UIApplication.shared.open(url)
     }
 
     /// Empties the app's data container, keeping the

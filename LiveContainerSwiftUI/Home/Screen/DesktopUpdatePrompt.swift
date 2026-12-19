@@ -33,6 +33,10 @@ final class DesktopUpdateCenter {
     private(set) var moduleUpdateCount = 0
     /// A newer 汉化词表 waiting on its channel (2.0.0.12).
     private(set) var tableUpdateVersion: String?
+    /// A newer ZCDroid core waiting on its channel
+    /// (2.0.0.26): counted with the modules, since the
+    /// ZCTweaks entry is where its update is taken.
+    private(set) var coreUpdateVersion: String?
 
     @ObservationIgnored private var moduleSignature = ""
     @ObservationIgnored private var isRefreshing = false
@@ -55,18 +59,19 @@ final class DesktopUpdateCenter {
     /// The exact update set on offer right now; dismissal is
     /// remembered against it.
     private var signature: String {
-        "zc=\(zcUpdate?.version ?? "-");modules=\(moduleSignature);table=\(tableUpdateVersion ?? "-")"
+        "zc=\(zcUpdate?.version ?? "-");modules=\(moduleSignature);table=\(tableUpdateVersion ?? "-");core=\(coreUpdateVersion ?? "-")"
     }
 
     var hasUpdates: Bool {
-        zcUpdate != nil || moduleUpdateCount > 0 || tableUpdateVersion != nil
+        zcUpdate != nil || moduleUpdateCount > 0 || tableUpdateVersion != nil || coreUpdateVersion != nil
     }
 
     /// Every update waiting, counted the way the Settings
     /// icon's badge counts them: each module, the zContainer
-    /// update and the 汉化词表 update (2.0.0.16).
+    /// update, the 汉化词表 update and the ZCDroid core
+    /// update (2.0.0.16, core 2.0.0.26).
     var pendingUpdateCount: Int {
-        moduleUpdateCount + (zcUpdate == nil ? 0 : 1) + (tableUpdateVersion == nil ? 0 : 1)
+        moduleUpdateCount + (zcUpdate == nil ? 0 : 1) + (tableUpdateVersion == nil ? 0 : 1) + (coreUpdateVersion == nil ? 0 : 1)
     }
 
     /// This build's version, as the update sheet shows it.
@@ -111,6 +116,17 @@ final class DesktopUpdateCenter {
         if ZCSideStoreSupport.isAvailable {
             await TranslatorTableCenter.shared.check()
             tableUpdateVersion = TranslatorTableCenter.shared.available?.version
+        }
+        // The ZCDroid core's channel, checked only while a
+        // core is installed: without one there is nothing
+        // to update, only an install to offer in settings.
+        if ZCDroidCoreManager.shared.coreInstalled {
+            await ZCDroidCoreManager.shared.checkUpdate()
+            coreUpdateVersion = ZCDroidCoreManager.shared.updateAvailable
+                ? ZCDroidCoreManager.shared.latestVersion
+                : nil
+        } else {
+            coreUpdateVersion = nil
         }
         await checkZCUpdate()
         defaults.set(Date(), forKey: Self.lastCheckKey)
@@ -276,6 +292,9 @@ struct DesktopUpdateBanner: View {
         }
         if let tableVersion = center.tableUpdateVersion {
             parts.append("汉化词表 \(tableVersion) 可用")
+        }
+        if let coreVersion = center.coreUpdateVersion {
+            parts.append("ZCDroid 核心 \(coreVersion) 可用")
         }
         return parts.joined(separator: " · ")
     }

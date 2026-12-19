@@ -16,6 +16,13 @@ struct ZCDroidSettingsView: View {
 
     @State private var isConfirmingDownload = false
     @State private var isConfirmingUninstall = false
+    /// The re-check's own progress and outcome (2.0.0.27):
+    /// tapping 重新自检 used to change nothing on screen,
+    /// so it read as a dead button.
+    @State private var isRechecking = false
+    @State private var recheckOutcome: String?
+    @State private var recheckPassed = false
+    @State private var recheckCount = 0
 
     var body: some View {
         List {
@@ -60,8 +67,26 @@ struct ZCDroidSettingsView: View {
                 }
 
                 if manager.coreInstalled {
-                    Button("zc.zcdroid.recheck".loc) {
-                        manager.runSelfCheck()
+                    Button {
+                        recheck()
+                    } label: {
+                        HStack {
+                            Text(isRechecking ? "zc.zcdroid.rechecking".loc : "zc.zcdroid.recheck".loc)
+                            if isRechecking {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(isRechecking)
+                    if let recheckOutcome {
+                        HStack(spacing: 8) {
+                            Image(systemName: recheckPassed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundStyle(recheckPassed ? Color.green : Color.red)
+                            Text(recheckOutcome)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             } footer: {
@@ -87,6 +112,7 @@ struct ZCDroidSettingsView: View {
         }
         .navigationTitle("zc.zcdroid.settingsTitle".loc)
         .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(recheckPassed ? .success : .error, trigger: recheckCount)
         .onAppear {
             manager.refreshState()
         }
@@ -124,6 +150,33 @@ struct ZCDroidSettingsView: View {
                 }
             }
         )
+    }
+
+    /// Runs the self-check with visible progress and a
+    /// result line (2.0.0.27). The check itself is quick
+    /// and synchronous, so it runs after a beat that lets
+    /// the 自检中 state draw, off the main thread's way
+    /// only in effect: the outcome lands either way.
+    private func recheck() {
+        isRechecking = true
+        recheckOutcome = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            manager.runSelfCheck()
+            switch manager.selfCheck {
+            case .passed:
+                recheckPassed = true
+                recheckOutcome = "zc.zcdroid.recheckPassed".loc
+            case .failed(let detail):
+                recheckPassed = false
+                recheckOutcome = "zc.zcdroid.recheckFailed %@".localizeWithFormat(detail)
+            case .notRun:
+                recheckPassed = false
+                recheckOutcome = "zc.zcdroid.selfCheckNotRun".loc
+            }
+            isRechecking = false
+            recheckCount += 1
+        }
     }
 
     private var selfCheckValue: String {

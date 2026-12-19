@@ -113,7 +113,16 @@ struct HomeSpringboard: View {
             MainWindow.window?.layoutIfNeeded()
             DesktopSnapshot.afterPresentedFrames(2) {
                 guard MainWindow.isMain(MainWindow.window?.windowScene) else { return }
+                model.firstFramePresented = true
                 NotificationCenter.default.post(name: Notification.Name("ZCDesktopFirstFrame"), object: nil)
+            }
+            // The snapshot for the next launch's cover is
+            // taken once the desktop has settled (2.0.0.27):
+            // at two frames it could catch icon artwork
+            // still decoding, and the cover then showed a
+            // desktop of plain tiles.
+            DesktopSnapshot.afterPresentedFrames(10) {
+                guard MainWindow.isMain(MainWindow.window?.windowScene) else { return }
                 DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"))
             }
         }

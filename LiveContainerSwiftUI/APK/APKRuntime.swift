@@ -101,15 +101,17 @@ enum APKRuntimeSupport {
         }
         let destination = documents.appending(path: apkFile.lastPathComponent, directoryHint: .notDirectory)
         let fm = FileManager.default
-        let sourceSize = (try? fm.attributesOfItem(atPath: apkFile.path))?[.size] as? Int
-        let stagedSize = (try? fm.attributesOfItem(atPath: destination.path))?[.size] as? Int
-        guard sourceSize != stagedSize else {
+        let sourceStamp = fileStamp(of: apkFile)
+        guard fileStamp(of: destination) != sourceStamp else {
             return nil
         }
         do {
             try fm.createDirectory(at: documents, withIntermediateDirectories: true)
             try? fm.removeItem(at: destination)
             try fm.copyItem(at: apkFile, to: destination)
+            if let modified = sourceStamp?.modified {
+                try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: destination.path)
+            }
         } catch {
             LCUtils.zcLog("[ZC] APK staging failed for \(app.bundleIdentifier): \(error.localizedDescription)")
         }
@@ -257,6 +259,20 @@ enum APKRuntimeSupport {
         }
     }
 
+    /// Stages the APK for the ZCDroid core guest and
+    /// reports whether it landed (2.0.0.26): the open
+    /// path aborts on failure, because a launch.json
+    /// left naming the previous app would open the
+    /// wrong one.
+    static func stageZCDroidAPK(of app: LCAppModel, for runtimeApp: LCAppModel) -> Bool {
+        guard let apkFile = app.appInfo.apkFileURL,
+              let container = container(of: runtimeApp) else {
+            return false
+        }
+        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+        return stageForZCDroid(app, apkFile: apkFile, documents: documents)
+    }
+
     /// Stages the APK for the ZCDroid core guest, the launch
     /// contract the core reads: the APK hard-linked (or
     /// copied) to ZCModules/ZCDroid/Apps/<package>/base.apk
@@ -266,9 +282,9 @@ enum APKRuntimeSupport {
     /// in on first stage). The core opens the package the
     /// zcdroid://run link names and reads the launch file
     /// for its files.
-    private static func stageForZCDroid(_ app: LCAppModel, apkFile: URL, documents: URL) {
+    private static func stageForZCDroid(_ app: LCAppModel, apkFile: URL, documents: URL) -> Bool {
         guard let package = app.appInfo.apkPackage else {
-            return
+            return false
         }
         let fm = FileManager.default
         let zcdroidDir = documents
@@ -291,30 +307,70 @@ enum APKRuntimeSupport {
         }
         do {
             try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
-            let sourceSize = (try? fm.attributesOfItem(atPath: apkFile.path))?[.size] as? Int
-            let stagedSize = (try? fm.attributesOfItem(atPath: destination.path))?[.size] as? Int
-            if stagedSize != sourceSize {
+            // Size alone can't tell an updated APK from
+            // the staged one (2.0.0.26): the stamp pairs
+            // size with modification time, and staging
+            // carries the source's time over, so an
+            // update of the same size still re-stages.
+            let sourceStamp = fileStamp(of: apkFile)
+            if fileStamp(of: destination) != sourceStamp {
                 try? fm.removeItem(at: destination)
                 do {
                     try fm.linkItem(at: apkFile, to: destination)
                 } catch {
                     try fm.copyItem(at: apkFile, to: destination)
+                    if let modified = sourceStamp?.modified {
+                        try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: destination.path)
+                    }
                 }
-                LCUtils.zcLog("[ZC] zcdroid staged \(package) size=\(sourceSize ?? -1)")
+                LCUtils.zcLog("[ZC] zcdroid staged \(package) size=\(sourceStamp?.size ?? -1)")
             }
-            let launch: [String: Any] = [
+            // The app's own icon rides beside base.apk
+            // (2.0.0.27), so the core's loading screen
+            // shows the app being opened, not a generic
+            // mark. Written when missing or when the APK
+            // re-staged (an update may carry a new icon).
+            let iconDestination = appDir.appending(path: "icon.png", directoryHint: .notDirectory)
+            let iconCurrent = fileStamp(of: destination) == sourceStamp && fm.fileExists(atPath: iconDestination.path)
+            if !iconCurrent, let icon = app.appInfo.homeScreenIconIsDarkIcon(false),
+               let png = icon.pngData() {
+                try? png.write(to: iconDestination, options: .atomic)
+            }
+            var launch: [String: Any] = [
                 "package": package,
                 "apkFiles": ["ZCModules/ZCDroid/Apps/\(package)/base.apk"],
                 "dataDir": "ZCModules/ZCDroid/Apps/\(package)/data",
+                "appName": app.displayName,
             ]
+            if fm.fileExists(atPath: iconDestination.path) {
+                launch["iconPath"] = "icon.png"
+            }
             let data = try JSONSerialization.data(withJSONObject: launch, options: [.sortedKeys])
             try data.write(
                 to: zcdroidDir.appending(path: "launch.json", directoryHint: .notDirectory),
                 options: .atomic
             )
+            return true
         } catch {
             LCUtils.zcLog("[ZC] zcdroid staging failed for \(package): \(error.localizedDescription)")
+            return false
         }
+    }
+
+    /// A file's size and modification time, the pair the
+    /// staging freshness checks compare (2.0.0.26).
+    private struct FileStamp: Equatable {
+        let size: Int
+        let modified: Date
+    }
+
+    private static func fileStamp(of url: URL) -> FileStamp? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? Int,
+              let modified = attributes[.modificationDate] as? Date else {
+            return nil
+        }
+        return FileStamp(size: size, modified: modified)
     }
 
     /// The link an APK app opens the ZCDroid core with.
@@ -478,6 +534,13 @@ extension AppLaunchCoordinator {
         let runtime = APKRuntimeSupport.resolvedRuntime(for: app, in: sharedModel)
         guard let runtimeApp = APKRuntimeSupport.runtimeApp(for: app, in: sharedModel) else {
             errorMessage = "zc.zcdroid.coreMissing".loc
+            return false
+        }
+        // A ZCDroid staging failure aborts the open
+        // (2.0.0.26): the core reads launch.json, and a
+        // stale one would open the previous app.
+        if runtime == .zcdroid, !APKRuntimeSupport.stageZCDroidAPK(of: app, for: runtimeApp) {
+            errorMessage = "zc.zcdroid.stagingFailed".loc
             return false
         }
         let huskLibraryID = APKRuntimeSupport.stageAPK(of: app, for: runtimeApp, runtime: runtime)

@@ -36,6 +36,32 @@ struct ZCDroidCoreRelease: Decodable {
     let sha256: String
     let date: String?
     let minimumZCVersion: String?
+
+    enum CodingKeys: String, CodingKey {
+        case version, build, downloadURL, size, sha256, date, minimumZCVersion
+    }
+
+    /// `build` decodes from a string or a number
+    /// (2.0.0.26): the manifest wrote it as a number
+    /// once, and the strict decode failed the whole
+    /// manifest, so no core could be downloaded. One
+    /// optional field's shape must never do that again.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(String.self, forKey: .version)
+        if let text = try? container.decode(String.self, forKey: .build) {
+            build = text
+        } else if let number = try? container.decode(Int.self, forKey: .build) {
+            build = String(number)
+        } else {
+            build = nil
+        }
+        downloadURL = try container.decode(String.self, forKey: .downloadURL)
+        size = try container.decodeIfPresent(Int64.self, forKey: .size)
+        sha256 = try container.decode(String.self, forKey: .sha256)
+        date = try container.decodeIfPresent(String.self, forKey: .date)
+        minimumZCVersion = try container.decodeIfPresent(String.self, forKey: .minimumZCVersion)
+    }
 }
 
 /// The core's version manifest at ZCDroidCoreManager.manifestURL.
@@ -163,6 +189,20 @@ final class ZCDroidCoreManager: ObservableObject {
         }
     }
 
+    /// Whether an installed package is the real core:
+    /// the core's bundle ID and no placeholder marker
+    /// (2.0.0.26). Unlike `isStub`, an unreadable
+    /// Info.plist fails here — the install is rejected
+    /// rather than trusted.
+    nonisolated static func verifyInstalledCore(_ app: LCAppModel) -> Bool {
+        guard app.bundleIdentifier == bundleID,
+              let bundlePath = app.appInfo.bundlePath(),
+              let info = NSDictionary(contentsOf: URL(filePath: bundlePath).appending(path: "Info.plist", directoryHint: .notDirectory)) else {
+            return false
+        }
+        return (info["ZCDroidStub"] as? NSNumber)?.boolValue != true
+    }
+
     /// Whether this guest is the placeholder, by the marker
     /// in its Info.plist.
     nonisolated static func isStub(_ app: LCAppModel) -> Bool {
@@ -277,7 +317,10 @@ final class ZCDroidCoreManager: ObservableObject {
             return release
         } catch {
             updateCheckError = "zc.zcdroid.manifestFailed".loc
-            LCUtils.zcLog("[ZC] zcdroid update check failed: \(error.localizedDescription)")
+            // The full error, not its localized summary
+            // (2.0.0.26): a DecodingError's field path is
+            // what names the manifest field that broke.
+            LCUtils.zcLog("[ZC] zcdroid update check failed: \(String(describing: error))")
             return nil
         }
     }
@@ -383,6 +426,15 @@ final class ZCDroidCoreManager: ObservableObject {
                 installed = app
             case .cancelled:
                 throw "zc.zcdroid.installFailed %@".localizeWithFormat("cancelled")
+            }
+            // The installed package must be the core
+            // itself (2.0.0.26): its bundle ID is the
+            // core's and the placeholder marker is gone.
+            // A package that fails this would leave the
+            // manager offering the download forever.
+            guard Self.verifyInstalledCore(installed) else {
+                LCUtils.zcLog("[ZC] zcdroid installed package rejected bundleID=\(installed.bundleIdentifier)")
+                throw "zc.zcdroid.installFailed %@".localizeWithFormat("bundleID")
             }
             if !installed.appInfo.isHidden {
                 await installed.toggleHidden()
@@ -681,6 +733,13 @@ final class ZCDroidCoreManager: ObservableObject {
                 .appending(path: "ZCModules", directoryHint: .isDirectory)
                 .appending(path: "ZCDroid", directoryHint: .isDirectory))
             for name in ["ZCDroidApps", "ZCDroidData", "zcdroid-launch.json"] {
+                try? fm.removeItem(at: documents.appending(path: name, directoryHint: .isDirectory))
+            }
+            // What the core itself writes at its
+            // container's Documents root (2.0.0.26):
+            // its logs and data folders, outside the
+            // ZCModules layout. They go with the core.
+            for name in ["zcdroid.log", "zcdroid-prev.log", "zcdroid-native.log", "Shared Storage", "CJKFonts"] {
                 try? fm.removeItem(at: documents.appending(path: name, directoryHint: .isDirectory))
             }
         }

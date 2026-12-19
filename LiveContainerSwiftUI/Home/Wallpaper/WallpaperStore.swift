@@ -594,51 +594,47 @@ final class WallpaperStore {
             // cover. Only the blurred copy stays async.
             image = WallpaperFile.loadDefault(isPad: isPad)
         }
-        Task {
-            let loaded = preloaded
-            // A wallpaper set meanwhile is newer than this one.
-            guard loading == generation else {
-                return
-            }
-            if let loaded {
-                image = loaded.image
-                blurredImage = nil
-                videoURL = loaded.videoURL
-                if loaded.videoURL != nil {
-                    videoRevision += 1
-                    videoSourceFPS = loaded.sourceFPS
-                    sourcePixelSize = loaded.sourcePixelSize
-                    sourceIsLivePhoto = WallpaperFile.savedSourceIsLivePhoto
-                    if let fresh = loaded.sourceFPS {
-                        UserDefaults.standard.set(fresh, forKey: WallpaperFile.videoSourceFPSKey)
-                    }
-                    clampVideoFPSSelection()
-                } else {
-                    videoSourceFPS = nil
-                    sourcePixelSize = nil
-                    sourceIsLivePhoto = false
+        // The whole saved state lands synchronously
+        // (2.0.0.27): the video, the tendies package, the
+        // media type and the custom flag used to arrive in
+        // a Task after the first frame, so a cold start
+        // showed the poster undimmed and still, then
+        // swapped to the moving, dimmed wallpaper — the
+        // default-state flash. Only the blurred copy for
+        // search stays async; nothing on the first frame
+        // reads it.
+        if let loaded = preloaded {
+            blurredImage = nil
+            videoURL = loaded.videoURL
+            if loaded.videoURL != nil {
+                videoRevision += 1
+                videoSourceFPS = loaded.sourceFPS
+                sourcePixelSize = loaded.sourcePixelSize
+                sourceIsLivePhoto = WallpaperFile.savedSourceIsLivePhoto
+                if let fresh = loaded.sourceFPS {
+                    UserDefaults.standard.set(fresh, forKey: WallpaperFile.videoSourceFPSKey)
                 }
-                // Tendies prototype touch point.
-                tendiesPackage = loaded.tendiesID.flatMap { TendiesStore.package(id: $0) }
-                mediaType = tendiesPackage != nil ? .tendies : (loaded.videoURL == nil ? .image : .video)
-                isCustom = true
-                hasVideoOriginal = WallpaperFile.savedOriginalURL != nil
+                clampVideoFPSSelection()
             } else {
-                let halo = await Task.detached(priority: .userInitiated) {
-                    WallpaperFile.loadDefault(isPad: isPad)
-                }.value
-                guard loading == generation, let halo else {
-                    return
-                }
-                image = halo
-                blurredImage = nil
-                videoURL = nil
-                mediaType = .image
+                videoSourceFPS = nil
+                sourcePixelSize = nil
                 sourceIsLivePhoto = false
-                isCustom = false
-                hasVideoOriginal = false
             }
-            guard let shown = image else {
+            // Tendies prototype touch point.
+            tendiesPackage = loaded.tendiesID.flatMap { TendiesStore.package(id: $0) }
+            mediaType = tendiesPackage != nil ? .tendies : (loaded.videoURL == nil ? .image : .video)
+            isCustom = true
+            hasVideoOriginal = WallpaperFile.savedOriginalURL != nil
+        } else {
+            blurredImage = nil
+            videoURL = nil
+            mediaType = .image
+            sourceIsLivePhoto = false
+            isCustom = false
+            hasVideoOriginal = false
+        }
+        Task {
+            guard loading == generation, let shown = image else {
                 return
             }
             let blurred = await Task.detached(priority: .userInitiated) {

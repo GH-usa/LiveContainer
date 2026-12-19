@@ -44,6 +44,31 @@ enum ShortcutSeeder {
         LCUtils.zcLog("[ZC] shortcuts seeded=\(seeded)")
     }
 
+    /// Makes the shortcuts that are missing again, for
+    /// Settings > General > Restore (2.0.0.26): the ones
+    /// the person removed come back, the ones still there
+    /// stay. Returns the definitions whose folders were
+    /// made, so the caller can put their models back on
+    /// the Home Screen.
+    static func reseedMissing() -> [ShortcutDefinition] {
+        let fm = FileManager.default
+        var made: [ShortcutDefinition] = []
+        for definition in ShortcutDefinition.dockOrder {
+            let folder = LCPath.bundlePath.appending(path: "\(definition.bundleID).app", directoryHint: .isDirectory)
+            if fm.fileExists(atPath: folder.path) {
+                continue
+            }
+            if seed(definition) {
+                made.append(definition)
+            }
+        }
+        UserDefaults.standard.set(true, forKey: seededKey)
+        if !made.isEmpty {
+            LCUtils.zcLog("[ZC] shortcuts reseeded=\(made.map { $0.id }.joined(separator: ","))")
+        }
+        return made
+    }
+
     /// Makes one shortcut's folder, unless it is there already.
     /// Returns whether the folder stands when it returns.
     private static func seed(_ definition: ShortcutDefinition) -> Bool {

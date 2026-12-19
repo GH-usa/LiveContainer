@@ -32,6 +32,34 @@ struct AppsSettingsView: View {
                 .listRowBackground(Color.clear)
             }
 
+            // The ZCDroid core guest stands here as its
+            // own row (2.0.0.27): it stays hidden from
+            // the desktop, but Settings > Apps names it,
+            // with a red Android 核心 capsule, and opens
+            // its settings instead of a guest page.
+            if let core = zcdroidGuest, matchesCoreSearch {
+                Section {
+                    NavigationLink {
+                        ZCDroidSettingsView()
+                    } label: {
+                        HStack {
+                            Label {
+                                Text("ZC Droid")
+                            } icon: {
+                                SettingsAppIcon(app: core)
+                            }
+                            Spacer()
+                            Text("Android 核心")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.red, in: Capsule())
+                        }
+                    }
+                }
+            }
+
             ForEach(sections) { section in
                 Section(section.title) {
                     ForEach(section.apps, id: \.self) { app in
@@ -75,6 +103,18 @@ struct AppsSettingsView: View {
         } message: { message in
             Text(message)
         }
+    }
+
+    /// The ZCDroid core guest, placeholder or core, when
+    /// one is installed.
+    private var zcdroidGuest: LCAppModel? {
+        ZCDroidCoreManager.guestApp(in: sharedModel)
+    }
+
+    /// Whether the search leaves the ZCDroid row showing.
+    private var matchesCoreSearch: Bool {
+        let query = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        return query.isEmpty || "zc droid".contains(query) || "android".contains(query) || "核心".contains(query)
     }
 
     /// Opens Hidden Apps once Face ID, Touch ID or the passcode passes, which

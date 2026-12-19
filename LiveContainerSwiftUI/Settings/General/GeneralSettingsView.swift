@@ -40,12 +40,13 @@ struct GeneralSettingsView: View {
                     checkForUpdate()
                 } label: {
                     SettingsRow(title: "zc.settings.softwareUpdate".loc, systemImage: "gearshape.fill", color: .gray) {
+                        // No version here (2.0.0.26): About
+                        // above already shows it; this row
+                        // only says whether an update waits.
                         if isCheckingUpdate {
                             ProgressView()
                         } else if DesktopUpdateCenter.shared.pendingUpdateCount > 0 {
                             ModuleUpdateBadge(count: DesktopUpdateCenter.shared.pendingUpdateCount)
-                        } else {
-                            Text(Self.version)
                         }
                     }
                 }
@@ -82,7 +83,7 @@ struct GeneralSettingsView: View {
                         .settingsPageMargins()
                 } label: {
                     // Transfer or Reset iPhone's, or iPad's.
-                    SettingsRow(title: "lc.common.reset".loc, systemImage: "arrow.counterclockwise", color: .gray, graphicIcon: SharedModel.isPhone ? "com.apple.graphic-icon.transfer-or-reset-iphone" : "com.apple.graphic-icon.transfer-or-reset-ipad")
+                    SettingsRow(title: "zc.settings.restore".loc, systemImage: "arrow.counterclockwise", color: .gray, graphicIcon: SharedModel.isPhone ? "com.apple.graphic-icon.transfer-or-reset-iphone" : "com.apple.graphic-icon.transfer-or-reset-ipad")
                 }
             }
         }
@@ -122,7 +123,7 @@ struct GeneralSettingsView: View {
             let center = DesktopUpdateCenter.shared
             if center.zcUpdate != nil {
                 showZCUpdate = true
-            } else if center.moduleUpdateCount > 0 || center.tableUpdateVersion != nil {
+            } else if center.moduleUpdateCount > 0 || center.tableUpdateVersion != nil || center.coreUpdateVersion != nil {
                 showModules = true
             } else {
                 showUpToDate = true
