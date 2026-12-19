@@ -1,6 +1,6 @@
 # ZCJIT module sources live in Jonny-Zhou/LCTweaks (ZCJIT/).
 # build.sh fetches this exact commit and verifies each file.
-commit 955cf21fe7190218e3efb43cb11e843e72431427
-ZCJIT.swift ac84b277f0d7dd2b17d0bba5b1de1881773a6ff6f914121ce1156aed9a3e52d1
+commit e348fa93883fcf83f731eeda572bcecbd1e72fa6
+ZCJIT.swift 88a7855cb19562e87f70393724a5dd2440edaab7097701dfd394a409f9d3a546
 ZCJIT-Bridging-Header.h b0d870930426f52a970ef5e6d1be5911b596061632087803c0a1f64f5f004cef
-ZCJIT.framework.module.json 15e4af9887bdb414e218791e8584a4886cb46dc60f40fa339f096f8ac33e2155
+ZCJIT.framework.module.json ca2c0b074ac08b70b3000fce643a1c594be4dee302d4ebf36f4f632870e66f1f

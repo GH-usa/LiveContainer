@@ -16,9 +16,11 @@
 //
 //  Launch contract with the core guest: zContainer stages
 //  the APK into the core container's
-//  Documents/ZCDroidApps/<package>/base.apk, writes
-//  Documents/zcdroid-launch.json naming it, and opens the
-//  guest with zcdroid://run?package=<package>.
+//  Documents/ZCModules/ZCDroid/Apps/<package>/base.apk,
+//  writes Documents/ZCModules/ZCDroid/launch.json naming
+//  it, and opens the guest with
+//  zcdroid://run?package=<package> (layout since 2.0.0.25;
+//  pre-.25 staging migrates in on first stage).
 //
 
 import CryptoKit
@@ -624,6 +626,11 @@ final class ZCDroidCoreManager: ObservableObject {
         let fm = FileManager.default
         if let container = APKRuntimeSupport.container(of: guest) {
             let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+            // The core's data home (ZCModules/ZCDroid since
+            // 2.0.0.25) and the pre-.25 loose folders.
+            try? fm.removeItem(at: documents
+                .appending(path: "ZCModules", directoryHint: .isDirectory)
+                .appending(path: "ZCDroid", directoryHint: .isDirectory))
             for name in ["ZCDroidApps", "ZCDroidData", "zcdroid-launch.json"] {
                 try? fm.removeItem(at: documents.appending(path: name, directoryHint: .isDirectory))
             }

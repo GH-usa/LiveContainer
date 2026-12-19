@@ -113,12 +113,22 @@ struct APKSettingsView: View {
         if let package = model.appInfo.apkPackage,
            let core = ZCDroidCoreManager.guestApp(in: home.sharedModel),
            let container = APKRuntimeSupport.container(of: core) {
-            let data = container.containerURL
-                .appending(path: "Documents", directoryHint: .isDirectory)
-                .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
-                .appending(path: package, directoryHint: .isDirectory)
-                .appending(path: "data", directoryHint: .isDirectory)
-            try? fm.removeItem(at: data)
+            let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+            let dataDirs = [
+                documents
+                    .appending(path: "ZCModules", directoryHint: .isDirectory)
+                    .appending(path: "ZCDroid", directoryHint: .isDirectory)
+                    .appending(path: "Apps", directoryHint: .isDirectory)
+                    .appending(path: package, directoryHint: .isDirectory)
+                    .appending(path: "data", directoryHint: .isDirectory),
+                documents
+                    .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+                    .appending(path: package, directoryHint: .isDirectory)
+                    .appending(path: "data", directoryHint: .isDirectory),
+            ]
+            for data in dataDirs {
+                try? fm.removeItem(at: data)
+            }
             LCUtils.zcLog("[ZC] zcdroid cleared data for \(package)")
         }
         Task {

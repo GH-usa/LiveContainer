@@ -46,20 +46,20 @@ struct JITSettingsView: View {
                 if builtInUsable {
                     Text("lc.settings.JitDesc".loc)
                 } else {
-                    Text("内置 JIT 模块\(moduleDisabled ? "已禁用" : "不存在")，恢复后可选。\( "lc.settings.JitDesc".loc)")
+                    Text("StikJIT 模块\(moduleDisabled ? "已禁用" : "不存在")，恢复后可选。\( "lc.settings.JitDesc".loc)")
                 }
             }
 
             if enabler == .BuiltIn || !builtInUsable {
                 Section {
-                    LabeledContent("模块", value: moduleAvailable ? "已安装（ZCJIT）" : (moduleDisabled ? "已禁用" : "未安装"))
+                    LabeledContent("模块", value: moduleAvailable ? "已安装（StikJIT）" : (moduleDisabled ? "已禁用" : "未安装"))
                     LabeledContent("DDI 缓存", value: ZCJITModule.ddiCacheSummary)
                     LabeledContent("配对文件", value: ZCJITModule.pairingSummary)
                     Toggle("强制脚本", isOn: $forceScript)
                         .onChange(of: forceScript) { _, newValue in
                             ZCJITModule.forceScript = newValue
                         }
-                    Button("恢复内置 JIT 模块") {
+                    Button("恢复 StikJIT 模块") {
                         if ZCJITModule.restore() {
                             refreshStatus()
                         }
@@ -72,10 +72,10 @@ struct JITSettingsView: View {
                         refreshStatus()
                     }
                 } header: {
-                    Text("内置 JIT")
+                    Text("StikJIT")
                     .settingsSectionHeader()
                 } footer: {
-                    Text("内置 JIT 由可移除模块 ZCJIT 提供（StikJIT 2.0.1）。需要 iOS 17.4+、开发者模式、LocalDevVPN 回环与配对文件；首次使用会下载约 17MB 的 DDI 并缓存。删除模块后此处可恢复。")
+                    Text("StikJIT 是可移除的内置模块（StikJIT 2.0.1）。需要 iOS 17.4+、开发者模式、LocalDevVPN 回环与配对文件；首次使用会下载约 17MB 的 DDI 并缓存。删除模块后此处可恢复。")
                 }
             }
 

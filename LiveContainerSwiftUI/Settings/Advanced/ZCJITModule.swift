@@ -27,8 +27,10 @@ enum ZCJITModule {
         LCPath.tweakPath.appendingPathComponent("ZCJIT.framework.module.json")
     }
 
+    /// The module's data home under ZCModules/ (2.0.0.25):
+    /// DDI cache, pairing file and settings together.
     static var zcjitDir: URL {
-        LCPath.docPath.appendingPathComponent("ZCJIT")
+        LCPath.stikJITPath
     }
 
     static var ddiDir: URL {
@@ -40,7 +42,7 @@ enum ZCJITModule {
     }
 
     static var pairingImportURL: URL {
-        LCPath.docPath.appendingPathComponent("StikJIT/pairingFile.plist")
+        zcjitDir.appendingPathComponent("pairingFile.plist")
     }
 
     /// The module is present and enabled: the spawner can use it.
@@ -78,6 +80,7 @@ enum ZCJITModule {
     /// once. The tombstone makes a later delete stick; an existing
     /// copy (updated, replaced or disabled) is never overwritten.
     static func seedIfAbsent() {
+        refreshSidecarIfBundledNewer()
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: seededKey) else {
             return
@@ -124,6 +127,44 @@ enum ZCJITModule {
         LCUtils.zcLog("[ZC] JITBuiltin module restored (re-seeded)")
         Task { await LCUtils.ensureLiveProcessModulesSigned() }
         return true
+    }
+
+    /// The declaration sidecar carries the module's display
+    /// name and settings shape, and it is the one part of an
+    /// installed copy a zContainer update may refresh: when
+    /// the bundled declaration is newer than the installed
+    /// one (2.0.0.25 renames the module to StikJIT), it
+    /// replaces the installed declaration so the module list
+    /// and settings follow. The framework binary itself is
+    /// never touched here.
+    private static func refreshSidecarIfBundledNewer() {
+        guard isAvailable || isDisabled else {
+            return
+        }
+        let fm = FileManager.default
+        let bundledSidecar = Bundle.main.bundleURL.appendingPathComponent("ZCJIT.framework.module.json")
+        guard let bundledVersion = sidecarVersion(at: bundledSidecar) else {
+            return
+        }
+        if let installedVersion = sidecarVersion(at: sidecarURL),
+           ModuleVersion.compare(bundledVersion, installedVersion) != .orderedDescending {
+            return
+        }
+        do {
+            try? fm.removeItem(at: sidecarURL)
+            try fm.copyItem(at: bundledSidecar, to: sidecarURL)
+            LCUtils.zcLog("[ZC] JITBuiltin declaration refreshed to \(bundledVersion)")
+        } catch {
+            LCUtils.zcLog("[ZC] JITBuiltin declaration refresh failed: \(error.localizedDescription)")
+        }
+    }
+
+    private static func sidecarVersion(at url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return object["version"] as? String
     }
 
     private static func copyBundledModule() -> Bool {
@@ -188,7 +229,7 @@ enum ZCJITModule {
     }
 
     /// Imports a pairing file the person picked into
-    /// Documents/StikJIT/pairingFile.plist. Returns a warning
+    /// ZCModules/StikJIT/pairingFile.plist. Returns a warning
     /// when the file is not RPPairing format (StikJIT 2.0.1
     /// needs it on iOS 26.4+), nil on a clean import.
     static func importPairingFile(from url: URL) -> String? {

@@ -50,7 +50,7 @@ enum JITEnablerType: Int, CaseIterable, Identifiable {
         case .StosDebugLC: "StosDebug (Another zContainer/Multitask)"
         case .JITStreamerEBLegacy: "JitStreamer-EB (Relaunch)"
         case .SideJITServer: "SideJITServer/JITStreamer 2.0"
-        case .BuiltIn: "内置 JIT"
+        case .BuiltIn: "StikJIT"
         }
     }
 

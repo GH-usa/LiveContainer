@@ -74,6 +74,14 @@ struct LCTweakFolderView : View {
     /// full width with the gear at the trailing edge.
     @State private var settingsRoute: ModuleSettingsRoute?
 
+    /// The 汉化词表 panel behind the SideStoreTranslator
+    /// row's gear (2.0.0.25): the table hangs off its module
+    /// like StikJIT's settings hang off its row, instead of
+    /// a standalone card above the list.
+    @State private var translatorSettingsShown = false
+    @State private var showTablePrompt = false
+    @State private var tableCenter = TranslatorTableCenter.shared
+
     /// The module whose 更新 capsule was tapped, awaiting its
     /// confirm dialog (2.0.0.10): the capsule updates in
     /// place — confirm, download, replace — instead of only
@@ -97,15 +105,6 @@ struct LCTweakFolderView : View {
 
     var body: some View {
         List {
-            if isRoot && ZCSideStoreSupport.isAvailable {
-                Section {
-                    TranslatorTableRow()
-                } footer: {
-                    Text("SideStore 汉化词表由 zContainer 维护更新，写入 SideStore 后下次打开生效。")
-                        .foregroundStyle(.gray)
-                        .font(.system(size: 12))
-                }
-            }
             Section {
                 ForEach(tweakItems, id:\.self) { tweakItem in
                     HStack(spacing: 10) {
@@ -124,6 +123,19 @@ struct LCTweakFolderView : View {
                             .buttonStyle(.plain)
                             .fixedSize()
                             .accessibilityLabel("模块设置")
+                        } else if isTranslatorRow(tweakItem) {
+                            Button {
+                                translatorSettingsShown = true
+                            } label: {
+                                Image(systemName: "gearshape")
+                                    .font(.body)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 36, height: 36)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .fixedSize()
+                            .accessibilityLabel("汉化词表设置")
                         }
                         if tweakItem.displayName != "TweakLoader.dylib" {
                             Toggle("", isOn: Binding(
@@ -165,6 +177,19 @@ struct LCTweakFolderView : View {
         }
         .navigationDestination(item: $settingsRoute) { route in
             ModuleSettingsView(declaration: route.declaration, itemURL: route.itemURL)
+        }
+        .navigationDestination(isPresented: $translatorSettingsShown) {
+            TranslatorTableSettingsView()
+        }
+        .alert("汉化词表更新", isPresented: $showTablePrompt) {
+            Button("更新") {
+                Task { await tableCenter.update() }
+            }
+            Button("稍后", role: .cancel) {}
+        } message: {
+            if let available = tableCenter.available {
+                Text("新词表 \(available.version)（\(available.count) 条，\(available.date)）。更新后下次打开 SideStore 生效，旧词表会备份保留。")
+            }
         }
         .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)
         .toolbar {
@@ -308,6 +333,12 @@ struct LCTweakFolderView : View {
                     await checkModuleUpdates()
                 }
             }
+            // The translator row's capsule needs the table
+            // channel checked on entry, as the old top card
+            // did (2.0.0.25).
+            if isRoot && ZCSideStoreSupport.isAvailable {
+                Task { await tableCenter.check() }
+            }
         }
         // Modules copied in with the Files app while zContainer was
         // in the background show up (and get signed) on return.
@@ -363,9 +394,46 @@ struct LCTweakFolderView : View {
                         .foregroundStyle(updateVersion == nil ? Color.secondary : Color.orange)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                } else if isTranslatorRow(tweakItem) {
+                    Text(tableRowDetail)
+                        .font(.caption)
+                        .foregroundStyle(tableCenter.available == nil ? Color.secondary : Color.orange)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if declaration == nil, isTranslatorRow(tweakItem), tableCenter.available != nil {
+                // The table's update capsule, in the module
+                // capsule's shape: confirm, download, write.
+                Button {
+                    showTablePrompt = true
+                } label: {
+                    Group {
+                        if tableCenter.isUpdating {
+                            HStack(spacing: 5) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(.white)
+                                Text("更新中")
+                            }
+                        } else {
+                            Text("更新")
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(Color.orange))
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .disabled(tableCenter.isUpdating)
+                .accessibilityLabel("更新汉化词表到 \(tableCenter.available?.version ?? "")")
+            }
             if let updateVersion, let declaration {
                 // The capsule is the update (2.0.0.10): a full
                 // 44pt tap target that confirms, downloads and
@@ -410,6 +478,26 @@ struct LCTweakFolderView : View {
             }
         }
         .opacity(tweakItem.isEnabled ? 1 : 0.4)
+    }
+
+    /// The SideStoreTranslator module's row, which carries
+    /// the 汉化词表 gear and update capsule (2.0.0.25). The
+    /// module itself stays the plain original; the table is
+    /// zContainer's, so its panel is host-side.
+    private func isTranslatorRow(_ tweakItem: LCTweakItem) -> Bool {
+        ZCSideStoreSupport.isAvailable && tweakItem.titleName == "SideStoreTranslator"
+    }
+
+    /// The translator row's second line: the table version,
+    /// and the pending table update when one is known.
+    private var tableRowDetail: String {
+        if let available = tableCenter.available {
+            return "词表 \(tableCenter.installedVersion ?? "未安装") · 有新版本 \(available.version)"
+        }
+        if let installedVersion = tableCenter.installedVersion {
+            return "词表 \(installedVersion)"
+        }
+        return tableCenter.hasTable ? "词表已有，点齿轮检查更新" : "词表未安装"
     }
 
     private func rowSymbol(_ tweakItem: LCTweakItem) -> String {

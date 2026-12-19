@@ -259,21 +259,36 @@ enum APKRuntimeSupport {
 
     /// Stages the APK for the ZCDroid core guest, the launch
     /// contract the core reads: the APK hard-linked (or
-    /// copied) to Documents/ZCDroidApps/<package>/base.apk,
-    /// its data folder beside it, and
-    /// Documents/zcdroid-launch.json naming both. The core
-    /// opens the package the zcdroid://run link names and
-    /// reads the launch file for its files.
+    /// copied) to ZCModules/ZCDroid/Apps/<package>/base.apk
+    /// inside the core guest's Documents, its data folder
+    /// beside it, and ZCModules/ZCDroid/launch.json naming
+    /// both (2.0.0.25; the pre-.25 ZCDroidApps layout moves
+    /// in on first stage). The core opens the package the
+    /// zcdroid://run link names and reads the launch file
+    /// for its files.
     private static func stageForZCDroid(_ app: LCAppModel, apkFile: URL, documents: URL) {
         guard let package = app.appInfo.apkPackage else {
             return
         }
         let fm = FileManager.default
-        let appDir = documents
-            .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+        let zcdroidDir = documents
+            .appending(path: "ZCModules", directoryHint: .isDirectory)
+            .appending(path: "ZCDroid", directoryHint: .isDirectory)
+        let appDir = zcdroidDir
+            .appending(path: "Apps", directoryHint: .isDirectory)
             .appending(path: package, directoryHint: .isDirectory)
         let dataDir = appDir.appending(path: "data", directoryHint: .isDirectory)
         let destination = appDir.appending(path: "base.apk", directoryHint: .notDirectory)
+        // Pre-.25 staging sat in ZCDroidApps/<package>; move
+        // it (data included) rather than staging afresh.
+        let legacyAppDir = documents
+            .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+            .appending(path: package, directoryHint: .isDirectory)
+        if fm.fileExists(atPath: legacyAppDir.path), !fm.fileExists(atPath: appDir.path) {
+            try? fm.createDirectory(at: appDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.moveItem(at: legacyAppDir, to: appDir)
+            LCUtils.zcLog("[ZC] zcdroid staged data migrated \(package) -> ZCModules/ZCDroid/Apps")
+        }
         do {
             try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
             let sourceSize = (try? fm.attributesOfItem(atPath: apkFile.path))?[.size] as? Int
@@ -289,12 +304,12 @@ enum APKRuntimeSupport {
             }
             let launch: [String: Any] = [
                 "package": package,
-                "apkFiles": ["ZCDroidApps/\(package)/base.apk"],
-                "dataDir": "ZCDroidApps/\(package)/data",
+                "apkFiles": ["ZCModules/ZCDroid/Apps/\(package)/base.apk"],
+                "dataDir": "ZCModules/ZCDroid/Apps/\(package)/data",
             ]
             let data = try JSONSerialization.data(withJSONObject: launch, options: [.sortedKeys])
             try data.write(
-                to: documents.appending(path: "zcdroid-launch.json", directoryHint: .notDirectory),
+                to: zcdroidDir.appending(path: "launch.json", directoryHint: .notDirectory),
                 options: .atomic
             )
         } catch {
@@ -387,14 +402,22 @@ enum APKRuntimeSupport {
             }
         }
         // The ZCDroid core's staged copy and the app's data
-        // under it go with the app (2.0.0.24).
+        // under it go with the app (2.0.0.24; ZCModules
+        // layout since 2.0.0.25, legacy folder swept too).
         if let core = ZCDroidCoreManager.guestApp(in: sharedModel), let package = app.appInfo.apkPackage,
            let container = container(of: core) {
-            let staged = container.containerURL
-                .appending(path: "Documents", directoryHint: .isDirectory)
-                .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
-                .appending(path: package, directoryHint: .isDirectory)
-            if fm.fileExists(atPath: staged.path) {
+            let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+            let stagedDirs = [
+                documents
+                    .appending(path: "ZCModules", directoryHint: .isDirectory)
+                    .appending(path: "ZCDroid", directoryHint: .isDirectory)
+                    .appending(path: "Apps", directoryHint: .isDirectory)
+                    .appending(path: package, directoryHint: .isDirectory),
+                documents
+                    .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+                    .appending(path: package, directoryHint: .isDirectory),
+            ]
+            for staged in stagedDirs where fm.fileExists(atPath: staged.path) {
                 try? fm.removeItem(at: staged)
                 LCUtils.zcLog("[ZC] zcdroid sync \(package): uninstall removed staged app and data")
             }

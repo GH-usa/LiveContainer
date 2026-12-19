@@ -18,6 +18,10 @@ import SwiftUI
 /// table up, and writes the new one — effective on the next
 /// SideStore launch. The module itself stays a plain
 /// manually-managed module; only its table updates here.
+/// Since 2.0.0.25 the table lives under
+/// ZCModules/SideStoreTranslator/ and the legacy folder is
+/// a link to it, so the module's hardcoded read path keeps
+/// landing on the same bytes.
 @MainActor
 @Observable
 final class TranslatorTableCenter {
@@ -54,14 +58,25 @@ final class TranslatorTableCenter {
         installedDate = defaults.string(forKey: Self.dateKey)
     }
 
-    /// The DIY table path the module actually reads: it builds
-    /// the path from LC_HOME_PATH (the host home), so the file
-    /// belongs in the host's Documents/SideStoreTranslator/.
-    /// Writing only into the SS guest container left the module
-    /// on its embedded 2045-entry table (picker residue,
+    /// The table's canonical home under ZCModules/
+    /// (2.0.0.25). The module builds its read path from
+    /// LC_HOME_PATH (the host home) as
+    /// Documents/SideStoreTranslator/zh-Hans.json; that
+    /// folder is a link into here, so writing the canonical
+    /// file is writing what the module reads. Writing only
+    /// into the SS guest container left the module on its
+    /// embedded 2045-entry table (picker residue,
     /// 2026-12-19). The guest-container copy is kept as a
     /// secondary write for compatibility.
     static var tableURL: URL {
+        LCPath.translatorTablePath
+            .appendingPathComponent("zh-Hans.json")
+    }
+
+    /// The module's hardcoded read path, kept working by
+    /// the ZCModules link (or a mirrored copy when the link
+    /// cannot be made).
+    static var legacyTableURL: URL {
         LCPath.docPath
             .appendingPathComponent("SideStoreTranslator/zh-Hans.json")
     }
@@ -80,20 +95,7 @@ final class TranslatorTableCenter {
     /// Whether a table file is in place (written by us or by hand).
     var hasTable: Bool {
         FileManager.default.fileExists(atPath: Self.tableURL.path)
-    }
-
-    /// Row subtitle: current version + date, or the table state.
-    var rowDetail: String {
-        if let statusText {
-            return statusText
-        }
-        if let available {
-            return "新词表 \(available.version) 可用 · \(available.date)"
-        }
-        if let installedVersion {
-            return "当前 \(installedVersion)\(installedDate.map { " · \($0)" } ?? "")"
-        }
-        return hasTable ? "已有词表，点按检查更新" : "未安装词表，点按下载"
+            || FileManager.default.fileExists(atPath: Self.legacyTableURL.path)
     }
 
     /// Checks the channel; sets `available` when its table
@@ -103,6 +105,10 @@ final class TranslatorTableCenter {
         guard !isChecking, !isUpdating else {
             return
         }
+        // The legacy read path must keep landing on the
+        // canonical table (2.0.0.25): heal the link, and
+        // adopt a table dropped at the legacy path by hand.
+        ZCModulesMigration.migrateTranslatorTable()
         // 2.0.0.15 wrote the table only into the SS guest
         // container, where the module never reads it; carry
         // that copy to the host path it does read.
@@ -168,6 +174,9 @@ final class TranslatorTableCenter {
                 try fm.copyItem(at: table, to: backup)
             }
             try data.write(to: table, options: .atomic)
+            // The module reads through the legacy link; make
+            // sure it is in place (or mirrored) after a write.
+            ZCModulesMigration.ensureTranslatorLink()
             // Secondary copy in the SS guest container.
             let guestTable = Self.guestTableURL
             try? fm.createDirectory(at: guestTable.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -191,48 +200,58 @@ final class TranslatorTableCenter {
         if let data = try? Data(contentsOf: Self.tableURL) {
             return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         }
+        if let data = try? Data(contentsOf: Self.legacyTableURL) {
+            return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
         return defaults.string(forKey: Self.shaKey)
     }
 }
 
-/// The 汉化词表 row in module management: current version and
-/// date; tap checks, then prompts before anything is written.
-struct TranslatorTableRow: View {
+/// The 汉化词表 panel behind the SideStoreTranslator
+/// module row's gear (2.0.0.25), in the module settings
+/// page's shape: current table version up top, an explicit
+/// 检查更新 that answers 已是最新 when nothing waits, and
+/// the update prompt before anything is written. The table
+/// channel and its checks are unchanged; only the entry
+/// moved from the list's top card onto the module's row.
+struct TranslatorTableSettingsView: View {
     @State private var center = TranslatorTableCenter.shared
     @State private var showPrompt = false
     @State private var showUpToDate = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "character.book.closed.fill")
-                .foregroundStyle(.tint)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("汉化词表")
-                    .foregroundStyle(.primary)
-                Text(center.rowDetail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            if center.isChecking || center.isUpdating {
-                ProgressView()
-            } else if center.available != nil {
-                Button("更新") {
-                    showPrompt = true
+        List {
+            Section {
+                header
+                if center.available != nil {
+                    Button {
+                        showPrompt = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            if center.isUpdating {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Text(center.isUpdating ? "更新中" : "更新到 \(center.available?.version ?? "")")
+                                .font(.body.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(center.isUpdating)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.accentColor))
-                .buttonStyle(.plain)
-            } else {
-                // Explicit check entry (2.0.0.14): the whole-row
-                // tap hid the action. No update answers with a
-                // prompt instead of silence.
-                Button("检查更新") {
+            }
+            Section("信息") {
+                LabeledContent("当前版本", value: center.installedVersion ?? "未安装")
+                if let installedDate = center.installedDate {
+                    LabeledContent("词表日期", value: installedDate)
+                }
+                if let available = center.available {
+                    LabeledContent("最新版本", value: "\(available.version)（\(available.count) 条）")
+                }
+            }
+            Section {
+                Button {
                     Task {
                         await center.check()
                         if center.available != nil {
@@ -241,15 +260,33 @@ struct TranslatorTableRow: View {
                             showUpToDate = true
                         }
                     }
+                } label: {
+                    HStack(spacing: 8) {
+                        if center.isChecking {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text("检查更新")
+                    }
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tint)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.secondary.opacity(0.15)))
-                .buttonStyle(.plain)
+                .disabled(center.isChecking || center.isUpdating)
+            } footer: {
+                Text("SideStore 汉化词表由 zContainer 维护更新，写入 SideStore 后下次打开生效。")
+            }
+            if let statusText = center.statusText {
+                Section {
+                    HStack(spacing: 10) {
+                        Image(systemName: "info.circle")
+                            .foregroundStyle(.secondary)
+                        Text(statusText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
+        .navigationTitle("汉化词表")
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             await center.check()
         }
@@ -268,5 +305,35 @@ struct TranslatorTableRow: View {
                 Text("新词表 \(available.version)（\(available.count) 条，\(available.date)）。更新后下次打开 SideStore 生效，旧词表会备份保留。")
             }
         }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            SettingsIcon(systemImage: "character.book.closed.fill", color: .indigo, size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("汉化词表")
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(statusLine)
+                    .font(.subheadline)
+                    .foregroundStyle(center.available == nil ? Color.secondary : Color.orange)
+                    .lineLimit(2)
+            }
+            Spacer()
+            if center.isChecking || center.isUpdating {
+                ProgressView()
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var statusLine: String {
+        if let available = center.available {
+            return "版本 \(center.installedVersion ?? "未安装") · 有新版本 \(available.version)"
+        }
+        if let installedVersion = center.installedVersion {
+            return "版本 \(installedVersion)\(center.installedDate.map { " · \($0)" } ?? "")"
+        }
+        return center.hasTable ? "已有词表，点按检查更新" : "未安装词表，点按下载"
     }
 }

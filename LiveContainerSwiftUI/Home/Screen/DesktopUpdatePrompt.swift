@@ -37,11 +37,20 @@ final class DesktopUpdateCenter {
     @ObservationIgnored private var moduleSignature = ""
     @ObservationIgnored private var isRefreshing = false
 
+    /// The update set the user dismissed, as observable
+    /// state: dismiss() must change something SwiftUI can
+    /// see, or the banner never leaves the screen
+    /// (2.0.0.25). Persisted so a restart keeps it gone
+    /// for the same versions.
+    private(set) var dismissedSignature: String
+
     private let defaults = UserDefaults.standard
     private static let dismissedKey = "ZCDesktopUpdateDismissed"
     private static let lastCheckKey = "ZCDesktopUpdateLastCheck"
 
-    private init() {}
+    private init() {
+        dismissedSignature = defaults.string(forKey: Self.dismissedKey) ?? ""
+    }
 
     /// The exact update set on offer right now; dismissal is
     /// remembered against it.
@@ -66,12 +75,13 @@ final class DesktopUpdateCenter {
     }
 
     var shouldShowBanner: Bool {
-        hasUpdates && signature != (defaults.string(forKey: Self.dismissedKey) ?? "")
+        hasUpdates && signature != dismissedSignature
     }
 
     /// Hides the banner for this update set; a newer version
     /// of anything changes the signature and brings it back.
     func dismiss() {
+        dismissedSignature = signature
         defaults.set(signature, forKey: Self.dismissedKey)
     }
 
@@ -141,76 +151,77 @@ private struct ZCSourceProbe: Decodable {
     var apps: [App]
 }
 
-/// The banner itself: one card under the status bar, a row
-/// per kind of update, each row opening its flow — module
-/// updates open module management, a zContainer update opens
-/// its sheet. The close button dismisses this update set.
+/// The banner itself, dressed as an iOS notification
+/// (2.0.0.25): app icon, title and body on liquid glass,
+/// the proportions of a system heads-up banner. Tapping
+/// opens the update flow — a zContainer update its sheet,
+/// otherwise module management. The close button and a
+/// swipe up both dismiss this update set.
 struct DesktopUpdateBanner: View {
     @State private var showModules = false
     @State private var showZCUpdate = false
+    @State private var dragOffset: CGFloat = 0
 
     var body: some View {
         let center = DesktopUpdateCenter.shared
         if center.shouldShowBanner {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .foregroundStyle(.tint)
-                    Text("有更新可用")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 0)
-                    Button {
-                        center.dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.footnote.weight(.bold))
+            HStack(alignment: .top, spacing: 10) {
+                appIcon
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("有更新可用")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Text("现在")
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .homeGlass(.circle, isInteractive: true)
-                            .contentShape(.circle)
+                        Button {
+                            center.dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                                .homeGlass(.circle, isInteractive: true)
+                                .contentShape(.circle)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("忽略本次更新提示")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("忽略本次更新提示")
-                }
-                if center.moduleUpdateCount > 0 {
-                    Button {
-                        showModules = true
-                    } label: {
-                        bannerRow(
-                            symbol: "puzzlepiece.extension.fill",
-                            text: "\(center.moduleUpdateCount) 个模块有更新"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-                if let tableVersion = center.tableUpdateVersion {
-                    Button {
-                        showModules = true
-                    } label: {
-                        bannerRow(
-                            symbol: "character.book.closed.fill",
-                            text: "汉化词表 \(tableVersion) 可用"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-                if let zcUpdate = center.zcUpdate {
-                    Button {
-                        showZCUpdate = true
-                    } label: {
-                        bannerRow(
-                            symbol: "app.badge.fill",
-                            text: "zContainer \(zcUpdate.version) 可用"
-                        )
-                    }
-                    .buttonStyle(.plain)
+                    Text(bodyText(center))
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .homeGlass(.rounded(22))
-            .shadow(color: .black.opacity(0.22), radius: 16, y: 6)
-            .padding(.horizontal, 16)
+            .homeGlass(.rounded(24))
+            .shadow(color: .black.opacity(0.18), radius: 20, y: 8)
+            .padding(.horizontal, 10)
+            .contentShape(.rect)
+            .onTapGesture {
+                if center.zcUpdate != nil {
+                    showZCUpdate = true
+                } else {
+                    showModules = true
+                }
+            }
+            .offset(y: dragOffset)
+            .gesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { value in
+                        dragOffset = min(0, value.translation.height)
+                    }
+                    .onEnded { value in
+                        if value.translation.height < -36 {
+                            center.dismiss()
+                        }
+                        dragOffset = 0
+                    }
+            )
             .transition(.move(edge: .top).combined(with: .opacity))
             .sheet(isPresented: $showModules) {
                 NavigationStack {
@@ -230,21 +241,43 @@ struct DesktopUpdateBanner: View {
         }
     }
 
-    private func bannerRow(symbol: String, text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+    /// The app's own icon at notification size, as a system
+    /// banner shows it; a symbol tile stands in when the
+    /// bundle icon cannot be read.
+    private var appIcon: some View {
+        Group {
+            if let icon = UIImage(named: "AppIcon60x60") {
+                Image(uiImage: icon)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(.tint)
+                    .overlay {
+                        Image(systemName: "arrow.down.app.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+            }
         }
-        .frame(minHeight: 32)
-        .contentShape(.rect)
+        .frame(width: 38, height: 38)
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    /// Every waiting update in one body line, the way a
+    /// notification's body reads.
+    private func bodyText(_ center: DesktopUpdateCenter) -> String {
+        var parts: [String] = []
+        if let zcUpdate = center.zcUpdate {
+            parts.append("zContainer \(zcUpdate.version) 可用")
+        }
+        if center.moduleUpdateCount > 0 {
+            parts.append("\(center.moduleUpdateCount) 个模块有更新")
+        }
+        if let tableVersion = center.tableUpdateVersion {
+            parts.append("汉化词表 \(tableVersion) 可用")
+        }
+        return parts.joined(separator: " · ")
     }
 }
 

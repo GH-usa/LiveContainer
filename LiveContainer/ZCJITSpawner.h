@@ -20,15 +20,17 @@ NS_ASSUME_NONNULL_BEGIN
 /// Whether the module file exists but is disabled (.disabled).
 + (BOOL)moduleDisabled;
 
-/// Documents/ZCJIT/DDI, where the module caches the Developer
-/// Disk Image it downloads on first use.
+/// Documents/ZCModules/StikJIT/DDI, where the module caches
+/// the Developer Disk Image it downloads on first use (the
+/// pre-.25 ZCJIT/DDI stays readable until migration).
 + (NSString *)ddiDirectoryPath;
-/// Documents/ZCJIT/settings.json value for forceScript (the
-/// module settings file the settings pages write), default YES.
+/// ZCModules/StikJIT/settings.json value for forceScript
+/// (the module settings file the settings pages write),
+/// default YES.
 + (BOOL)forceScriptSetting;
 
 /// Resolves the pairing file the module should use, in order:
-/// Documents/StikJIT/pairingFile.plist, then SideStore's
+/// ZCModules/StikJIT/pairingFile.plist, then SideStore's
 /// PairingFile_RemoteRP.plist, ALTPairingFile, Lockdown. RPPairing
 /// format (private_key/public_key/identifier) wins over older
 /// formats. Returns nil when none exists; sourceOut names the

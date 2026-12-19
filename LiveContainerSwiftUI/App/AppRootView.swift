@@ -48,6 +48,12 @@ struct AppRootView: View {
         // ones at once, then check in the background.
         .task {
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
+            // Module data consolidates under ZCModules/
+            // (2.0.0.25) before anything reads the old
+            // locations: StikJIT, the table, module settings
+            // and ZC Droid staging move in, and the table's
+            // legacy read path becomes a link.
+            ZCModulesMigration.runIfNeeded()
             // First launch carries the original translator
             // module (2.0.0.12): seed the bundled bytes into
             // Tweaks when no copy exists there. An existing

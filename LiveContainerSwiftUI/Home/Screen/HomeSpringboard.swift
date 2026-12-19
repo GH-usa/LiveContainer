@@ -72,12 +72,12 @@ struct HomeSpringboard: View {
             // edit mode, search and launches.
             GeometryReader { geo in
                 DesktopUpdateBanner()
-                    .padding(.top, max(geo.safeAreaInsets.top, 20) + 28)
+                    .padding(.top, max(geo.safeAreaInsets.top, 20) + 8)
                     .frame(maxWidth: .infinity, alignment: .top)
             }
             .opacity(model.isFolderShown || model.isEditing || model.launchZoom != nil ? 0 : 1 - model.searchPresence)
             .allowsHitTesting(!model.isFolderShown && !model.isEditing && model.launchZoom == nil && model.searchPresence < 0.5)
-            .animation(.easeInOut(duration: 0.25), value: DesktopUpdateCenter.shared.shouldShowBanner)
+            .animation(.spring(response: 0.5, dampingFraction: 0.82), value: DesktopUpdateCenter.shared.shouldShowBanner)
 
             if model.isEditing {
                 HomeEditControls(metrics: metrics)

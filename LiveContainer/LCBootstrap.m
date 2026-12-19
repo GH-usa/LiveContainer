@@ -1057,7 +1057,7 @@ static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *s
         return nil;
     }
     if (![ZCJITSpawner moduleAvailable]) {
-        return @"内置 JIT 模块不存在或已禁用。请在 JIT 设置页恢复内置 JIT 模块，或切回 StikDebug。";
+        return @"StikJIT 模块不存在或已禁用。请在 JIT 设置页恢复StikJIT 模块，或切回 StikDebug。";
     }
     NSString *script = guestInfo[@"jitLaunchScriptJs"];
     if (![script isKindOfClass:NSString.class]) {
@@ -1090,7 +1090,7 @@ static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *s
             usleep(100 * 1000);
         }
         if (!rawJITDebugged()) {
-            return @"内置 JIT 未能附着到客体进程。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。详情见 ZCSS.log 的 [ZC] JITBuiltin 行。";
+            return @"StikJIT 未能附着到客体进程。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。详情见 ZCSS.log 的 [ZC] JITBuiltin 行。";
         }
         ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin window guest debugged pid=%d", getpid()]);
         return nil;
@@ -1103,10 +1103,10 @@ static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *s
         ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin %@", line]);
     }];
     if (error) {
-        return [NSString stringWithFormat:@"内置 JIT 附着失败：%@", error];
+        return [NSString stringWithFormat:@"StikJIT 附着失败：%@", error];
     }
     if (!rawJITDebugged()) {
-        return @"内置 JIT 附着后未确认调试状态，已停止启动。可切回 StikDebug。";
+        return @"StikJIT 附着后未确认调试状态，已停止启动。可切回 StikDebug。";
     }
     return nil;
 }

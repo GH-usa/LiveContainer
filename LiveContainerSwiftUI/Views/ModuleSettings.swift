@@ -222,7 +222,7 @@ final class ModuleSettingsStore: ObservableObject {
         if let path = declaration.settingsPath {
             return LCPath.docPath.appendingPathComponent(path)
         }
-        return LCPath.docPath.appendingPathComponent("ModuleSettings/\(declaration.id).json")
+        return LCPath.moduleSettingsPath.appendingPathComponent("\(declaration.id).json")
     }
 
     var localVersion: String {

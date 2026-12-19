@@ -20,6 +20,20 @@ struct LCPath {
     public static let dataPath = docPath.appendingPathComponent("Data/Application")
     public static let appGroupPath = docPath.appendingPathComponent("Data/AppGroup")
     public static let tweakPath = docPath.appendingPathComponent("Tweaks")
+
+    /// Everything zContainer's own modules keep on disk lives
+    /// under ZCModules/ (2.0.0.25), one folder per module, so
+    /// the Documents root stays Applications/Data/Tweaks/Logs
+    /// plus this. ZCModulesMigration moves the pre-.25
+    /// locations in and keeps the translator's legacy read
+    /// path working through a link.
+    public static let zcModulesPath = docPath.appendingPathComponent("ZCModules")
+    /// StikJIT's DDI cache, pairing file and settings.
+    public static let stikJITPath = zcModulesPath.appendingPathComponent("StikJIT")
+    /// The 汉化词表 and its backup.
+    public static let translatorTablePath = zcModulesPath.appendingPathComponent("SideStoreTranslator")
+    /// Host-stored module settings declarations' values.
+    public static let moduleSettingsPath = zcModulesPath.appendingPathComponent("Settings")
     
     public static let lcGroupDocPath = {
         // Without an app group, shared apps live with the private ones.

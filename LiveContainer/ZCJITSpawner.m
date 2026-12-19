@@ -151,6 +151,55 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
     }
 }
 
+/// Deletes one attach's result and progress scratch files
+/// after the helper finished and its result was consumed.
+static void ZCJITCleanupResultFiles(NSString *resultPath) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm removeItemAtPath:resultPath error:nil];
+    [fm removeItemAtPath:[resultPath stringByAppendingString:@".progress"] error:nil];
+}
+
+/// Bounds result-*.json(.progress) scratch in the StikJIT
+/// data folder: the newest few stay (a just-finished
+/// attach's files may still be read), anything older than
+/// an hour goes. Runs before each attach; the launch sweep
+/// in ZCModulesMigration covers the rest.
+static void ZCJITSweepStaleResults(NSString *zcjitDir) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSArray<NSString *> *names = [fm contentsOfDirectoryAtPath:zcjitDir error:nil] ?: @[];
+    NSMutableArray<NSDictionary *> *results = [NSMutableArray array];
+    for (NSString *name in names) {
+        if ([name hasPrefix:@"result-"] && [name hasSuffix:@".json"]) {
+            NSString *path = [zcjitDir stringByAppendingPathComponent:name];
+            NSDate *modified = [fm attributesOfItemAtPath:path error:nil][NSFileModificationDate] ?: [NSDate distantPast];
+            [results addObject:@{@"path": path, @"modified": modified}];
+        }
+    }
+    [results sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [b[@"modified"] compare:a[@"modified"]];
+    }];
+    NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-3600];
+    NSUInteger kept = 0;
+    for (NSDictionary *entry in results) {
+        BOOL fresh = [entry[@"modified"] compare:cutoff] == NSOrderedDescending;
+        if (fresh && kept < 3) {
+            kept++;
+            continue;
+        }
+        ZCJITCleanupResultFiles(entry[@"path"]);
+    }
+    // Progress files whose result already went.
+    for (NSString *name in names) {
+        if ([name hasSuffix:@".progress"]) {
+            NSString *path = [zcjitDir stringByAppendingPathComponent:name];
+            NSDate *modified = [fm attributesOfItemAtPath:path error:nil][NSFileModificationDate] ?: [NSDate distantPast];
+            if ([modified compare:cutoff] != NSOrderedDescending) {
+                [fm removeItemAtPath:path error:nil];
+            }
+        }
+    }
+}
+
 @implementation ZCJITSpawner
 
 + (BOOL)moduleAvailable {
@@ -170,13 +219,33 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
     return [NSFileManager.defaultManager fileExistsAtPath:disabled];
 }
 
+// The module's data home under ZCModules/ (2.0.0.25);
+// the pre-.25 ZCJIT/ and StikJIT/ locations stay readable
+// as fallbacks until the launch migration has run.
++ (NSString *)stikJITDataPath {
+    return [ZCJITDocumentsPath() stringByAppendingPathComponent:@"ZCModules/StikJIT"];
+}
+
 + (NSString *)ddiDirectoryPath {
-    return [ZCJITDocumentsPath() stringByAppendingPathComponent:@"ZCJIT/DDI"];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *current = [[self stikJITDataPath] stringByAppendingPathComponent:@"DDI"];
+    if ([fm fileExistsAtPath:current]) {
+        return current;
+    }
+    NSString *legacy = [ZCJITDocumentsPath() stringByAppendingPathComponent:@"ZCJIT/DDI"];
+    if ([fm fileExistsAtPath:legacy]) {
+        return legacy;
+    }
+    return current;
 }
 
 + (BOOL)forceScriptSetting {
-    NSString *path = [ZCJITDocumentsPath() stringByAppendingPathComponent:@"ZCJIT/settings.json"];
+    NSString *path = [[self stikJITDataPath] stringByAppendingPathComponent:@"settings.json"];
     NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) {
+        path = [ZCJITDocumentsPath() stringByAppendingPathComponent:@"ZCJIT/settings.json"];
+        data = [NSData dataWithContentsOfFile:path];
+    }
     if (!data.length) return YES;
     id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if ([obj isKindOfClass:NSDictionary.class] && obj[@"forceScript"] != nil) {
@@ -190,6 +259,7 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
     NSString *documents = ZCJITDocumentsPath();
     NSString *ssDocs = [documents stringByAppendingPathComponent:@"SideStore/Documents"];
     NSArray<NSArray<NSString *> *> *candidates = @[
+        @[[documents stringByAppendingPathComponent:@"ZCModules/StikJIT/pairingFile.plist"], @"ZCModules/StikJIT/pairingFile.plist"],
         @[[documents stringByAppendingPathComponent:@"StikJIT/pairingFile.plist"], @"Documents/StikJIT/pairingFile.plist"],
         @[[ssDocs stringByAppendingPathComponent:@"PairingFile_RemoteRP.plist"], @"SideStore/Documents/PairingFile_RemoteRP.plist"],
         @[[ssDocs stringByAppendingPathComponent:@"ALTPairingFile.mobiledevicepairing"], @"SideStore/Documents/ALTPairingFile.mobiledevicepairing"],
@@ -275,15 +345,15 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
     if (interrupted) *interrupted = NO;
     if (@available(iOS 17.4, *)) {
     } else {
-        return @"内置 JIT 需要 iOS 17.4 或更高版本，可切回 StikDebug。";
+        return @"StikJIT 需要 iOS 17.4 或更高版本，可切回 StikDebug。";
     }
     if (!prepareOnly && pid <= 0) {
-        return @"内置 JIT 目标 PID 无效。";
+        return @"StikJIT 目标 PID 无效。";
     }
     if (![self moduleAvailable]) {
         return [self moduleDisabled]
-            ? @"内置 JIT 模块已禁用。请在模块管理里启用 ZCJIT，或切回 StikDebug。"
-            : @"内置 JIT 模块不存在。请在 JIT 设置页恢复内置 JIT 模块，或切回 StikDebug。";
+            ? @"StikJIT 模块已禁用。请在模块管理里启用 StikJIT，或切回 StikDebug。"
+            : @"StikJIT 模块不存在。请在 JIT 设置页恢复StikJIT 模块，或切回 StikDebug。";
     }
     NSString *pairingSource = nil;
     NSString *pairingPath = [self pairingFilePathWithSource:&pairingSource];
@@ -294,13 +364,13 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *documents = ZCJITDocumentsPath();
     NSString *tweaksDir = [documents stringByAppendingPathComponent:@"Tweaks"];
-    NSString *zcjitDir = [documents stringByAppendingPathComponent:@"ZCJIT"];
+    NSString *zcjitDir = [self stikJITDataPath];
     NSString *ddiDir = [self ddiDirectoryPath];
     [fm createDirectoryAtPath:ddiDir withIntermediateDirectories:YES attributes:nil error:nil];
 
     NSString *liveProcessID = [self liveProcessBundleIdentifier];
     if (!liveProcessID.length) {
-        return @"未找到 LiveProcess 扩展，内置 JIT 无法启动。请保留扩展重装 zContainer。";
+        return @"未找到 LiveProcess 扩展，StikJIT 无法启动。请保留扩展重装 zContainer。";
     }
     NSError *extError = nil;
     NSExtension *ext = [NSExtension extensionWithIdentifier:liveProcessID error:&extError];
@@ -316,9 +386,12 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
         }
     }
     if (!bookmarks.count) {
-        return @"内置 JIT 无法取得模块目录的访问书签。可切回 StikDebug。";
+        return @"StikJIT 无法取得模块目录的访问书签。可切回 StikDebug。";
     }
 
+    // Result files are per-attach scratch: sweep stale ones
+    // before starting so they never accumulate (2.0.0.25).
+    ZCJITSweepStaleResults(zcjitDir);
     NSString *resultPath = [zcjitDir stringByAppendingPathComponent:prepareOnly ? @"result-warmup.json" : [NSString stringWithFormat:@"result-%d.json", pid]];
     [fm removeItemAtPath:resultPath error:nil];
     [fm removeItemAtPath:[resultPath stringByAppendingString:@".progress"] error:nil];
@@ -401,6 +474,9 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
         NSDictionary *res = [first.userInfo isKindOfClass:NSDictionary.class] ? first.userInfo : @{@"success": @YES};
         ZCJITLog(@"helper completed pid=%d success=%d stage=%@", pid, [res[@"success"] boolValue], res[@"stage"] ?: @"?");
         signalDone(res, nil);
+        // The helper is done and its result consumed: its
+        // scratch files go (2.0.0.25).
+        ZCJITCleanupResultFiles(resultPath);
     }];
     [ext setRequestCancellationBlock:^(NSUUID *uuid, NSError *jitError) {
         (void)uuid;
@@ -413,6 +489,7 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
         NSDictionary *res = [jitError.userInfo[@"zcJITResult"] isKindOfClass:NSDictionary.class] ? jitError.userInfo[@"zcJITResult"] : nil;
         ZCJITLog(@"helper cancelled pid=%d error=%@", pid, jitError.localizedDescription ?: @"?");
         signalDone(res, jitError);
+        ZCJITCleanupResultFiles(resultPath);
     }];
     [ext setRequestInterruptionBlock:^(NSUUID *uuid) {
         (void)uuid;
@@ -423,16 +500,17 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
             }
         }
         NSError *interruptErr = [NSError errorWithDomain:@"ZCJIT" code:2
-                                                userInfo:@{NSLocalizedDescriptionKey: @"内置 JIT 辅助进程意外退出。可切回 StikDebug。"}];
+                                                userInfo:@{NSLocalizedDescriptionKey: @"StikJIT 辅助进程意外退出。可切回 StikDebug。"}];
         if (interrupted) *interrupted = YES;
         ZCJITLog(@"helper interrupted pid=%d", pid);
         signalDone(nil, interruptErr);
+        ZCJITCleanupResultFiles(resultPath);
     }];
 
     [ext beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *uuid) {
         if (!uuid) {
             NSError *startErr = [NSError errorWithDomain:@"ZCJIT" code:3
-                                                userInfo:@{NSLocalizedDescriptionKey: @"内置 JIT 辅助进程启动失败。可切回 StikDebug。"}];
+                                                userInfo:@{NSLocalizedDescriptionKey: @"StikJIT 辅助进程启动失败。可切回 StikDebug。"}];
             signalDone(nil, startErr);
         }
     }];
@@ -467,18 +545,21 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
 
     if (!finished) {
         ZCJITLog(@"attach timeout pid=%d", pid);
-        return @"内置 JIT 附着超时。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。";
+        // A late helper write recreates its file; the next
+        // attach's sweep bounds it.
+        ZCJITCleanupResultFiles(resultPath);
+        return @"StikJIT 附着超时。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。";
     }
     if (completedResult) {
         if ([completedResult[@"success"] boolValue]) {
             ZCJITLog(@"attach ok pid=%d stage=%@", pid, completedResult[@"stage"] ?: @"?");
             return nil;
         }
-        NSString *error = [completedResult[@"error"] isKindOfClass:NSString.class] ? completedResult[@"error"] : @"内置 JIT 失败。";
+        NSString *error = [completedResult[@"error"] isKindOfClass:NSString.class] ? completedResult[@"error"] : @"StikJIT 失败。";
         ZCJITLog(@"attach failed pid=%d stage=%@ error=%@", pid, completedResult[@"stage"] ?: @"?", error);
         return error;
     }
-    NSString *error = completedError.localizedDescription ?: @"内置 JIT 失败。";
+    NSString *error = completedError.localizedDescription ?: @"StikJIT 失败。";
     ZCJITLog(@"attach failed pid=%d error=%@", pid, error);
     return error;
 }
