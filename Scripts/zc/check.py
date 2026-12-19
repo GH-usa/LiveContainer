@@ -92,6 +92,10 @@ ALWAYS = [
     'Frameworks/ZCJIT.framework/Frameworks/StikJIT.framework/StikJIT',
     'Frameworks/ZCJIT.framework/Frameworks/StikJIT.framework/universal.js',
     'ZCJIT.framework.module.json',
+    # The ZCDroid placeholder guest (2.0.0.24): built here
+    # like the rest, seeded hidden by the host.
+    'ZCDroidStub.app/ZCDroidStub', 'ZCDroidStub.app/Info.plist',
+    'ZCDroidStub.app/AppIcon60x60@3x.png',
 ]
 EXTENSIONS = [
     'PlugIns/LiveProcess.appex/LiveProcess',

@@ -110,6 +110,12 @@ extension AppLaunchCoordinator {
         finalNewApp.isAPKApp = true
         finalNewApp.apkPackage = bundleIdentifier
         finalNewApp.dontSign = true
+        // An update keeps the runtime the app was set to; a
+        // new install takes the ZCDroid default the bundle
+        // was written with (2.0.0.24).
+        if let appToReplace {
+            finalNewApp.apkRuntime = appToReplace.appInfo.apkRuntime
+        }
         if let appToReplace, let settingsAtSwap {
             Self.carryChanges(from: appToReplace.appInfo, since: settingsAtSwap, to: finalNewApp)
         }
@@ -118,15 +124,15 @@ extension AppLaunchCoordinator {
         let newAppModel = LCAppModel(appInfo: finalNewApp, delegate: self)
         // Pre-import into the runtime's library now, off the
         // install's path, so the first open starts the game
-        // instead of waiting on the copy (2.0.0.18).
+        // instead of waiting on the copy (2.0.0.18). With no
+        // runtime ready the install still completes: the
+        // core download is offered when the app is opened,
+        // not at install (2.0.0.24).
         if let runtimeApp = APKRuntimeSupport.runtimeApp(for: newAppModel, in: sharedModel) {
+            let runtime = APKRuntimeSupport.resolvedRuntime(for: newAppModel, in: sharedModel)
             Task { @MainActor in
-                APKRuntimeSupport.stageAPK(of: newAppModel, for: runtimeApp)
+                APKRuntimeSupport.stageAPK(of: newAppModel, for: runtimeApp, runtime: runtime)
             }
-        } else {
-            // No runtime to open it with: offer the Husk
-            // download instead of a dead end (2.0.0.20).
-            onAPKInstalledMissingRuntime(newAppModel)
         }
         if let appToReplace {
             if appToReplace.uiIsHidden {
@@ -198,7 +204,7 @@ extension AppLaunchCoordinator {
         let appInfo: [String: Any] = [
             "isAPKApp": true,
             "apkPackage": metadata.package,
-            "apkRuntime": APKRuntime.husk.rawValue,
+            "apkRuntime": APKRuntime.zcdroid.rawValue,
             "dontSign": true,
         ]
         let appInfoData = try PropertyListSerialization.data(fromPropertyList: appInfo, format: .xml, options: 0)

@@ -56,6 +56,10 @@ struct SettingsSplitView: View {
                 model.settingsInitialPage = nil
                 page = .wallpaper
             }
+            if model.settingsInitialPage == .advanced {
+                model.settingsInitialPage = nil
+                page = .advanced
+            }
         }
         .onChange(of: horizontalSizeClass, initial: true, settleSelection)
         .onChange(of: hasAttentionPage, settleSelection)

@@ -13,6 +13,12 @@ import SwiftUI
 /// taps on it add the Developer page.
 struct AdvancedSettingsView: View {
     @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(HomeScreenModel.self) private var home
+    @ObservedObject private var zcdroid = ZCDroidCoreManager.shared
+
+    /// Pushes the ZCDroid page when Settings was opened on
+    /// it from an APK app's settings (2.0.0.24).
+    @State private var opensZCDroid = false
 
     @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) private var jitEnabler: JITEnablerType = .Zeus
     @AppStorage("LCSelected32BitEmulator", store: LCUtils.appGroupUserDefault) private var selected32BitEmulator = ""
@@ -62,6 +68,17 @@ struct AdvancedSettingsView: View {
                 } footer: {
                     Text("zc.settings.advanced.ssWindowModeDesc".loc)
                 }
+            }
+
+            Section {
+                NavigationLink {
+                    ZCDroidSettingsView()
+                        .settingsPageMargins()
+                } label: {
+                    LabeledContent("zc.zcdroid.settingsTitle".loc, value: zcdroid.coreVersion ?? "zc.zcdroid.notInstalled".loc)
+                }
+            } footer: {
+                Text("zc.zcdroid.advancedFooter".loc)
             }
 
             Section {
@@ -131,5 +148,18 @@ struct AdvancedSettingsView: View {
         }
         .navigationTitle("zc.settings.advanced".loc)
         .navigationBarTitleDisplayMode(.inline)
+        .background {
+            NavigationLink(destination: ZCDroidSettingsView().settingsPageMargins(), isActive: $opensZCDroid) {
+                EmptyView()
+            }
+            .hidden()
+        }
+        .onAppear {
+            zcdroid.refreshState()
+            if home.zcdroidSettingsPending {
+                home.zcdroidSettingsPending = false
+                opensZCDroid = true
+            }
+        }
     }
 }

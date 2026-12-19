@@ -38,16 +38,25 @@ struct HomePresentations: ViewModifier {
                 }
             }
             .alert(
-                "zc.apk.huskPromptTitle".loc,
+                "zc.zcdroid.promptTitle".loc,
                 isPresented: Binding<Bool>.isPresented(for: $model.apkAppMissingRuntime),
                 presenting: model.apkAppMissingRuntime
             ) { app in
-                Button("zc.apk.downloadHusk".loc) {
-                    model.downloadHuskForAPKApp(app)
+                Button(ZCDroidCoreManager.shared.coreInstalled ? "zc.zcdroid.enableAndOpen".loc : "zc.zcdroid.downloadCore".loc) {
+                    model.openWithZCDroid(app)
                 }
                 Button("lc.common.cancel".loc, role: .cancel) { }
             } message: { _ in
-                Text("zc.apk.huskPromptMessage".loc)
+                Text("zc.zcdroid.promptMessage".loc)
+            }
+            .sheet(
+                isPresented: Binding<Bool>.isPresented(for: $model.zcdroidInstallApp)
+            ) {
+                if let app = model.zcdroidInstallApp {
+                    ZCDroidInstallProgressView(appName: app.displayName) {
+                        model.cancelZCDroidInstall()
+                    }
+                }
             }
             .sheet(isPresented: $model.isCustomizing) {
                 HomeCustomizeSheet()

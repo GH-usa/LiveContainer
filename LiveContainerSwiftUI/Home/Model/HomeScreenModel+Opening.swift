@@ -125,18 +125,37 @@ extension HomeScreenModel {
         }
     }
 
-    /// Downloads Husk from its official release and installs
-    /// it through zContainer's own install flow, then opens
-    /// the APK app that asked for it (2.0.0.20). The app's
-    /// runtime becomes Husk, whichever it was set to.
-    func downloadHuskForAPKApp(_ app: LCAppModel) {
-        app.appInfo.apkRuntime = .husk
-        Task {
-            await coordinator.install(fromAddress: APKRuntimeSupport.huskDownloadURL.absoluteString)
-            if APKRuntimeSupport.huskApp(in: sharedModel) != nil {
-                launch(app)
-            }
+    /// Opens an APK app through ZCDroid, as the missing-core
+    /// prompt's button does (2.0.0.24): with a core installed
+    /// it enables ZCDroid and opens the app; without one it
+    /// downloads the core behind the install sheet and opens
+    /// the app when the core is ready.
+    func openWithZCDroid(_ app: LCAppModel) {
+        let manager = ZCDroidCoreManager.shared
+        manager.refreshState()
+        if manager.coreInstalled {
+            manager.setEnabled(true)
+            launch(app)
+        } else {
+            zcdroidInstallApp = app
+            manager.downloadAndInstall(thenLaunch: app)
         }
+    }
+
+    /// Stops the core download an APK open asked for and
+    /// closes its sheet.
+    func cancelZCDroidInstall() {
+        ZCDroidCoreManager.shared.cancelDownload()
+        zcdroidInstallApp = nil
+    }
+
+    /// Opens Settings on its ZCDroid page, as an APK app's
+    /// settings asks: the app's settings close first, then
+    /// Settings opens on Advanced with the ZCDroid page
+    /// pushed (2.0.0.24).
+    func openZCDroidSettings() {
+        pendingZCDroidSettings = true
+        presentedScreen = nil
     }
 
     /// Plays the launch zoom and returns when it has filled the screen. The
@@ -251,6 +270,14 @@ extension HomeScreenModel {
         // takes it off the window until now.
         if #available(iOS 16.0, *), MultitaskDockManager.hasWindows {
             MultitaskDockManager.shared.keepWindowsAboveHomeScreen()
+        }
+        if pendingZCDroidSettings {
+            pendingZCDroidSettings = false
+            zcdroidSettingsPending = true
+            settingsInitialPage = .advanced
+            present(.settings)
+            noteOpenedBehindScreen(.settings)
+            return
         }
         guard let addition = pendingAddition else {
             return

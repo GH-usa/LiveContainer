@@ -12,8 +12,12 @@
 
 import Foundation
 
-/// Which Android runtime opens an APK app.
+/// Which Android runtime opens an APK app. ZCDroid is the
+/// default since 2.0.0.24; Husk and Andarium remain for apps
+/// set to them, with ZCDroid as the fallback when they
+/// aren't installed.
 enum APKRuntime: String {
+    case zcdroid
     case husk
     case andarium
 }
@@ -40,7 +44,7 @@ extension LCAppInfo {
 
     /// The runtime an APK app opens with.
     var apkRuntime: APKRuntime {
-        get { APKRuntime(rawValue: info()["apkRuntime"] as? String ?? "") ?? .husk }
+        get { APKRuntime(rawValue: info()["apkRuntime"] as? String ?? "") ?? .zcdroid }
         set {
             info()["apkRuntime"] = newValue.rawValue
             save()

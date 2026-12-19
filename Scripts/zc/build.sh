@@ -307,6 +307,14 @@ job ZCJIT-swift "$SWIFTC" "${ZCJIT_SWIFTFLAGS[@]}" -module-name ZCJIT \
     -emit-module-path "$WORK/modules/ZCJIT.swiftmodule" \
     -F "$ZC_REPO/Dependencies/StikJIT.xcframework/ios-arm64" \
     -c "$ZCJIT_SRC/ZCJIT.swift" -o "$WORK/obj/ZCJIT/ZCJIT_ZCJIT.swift.o"
+# ZCDroidStub, the ZCDroid placeholder guest (2.0.0.24): one
+# Swift file, no bridging header (UIKit only), linked as the
+# executable of the ZCDroidStub.app assemble.py completes.
+mkdir -p "$WORK/obj/ZCDroidStub"
+job ZCDroidStub-swift "$SWIFTC" "${SWIFTFLAGS[@]}" -module-name ZCDroidStub \
+    -emit-objc-header-path "$WORK/gen/ZCDroidStub-Swift.h" \
+    -emit-module-path "$WORK/modules/ZCDroidStub.swiftmodule" \
+    -c ZCDroidStub/main.swift -o "$WORK/obj/ZCDroidStub/ZCDroidStub_main.swift.o"
 finish "compiled"
 
 # The Swift module job can outlive finish's wait on slow machines (the
@@ -400,6 +408,14 @@ job link-ZCJIT "$SWIFTC" -target arm64-apple-ios17.4 -sdk "$ZC_SDK" \
     -Xlinker -install_name -Xlinker @rpath/ZCJIT.framework/ZCJIT \
     -F "$ZC_REPO/Dependencies/StikJIT.xcframework/ios-arm64" -framework StikJIT \
     "${o[@]}" -o "$APP/Frameworks/ZCJIT.framework/ZCJIT"
+# The ZCDroid placeholder guest rides at the bundle root as
+# ZCDroidStub.app (2.0.0.24); the host seeds it hidden and
+# the core's install replaces it in place.
+mkdir -p "$APP/ZCDroidStub.app"
+objects o ZCDroidStub
+job link-ZCDroidStub "${SLINK[@]}" -emit-executable -module-name ZCDroidStub \
+    "${FRAMEWORK_RPATHS[@]}" \
+    "${o[@]}" -o "$APP/ZCDroidStub.app/ZCDroidStub"
 if has ShareExtension; then
     mkdir -p "$APP/PlugIns/ShareExtension.appex"
     objects o ShareExtension

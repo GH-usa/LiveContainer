@@ -98,27 +98,17 @@ struct HomeAppMenu: View {
         }
     }
 
-    /// An APK app's menu: open it, open it with a chosen
-    /// runtime, its settings, then locking, Edit Home Screen
-    /// and Remove App as any app's menu ends. The guest actions
-    /// (JIT, multitasking, containers) don't apply.
+    /// An APK app's menu: open it, its settings, then
+    /// locking, Edit Home Screen and Remove App as any app's
+    /// menu ends (2.0.0.24: the runtime choices left the
+    /// menu; ZCDroid is the default and the settings page
+    /// holds its state). The guest actions (JIT,
+    /// multitasking, containers) don't apply.
     @ViewBuilder
     private var apkSections: some View {
         Section {
             Button("zc.apk.open".loc, systemImage: "play.fill") {
                 model.launch(app)
-            }
-            if APKRuntimeSupport.huskApp(in: model.sharedModel) != nil {
-                Button("zc.apk.openWithHusk".loc, systemImage: "play.circle") {
-                    app.appInfo.apkRuntime = .husk
-                    model.launch(app)
-                }
-            }
-            if APKRuntimeSupport.andariumApp(in: model.sharedModel) != nil {
-                Button("zc.apk.openWithAndarium".loc, systemImage: "play.square") {
-                    app.appInfo.apkRuntime = .andarium
-                    model.launch(app)
-                }
             }
             Button("zc.home.appSettings".loc, systemImage: "gearshape", action: showSettings)
         }

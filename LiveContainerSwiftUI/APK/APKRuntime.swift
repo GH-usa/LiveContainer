@@ -2,22 +2,21 @@
 //  APKRuntime.swift
 //  LiveContainerSwiftUI
 //
-//  Opening an APK app: the APK goes to the Android runtime the
-//  app is set to open with — Husk, pre-imported into its
+//  Opening an APK app: the APK goes to the Android runtime
+//  that opens it — ZCDroid, the built-in core guest, with
+//  the APK staged into its container and opened through
+//  its zcdroid://run route; Husk, pre-imported into its
 //  TranslationLayer library and opened through its
-//  husk://open_app route, which starts the game; or Andarium,
-//  with the APK in its Documents. Step one of APK support:
-//  the runtime's own interface does the rest.
+//  husk://open_app route, which starts the game; or
+//  Andarium, with the APK in its Documents. ZCDroid is the
+//  default since 2.0.0.24 and the fallback when an app's
+//  set runtime isn't installed.
 //
 
 import Foundation
 
 /// Finding and feeding the Android runtimes.
 enum APKRuntimeSupport {
-    /// Where Husk's IPA lives, for the prompt when it isn't
-    /// installed yet.
-    static let huskDownloadURL = URL(string: "https://github.com/Leviidev/Husk/releases/download/3.4/Husk.ipa")!
-
     /// The installed Husk guest, found by the scheme it declares.
     static func huskApp(in sharedModel: SharedModel) -> LCAppModel? {
         (sharedModel.apps + sharedModel.hiddenApps).first { app in
@@ -34,10 +33,35 @@ enum APKRuntimeSupport {
         }
     }
 
-    /// The guest an APK app opens through, or nil when it isn't
-    /// installed.
-    static func runtimeApp(for app: LCAppModel, in sharedModel: SharedModel) -> LCAppModel? {
+    /// The runtime that opens an APK app: the one it is set
+    /// to while that runtime is installed, else ZCDroid. A
+    /// Husk-set app keeps opening through Husk while Husk is
+    /// installed; without Husk it falls to the ZCDroid core,
+    /// as an Andarium-set app without Andarium does.
+    static func resolvedRuntime(for app: LCAppModel, in sharedModel: SharedModel) -> APKRuntime {
         switch app.appInfo.apkRuntime {
+        case .zcdroid:
+            return .zcdroid
+        case .husk:
+            return huskApp(in: sharedModel) != nil ? .husk : .zcdroid
+        case .andarium:
+            return andariumApp(in: sharedModel) != nil ? .andarium : .zcdroid
+        }
+    }
+
+    /// The guest an APK app opens through, or nil when the
+    /// runtime that would open it isn't ready: the ZCDroid
+    /// core guest while ZCDroid is enabled and a real core
+    /// (not the placeholder) is installed, else the Husk or
+    /// Andarium guest. Nil is what sends the open to the
+    /// core download prompt.
+    static func runtimeApp(for app: LCAppModel, in sharedModel: SharedModel) -> LCAppModel? {
+        switch resolvedRuntime(for: app, in: sharedModel) {
+        case .zcdroid:
+            guard ZCDroidCoreManager.storedEnabled else {
+                return nil
+            }
+            return ZCDroidCoreManager.realCoreApp(in: sharedModel)
         case .husk:
             return huskApp(in: sharedModel)
         case .andarium:
@@ -62,13 +86,17 @@ enum APKRuntimeSupport {
     /// the lookup hit at cold start, and open_app then starts
     /// the game (2.0.0.18).
     @discardableResult
-    static func stageAPK(of app: LCAppModel, for runtimeApp: LCAppModel) -> String? {
+    static func stageAPK(of app: LCAppModel, for runtimeApp: LCAppModel, runtime: APKRuntime) -> String? {
         guard let apkFile = app.appInfo.apkFileURL,
               let container = container(of: runtimeApp) else {
             return nil
         }
         let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
-        if app.appInfo.apkRuntime == .husk {
+        if runtime == .zcdroid {
+            stageForZCDroid(app, apkFile: apkFile, documents: documents)
+            return nil
+        }
+        if runtime == .husk {
             return stageForHusk(app, apkFile: apkFile, documents: documents)
         }
         let destination = documents.appending(path: apkFile.lastPathComponent, directoryHint: .notDirectory)
@@ -229,6 +257,60 @@ enum APKRuntimeSupport {
         }
     }
 
+    /// Stages the APK for the ZCDroid core guest, the launch
+    /// contract the core reads: the APK hard-linked (or
+    /// copied) to Documents/ZCDroidApps/<package>/base.apk,
+    /// its data folder beside it, and
+    /// Documents/zcdroid-launch.json naming both. The core
+    /// opens the package the zcdroid://run link names and
+    /// reads the launch file for its files.
+    private static func stageForZCDroid(_ app: LCAppModel, apkFile: URL, documents: URL) {
+        guard let package = app.appInfo.apkPackage else {
+            return
+        }
+        let fm = FileManager.default
+        let appDir = documents
+            .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+            .appending(path: package, directoryHint: .isDirectory)
+        let dataDir = appDir.appending(path: "data", directoryHint: .isDirectory)
+        let destination = appDir.appending(path: "base.apk", directoryHint: .notDirectory)
+        do {
+            try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+            let sourceSize = (try? fm.attributesOfItem(atPath: apkFile.path))?[.size] as? Int
+            let stagedSize = (try? fm.attributesOfItem(atPath: destination.path))?[.size] as? Int
+            if stagedSize != sourceSize {
+                try? fm.removeItem(at: destination)
+                do {
+                    try fm.linkItem(at: apkFile, to: destination)
+                } catch {
+                    try fm.copyItem(at: apkFile, to: destination)
+                }
+                LCUtils.zcLog("[ZC] zcdroid staged \(package) size=\(sourceSize ?? -1)")
+            }
+            let launch: [String: Any] = [
+                "package": package,
+                "apkFiles": ["ZCDroidApps/\(package)/base.apk"],
+                "dataDir": "ZCDroidApps/\(package)/data",
+            ]
+            let data = try JSONSerialization.data(withJSONObject: launch, options: [.sortedKeys])
+            try data.write(
+                to: documents.appending(path: "zcdroid-launch.json", directoryHint: .notDirectory),
+                options: .atomic
+            )
+        } catch {
+            LCUtils.zcLog("[ZC] zcdroid staging failed for \(package): \(error.localizedDescription)")
+        }
+    }
+
+    /// The link an APK app opens the ZCDroid core with.
+    static func zcdroidLaunchURLString(for app: LCAppModel) -> String? {
+        guard let package = app.appInfo.apkPackage else {
+            return nil
+        }
+        let encoded = package.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? package
+        return "zcdroid://run?package=\(encoded)"
+    }
+
     /// Points Husk's JIT method at its built-in StikJIT when
     /// zContainer's own built-in JIT will attach: Husk then
     /// never opens external StikDebug, and zContainer's
@@ -304,6 +386,19 @@ enum APKRuntimeSupport {
                 LCUtils.zcLog("[ZC] APK andarium sync \(app.bundleIdentifier): uninstall removed staged copy")
             }
         }
+        // The ZCDroid core's staged copy and the app's data
+        // under it go with the app (2.0.0.24).
+        if let core = ZCDroidCoreManager.guestApp(in: sharedModel), let package = app.appInfo.apkPackage,
+           let container = container(of: core) {
+            let staged = container.containerURL
+                .appending(path: "Documents", directoryHint: .isDirectory)
+                .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+                .appending(path: package, directoryHint: .isDirectory)
+            if fm.fileExists(atPath: staged.path) {
+                try? fm.removeItem(at: staged)
+                LCUtils.zcLog("[ZC] zcdroid sync \(package): uninstall removed staged app and data")
+            }
+        }
     }
 
     /// The link an APK app opens its runtime with. Husk's
@@ -327,8 +422,10 @@ enum APKRuntimeSupport {
     }
 
     /// The runtime guest's data container, made when it has none
-    /// yet (it was installed but never opened).
-    private static func container(of app: LCAppModel) -> LCContainer? {
+    /// yet (it was installed but never opened). The ZCDroid
+    /// core manager and the APK settings page read the core's
+    /// container through here too.
+    static func container(of app: LCAppModel) -> LCContainer? {
         if let selected = app.uiSelectedContainer {
             return selected
         }
@@ -355,24 +452,34 @@ extension AppLaunchCoordinator {
     /// Face ID when the app is locked, and checked the runtime
     /// is installed.
     func openAPKApp(_ app: LCAppModel, willLaunch: (@MainActor () async -> Void)?) async -> Bool {
+        let runtime = APKRuntimeSupport.resolvedRuntime(for: app, in: sharedModel)
         guard let runtimeApp = APKRuntimeSupport.runtimeApp(for: app, in: sharedModel) else {
-            errorMessage = app.appInfo.apkRuntime == .husk
-                ? "zc.apk.huskMissing".loc
-                : "zc.apk.andariumMissing".loc
+            errorMessage = "zc.zcdroid.coreMissing".loc
             return false
         }
-        let huskLibraryID = APKRuntimeSupport.stageAPK(of: app, for: runtimeApp)
-        if app.appInfo.apkRuntime == .husk, JITEnablerType.current == .BuiltIn {
+        let huskLibraryID = APKRuntimeSupport.stageAPK(of: app, for: runtimeApp, runtime: runtime)
+        if runtime == .husk, JITEnablerType.current == .BuiltIn {
             APKRuntimeSupport.seedHuskJITMethod(for: runtimeApp)
         }
-        LCUtils.zcLog("[ZC] APK open \(app.bundleIdentifier) via \(app.appInfo.apkRuntime.rawValue)")
+        LCUtils.zcLog("[ZC] APK open \(app.bundleIdentifier) via \(runtime.rawValue)")
+        let urlStr: String?
+        switch runtime {
+        case .zcdroid:
+            urlStr = APKRuntimeSupport.zcdroidLaunchURLString(for: app)
+        case .husk:
+            urlStr = APKRuntimeSupport.launchURLString(for: app, huskLibraryID: huskLibraryID)
+        case .andarium:
+            urlStr = nil
+        }
         do {
             try await runtimeApp.runApp(
                 multitask: nil,
-                urlStr: APKRuntimeSupport.launchURLString(for: app, huskLibraryID: huskLibraryID),
-                // Built-in JIT: Husk gets JIT from zContainer
-                // itself, so the APK tap runs the game directly
-                // instead of jumping to StikDebug.
+                urlStr: urlStr,
+                // Built-in JIT: the runtime gets JIT from
+                // zContainer itself (the core's pre-attach,
+                // Husk's seeded method), so the APK tap runs
+                // the app directly instead of jumping to
+                // StikDebug.
                 forceJIT: JITEnablerType.current == .BuiltIn ? true : nil,
                 willLaunch: willLaunch
             )

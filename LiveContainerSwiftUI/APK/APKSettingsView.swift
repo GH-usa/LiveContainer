@@ -2,21 +2,21 @@
 //  APKSettingsView.swift
 //  LiveContainerSwiftUI
 //
-//  An APK app's settings page, in place of a guest's: what the
-//  app is, which Android runtime opens it, its data, and
-//  removing it. The signing and tweak rows a guest's page has
-//  don't apply to an APK.
+//  An APK app's settings page, in place of a guest's: what
+//  the app is, the ZCDroid core that runs it, its data,
+//  and removing it. The signing and tweak rows a guest's
+//  page has don't apply to an APK.
 //
 
 import SwiftUI
 
 struct APKSettingsView: View {
     @ObservedObject var model: LCAppModel
+    @ObservedObject private var zcdroid = ZCDroidCoreManager.shared
 
     @Environment(HomeScreenModel.self) private var home
     @Environment(\.dismiss) private var dismiss
 
-    @State private var runtime: APKRuntime = .husk
     @State private var dataSize: String = "—"
     @State private var isConfirmingClearData = false
 
@@ -32,19 +32,16 @@ struct APKSettingsView: View {
             }
 
             Section {
-                Picker("zc.apk.openWith".loc, selection: $runtime) {
-                    Text("Husk").tag(APKRuntime.husk)
-                    Text("Andarium").tag(APKRuntime.andarium)
-                }
-                .onChange(of: runtime) { _, newValue in
-                    model.appInfo.apkRuntime = newValue
+                row("zc.zcdroid.coreVersion".loc, value: zcdroid.coreVersion ?? "zc.zcdroid.notInstalled".loc)
+                Button("zc.zcdroid.openSettings".loc, systemImage: "gearshape") {
+                    home.openZCDroidSettings()
                 }
                 Button("zc.apk.open".loc, systemImage: "play.fill") {
                     dismiss()
                     home.launch(model, from: model.homeKey.map(HomeItem.app))
                 }
             } footer: {
-                Text("zc.apk.openWithFooter".loc)
+                Text("zc.zcdroid.apkStatusFooter".loc)
             }
 
             Section {
@@ -58,7 +55,7 @@ struct APKSettingsView: View {
             }
         }
         .onAppear {
-            runtime = model.appInfo.apkRuntime
+            zcdroid.refreshState()
         }
         .task {
             dataSize = await Self.formattedDataSize(of: model)
@@ -96,9 +93,10 @@ struct APKSettingsView: View {
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 
-    /// Empties the app's data container, keeping the container
-    /// itself and its info plist, and takes the staged APK copy
-    /// out of the runtime's Inbox.
+    /// Empties the app's data container, keeping the
+    /// container itself and its info plist, and clears the
+    /// app's data in the ZCDroid core (2.0.0.24), where the
+    /// running app keeps it.
     private func clearData() {
         let fm = FileManager.default
         for container in model.uiContainers {
@@ -111,6 +109,17 @@ struct APKSettingsView: View {
                 at: url.appending(path: "Documents", directoryHint: .isDirectory),
                 withIntermediateDirectories: true
             )
+        }
+        if let package = model.appInfo.apkPackage,
+           let core = ZCDroidCoreManager.guestApp(in: home.sharedModel),
+           let container = APKRuntimeSupport.container(of: core) {
+            let data = container.containerURL
+                .appending(path: "Documents", directoryHint: .isDirectory)
+                .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+                .appending(path: package, directoryHint: .isDirectory)
+                .appending(path: "data", directoryHint: .isDirectory)
+            try? fm.removeItem(at: data)
+            LCUtils.zcLog("[ZC] zcdroid cleared data for \(package)")
         }
         Task {
             dataSize = await Self.formattedDataSize(of: model)

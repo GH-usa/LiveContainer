@@ -26,10 +26,6 @@ final class AppLaunchCoordinator {
     /// apps Zeus reads.
     @ObservationIgnored var onAppsChanged: @MainActor () -> Void = {}
 
-    /// An APK app just installed whose runtime isn't here:
-    /// the Home Screen offers the Husk download (2.0.0.20).
-    @ObservationIgnored var onAPKInstalledMissingRuntime: @MainActor (LCAppModel) -> Void = { _ in }
-
     /// The error to show, as the person reads it, or nil when there is none.
     var errorMessage: String?
 
