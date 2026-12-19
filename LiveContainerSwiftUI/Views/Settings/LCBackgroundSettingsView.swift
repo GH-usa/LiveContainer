@@ -25,10 +25,6 @@ final class LCBackgroundManager: ObservableObject {
     @Published var frost: Double {
         didSet { LCUtils.appGroupUserDefault.set(frost, forKey: "LCCustomBackgroundFrost") }
     }
-    /// Frost behind list/Form content so section titles and footers stay readable.
-    @Published var contentFrost: Double {
-        didSet { LCUtils.appGroupUserDefault.set(contentFrost, forKey: "LCCustomBackgroundContentFrost") }
-    }
     @Published var image: UIImage?
 
     private var fileURL: URL {
@@ -45,7 +41,6 @@ final class LCBackgroundManager: ObservableObject {
         dim = (d.object(forKey: "LCCustomBackgroundDim") as? Double) ?? 0.35
         blur = (d.object(forKey: "LCCustomBackgroundBlur") as? Double) ?? 0.0
         frost = (d.object(forKey: "LCCustomBackgroundFrost") as? Double) ?? 0.28
-        contentFrost = (d.object(forKey: "LCCustomBackgroundContentFrost") as? Double) ?? 0.75
         image = UIImage(contentsOfFile: fileURL.path)
     }
 
@@ -175,19 +170,10 @@ struct LCBackgroundSettingsView: View {
                     }
                     Slider(value: $manager.blur, in: 0...1)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("内容磨砂")
-                        Spacer()
-                        Text("\(Int(manager.contentFrost * 100))%")
-                            .foregroundColor(.secondary)
-                    }
-                    Slider(value: $manager.contentFrost, in: 0...1)
-                }
             } header: {
                 Text("显示效果")
             } footer: {
-                Text("背景应用于所有页面。内容磨砂用于保证分区标题和说明文字可读，调低会让壁纸更通透。")
+                Text("背景应用于所有页面；淡化、模糊和变暗可按喜好调节。")
             }
         }
         .lcWallpaperBackground()
@@ -257,6 +243,7 @@ extension View {
 private struct LCWallpaperBackgroundModifier: ViewModifier {
     let frosted: Bool
     @ObservedObject private var manager = LCBackgroundManager.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -264,24 +251,33 @@ private struct LCWallpaperBackgroundModifier: ViewModifier {
             if #available(iOS 16.0, *) {
                 content
                     .scrollContentBackground(.hidden)
-                    .background(materialLayer)
+                    .modifier(LCWallpaperReadability(enabled: frosted, colorScheme: colorScheme))
                     .background(LCBackgroundView())
+                    .toolbarBackground(.visible, for: .navigationBar)
             } else {
                 content
+                    .modifier(LCWallpaperReadability(enabled: frosted, colorScheme: colorScheme))
                     .background(LCBackgroundView())
             }
         } else {
             content
         }
     }
+}
+
+private struct LCWallpaperReadability: ViewModifier {
+    let enabled: Bool
+    let colorScheme: ColorScheme
 
     @ViewBuilder
-    private var materialLayer: some View {
-        if frosted && manager.contentFrost > 0.01 {
-            Rectangle()
-                .fill(.thinMaterial)
-                .opacity(manager.contentFrost)
-                .allowsHitTesting(false)
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .headerProminence(.increased)
+                .shadow(color: (colorScheme == .light ? Color.white : Color.black).opacity(0.8),
+                        radius: 1.6, x: 0, y: 0)
+        } else {
+            content
         }
     }
 }

@@ -178,6 +178,7 @@ struct LCTabView: View {
         .onOpenURL { url in
             dispatchURL(url: url)
         }
+        .lcVisibleTabBar()
     }
     
     func dispatchURL(url: URL) {
@@ -386,5 +387,16 @@ struct LCTabView: View {
             return
         }
         LCUtils.appGroupUserDefault.set(bookmark, forKey: "LCLaunchExtensionPrivateDocBookmark")
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func lcVisibleTabBar() -> some View {
+        if #available(iOS 16.0, *) {
+            self.toolbarBackground(.visible, for: .tabBar)
+        } else {
+            self
+        }
     }
 }

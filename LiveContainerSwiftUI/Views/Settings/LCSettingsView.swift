@@ -128,7 +128,7 @@ struct LCSettingsView: View {
                     } header: {
                         Text("lc.settings.jitLess".loc)
                     } footer: {
-                        Text("lc.settings.jitLessDesc".loc)
+                        Text("lc.settings.jitLessDesc".loc).foregroundStyle(.primary)
                     }
                 }
                 // Background & Multitasking (Ann 2026-11-27):
@@ -234,7 +234,7 @@ struct LCSettingsView: View {
                 } header: {
                     Text("JIT")
                 } footer: {
-                    Text("lc.settings.JitDesc".loc)
+                    Text("lc.settings.JitDesc".loc).foregroundStyle(.primary)
                 }
                 
                 Section{
@@ -363,8 +363,8 @@ struct LCSettingsView: View {
                 }
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo())
-                        .foregroundStyle(.gray)
+                    Text(LCUtils.getVersionInfo() + " · UI v5")
+                        .foregroundStyle(.primary)
                         .onTapGesture(count: 5) {
                             sharedModel.developerMode = true
                         }
