@@ -16,6 +16,7 @@
 #import <CommonCrypto/CommonDigest.h>
 
 #include <dlfcn.h>
+#include <string.h>
 #include <execinfo.h>
 #include <sys/stat.h>
 #include <arpa/inet.h>
@@ -490,6 +491,37 @@ static NSString *ZCModuleFileIdentity(NSString *path) {
             attrs.fileModificationDate.timeIntervalSince1970];
 }
 
+// The host bundle's Frameworks folder from wherever this
+// process runs: in a LiveProcess guest the main bundle is
+// LiveProcess.appex, two levels below the host bundle, so a
+// plain bundlePath/Frameworks path names nothing there
+// (2.0.0.21: TweakLoader silently never loaded in the
+// SideStore window guest for exactly this reason).
+static NSString *ZCHostFrameworksPath(void) {
+    NSString *bundlePath = lcMainBundle.bundlePath;
+    if ([bundlePath hasSuffix:@".appex"]) {
+        return [bundlePath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent
+                stringByAppendingPathComponent:@"Frameworks"];
+    }
+    return [bundlePath stringByAppendingPathComponent:@"Frameworks"];
+}
+
+// Whether a dlopen failure is the sandbox / library
+// validation refusing the file's signature, as opposed to
+// the module itself being broken.
+static BOOL ZCIsSignatureRefusal(const char *error) {
+    if (!error) return NO;
+    static const char *markers[] = {
+        "sandbox blocked mmap", "code signature", "team id",
+        "library load denied", "not valid for use in process",
+        "mapping process and mapped file",
+    };
+    for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
+        if (strcasestr(error, markers[i])) return YES;
+    }
+    return NO;
+}
+
 // Loads the user's global modules into the SS guest. The SS
 // guest carries dontInjectTweakLoader=YES, so TweakLoader
 // skips global modules and the classic-launch preload chain
@@ -533,6 +565,27 @@ static void ZCLoadGlobalModulesIntoSideStoreGuest(NSString *tweakFolder) {
         ZCSSLog([NSString stringWithFormat:@"[ZC] module inject guest=builtinSideStore module=%@ preloaded=%d dlopen=%@%@",
                  entry, existing ? 1 : 0, handle ? @"ok" : @"failed",
                  dlError ? [NSString stringWithFormat:@" err=%s", dlError] : @""]);
+        if (!handle && ZCIsSignatureRefusal(dlError)) {
+            // The seeded copy carries the build team's
+            // signature until something re-signs it with the
+            // host team, and re-signing needs a certificate
+            // the host may not hold. The bundled copy in
+            // Frameworks/ was signed with the host team when
+            // the app was installed, so it loads in this
+            // appex either way (2.0.0.21). Same module bytes;
+            // the table still comes from Documents.
+            NSString *bundledPath = [ZCHostFrameworksPath() stringByAppendingPathComponent:entry];
+            if ([entry hasSuffix:@".framework"]) {
+                bundledPath = [bundledPath stringByAppendingPathComponent:moduleName];
+            }
+            if ([fm fileExistsAtPath:bundledPath]) {
+                handle = dlopen(bundledPath.UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+                const char *fallbackError = handle ? NULL : dlerror();
+                ZCSSLog([NSString stringWithFormat:@"[ZC] module inject guest=builtinSideStore module=%@ fallback=bundled dlopen=%@%@",
+                         entry, handle ? @"ok" : @"failed",
+                         fallbackError ? [NSString stringWithFormat:@" err=%s", fallbackError] : @""]);
+            }
+        }
         if (!handle && markerPath) {
             [fm removeItemAtPath:markerPath error:nil];
         }
@@ -1505,7 +1558,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if([guestAppInfo[@"dontInjectTweakLoader"] boolValue] && ![guestAppInfo[@"dontLoadTweakLoader"] boolValue]) {
         tweakLoaderLoaded = true;
         if([guestAppInfo[@"hideLiveContainer"] boolValue]) {
-            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+            dlopen([ZCHostFrameworksPath() stringByAppendingPathComponent:@"TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
         } else {
             dlopen("@loader_path/../TweakLoader.dylib", RTLD_LAZY|RTLD_GLOBAL);
         }
@@ -1513,7 +1566,13 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     if(isSideStore) {
         tweakLoaderLoaded = true;
-        dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+        // ZCHostFrameworksPath, not bundlePath/Frameworks:
+        // in the window guest the main bundle is the appex
+        // and that path names nothing, which left
+        // TweakLoader silently unloaded there (2.0.0.21).
+        void *tweakLoader = dlopen([ZCHostFrameworksPath() stringByAppendingPathComponent:@"TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] module inject guest=builtinSideStore tweakloader=%@ liveprocess=%d",
+                 tweakLoader ? @"ok" : @"failed", isLiveProcess ? 1 : 0]);
         // Global modules load explicitly under quarantine
         // (TweakLoader skips them for this guest).
         ZCLoadGlobalModulesIntoSideStoreGuest(tweakFolder);

@@ -108,6 +108,14 @@ extension AppLaunchCoordinator {
         let folderNames = app.uiContainers.map(\.folderName)
         for folderName in folderNames {
             _ = MultitaskDockManager.shared.closeWindow(container: folderName)
+            // Native windows too (2.0.0.21): a disconnected
+            // native session left behind is what the
+            // post-install relaunch reconnected to, and the
+            // guest came back as a bare scene with no window
+            // chrome instead of a guest window.
+            if #available(iOS 16.1, *) {
+                MultitaskWindowManager.closeAppWindow(dataUUID: folderName)
+            }
         }
         // Guests end asynchronously; wait for the containers
         // to free up, a few seconds at most.

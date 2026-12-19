@@ -5,6 +5,7 @@
 
 #import "ZCJITSpawner.h"
 #import "FoundationPrivate.h"
+#import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
 #import <Security/Security.h>
 
@@ -29,6 +30,46 @@ static NSString *ZCJITDocumentsPath(void) {
 
 static NSString *ZCJITModulePath(void) {
     return [ZCJITDocumentsPath() stringByAppendingPathComponent:@"Tweaks/ZCJIT.framework"];
+}
+
+// The bundled module copy, in the host bundle's Frameworks/
+// where install-time signing gives it the host team. From a
+// guest process the main bundle is the guest's, and the host
+// bundle sits two levels above the appex.
+static NSString *ZCJITBundledModulePath(void) {
+    NSString *bundlePath = NSBundle.mainBundle.bundlePath;
+    if ([bundlePath hasSuffix:@".appex"]) {
+        bundlePath = bundlePath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+    }
+    return [bundlePath stringByAppendingPathComponent:@"Frameworks/ZCJIT.framework"];
+}
+
+// Which payload binary the helper loads. The seeded copy in
+// Documents/Tweaks carries the build team's signature until
+// a re-sign with the host team lands, and re-signing needs a
+// certificate the host may not hold; the LiveProcess appex
+// refuses that copy either way (2.0.0.19/2.0.0.20 device
+// failures). The bundled copy was signed with the host team
+// at install time, so it is the fallback that needs no
+// certificate (2.0.0.21). A host-team-signed Documents copy
+// still wins, so module updates keep working.
+static NSString *ZCJITResolvedPayloadPath(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *documentsBinary = [ZCJITModulePath() stringByAppendingPathComponent:@"ZCJIT"];
+    if ([fm fileExistsAtPath:documentsBinary]) {
+        if (checkCodeSignatureForHostTeam(documentsBinary.UTF8String)) {
+            ZCJITLog(@"payload signature documents=host-team");
+            return documentsBinary;
+        }
+        ZCJITLog(@"payload signature documents=foreign, trying bundled");
+    }
+    NSString *bundledBinary = [ZCJITBundledModulePath() stringByAppendingPathComponent:@"ZCJIT"];
+    if ([fm fileExistsAtPath:bundledBinary]) {
+        ZCJITLog(@"payload signature bundled=used");
+        return bundledBinary;
+    }
+    ZCJITLog(@"payload signature bundled=missing, using documents copy");
+    return documentsBinary;
 }
 
 static BOOL ZCJITFileIsRPPairing(NSString *path) {
@@ -83,8 +124,15 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
 @implementation ZCJITSpawner
 
 + (BOOL)moduleAvailable {
+    NSFileManager *fm = NSFileManager.defaultManager;
     NSString *binary = [ZCJITModulePath() stringByAppendingPathComponent:@"ZCJIT"];
-    return [NSFileManager.defaultManager fileExistsAtPath:binary];
+    if ([fm fileExistsAtPath:binary]) {
+        return YES;
+    }
+    // The bundled copy serves when the seed is missing; the
+    // disabled marker still gates it in attach.
+    NSString *bundled = [ZCJITBundledModulePath() stringByAppendingPathComponent:@"ZCJIT"];
+    return [fm fileExistsAtPath:bundled];
 }
 
 + (BOOL)moduleDisabled {
@@ -246,7 +294,7 @@ static void ZCJITDarwinAttachCallback(CFNotificationCenterRef center, void *obse
     [fm removeItemAtPath:[resultPath stringByAppendingString:@".progress"] error:nil];
 
     NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
-    userInfo[@"customPayloadDylib"] = [ZCJITModulePath() stringByAppendingPathComponent:@"ZCJIT"];
+    userInfo[@"customPayloadDylib"] = ZCJITResolvedPayloadPath();
     userInfo[@"customPayloadEntry"] = @"ZCJITMain";
     userInfo[@"bookmarks"] = bookmarks;
     userInfo[@"lcHomePath"] = documents.stringByDeletingLastPathComponent;

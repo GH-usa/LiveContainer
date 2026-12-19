@@ -67,14 +67,35 @@ final class AppLaunchCoordinator {
     var relaunchFolderAfterInstall: String?
 
     /// Relaunches an app once the install claim ends, so it
-    /// opens as the desktop settles.
+    /// opens as the desktop settles. The relaunch goes
+    /// through the desktop tap path (`open`), after any
+    /// stale window registration for the folder is closed
+    /// and cleared (2.0.0.21): launching straight into a
+    /// half-destroyed window session resurrected the guest
+    /// as a bare scene — no window chrome, no floating
+    /// button — instead of the guest window a tap opens.
     func relaunchAfterInstallSettles(folder: String) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             for _ in 0..<100 where isInstalling {
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            await launchAppWithBundleId(bundleId: folder, container: nil)
+            guard let app = (sharedModel.apps + sharedModel.hiddenApps)
+                .first(where: { $0.appInfo.relativeBundlePath == folder }) else {
+                await launchAppWithBundleId(bundleId: folder, container: nil)
+                return
+            }
+            for folderName in app.uiContainers.map(\.folderName) {
+                _ = MultitaskDockManager.shared.closeWindow(container: folderName)
+                if #available(iOS 16.1, *) {
+                    MultitaskWindowManager.closeAppWindow(dataUUID: folderName)
+                }
+            }
+            for _ in 0..<40 where app.uiContainers.contains(where: { MultitaskManager.isUsing(container: $0.folderName) }) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            LCUtils.zcLog("[ZC] self-update relaunch \(folder) via desktop open path")
+            _ = await open(app)
         }
     }
 
@@ -866,34 +887,59 @@ final class AppLaunchCoordinator {
     private var lastAPKReconcile: Date?
 
     /// Keeps the desktop and Husk's library saying the same
-    /// thing (2.0.0.20): an APK app zContainer staged into
-    /// Husk whose folder is gone was deleted inside Husk,
-    /// so its desktop entry goes too; duplicate folders of
-    /// one package fold back to one. Runs at launch and on
-    /// return to the desktop. An app never staged (no
-    /// recorded folder) is left alone.
+    /// thing: an APK app zContainer staged into Husk whose
+    /// folder is gone was deleted inside Husk, so its
+    /// desktop entry goes too; duplicate folders of one
+    /// package fold back to one. Runs at launch, on every
+    /// desktop appearance, and on return to the foreground.
+    ///
+    /// 2.0.0.21: the check no longer requires a recorded
+    /// huskLibraryID. That ID only exists for apps staged
+    /// under 2.0.0.20+, so an older APK deleted inside Husk
+    /// was skipped and its icon stayed. Now every
+    /// Husk-runtime APK is looked up by package: a folder
+    /// found is adopted (ID + staged flag recorded), and a
+    /// missing folder retires the entry when the app was
+    /// staged — by ID, by the staged flag, or, for apps
+    /// staged before either existed, when Husk's library
+    /// root is present at all (Husk has run and holds a
+    /// library; a never-staged app in that state was
+    /// installed before Husk and never opened, and
+    /// reinstalling its APK restores it). A folder holding
+    /// the person's own splits or OBB always survives, so
+    /// user data is never the reason an entry retires.
     func reconcileAPKRegistry() async {
         if let lastAPKReconcile, Date().timeIntervalSince(lastAPKReconcile) < 5 {
             return
         }
         lastAPKReconcile = Date()
-        guard !isInstalling, let husk = APKRuntimeSupport.huskApp(in: sharedModel) else {
+        guard !isInstalling, let husk = APKRuntimeSupport.huskApp(in: sharedModel),
+              let container = APKRuntimeSupport.huskContainer(of: husk) else {
             return
         }
+        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+        let libraryRoot = documents.appending(path: "TranslationLayer", directoryHint: .isDirectory)
+        let libraryExists = FileManager.default.fileExists(atPath: libraryRoot.path)
         var deletedInHusk: [LCAppModel] = []
         for app in sharedModel.apps + sharedModel.hiddenApps {
             guard app.uiIsAPKApp, app.appInfo.apkRuntime == .husk,
-                  app.appInfo.huskLibraryID != nil, let package = app.appInfo.apkPackage,
-                  let container = APKRuntimeSupport.huskContainer(of: husk) else {
+                  let package = app.appInfo.apkPackage else {
                 continue
             }
-            let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
             if let surviving = APKRuntimeSupport.dedupeHuskFolders(for: package, documents: documents) {
                 if app.appInfo.huskLibraryID != surviving.lastPathComponent {
                     app.appInfo.huskLibraryID = surviving.lastPathComponent
+                    LCUtils.zcLog("[ZC] APK husk sync \(package): adopted folder \(surviving.lastPathComponent)")
+                }
+                if !app.appInfo.apkStagedInHusk {
+                    app.appInfo.apkStagedInHusk = true
                 }
             } else {
-                deletedInHusk.append(app)
+                let staged = app.appInfo.huskLibraryID != nil || app.appInfo.apkStagedInHusk || libraryExists
+                LCUtils.zcLog("[ZC] APK husk sync \(package): folder missing staged=\(staged) id=\(app.appInfo.huskLibraryID ?? "nil") flag=\(app.appInfo.apkStagedInHusk) library=\(libraryExists)")
+                if staged {
+                    deletedInHusk.append(app)
+                }
             }
         }
         for app in deletedInHusk {

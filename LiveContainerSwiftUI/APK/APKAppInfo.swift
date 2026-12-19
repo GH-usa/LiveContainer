@@ -58,6 +58,19 @@ extension LCAppInfo {
         }
     }
 
+    /// Whether zContainer has ever staged this app into
+    /// Husk's library (2.0.0.21). huskLibraryID alone could
+    /// not say so for apps staged before it existed, and
+    /// the sync skipped those entirely — a Husk-side
+    /// deletion then left the desktop icon behind.
+    var apkStagedInHusk: Bool {
+        get { (info()["apkStagedInHusk"] as? NSNumber)?.boolValue ?? false }
+        set {
+            info()["apkStagedInHusk"] = newValue
+            save()
+        }
+    }
+
     /// The APK file inside an APK app's folder.
     var apkFileURL: URL? {
         guard isAPKApp, let bundlePath = bundlePath() else {

@@ -818,9 +818,26 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     if (self.isStashed) {
         [self unstashAnimated:NO];
     }
+    // The guest scene leaves the foreground with its window
+    // (2.0.0.21 power audit): hiding the view alone left the
+    // guest foreground-active, so its display links, timers
+    // and render loops ran at full rate while minimized —
+    // the phone heated whenever zContainer was open with a
+    // window tucked away. SideStore's window is exempt: its
+    // minimuxer must stay live for renewal.
+    if (![self.dataUUID isEqualToString:@"builtinSideStore"]) {
+        [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
+            settings.foreground = NO;
+        }];
+    }
 }
 
 - (void)restoreFromDock {
+    // The guest scene returns to the foreground with its
+    // window (2.0.0.21 power audit; see hideInDock).
+    [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
+        settings.foreground = YES;
+    }];
     // A window brought back before its picture reached the dock comes
     // straight back out.
     [self.dockFlyer removeFromSuperview];

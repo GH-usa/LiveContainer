@@ -21,11 +21,14 @@ enum DesktopSnapshot {
     /// Saves the main window as it stands. Only the main
     /// window renders, so the floating button's window and any
     /// cover standing over the desktop stay out of the picture.
-    /// Captures closer than two seconds apart collapse into
-    /// one, so layout churn doesn't keep re-rendering it.
+    /// Captures closer than five seconds apart collapse into
+    /// one, so layout churn doesn't keep re-rendering it
+    /// (2.0.0.21 power audit: a full-screen render plus PNG
+    /// encode is the desktop's priciest idle-adjacent work;
+    /// forced captures before a swap are unaffected).
     static func capture(page: Int?, wallpaperID: String?, force: Bool = false) {
         let now = Date.now
-        guard force || now.timeIntervalSince(lastCaptureAt) > 2 else { return }
+        guard force || now.timeIntervalSince(lastCaptureAt) > 5 else { return }
         guard let window = MainWindow.window, window.bounds.width > 0, window.bounds.height > 0 else { return }
         lastCaptureAt = now
         let bounds = window.bounds

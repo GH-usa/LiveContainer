@@ -25,7 +25,12 @@ enum TranslatorModuleSeeder {
               !fm.fileExists(atPath: disabled.path) else {
             return
         }
-        guard let bundled = Bundle.main.url(forResource: "SideStoreTranslator", withExtension: "dylib") else {
+        // Frameworks/, not a bundle resource (2.0.0.21):
+        // install signing gives the bundled copy the host
+        // team there, which is what the bootstrap's fallback
+        // loads when the seeded copy is refused.
+        let bundled = Bundle.main.bundleURL.appendingPathComponent("Frameworks/SideStoreTranslator.dylib")
+        guard fm.fileExists(atPath: bundled.path) else {
             LCUtils.zcLog("translator seed: bundled module missing, skipped")
             return
         }

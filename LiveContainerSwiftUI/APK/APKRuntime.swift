@@ -177,6 +177,7 @@ enum APKRuntimeSupport {
             }
             if heldAPKs.count > 1 || hasOBB || (folder != nil && heldSameSize && stagedSize == nil) {
                 app.appInfo.huskLibraryID = dir.lastPathComponent
+                app.appInfo.apkStagedInHusk = true
                 LCUtils.zcLog("[ZC] APK husk library \(package) id=\(dir.lastPathComponent) kept as Husk holds it")
                 return dir.lastPathComponent
             }
@@ -206,6 +207,7 @@ enum APKRuntimeSupport {
             try package.write(to: dir.appending(path: "package.txt", directoryHint: .notDirectory), atomically: true, encoding: .utf8)
             try package.write(to: dir.appending(path: managedMarker, directoryHint: .notDirectory), atomically: true, encoding: .utf8)
             app.appInfo.huskLibraryID = dir.lastPathComponent
+            app.appInfo.apkStagedInHusk = true
             let labelURL = dir.appending(path: "label.txt", directoryHint: .notDirectory)
             if !fm.fileExists(atPath: labelURL.path) {
                 try (app.appInfo.displayName() ?? package).write(to: labelURL, atomically: true, encoding: .utf8)

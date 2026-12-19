@@ -56,10 +56,21 @@ enum ZCJITModule {
     /// chosen enabler: DDI downloaded and mounted, pairing
     /// validated, so the first attach doesn't pay for it.
     /// StikDebug starts its tunnel on appear the same way.
+    /// Throttled to once per ten minutes (2.0.0.21 power
+    /// audit): the DDI stays mounted across relaunches, so
+    /// re-validating on every launch only repeats network
+    /// discovery work.
     static func warmUpIfNeeded() {
         guard JITEnablerType.current == .BuiltIn, isAvailable else {
             return
         }
+        let key = "ZCJITLastWarmUpAt"
+        let last = UserDefaults.standard.double(forKey: key)
+        guard Date().timeIntervalSince1970 - last > 600 else {
+            LCUtils.zcLog("[ZC] JITBuiltin warmup skipped (warmed \(Int(Date().timeIntervalSince1970 - last))s ago)")
+            return
+        }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
         ZCJITSpawner.warmUp()
     }
 
@@ -78,10 +89,12 @@ enum ZCJITModule {
         if copyBundledModule() {
             defaults.set(true, forKey: seededKey)
             LCUtils.zcLog("[ZC] JITBuiltin module seeded into Tweaks")
-            // The bundled copy is signed by the build team, not
-            // this install's: sign it now so the LiveProcess
-            // payload load accepts it (2.0.0.20).
-            Task { await LCUtils.autoSignScanTweaks(reason: "jitbuiltin-seed") }
+            // The seeded copy is signed by the build team, not
+            // this install's: sign it at the point of use so
+            // the LiveProcess payload load accepts it; with
+            // no certificate the spawner falls back to the
+            // bundled Frameworks copy (2.0.0.21).
+            Task { await LCUtils.ensureLiveProcessModulesSigned() }
         }
     }
 
@@ -97,7 +110,7 @@ enum ZCJITModule {
             do {
                 try fm.moveItem(at: disabledURL, to: moduleURL)
                 LCUtils.zcLog("[ZC] JITBuiltin module restored (re-enabled)")
-                Task { await LCUtils.autoSignScanTweaks(reason: "jitbuiltin-restore") }
+                Task { await LCUtils.ensureLiveProcessModulesSigned() }
                 return true
             } catch {
                 LCUtils.zcLog("[ZC] JITBuiltin restore failed: \(error.localizedDescription)")
@@ -109,13 +122,16 @@ enum ZCJITModule {
         }
         UserDefaults.standard.set(true, forKey: seededKey)
         LCUtils.zcLog("[ZC] JITBuiltin module restored (re-seeded)")
-        Task { await LCUtils.autoSignScanTweaks(reason: "jitbuiltin-restore") }
+        Task { await LCUtils.ensureLiveProcessModulesSigned() }
         return true
     }
 
     private static func copyBundledModule() -> Bool {
         let fm = FileManager.default
-        let bundled = Bundle.main.bundleURL.appendingPathComponent("ZCJIT.framework")
+        // Frameworks/, not the bundle root (2.0.0.21): install
+        // signing gives the bundled copy the host team there,
+        // which is what the spawner's fallback loads.
+        let bundled = Bundle.main.bundleURL.appendingPathComponent("Frameworks/ZCJIT.framework")
         guard fm.fileExists(atPath: bundled.path) else {
             LCUtils.zcLog("[ZC] JITBuiltin seed: bundled module missing, skipped")
             return false
@@ -229,6 +245,10 @@ enum ZCJITModule {
     /// lines go to the caller's log; returns nil on success or
     /// the failure reason to show.
     static func attach(pid: Int, scriptBase64: String?, progress: @escaping (String) -> Void) async -> String? {
+        // Point-of-use signing before the payload loads
+        // (2.0.0.21); the spawner's bundled fallback covers
+        // the no-certificate case.
+        await LCUtils.ensureLiveProcessModulesSigned()
         let script = (scriptBase64?.isEmpty == false) ? scriptBase64 : nil
         let force = forceScript
         let interactive = script != nil || force

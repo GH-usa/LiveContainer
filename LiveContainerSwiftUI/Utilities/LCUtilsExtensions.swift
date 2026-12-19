@@ -324,6 +324,49 @@ extension LCUtils {
             }
         }
     }
+
+    /// 使用点签名（2.0.0.21）：LiveProcess 客体（SideStore
+    /// 窗口、内置 JIT 载荷）载入模块之前，同步把汉化模块与
+    /// ZCJIT 载荷按宿主团队签好。启动扫描是异步的且有尝试
+    /// 上限，.20 真机上没赶在载入前生效；这里在用之前签，
+    /// 且只签团队不对的（force 绕过上限，不停用失败项）。
+    /// 无证书时跳过：包内 Frameworks 副本在安装时已按宿主
+    /// 团队签名，引导层与 spawner 会回退到它。
+    public static func ensureLiveProcessModulesSigned() async {
+        guard hasSigningCertificate else {
+            zcLog("point-of-use sign skipped (no certificate), bundled fallback armed")
+            return
+        }
+        let fm = FileManager.default
+        var targets: [URL] = []
+        for name in ["SideStoreTranslator.dylib", "ZCJIT.framework"] {
+            let item = LCPath.tweakPath.appendingPathComponent(name)
+            if fm.fileExists(atPath: item.path) {
+                targets.append(item)
+            }
+        }
+        guard !targets.isEmpty else {
+            return
+        }
+        let candidates = collectTweakCandidates(items: targets, recursive: false, includeDisabled: false)
+        let stale = candidates.filter {
+            !checkCodeSignatureForHostTeam(($0.executableURL.path as NSString).utf8String)
+        }
+        guard !stale.isEmpty else {
+            zcLog("point-of-use sign: modules already host-team signed")
+            return
+        }
+        let (result, error) = await signCandidates(stale, force: true, disableOnFailure: false, context: "point-of-use", progressHandler: nil)
+        for item in result.signedItems {
+            zcLog("point-of-use sign ok \(item.lastPathComponent)")
+        }
+        for item in result.failedItems {
+            zcLog("point-of-use sign failed \(item.lastPathComponent), bundled fallback armed")
+        }
+        if let error {
+            zcLog("point-of-use sign error: \(error.localizedDescription)")
+        }
+    }
         
     private static func authenticateUser(completion: @escaping (Bool, Error?) -> Void) {
         // Create a context for authentication
@@ -803,6 +846,8 @@ extension LCUtils {
         // 全局模块先签名再进客体：全局模块在 SS 客体里由宿主
         // 直接 dlopen，签名不对会被 dyld 拒绝。内置客体没有
         // 自己的模块文件夹，signApp 的全局签名段会被跳过，这里补上。
+        // 汉化模块走使用点强签（2.0.0.21），其余全局模块照旧。
+        await LCUtils.ensureLiveProcessModulesSigned()
         try? await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath)
         // 带上 delegate：没有它，SideStore 客体的安装中状态、JIT 与
         // 多任务询问都无人应答，分享 IPA 进 SideStore 会静默失败。

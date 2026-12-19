@@ -381,11 +381,15 @@ if has LiveProcess; then
         "${EXTENSION_RPATHS[@]}" -F "$F" -framework LiveContainerShared -framework Foundation \
         "${o[@]}" "$ZC_CLANG_RT" -o "$APP/PlugIns/LiveProcess.appex/LiveProcess"
 fi
-# ZCJIT links at iOS 17.4 (StikJIT's floor) and rides in the
-# bundle root as the module seed; assemble.py embeds
-# StikJIT.framework inside it. Its rpath finds that copy next
-# to the payload binary wherever the module is seeded.
-mkdir -p "$APP/ZCJIT.framework"
+# ZCJIT links at iOS 17.4 (StikJIT's floor) and rides in
+# Frameworks/ as the module seed (2.0.0.21: install signing
+# gives it the host team there, which the LiveProcess
+# payload load requires; the bundle root copy stayed
+# build-team signed and the appex refused it). assemble.py
+# embeds StikJIT.framework inside it. Its rpath finds that
+# copy next to the payload binary wherever the module is
+# seeded.
+mkdir -p "$APP/Frameworks/ZCJIT.framework"
 objects o ZCJIT
 job link-ZCJIT "$SWIFTC" -target arm64-apple-ios17.4 -sdk "$ZC_SDK" \
     -resource-dir "$ZC_SWIFT_RESOURCES" "-ld-path=$ZC_LD" -Xclang-linker -mlinker-version=1200 \
@@ -395,7 +399,7 @@ job link-ZCJIT "$SWIFTC" -target arm64-apple-ios17.4 -sdk "$ZC_SDK" \
     -Xlinker -rpath -Xlinker @executable_path/Frameworks \
     -Xlinker -install_name -Xlinker @rpath/ZCJIT.framework/ZCJIT \
     -F "$ZC_REPO/Dependencies/StikJIT.xcframework/ios-arm64" -framework StikJIT \
-    "${o[@]}" -o "$APP/ZCJIT.framework/ZCJIT"
+    "${o[@]}" -o "$APP/Frameworks/ZCJIT.framework/ZCJIT"
 if has ShareExtension; then
     mkdir -p "$APP/PlugIns/ShareExtension.appex"
     objects o ShareExtension

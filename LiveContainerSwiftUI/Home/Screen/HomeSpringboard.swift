@@ -98,6 +98,12 @@ struct HomeSpringboard: View {
         .frame(width: metrics.size.width, height: metrics.size.height)
         .coordinateSpace(.named(HomeDesign.coordinateSpace))
         .onAppear {
+            // Every desktop appearance re-checks the Husk
+            // registry (2.0.0.21): returning from a window
+            // guest does not always pass through a scene
+            // phase change, and a Husk-side deletion must
+            // retire its icon either way. Throttled inside.
+            Task { await model.coordinator.reconcileAPKRegistry() }
             // The desktop has laid out: tell the host launch
             // cover once its frame has actually presented
             // (2.0.0.10) — layout first, then two display-link

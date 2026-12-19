@@ -63,15 +63,16 @@ import pbxproj  # noqa: E402
 
 PREBUILT = ('Frameworks/OpenSSL.framework/', 'Frameworks/CydiaSubstrate.framework/',
             'Frameworks/SideStoreApp.framework/',
-            # The bundled original translator module (2.0.0.12):
-            # a seed payload the host copies into Tweaks on
-            # first launch, never linked or loaded from here.
-            'SideStoreTranslator.dylib',
-            # The built-in JIT module seed (2.0.0.19): built
-            # here but at StikJIT's iOS 17.4 floor, with its
-            # @rpath dependency resolved inside the module;
-            # its signature is still checked like the others.
-            'ZCJIT.framework/')
+            # The bundled original translator module: a seed
+            # payload the host copies into Tweaks on first
+            # launch, and the bootstrap's fallback when the
+            # seeded copy is refused (2.0.0.21).
+            'Frameworks/SideStoreTranslator.dylib',
+            # The built-in JIT module seed: built here but at
+            # StikJIT's iOS 17.4 floor, with its @rpath
+            # dependency resolved inside the module; its
+            # signature is still checked like the others.
+            'Frameworks/ZCJIT.framework/')
 SIDESTORE_FILES = [
     'Frameworks/SideStoreApp.framework/SideStore',
     'Frameworks/SideStoreSupport.framework/SideStoreSupport',
@@ -87,9 +88,9 @@ ALWAYS = [
     'Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI',
     'Frameworks/OpenSSL.framework/OpenSSL', 'Frameworks/CydiaSubstrate.framework/CydiaSubstrate',
     'Frameworks/TweakLoader.dylib', 'Frameworks/TestJITLess.dylib', 'Frameworks/ZSign.dylib',
-    'ZCJIT.framework/ZCJIT', 'ZCJIT.framework/Info.plist',
-    'ZCJIT.framework/Frameworks/StikJIT.framework/StikJIT',
-    'ZCJIT.framework/Frameworks/StikJIT.framework/universal.js',
+    'Frameworks/ZCJIT.framework/ZCJIT', 'Frameworks/ZCJIT.framework/Info.plist',
+    'Frameworks/ZCJIT.framework/Frameworks/StikJIT.framework/StikJIT',
+    'Frameworks/ZCJIT.framework/Frameworks/StikJIT.framework/universal.js',
     'ZCJIT.framework.module.json',
 ]
 EXTENSIONS = [
@@ -337,19 +338,19 @@ class Checker:
                         'SideStore refresh intents point at SideStoreSupport', ', '.join(str(r) for r in renamed))
         stores = [rel for rel, _ in self.files() if STORES.search(rel)
                   and not rel.startswith(('Frameworks/SideStoreApp.framework/', 'Frameworks/SideStoreSupport.framework/'))
-                  and rel != 'SideStoreTranslator.dylib'
+                  and rel != 'Frameworks/SideStoreTranslator.dylib'
                   # The built-in AltStore shortcut's official icon.
                   and rel != 'shortcut-altstore.png']
         # The built-in JIT module seed: payload entry exported,
         # StikJIT linked at its 17.4 floor, declaration readable.
-        zcjit_image = macho.images(os.path.join(self.app, 'ZCJIT.framework/ZCJIT'))[0]
+        zcjit_image = macho.images(os.path.join(self.app, 'Frameworks/ZCJIT.framework/ZCJIT'))[0]
         self.expect('_ZCJITMain' in zcjit_image.exports(), 'ZCJIT payload exports ZCJITMain')
         self.expect('@rpath/StikJIT.framework/StikJIT' in zcjit_image.dylibs,
                     'ZCJIT links StikJIT', ', '.join(zcjit_image.dylibs))
         self.expect(zcjit_image.build_version == ('iOS', '17.4', self.args.sdk),
                     'ZCJIT records iOS 17.4', str(zcjit_image.build_version))
         stik_image = macho.images(os.path.join(
-            self.app, 'ZCJIT.framework/Frameworks/StikJIT.framework/StikJIT'))[0]
+            self.app, 'Frameworks/ZCJIT.framework/Frameworks/StikJIT.framework/StikJIT'))[0]
         self.expect(stik_image.build_version is not None and stik_image.build_version[1] == '17.4',
                     'StikJIT records iOS 17.4', str(stik_image.build_version))
         with open(os.path.join(self.app, 'ZCJIT.framework.module.json'), encoding='utf-8') as f:

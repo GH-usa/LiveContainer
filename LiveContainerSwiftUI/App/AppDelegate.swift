@@ -22,8 +22,11 @@ import SwiftUI
         // last run, off the launch path.
         Task {
             await LCUtils.autoSignScanTweaks(reason: "launch")
-            // After signing, so the warm-up helper loads a
-            // module the appex accepts (2.0.0.20).
+            // Point-of-use signing for the two modules
+            // LiveProcess guests load, past the scan's
+            // attempt cap (2.0.0.21); then the warm-up
+            // helper loads a module the appex accepts.
+            await LCUtils.ensureLiveProcessModulesSigned()
             ZCJITModule.warmUpIfNeeded()
         }
 

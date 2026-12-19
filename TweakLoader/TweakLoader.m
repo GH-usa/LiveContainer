@@ -39,8 +39,9 @@ static BOOL zcTweakAutoSignEnabled(void) {
 static BOOL zcIsLibraryValidationError(const char *error) {
     if (!error) return NO;
     static const char *markers[] = {
-        "code signature", "team id", "library load denied",
-        "not valid for use in process", "mapping process and mapped file",
+        "sandbox blocked mmap", "code signature", "team id",
+        "library load denied", "not valid for use in process",
+        "mapping process and mapped file",
     };
     for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
         if (strcasestr(error, markers[i])) return YES;

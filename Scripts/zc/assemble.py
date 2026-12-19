@@ -266,9 +266,12 @@ def nested_bundles(app):
         for entry in sorted(os.listdir(root)):
             if entry.endswith(suffix) and entry[:-len(suffix)] in {t['name'] for t in PROJECT.targets()}:
                 out.append((entry[:-len(suffix)], os.path.join(root, entry)))
-    # The ZCJIT module seed rides in the bundle root, not Frameworks/.
-    zcjit = os.path.join(app, 'ZCJIT.framework')
-    if os.path.isdir(zcjit):
+    # The ZCJIT module seed rides in Frameworks/ (2.0.0.21);
+    # the Frameworks scan above already lists it when the
+    # project names it as a target, so only add it here when
+    # it does not.
+    zcjit = os.path.join(app, 'Frameworks', 'ZCJIT.framework')
+    if os.path.isdir(zcjit) and all(path != zcjit for _, path in out):
         out.append(('ZCJIT', zcjit))
     return out
 
@@ -292,18 +295,21 @@ def copy_prebuilt(app):
         # Prebuilt binaries may arrive without the execute bit (the
         # repository stores them as plain blobs); dyld needs it.
         os.chmod(os.path.join(app, 'Frameworks', 'SideStoreApp.framework', 'SideStore'), 0o755)
-        # The original SideStoreTranslator module rides in the
-        # bundle root (2.0.0.12); the host seeds it into Tweaks
-        # on first launch when no copy exists there. Bytes are
-        # Jonny's original (md5 2aa692451b905a90056630973cd1e734).
+        # The original SideStoreTranslator module rides in
+        # Frameworks/ (2.0.0.21; bundle root in 2.0.0.12-.20);
+        # the host seeds it into Tweaks on first launch when
+        # no copy exists there, and the bootstrap falls back
+        # to this copy when the seeded one is refused by the
+        # appex. Bytes are Jonny's original
+        # (md5 2aa692451b905a90056630973cd1e734).
         shutil.copyfile(os.path.join(REPO, 'Resources/Frameworks/SideStoreTranslator.dylib'),
-                        os.path.join(app, 'SideStoreTranslator.dylib'))
-        note('SideStoreTranslator.dylib (bundled original, seeded on first launch)')
-    # The built-in JIT module seed (2.0.0.19) rides in the bundle
-    # root in both variants; the host seeds it into Tweaks once.
-    # StikJIT.framework embeds inside it, headers and modules
-    # stripped like the other prebuilts.
-    zcjit = os.path.join(app, 'ZCJIT.framework')
+                        os.path.join(app, 'Frameworks', 'SideStoreTranslator.dylib'))
+        note('Frameworks/SideStoreTranslator.dylib (bundled original, seeded on first launch)')
+    # The built-in JIT module seed rides in Frameworks/ in
+    # both variants (2.0.0.21); the host seeds it into Tweaks
+    # once. StikJIT.framework embeds inside it, headers and
+    # modules stripped like the other prebuilts.
+    zcjit = os.path.join(app, 'Frameworks', 'ZCJIT.framework')
     if os.path.isdir(zcjit):
         dst = os.path.join(zcjit, 'Frameworks', 'StikJIT.framework')
         shutil.rmtree(dst, ignore_errors=True)

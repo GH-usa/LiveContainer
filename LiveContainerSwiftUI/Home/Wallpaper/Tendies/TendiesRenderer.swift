@@ -689,16 +689,39 @@ final class TendiesBundleRenderer {
 
     private func startFrames() {
         guard let frameLayer, !bundle.frames.isEmpty else { return }
-        let images = bundle.frames.compactMap { UIImage(contentsOfFile: $0.path(percentEncoded: false))?.cgImage }
+        var images = bundle.frames.compactMap { UIImage(contentsOfFile: $0.path(percentEncoded: false))?.cgImage }
         guard images.count >= 8 else { return }
+        // Frame sequences swap full-canvas textures; past
+        // 30fps the extra swaps cost GPU time a wallpaper
+        // never shows (2.0.0.21 power audit). Subsample to
+        // 30fps, keeping the declared duration so the
+        // motion's timing is unchanged.
+        var keyTimes: [Double]? = bundle.frameKeyTimes.count == images.count ? bundle.frameKeyTimes : nil
+        let declaredDuration = bundle.frameDuration ?? Double(images.count) / bundle.framesPerSecond
+        let effectiveFPS = declaredDuration > 0 ? Double(images.count) / declaredDuration : bundle.framesPerSecond
+        if effectiveFPS > 30 {
+            let stride = Int((effectiveFPS / 30).rounded(.up))
+            var sampledImages: [CGImage] = []
+            var sampledKeyTimes: [Double] = []
+            for index in images.indices where index % stride == 0 {
+                sampledImages.append(images[index])
+                if let keyTimes {
+                    sampledKeyTimes.append(keyTimes[index])
+                }
+            }
+            if sampledImages.count >= 8 {
+                images = sampledImages
+                keyTimes = keyTimes == nil ? nil : sampledKeyTimes
+            }
+        }
         frameLayer.contents = images.first
         let animation = CAKeyframeAnimation(keyPath: "contents")
         animation.values = images
         // Declared timing wins: a CAML contents animation's
         // duration/keyTimes, else the bundle's frame rate.
-        animation.duration = bundle.frameDuration ?? Double(images.count) / bundle.framesPerSecond
-        if bundle.frameKeyTimes.count == images.count {
-            animation.keyTimes = bundle.frameKeyTimes.map { NSNumber(value: $0) }
+        animation.duration = declaredDuration
+        if let keyTimes {
+            animation.keyTimes = keyTimes.map { NSNumber(value: $0) }
         }
         animation.calculationMode = .discrete
         if bundle.loopsTimeline {
