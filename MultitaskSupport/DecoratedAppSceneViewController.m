@@ -1838,6 +1838,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 - (UIEdgeInsets)updateMaximizedSafeAreaWithSettings:(UIMutableApplicationSceneSettings *)settings {
     BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
     UIEdgeInsets safeAreaInsets = self.view.window.safeAreaInsets;
+    CGFloat screenBottom = safeAreaInsets.bottom;
     if(self.navigationBar.hidden) {
         settings.peripheryInsets = safeAreaInsets;
         safeAreaInsets = UIEdgeInsetsZero;
@@ -1850,7 +1851,18 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         settings.peripheryInsets = UIEdgeInsetsMake(0, safeAreaInsets.left, safeAreaInsets.bottom, safeAreaInsets.right);
         safeAreaInsets.bottom = safeAreaInsets.left = safeAreaInsets.right = 0;
     }
-    
+    // The Android navigation bar closes a full-screen core
+    // window's bottom (2.0.0.30): the guest keeps clear
+    // of the whole bar — the screen's bottom safe area
+    // the bar stands in, plus its keys' strip — whichever
+    // branch above left the bottom inset at.
+    CGFloat navBarInset = [self androidNavBarBottomInset];
+    if (navBarInset > 0) {
+        UIEdgeInsets periphery = settings.peripheryInsets;
+        periphery.bottom = MAX(periphery.bottom, screenBottom) + navBarInset;
+        settings.peripheryInsets = periphery;
+    }
+
     // scale peripheryInsets to match the scale ratio
     settings.peripheryInsets = UIEdgeInsetsMake(settings.peripheryInsets.top/_scaleRatio, settings.peripheryInsets.left/_scaleRatio, settings.peripheryInsets.bottom/_scaleRatio, settings.peripheryInsets.right/_scaleRatio);
     if(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad) {
@@ -1873,6 +1885,42 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     self.view.frame = maxFrame;
 }
 
+/// The room the Android navigation bar reserves along a
+/// ZCDroid core window's bottom (2.0.0.30): the bar's
+/// keys' strip while its switch is on, else nothing. The
+/// guest hears it as a bottom periphery inset, the same
+/// inset Android reports for its own navigation bar, so
+/// the app lays out above the keys instead of under them.
+/// The switch's key and the strip's height are
+/// AndroidNavBarSetting's and AndroidNavBarMetrics' on
+/// the Swift side; the two must agree.
+- (CGFloat)androidNavBarBottomInset {
+    if (![self.appSceneVC.bundleId isEqualToString:@"com.jonny.zcdroid"]) {
+        return 0;
+    }
+    id enabled = [NSUserDefaults.lcSharedDefaults objectForKey:@"zc.zcdroid.navBar.enabled"];
+    if (enabled && ![enabled boolValue]) {
+        return 0;
+    }
+    return 48.0;
+}
+
+/// Re-asserts the scene's insets for the current layout
+/// and switches (2.0.0.30): the Android navigation bar's
+/// switch flips the core window's bottom inset, and the
+/// guest should hear it now, not at the next resize.
+- (void)refreshSceneInsets {
+    [self updateAppSafeArea];
+    __weak typeof(self) weakSelf = self;
+    [self.appSceneVC updateFrameWithSettingsBlock:^(UIMutableApplicationSceneSettings *settings) {
+        if (weakSelf.isMaximized) {
+            [weakSelf updateMaximizedSafeAreaWithSettings:settings];
+        } else {
+            [weakSelf applyWindowedInsetsToSettings:settings];
+        }
+    }];
+}
+
 /// Tells a windowed app to keep the strip along the window's top clear,
 /// where the window controls are and the window drags. With the window bar
 /// at the bottom nothing covers the app. The screen's own safe area stays
@@ -1886,6 +1934,13 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         UIEdgeInsets covered = self.view.safeAreaInsets;
         insets = UIEdgeInsetsMake(covered.top / _scaleRatio, covered.left / _scaleRatio, covered.bottom / _scaleRatio, covered.right / _scaleRatio);
     }
+    // The Android navigation bar's strip along the bottom
+    // (2.0.0.30), over the window bar's room when that
+    // sits at the bottom: the scene frame already ends
+    // above the window bar, so the strip is the whole
+    // inset there, and a split half adds it to the screen
+    // room it already keeps.
+    insets.bottom += [self androidNavBarBottomInset] / _scaleRatio;
     settings.peripheryInsets = insets;
     UIWindowScene *scene = self.view.window.windowScene;
     if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad && scene) {
@@ -1900,7 +1955,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 - (void)updateAppSafeArea {
     BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
     CGFloat top = !self.isMaximized && !bottomWindowBar && !LCWindowSnapManager.usesPhoneLayout ? LCWindowTopStripHeight : 0;
-    self.appSceneVC.additionalSafeAreaInsets = UIEdgeInsetsMake(top, 0, 0, 0);
+    // The Android navigation bar's strip (2.0.0.30): the
+    // view's own safe area already carries the screen's
+    // bottom room at full screen, so the strip alone is
+    // the addition in every layout.
+    CGFloat bottom = [self androidNavBarBottomInset];
+    self.appSceneVC.additionalSafeAreaInsets = UIEdgeInsetsMake(top, 0, bottom, 0);
 }
 
 - (void)updateWindowedFrameWithSettings:(UIMutableApplicationSceneSettings *)settings {

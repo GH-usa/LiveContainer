@@ -148,9 +148,6 @@ final class HomeScreenModel {
     var isImportingTendies = false
     /// Why the last tendies import from the desktop failed.
     var tendiesFailure: String?
-    /// How to add an app once the screen over the Home Screen has closed,
-    /// as Settings' Add App row asks.
-    @ObservationIgnored var pendingAddition: HomeAddition?
     /// Whether the question asking for an install link shows.
     var isEnteringInstallURL = false
     /// The install link being typed.

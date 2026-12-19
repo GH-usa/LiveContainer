@@ -24,32 +24,129 @@ private enum HomeIconMaskCache {
 /// Masking the image itself to the same squircle the views clip to —
 /// a hair inside it, so no fringe of the square survives — leaves
 /// the wallpaper showing at the corners whatever draws the image.
+///
+/// Some layered icons come back with the artwork itself inset in the
+/// canvas, framed by that same dark surround on all four sides
+/// (2.0.0.8's B shape, left unfixed then): masking alone leaves the
+/// frame inside the squircle, and the zoom snapshot magnifies it
+/// into a black square under the icon. Those are detected by
+/// scanning the four midlines for the surround's flat color ending
+/// at a sharp edge the same distance in on every side, cropped to
+/// the artwork, and only then masked. Anything that doesn't match
+/// that shape exactly falls back to masking alone.
 @MainActor
 func homeMaskedIcon(_ icon: UIImage) -> UIImage {
     let key = ObjectIdentifier(icon)
     if let masked = HomeIconMaskCache.masked[key] {
         return masked
     }
-    guard icon.cgImage != nil else {
+    guard let cgImage = icon.cgImage else {
         return icon
     }
     let size = icon.size
     let format = UIGraphicsImageRendererFormat()
     format.scale = icon.scale
     format.opaque = false
+    // Half a pixel inside the views' clip, so no fringe of the
+    // square survives and no hairline of transparency opens
+    // between the artwork's edge and the rim drawn on the clip.
+    let hairline = 0.5 / max(icon.scale, 1)
     let masked = UIGraphicsImageRenderer(size: size, format: format).image { context in
-        let rect = CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5)
+        let rect = CGRect(origin: .zero, size: size).insetBy(dx: hairline, dy: hairline)
         let shape = RoundedRectangle(cornerRadius: rect.width * HomeDesign.iconCornerFraction, style: .continuous)
             .path(in: rect)
         context.cgContext.addPath(shape.cgPath)
         context.cgContext.clip()
-        icon.draw(in: CGRect(origin: .zero, size: size))
+        if let cropped = UIImage.homeIconArtworkCrop(cgImage) {
+            UIImage(cgImage: cropped, scale: icon.scale, orientation: icon.imageOrientation)
+                .draw(in: CGRect(origin: .zero, size: size))
+        } else {
+            icon.draw(in: CGRect(origin: .zero, size: size))
+        }
     }
     if HomeIconMaskCache.masked.count > 256 {
         HomeIconMaskCache.masked.removeAll()
     }
     HomeIconMaskCache.masked[key] = masked
     return masked
+}
+
+extension UIImage {
+    /// The artwork of an unmasked IconServices icon whose squircle
+    /// sits inset in a flat dark surround, cropped out of the
+    /// canvas, or nil when the artwork already reaches the canvas
+    /// edges — the common case, and every case that isn't provably
+    /// the inset shape.
+    fileprivate static func homeIconArtworkCrop(_ cgImage: CGImage) -> CGImage? {
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width >= 32, height >= 32, width == height else {
+            return nil
+        }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func pixel(_ x: Int, _ y: Int) -> (Int, Int, Int, Int) {
+            let offset = (y * width + x) * 4
+            return (Int(pixels[offset]), Int(pixels[offset + 1]), Int(pixels[offset + 2]), Int(pixels[offset + 3]))
+        }
+        func difference(_ a: (Int, Int, Int, Int), _ b: (Int, Int, Int, Int)) -> Int {
+            max(abs(a.0 - b.0), abs(a.1 - b.1), abs(a.2 - b.2), abs(a.3 - b.3))
+        }
+        // The surround: the four corners, which must agree on one
+        // flat, opaque color.
+        let corners = [pixel(1, 1), pixel(width - 2, 1), pixel(1, height - 2), pixel(width - 2, height - 2)]
+        guard corners.allSatisfy({ $0.3 > 240 }),
+              corners.dropFirst().allSatisfy({ difference($0, corners[0]) <= 16 }) else {
+            return nil
+        }
+        let surround = corners[0]
+        // How far in each midline the surround runs before the
+        // artwork starts at a sharp edge.
+        func inset(along points: [(Int, Int)]) -> Int? {
+            for (index, point) in points.enumerated() {
+                let value = pixel(point.0, point.1)
+                if difference(value, surround) > 40 {
+                    // The pixel just before must still be the flat
+                    // surround, or this is artwork texture, not
+                    // the canvas edge.
+                    if index == 0 {
+                        return 0
+                    }
+                    let before = pixel(points[index - 1].0, points[index - 1].1)
+                    return difference(before, surround) <= 8 ? index : nil
+                }
+            }
+            return nil
+        }
+        let midX = width / 2
+        let midY = height / 2
+        let reach = width / 4
+        guard let top = inset(along: (0..<reach).map { (midX, $0) }),
+              let bottom = inset(along: (0..<reach).map { (midX, height - 1 - $0) }),
+              let left = inset(along: (0..<reach).map { ($0, midY) }),
+              let right = inset(along: (0..<reach).map { (width - 1 - $0, midY) }) else {
+            return nil
+        }
+        let insets = [top, bottom, left, right]
+        let mean = insets.reduce(0, +) / 4
+        // The artwork inset by the same amount on every side, by
+        // at least a couple of pixels and never by more than an
+        // eighth of the canvas: anything else is the artwork's
+        // own border, which stays.
+        guard mean >= 2, mean <= width / 8,
+              insets.allSatisfy({ abs($0 - mean) <= max(2, width / 64) }) else {
+            return nil
+        }
+        let crop = CGRect(x: mean, y: mean, width: width - mean * 2, height: height - mean * 2)
+        return cgImage.cropping(to: crop)
+    }
 }
 
 extension LCAppModel {

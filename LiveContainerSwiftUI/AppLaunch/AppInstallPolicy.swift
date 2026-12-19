@@ -29,4 +29,21 @@ enum AppInstallPolicy: Equatable, Sendable {
     /// `terminateRunning` closes the running copy's multitasking window
     /// before the swap instead of failing with "app is running".
     case silentUpdate(terminateRunning: Bool)
+
+    /// zContainer updating its own ZCDroid core guest
+    /// (2.0.0.30): replaces the installed core in place,
+    /// closing its windows first, with no replace
+    /// question and no Face ID. The hidden-app Face ID
+    /// gate exists so an outside install cannot quietly
+    /// replace a person's hidden or locked app; the
+    /// core is zContainer's own infrastructure, its
+    /// update is started by the person in ZCDroid
+    /// settings (or by tapping an APK), and the core
+    /// manager verifies the IPA's SHA-256 against the
+    /// core manifest before this policy ever runs. An
+    /// IPA holding any bundle ID but the core's is
+    /// turned away. The swap itself is the ordinary
+    /// in-place bundle swap: same folder, same
+    /// container, signed in place, no re-registration.
+    case hostCoreUpdate(bundleIdentifier: String)
 }

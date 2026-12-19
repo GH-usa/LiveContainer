@@ -96,8 +96,9 @@ final class HomeRouter {
     }
 
     /// Runs when the main window opens: closes it when zContainer's main window
-    /// is already open in another one, runs the launch checks, and opens the
-    /// web page an app asked zContainer to show on its next launch. Then it
+    /// is already open in another one, runs the launch checks, opens the
+    /// web page an app asked zContainer to show on its next launch, and
+    /// opens SideStore for a guest switch that left no URL to route. Then it
     /// clears out old answers to Zeus, takes the requests Zeus left while no
     /// link reached zContainer, and writes the list of apps for Zeus.
     ///
@@ -114,6 +115,7 @@ final class HomeRouter {
         checkGetTaskAllow()
         checkPrivateContainerBookmark()
         openWebPageForThisLaunch()
+        openPendingSideStoreLaunch()
         await checkZeusCertificate()
         ZeusGroup.sweepResults()
         await rescanZeusRequests()

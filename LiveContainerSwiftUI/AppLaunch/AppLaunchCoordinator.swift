@@ -302,7 +302,7 @@ final class AppLaunchCoordinator {
         }
 
         do {
-            let (data, _) = try await URLSession.shared.data(from: plistUrl)
+            let data = try await ZCDownloadEngine.shared.data(from: plistUrl)
             guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
                   let items = plist["items"] as? [[String: Any]],
                   let assets = items.first?["assets"] as? [[String: Any]] else {
@@ -649,6 +649,11 @@ final class AppLaunchCoordinator {
             choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: replacesFolder, silent: silent, terminateRunning: terminateRunning)
         case let .silentUpdate(terminateRunning):
             choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: terminateRunning)
+        case let .hostCoreUpdate(expected):
+            guard bundleIdentifier == expected else {
+                throw AppInstallError.bundleMismatch(expected: expected, found: bundleIdentifier)
+            }
+            choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: true, skipUnlock: true)
         }
         guard let choice else {
             return .cancelled

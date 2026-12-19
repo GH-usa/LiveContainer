@@ -420,7 +420,7 @@ final class ModuleSettingsStore: ObservableObject {
         defer {
             Task { @MainActor in isCheckingForUpdate = false }
         }
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
+        guard let data = try? await ZCDownloadEngine.shared.data(from: url),
               let meta = try? JSONDecoder().decode(ModuleUpdateMeta.self, from: data) else {
             return
         }
@@ -442,7 +442,7 @@ final class ModuleSettingsStore: ObservableObject {
                       let installedHash = installedNormalizedHash() {
                 let dylibURL = meta.downloadURL.flatMap(URL.init(string:))
                     ?? url.deletingLastPathComponent().appendingPathComponent(meta.dylib ?? itemURL.lastPathComponent)
-                if let (dylibData, _) = try? await URLSession.shared.data(from: dylibURL),
+                if let dylibData = try? await ZCDownloadEngine.shared.data(from: dylibURL),
                    Self.normalizedMachOHash(dylibData) == installedHash {
                     contentMatches = true
                     defaults.set(sha.lowercased(), forKey: installedShaKey)
@@ -490,7 +490,7 @@ final class ModuleSettingsStore: ObservableObject {
             Task { @MainActor in isUpdating = false }
         }
         do {
-            let (metaData, _) = try await URLSession.shared.data(from: url)
+            let metaData = try await ZCDownloadEngine.shared.data(from: url)
             let meta = try JSONDecoder().decode(ModuleUpdateMeta.self, from: metaData)
             if let sha = meta.sha256,
                UserDefaults.standard.string(forKey: installedShaKey) == sha.lowercased() {
@@ -503,7 +503,7 @@ final class ModuleSettingsStore: ObservableObject {
             }
             let dylibURL = meta.downloadURL.flatMap(URL.init(string:))
                 ?? url.deletingLastPathComponent().appendingPathComponent(meta.dylib ?? itemURL.lastPathComponent)
-            let (data, _) = try await URLSession.shared.data(from: dylibURL)
+            let data = try await ZCDownloadEngine.shared.data(from: dylibURL)
             if let size = meta.size, data.count != size {
                 throw ModuleUpdateError.verificationFailed
             }

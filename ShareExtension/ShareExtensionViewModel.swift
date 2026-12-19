@@ -13,6 +13,7 @@ final class ShareExtensionViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     var allApps: [ShareApp] = []
+    var preferDarkIcons = false
     var sharedDefaults: UserDefaults?
     var privateDocURL: URL?
     var privateDocAccessing = false
@@ -21,6 +22,7 @@ final class ShareExtensionViewModel: ObservableObject {
 
     init() {
         sharedDefaults = UserDefaults(suiteName: LCSharedUtils.appGroupID())
+        preferDarkIcons = ShareIconResolver.prefersDarkIcons(sharedDefaults: sharedDefaults)
         appGroupRootURL = LCSharedUtils.appGroupPath()?.appendingPathComponent("LiveContainer")
         privateDocURL = Self.resolvePrivateDocURL(sharedDefaults: sharedDefaults)
         privateDocAccessing = privateDocURL != nil
@@ -295,7 +297,7 @@ final class ShareExtensionViewModel: ObservableObject {
             isLocked: appInfo["isLocked"] as? Bool ?? false,
             isJITNeeded: appInfo["isJITNeeded"] as? Bool ?? false,
             containers: usableContainers,
-            iconURL: iconURL(for: appURL),
+            iconImage: ShareIconResolver.guestIcon(bundleURL: appURL, infoPlist: infoPlist, preferDark: preferDarkIcons),
             lastLaunched: appInfo["lastLaunched"] as? Date,
             installationDate: appInfo["installationDate"] as? Date,
             isBuiltInSideStore: false
@@ -329,49 +331,11 @@ final class ShareExtensionViewModel: ObservableObject {
             isLocked: false,
             isJITNeeded: false,
             containers: [container],
-            iconURL: builtInSideStoreIconURL(),
+            iconImage: ShareIconResolver.sideStoreIcon(frameworkURL: sideStoreFrameworkURL, privateDocURL: privateDocURL, preferDark: preferDarkIcons),
             lastLaunched: nil,
             installationDate: nil,
             isBuiltInSideStore: true
         )
-    }
-
-    private func builtInSideStoreIconURL() -> URL? {
-        guard let privateDocURL else {
-            return nil
-        }
-        // 与宿主 BuiltInSideStoreAppInfo 的图标缓存同路径。
-        let iconCacheURL = privateDocURL
-            .appendingPathComponent("SideStore/Library/Caches", isDirectory: true)
-            .appendingPathComponent("BuiltInSideStoreIconCache", isDirectory: true)
-        return preferredIconURL(in: iconCacheURL)
-    }
-
-    private func iconURL(for appURL: URL) -> URL? {
-        preferredIconURL(in: appURL)
-    }
-
-    private func preferredIconURL(in directory: URL) -> URL? {
-        let lightIconURL = directory.appendingPathComponent("LCAppIconLight.png")
-        let darkIconURL = directory.appendingPathComponent("LCAppIconDark.png")
-
-        let preferredIconURL: URL
-        let fallbackIconURL: URL
-        if #available(iOS 18.0, *), sharedDefaults?.bool(forKey: "darkModeIcon") == true {
-            preferredIconURL = darkIconURL
-            fallbackIconURL = lightIconURL
-        } else {
-            preferredIconURL = lightIconURL
-            fallbackIconURL = darkIconURL
-        }
-
-        if FileManager.default.fileExists(atPath: preferredIconURL.path) {
-            return preferredIconURL
-        }
-        if FileManager.default.fileExists(atPath: fallbackIconURL.path) {
-            return fallbackIconURL
-        }
-        return nil
     }
 
     private func loadContainers(appInfo: [String: Any], root: URL, isShared: Bool) -> [ShareContainer] {

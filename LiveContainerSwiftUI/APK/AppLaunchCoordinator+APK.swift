@@ -67,6 +67,13 @@ extension AppLaunchCoordinator {
             choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: replacesFolder, silent: silent, terminateRunning: terminateRunning)
         case let .silentUpdate(terminateRunning):
             choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: terminateRunning)
+        case let .hostCoreUpdate(expected):
+            // The core is an IPA; this arm only keeps the
+            // switch exhaustive if one ever arrives here.
+            guard bundleIdentifier == expected else {
+                throw AppInstallError.bundleMismatch(expected: expected, found: bundleIdentifier)
+            }
+            choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: true, skipUnlock: true)
         }
         guard let choice else {
             return .cancelled

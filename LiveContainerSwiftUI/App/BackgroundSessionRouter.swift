@@ -63,10 +63,11 @@ final class BackgroundSessionRouter {
     func handleEvents(sessionID: String, completionHandler: @escaping () -> Void) {
         LCUtils.zcLog("[ZC] background session events id=\(sessionID) state=\(UIApplication.shared.applicationState.rawValue)")
 
-        // zContainer's own install downloads keep their delegate.
+        // zContainer's own downloads ride the global
+        // engine's background session (2.0.0.30).
         if sessionID.hasPrefix(Self.hostDownloadPrefix) {
-            if DownloadHelper.registerBackgroundCompletion(sessionID: sessionID, handler: completionHandler) {
-                LCUtils.zcLog("[ZC] background session id=\(sessionID) routed to host download")
+            if ZCDownloadEngine.shared.handleBackgroundEvents(identifier: sessionID, completionHandler: completionHandler) {
+                LCUtils.zcLog("[ZC] background session id=\(sessionID) routed to download engine")
                 return
             }
             courier(sessionID: sessionID, completionHandler: completionHandler)

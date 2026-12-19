@@ -40,13 +40,14 @@ extension AppLaunchCoordinator {
         return matching.count == 1 ? matching[0].homeKey : nil
     }
 
-    func updateTarget(for incoming: LCAppInfo, bundleIdentifier: String, folderStem: String, replacesFolder: String?, silent: Bool = false, terminateRunning: Bool = false) async throws -> AppReplaceOption? {
+    func updateTarget(for incoming: LCAppInfo, bundleIdentifier: String, folderStem: String, replacesFolder: String?, silent: Bool = false, terminateRunning: Bool = false, skipUnlock: Bool = false) async throws -> AppReplaceOption? {
         let visible = sharedModel.apps.filter { $0.appInfo.bundleIdentifier() == bundleIdentifier }
         let hidden = sharedModel.hiddenApps.filter { $0.appInfo.bundleIdentifier() == bundleIdentifier }
 
         let target: LCAppModel
         if let replacesFolder, let named = (visible + hidden).first(where: { $0.appInfo.relativeBundlePath == replacesFolder }) {
-            guard try await unlock([named]) else {
+            let namedUnlocked = skipUnlock ? true : try await unlock([named])
+            guard namedUnlocked else {
                 return nil
             }
             target = named
@@ -55,8 +56,10 @@ extension AppLaunchCoordinator {
             guard !copies.isEmpty else {
                 return AppReplaceOption(isReplace: false, nameOfFolderToInstall: newAppFolderName(for: folderStem))
             }
-            // The question names every copy, so Face ID comes first.
-            guard try await unlock(copies) else {
+            // The question names every copy, so Face ID comes first
+            // (skipped only for zContainer's own core update).
+            let copiesUnlocked = skipUnlock ? true : try await unlock(copies)
+            guard copiesUnlocked else {
                 return nil
             }
             if copies.count == 1 {

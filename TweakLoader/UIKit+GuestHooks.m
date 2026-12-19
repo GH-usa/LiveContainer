@@ -685,6 +685,15 @@ static void ZCScheduleHuskLaunchURL(NSString *urlStr) {
 
 - (void)hook__applicationOpenURLAction:(id)action payload:(NSDictionary *)payload origin:(id)origin {
     NSURL *url = [NSURL URLWithString:payload[UIApplicationLaunchOptionsURLKey]];
+    if(url.isFileURL) {
+        // A shared file handed to a guest that is already running in
+        // a window arrives as a raw file URL, not a control URL, so
+        // nothing else resolves the security-scoped bookmark the
+        // share extension left in the app group. Resolve it here,
+        // as the cold-launch scene connection does, or the guest
+        // cannot read the file (SideStore installs the IPA from it).
+        resolveLaunchExtensionFileBookmark();
+    }
     NSString* replacementURLString = nil;
     LCControlAppURLHandling decision = LCHandleControlAppURL(url, &replacementURLString);
     if(decision == LCControlAppURLHandlingStop) {

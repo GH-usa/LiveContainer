@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 import UniformTypeIdentifiers
 
 final class SharePayload: ObservableObject {
@@ -61,7 +62,7 @@ struct ShareApp: Identifiable, Hashable {
     let isLocked: Bool
     let isJITNeeded: Bool
     let containers: [ShareContainer]
-    let iconURL: URL?
+    let iconImage: UIImage?
     let lastLaunched: Date?
     let installationDate: Date?
     let isBuiltInSideStore: Bool

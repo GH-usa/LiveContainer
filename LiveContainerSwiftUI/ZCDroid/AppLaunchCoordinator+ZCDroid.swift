@@ -7,7 +7,15 @@
 //  update that closes the running copy's windows first, so
 //  it replaces the placeholder (or the older core) in
 //  place, keeping the container the APK data lives in.
-//  The core manager marks the result hidden.
+//  The core manager marks the result hidden. Since
+//  2.0.0.30 the install rides the hostCoreUpdate policy:
+//  the swap was always in place (same folder, same
+//  container, signed in place, no re-registration), but
+//  the hidden-app Face ID gate fired on every core
+//  update because the core guest is hidden. The core is
+//  zContainer's own guest and its IPA is SHA-256
+//  verified against the core manifest before install,
+//  so the gate no longer applies to it.
 //
 
 import Foundation
@@ -29,6 +37,6 @@ extension AppLaunchCoordinator {
             installingTargetKey = nil
             installingHasInstalledCopy = false
         }
-        return try await installIpaFile(url, policy: .silentUpdate(terminateRunning: true))
+        return try await installIpaFile(url, policy: .hostCoreUpdate(bundleIdentifier: ZCDroidCoreManager.bundleID))
     }
 }

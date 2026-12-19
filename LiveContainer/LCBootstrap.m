@@ -1851,6 +1851,7 @@ int LiveContainerMain(int argc, char *argv[]) {
         }
     }
     NSString *launchUrl = nil;
+    BOOL selectedFromLaunchExtension = NO;
     do {
         if(preloadFused) break;
         if(selectedApp) {
@@ -1867,6 +1868,7 @@ int LiveContainerMain(int argc, char *argv[]) {
         if (secondsSinceDate >= 0 || secondsSinceDate < -3.0) break;
         
         selectedApp = selectedAppFromLaunchExtension;
+        selectedFromLaunchExtension = YES;
         selectedContainer = [lcSharedDefaults stringForKey:@"LCLaunchExtensionContainerName"];
         launchUrl = [lcSharedDefaults stringForKey:@"LCLaunchExtensionLaunchURL"];
         
@@ -1874,7 +1876,44 @@ int LiveContainerMain(int argc, char *argv[]) {
         if (selectedContainer) [lcSharedDefaults removeObjectForKey:@"LCLaunchExtensionContainerName"];
         if (launchUrl) [lcSharedDefaults removeObjectForKey:@"LCLaunchExtensionLaunchURL"];
     } while (0);
-    
+
+    // SideStore opens that arrive by handoff — the share
+    // extension's LCLaunchExtension keys above, or a guest's app
+    // switch writing `selected` — used to fall into the transform
+    // below, so sharing an IPA to SideStore opened it classic
+    // even with window mode on: the desktop path
+    // (LCUtils.openSideStore) was never reached on a cold start.
+    // With window mode on, land on the desktop instead and let
+    // that path open SideStore in its LiveProcess window. The
+    // open URL waits in the app group for HomeRouter to take
+    // once; a launch-extension handoff also launched this
+    // process with its livecontainer-launch URL, which the UI's
+    // onOpenURL routes to the same opener, and openSideStore
+    // drops the duplicate. Window mode off, or no SideStore
+    // framework, keeps the classic transform below, double
+    // LS-open and all.
+    BOOL ssWindowMode = [lcSharedDefaults objectForKey:@"ZCSSWindowMode"] ? [lcSharedDefaults boolForKey:@"ZCSSWindowMode"] : YES;
+    BOOL ssFrameworkExists = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"]];
+    if (!isLiveProcess && ssWindowMode && ssFrameworkExists && [selectedApp isEqualToString:@"builtinSideStore"]) {
+        if (launchUrl) {
+            [lcSharedDefaults setObject:launchUrl forKey:@"ZCPendingSideStoreLaunchURL"];
+        } else {
+            [lcSharedDefaults removeObjectForKey:@"ZCPendingSideStoreLaunchURL"];
+        }
+        [lcSharedDefaults setObject:[NSDate date] forKey:@"ZCPendingSideStoreLaunchDate"];
+        ZCSSLog([NSString stringWithFormat:@"[ZC] SideStore %@ open deferred to desktop window mode", selectedFromLaunchExtension ? @"handoff" : @"guest-switch"]);
+        [lcUserDefaults removeObjectForKey:@"selected"];
+        [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+        [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
+        [lcUserDefaults removeObjectForKey:@"selectedWrittenAt"];
+        // The legacy open-SideStore key below would re-arm the
+        // transform with no selection; this open supersedes it.
+        [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
+        selectedApp = nil;
+        selectedContainer = nil;
+        launchUrl = nil;
+    }
+
     NSString* lastLaunchDataUUID;
     if(!isLiveProcess) {
         lastLaunchDataUUID = [lcUserDefaults objectForKey:@"lastLaunchDataUUID"];

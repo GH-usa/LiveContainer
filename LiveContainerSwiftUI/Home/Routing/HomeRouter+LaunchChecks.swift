@@ -116,6 +116,31 @@ extension HomeRouter {
         }
     }
 
+    /// Opens SideStore for a handoff LCBootstrap turned into a
+    /// desktop landing instead of a classic transform: a share to
+    /// SideStore on a cold start, or a guest switch that relaunched
+    /// zContainer. LCBootstrap leaves the open URL in the app group;
+    /// this takes it once, while it's fresh, so SideStore opens in
+    /// its window with the shared file. The share's launch URL
+    /// reaches `dispatchURL` too, and `openSideStore` drops the
+    /// duplicate, so the file is delivered once either way.
+    func openPendingSideStoreLaunch() {
+        let group = LCUtils.appGroupUserDefault
+        guard let writtenAt = group.object(forKey: "ZCPendingSideStoreLaunchDate") as? Date else {
+            return
+        }
+        let urlStr = group.string(forKey: "ZCPendingSideStoreLaunchURL")
+        group.removeObject(forKey: "ZCPendingSideStoreLaunchDate")
+        group.removeObject(forKey: "ZCPendingSideStoreLaunchURL")
+        let age = Date().timeIntervalSince(writtenAt)
+        guard age >= 0, age <= 120 else {
+            ZCSideStoreSupport.log("pending SideStore launch stale (age=\(Int(age))s), dropped")
+            return
+        }
+        ZCSideStoreSupport.log("pending SideStore launch taken url=\(urlStr ?? "(none)")")
+        Task { await coordinator.openSideStore(urlStr: urlStr) }
+    }
+
     /// Saves a bookmark to the Documents folder once, which the extensions use
     /// to reach the private apps.
     func checkPrivateContainerBookmark() {

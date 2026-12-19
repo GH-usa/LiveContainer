@@ -13,6 +13,13 @@ extension LCUtils {
     /// SideStore 正在打开中（主线程独占，openSideStore 防重入）。
     @MainActor static var openingSideStore = false
 
+    /// 上一次带 URL 打开 SideStore 的 URL 与时刻（主线程独占）：
+    /// 冷启动分享时同一请求会从启动 URL 与 LCBootstrap 留下的
+    /// 待办各到一次，短时间内同 URL 的第二次打开直接丢弃，
+    /// 免得文件在 SideStore 里被重复投递。
+    @MainActor static var lastSideStoreOpenURL: String?
+    @MainActor static var lastSideStoreOpenDate: Date?
+
     /// Resolves a security-scoped bookmark, like the ones `bookmark(for:)` and the
     /// share extension make. 1 << 10 is NSURLBookmarkResolutionWithSecurityScope,
     /// which Swift doesn't offer on iOS.
@@ -546,11 +553,8 @@ extension LCUtils {
             do {
                 let launchJITUrlStr = "\(sideJITServerAddress)/\(deviceUDID)/\(Bundle.main.bundleIdentifier ?? "")"
                 guard let launchJITUrl = URL(string: launchJITUrlStr) else { return false }
-                let session = URLSession.shared
-                
                 onServerMessage?("Contacting SideJITServer at \(sideJITServerAddress)...")
-                let request = URLRequest(url: launchJITUrl)
-                let (data, _) = try await session.data(for: request)
+                let data = try await ZCDownloadEngine.shared.data(from: launchJITUrl)
                 onServerMessage?(String(decoding: data, as: UTF8.self))
                 
             } catch {
@@ -570,16 +574,14 @@ extension LCUtils {
                 
                 onServerMessage?("Contacting JitStreamer-EB server at \(JITStresmerEBAddress)...")
                 
-                let session = URLSession.shared
                 let decoder = JSONDecoder()
                 
                 let mountStatusUrlStr = "\(JITStresmerEBAddress)/mount"
                 guard let mountStatusUrl = URL(string: mountStatusUrlStr) else { return false }
-                let mountRequest = URLRequest(url: mountStatusUrl)
                 
                 // check mount status
                 onServerMessage?("Checking mount status...")
-                let (mountData, _) = try await session.data(for: mountRequest)
+                let mountData = try await ZCDownloadEngine.shared.data(from: mountStatusUrl)
                 let mountResponseObj = try decoder.decode(JITStreamerEBMountResponse.self, from: mountData)
                 guard mountResponseObj.ok else {
                     onServerMessage?(mountResponseObj.error ?? "Mounting failed with unknown error.")
@@ -842,6 +844,17 @@ extension LCUtils {
         if openingSideStore {
             ZCSideStoreSupport.log("openSideStore: already opening, ignoring repeat tap")
             return
+        }
+        // 冷启动分享的同一请求会到两次（启动 URL + 待办），
+        // 打开完成后同 URL 的第二次投递丢弃，文件只进一次。
+        if let urlStr, urlStr == lastSideStoreOpenURL,
+           let lastDate = lastSideStoreOpenDate, Date().timeIntervalSince(lastDate) < 10 {
+            ZCSideStoreSupport.log("openSideStore: duplicate URL within 10s, ignoring")
+            return
+        }
+        if let urlStr {
+            lastSideStoreOpenURL = urlStr
+            lastSideStoreOpenDate = Date()
         }
         openingSideStore = true
         defer { openingSideStore = false }

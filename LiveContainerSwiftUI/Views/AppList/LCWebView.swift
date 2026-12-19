@@ -340,29 +340,14 @@ class WebViewDelegate : NSObject,WKNavigationDelegate {
         await withTaskGroup(of: Void.self) { group in
             for siteAssociationURL in appleAppSiteAssociationURLs {
                 group.addTask {
-                    await withUnsafeContinuation { c in
-                        let task = URLSession.shared.dataTask(with: siteAssociationURL) { data, response, error in
-                            do {
-                                guard let data = data else {
-                                    c.resume()
-                                    return
-                                }
-                                let siteAssociationObj = try JSONDecoder().decode(SiteAssociation.self, from: data)
-                                guard let detailItems = siteAssociationObj.applinks?.details else {
-                                    c.resume()
-                                    return
-                                }
-                                self.domainBundleIdDict[host] = []
-                                for item in detailItems {
-                                    self.domainBundleIdDict[host]!.append(contentsOf: item.getBundleIds())
-                                }
-                            } catch {
-                                
-                            }
-                            c.resume()
-                        }
-                        
-                        task.resume()
+                    guard let data = try? await ZCDownloadEngine.shared.data(from: siteAssociationURL),
+                          let siteAssociationObj = try? JSONDecoder().decode(SiteAssociation.self, from: data),
+                          let detailItems = siteAssociationObj.applinks?.details else {
+                        return
+                    }
+                    self.domainBundleIdDict[host] = []
+                    for item in detailItems {
+                        self.domainBundleIdDict[host]!.append(contentsOf: item.getBundleIds())
                     }
                 }
             }

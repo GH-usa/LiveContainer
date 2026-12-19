@@ -188,6 +188,15 @@ final class HostHomeButtonController {
         guard window?.isHidden == false else { return }
         buttonController?.showButton()
     }
+
+    /// The button's frame in its window's coordinates while it
+    /// shows, so edge back can leave the button's ground to the
+    /// button. Nil while the button's window is hidden or the
+    /// button has dimmed itself away.
+    var visibleButtonFrame: CGRect? {
+        guard window?.isHidden == false else { return nil }
+        return buttonController?.buttonFrameInWindow
+    }
 }
 
 extension UIApplication {
@@ -404,6 +413,13 @@ final class HostHomeButtonViewController: UIViewController {
         button.isHidden = false
         brighten()
         dimSoon()
+    }
+
+    /// The button's frame in window coordinates while it is on
+    /// screen, for edge back's touch exclusion.
+    var buttonFrameInWindow: CGRect? {
+        guard !button.isHidden, button.window != nil else { return nil }
+        return button.convert(button.bounds, to: nil)
     }
 
     // MARK: - Leaving the screen to the app below

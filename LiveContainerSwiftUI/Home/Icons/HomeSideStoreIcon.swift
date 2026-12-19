@@ -92,6 +92,7 @@ final class HomeSideStoreIconImage {
         }
         let saved = cacheURL(isDark: isDark)
         if let image = UIImage(contentsOfFile: saved.path(percentEncoded: false)) {
+            mirrorToAppGroup(image, isDark: isDark)
             return image
         }
         let framework = Bundle.main.bundleURL.appendingPathComponent("Frameworks/SideStoreApp.framework")
@@ -105,7 +106,24 @@ final class HomeSideStoreIconImage {
         }
         try? FileManager.default.createDirectory(at: saved.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? png.write(to: saved, options: .atomic)
+        mirrorToAppGroup(image, isDark: isDark)
         return image
+    }
+
+    /// The rendered icon also lands in the app group, where the
+    /// share extension can read it: the cache above sits in the
+    /// host sandbox, out of the extension's reach, and the panel's
+    /// SideStore entry showed the placeholder without it.
+    nonisolated private static func mirrorToAppGroup(_ image: UIImage, isDark: Bool) {
+        guard let groupID = LCSharedUtils.appGroupID(),
+              let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID),
+              let png = image.pngData()
+        else {
+            return
+        }
+        let directory = groupURL.appendingPathComponent("ZCShareIcons", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? png.write(to: directory.appendingPathComponent("SideStoreIcon-\(isDark ? "dark" : "light").png"), options: .atomic)
     }
 
     nonisolated private static func cacheURL(isDark: Bool) -> URL {

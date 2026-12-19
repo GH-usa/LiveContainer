@@ -261,8 +261,7 @@ extension HomeScreenModel {
     }
 
     /// Hands the status bar back to the Home Screen once the screen over it
-    /// has closed, and opens Files or the link question if the screen asked
-    /// to add an app.
+    /// has closed.
     func presentedScreenDidClose() {
         isCoveredByScreen = false
         zoomsFromRecent = nil
@@ -277,17 +276,6 @@ extension HomeScreenModel {
             settingsInitialPage = .advanced
             present(.settings)
             noteOpenedBehindScreen(.settings)
-            return
-        }
-        guard let addition = pendingAddition else {
-            return
-        }
-        pendingAddition = nil
-        switch addition {
-        case .ipaFile:
-            chooseIPA()
-        case .link:
-            askForInstallURL()
         }
     }
 
@@ -398,14 +386,6 @@ extension HomeScreenModel {
     }
 
     // MARK: Adding apps
-
-    /// Adds an app from the screen open over the Home Screen, as Settings'
-    /// Add App row does: the screen closes, then Files or the link question
-    /// open over the Home Screen, where the new app shows as it installs.
-    func addApp(_ addition: HomeAddition) {
-        pendingAddition = addition
-        presentedScreen = nil
-    }
 
     /// Opens Files to pick an IPA, from the add button in edit mode.
     func chooseIPA() {

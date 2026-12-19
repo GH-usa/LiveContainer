@@ -13,6 +13,9 @@ import SwiftUI
 
 struct ZCDroidSettingsView: View {
     @ObservedObject private var manager = ZCDroidCoreManager.shared
+    /// The Android navigation bar over APK windows
+    /// (2.0.0.30), on unless turned off.
+    @AppStorage(AndroidNavBarSetting.key, store: LCUtils.appGroupUserDefault) private var navBarEnabled = true
 
     @State private var isConfirmingDownload = false
     @State private var isConfirmingUninstall = false
@@ -30,6 +33,12 @@ struct ZCDroidSettingsView: View {
                 Toggle("zc.zcdroid.enable".loc, isOn: enableBinding)
             } footer: {
                 Text("zc.zcdroid.enableFooter".loc)
+            }
+
+            Section {
+                Toggle("zc.zcdroid.navBar".loc, isOn: $navBarEnabled)
+            } footer: {
+                Text("zc.zcdroid.navBarFooter".loc)
             }
 
             Section {
@@ -113,6 +122,11 @@ struct ZCDroidSettingsView: View {
         .navigationTitle("zc.zcdroid.settingsTitle".loc)
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(recheckPassed ? .success : .error, trigger: recheckCount)
+        .onChange(of: navBarEnabled) {
+            // The bar and the core window's bottom inset
+            // follow the switch at once (2.0.0.30).
+            AndroidNavBarController.shared.refreshSurface()
+        }
         .onAppear {
             manager.refreshState()
         }

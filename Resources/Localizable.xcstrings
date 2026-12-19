@@ -29191,6 +29191,54 @@
         }
       }
     },
+    "zc.settings.general.edgeBack": {
+      "comment": "Settings > General: switch for going back by swiping in from a screen edge.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edge Swipe Back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕边缘返回"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "螢幕邊緣返回"
+          }
+        }
+      }
+    },
+    "zc.settings.general.edgeBackFooter": {
+      "comment": "Settings > General: what the edge swipe back switch does.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe in from either screen edge to go back: pop a page, close a sheet, or step back on the Home Screen."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从屏幕任意一侧边缘向内滑动即可返回：返回上一页、关闭弹窗，或在桌面上逐步退回。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從螢幕任意一側邊緣向內滑動即可返回：返回上一頁、關閉彈窗，或在桌面上逐步退回。"
+          }
+        }
+      }
+    },
     "zc.settings.reset.homeScreen": {
       "comment": "Settings > General > Reset: button.",
       "extractionState": "manual",
@@ -31222,6 +31270,42 @@
         }
       }
     },
+    "zc.update.showLess": {
+      "comment": "zContainer update sheet: collapses the release notes back to six lines.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Less"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起"
+          }
+        }
+      }
+    },
+    "zc.update.showMore": {
+      "comment": "zContainer update sheet: expands the release notes past six lines into a scrollable area.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show More"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示更多"
+          }
+        }
+      }
+    },
     "zc.update.title %@ %@ %@": {
       "comment": "App sent from Zeus to replace the copy in zContainer: title of the question whether to update it. The first %@ is the app’s name, the second the version in zContainer, the third the version Zeus sent.",
       "extractionState": "manual",
@@ -31745,6 +31829,121 @@
           "stringUnit": {
             "state": "translated",
             "value": "该核心需要 zContainer %@ 或更高版本。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.navBack": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.navBar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Navigation Bar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安卓导航栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安卓導航欄"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.navBarFooter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows Back, Home and Recents keys at the bottom of Android app windows. The Back key needs ZCDroid core 1.0.8 or later."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在安卓应用窗口底部显示返回、主页和最近任务键。返回键需要 ZCDroid 核心 1.0.8 或更高版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在安卓應用視窗底部顯示返回、主頁和最近任務鍵。返回鍵需要 ZCDroid 核心 1.0.8 或更高版本。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.navHome": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主頁"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.navRecents": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近任务"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近任務"
           }
         }
       }

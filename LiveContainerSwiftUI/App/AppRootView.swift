@@ -37,17 +37,22 @@ struct AppRootView: View {
         // always sees it (2.0.0.11).
         .homeStatusBarHidden(home.isEditing || home.isFolderShown)
         .onChange(of: onboarding.isPresented, onboardingChanged)
-        // The floating Home button's own window follows the
-        // surface in front (2.0.0.10).
-        .onChange(of: home.presentedScreen?.id) { HostHomeButtonController.shared.refreshSurface() }
-        .onChange(of: home.isSearching) { HostHomeButtonController.shared.refreshSurface() }
-        .onChange(of: home.isPickingSplitApp) { HostHomeButtonController.shared.refreshSurface() }
-        .onChange(of: onboarding.isPresented) { HostHomeButtonController.shared.refreshSurface() }
+        // The floating Home button's own window, edge back's
+        // recognizers and the Android navigation bar all
+        // follow the surface in front (2.0.0.10, 2.0.0.30):
+        // one refresh per surface change, fanned out here so
+        // the modifier chain stays type-checkable.
+        .onChange(of: home.presentedScreen?.id) { refreshSurfaces() }
+        .onChange(of: home.isSearching) { refreshSurfaces() }
+        .onChange(of: home.isPickingSplitApp) { refreshSurfaces() }
+        .onChange(of: onboarding.isPresented) { refreshSurfaces() }
         // Module updates surface on the Settings icon, not only
         // inside module management (2.0.0.9): show the last known
         // ones at once, then check in the background.
         .task {
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
+            HostEdgeBackController.shared.start(model: home, onboarding: onboarding)
+            AndroidNavBarController.shared.start(model: home, onboarding: onboarding)
             // Module data consolidates under ZCModules/
             // (2.0.0.25) before anything reads the old
             // locations: StikJIT, the table, module settings
@@ -105,6 +110,15 @@ struct AppRootView: View {
         // Zeus's pink, for switches too, as Zeus tints its own, in place of
         // iOS's green.
         .tint(AppAccent.color)
+    }
+
+    /// Every host overlay that tracks the front surface
+    /// re-reads it: the floating Home button, edge back's
+    /// recognizers and the Android navigation bar.
+    private func refreshSurfaces() {
+        HostHomeButtonController.shared.refreshSurface()
+        HostEdgeBackController.shared.refreshSurface()
+        AndroidNavBarController.shared.refreshSurface()
     }
 
     /// Closes what's open over the Home Screen, like Settings, when

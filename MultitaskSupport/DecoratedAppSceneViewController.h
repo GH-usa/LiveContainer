@@ -33,6 +33,12 @@ API_AVAILABLE(ios(16.0))
 - (void)minimizeWindowPiP;
 - (void)unminimizeWindowPiP;
 - (void)updateVerticalConstraints;
+/// Re-asserts the scene's insets for the current layout and
+/// switches, so a host chrome change that reserves room
+/// along the window's bottom (the Android navigation bar,
+/// 2.0.0.30) reaches the guest at once instead of at the
+/// next resize.
+- (void)refreshSceneInsets;
 /// Shows the floating window controls of a full-screen window for a few
 /// seconds; does nothing to a window that isn't full screen.
 - (void)revealWindowControls;

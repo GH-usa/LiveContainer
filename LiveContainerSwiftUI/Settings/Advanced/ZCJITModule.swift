@@ -83,7 +83,64 @@ enum ZCJITModule {
             return
         }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
-        ZCJITSpawner.warmUp()
+        Task {
+            await ensureDDIDownloaded()
+            ZCJITSpawner.warmUp()
+        }
+    }
+
+    /// Downloads the DDI file set through the global
+    /// download engine (2.0.0.30) into the cache the
+    /// payload reads, so the payload's own downloader
+    /// (inside the helper process) finds the set
+    /// complete and stays off the network. Files land
+    /// in a staging folder first and move into place
+    /// only when the whole set is down: a half set
+    /// could read as cached and fail at mount time.
+    /// A failed pre-download is not fatal — the
+    /// payload still downloads on its own as before.
+    static func ensureDDIDownloaded(progress: ((String) -> Void)? = nil) async {
+        let fm = FileManager.default
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        let cryptex = version.majorVersion > 26 || (version.majorVersion == 26 && version.minorVersion >= 4)
+        let required = cryptex
+            ? ["Image.dmg", "Image.dmg.trustcache", "BuildManifest.plist", "Image.dmg.cryptex_info", "Image.dmg.root_hash"]
+            : ["Image.dmg", "Image.dmg.trustcache", "BuildManifest.plist"]
+        let missing = required.filter { !fm.fileExists(atPath: ddiDir.appendingPathComponent($0).path) }
+        guard !missing.isEmpty else {
+            return
+        }
+        let remoteDir = cryptex ? "Xcode_iOS_DDI_Cryptex" : "Xcode_iOS_DDI_Personalized"
+        let base = "https://github.com/doronz88/DeveloperDiskImage/raw/refs/heads/main/PersonalizedImages/\(remoteDir)/"
+        let staging = zcjitDir.appendingPathComponent("DDI.staging-\(UUID().uuidString)")
+        do {
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            for name in missing {
+                guard let url = URL(string: base + name) else {
+                    throw ZCDownloadError.badResponse
+                }
+                progress?("正在下载 DDI：\(name)")
+                try await ZCDownloadEngine.shared.download(from: url, to: staging.appendingPathComponent(name)) { downloadProgress in
+                    if name == "Image.dmg" {
+                        progress?("正在下载 DDI：\(Int(downloadProgress.fraction * 100))%")
+                    }
+                }
+            }
+            try fm.createDirectory(at: ddiDir, withIntermediateDirectories: true)
+            for name in missing {
+                let destination = ddiDir.appendingPathComponent(name)
+                if fm.fileExists(atPath: destination.path) {
+                    _ = try fm.replaceItemAt(destination, withItemAt: staging.appendingPathComponent(name))
+                } else {
+                    try fm.moveItem(at: staging.appendingPathComponent(name), to: destination)
+                }
+            }
+            try? fm.removeItem(at: staging)
+            LCUtils.zcLog("[ZC] JITBuiltin DDI pre-downloaded via engine files=\(missing.count)")
+        } catch {
+            try? fm.removeItem(at: staging)
+            LCUtils.zcLog("[ZC] JITBuiltin DDI pre-download failed (payload will download): \(error.localizedDescription)")
+        }
     }
 
     /// First-launch seeding: copy the bundled module into
@@ -364,6 +421,7 @@ enum ZCJITModule {
         // (2.0.0.21); the spawner's bundled fallback covers
         // the no-certificate case.
         await LCUtils.ensureLiveProcessModulesSigned()
+        await ensureDDIDownloaded(progress: progress)
         let script = (scriptBase64?.isEmpty == false) ? scriptBase64 : nil
         let force = forceScript
         let interactive = script != nil || force

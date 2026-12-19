@@ -145,7 +145,7 @@ final class DesktopUpdateCenter {
             ? "https://github.com/Jonny-Zhou/zContainer/releases/download/zc-ss/apps.json"
             : "https://github.com/Jonny-Zhou/zContainer/releases/download/zc/apps.json"
         guard let url = URL(string: source),
-              let (data, _) = try? await URLSession.shared.data(from: url),
+              let data = try? await ZCDownloadEngine.shared.data(from: url),
               let probe = try? JSONDecoder().decode(ZCSourceProbe.self, from: data),
               let app = probe.apps.first else {
             return
@@ -337,6 +337,8 @@ struct ZCUpdateSheet: View {
     let update: DesktopUpdateCenter.ZCUpdate
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
+    @State private var notesExpanded = false
+    @State private var notesTruncated = false
 
     var body: some View {
         NavigationStack {
@@ -355,34 +357,13 @@ struct ZCUpdateSheet: View {
                         }
                     }
                     if !update.notes.isEmpty {
-                        Text(update.notes)
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        notesSection
                     }
-                    VStack(spacing: 10) {
-                        Button {
-                            openInClassic()
-                        } label: {
-                            Label("在 Classic 中打开更新源", systemImage: "arrow.up.forward.app")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        Button {
-                            UIPasteboard.general.string = update.sourceURL.absoluteString
-                            copied = true
-                        } label: {
-                            Label(copied ? "已复制" : "复制更新源地址", systemImage: copied ? "checkmark" : "doc.on.doc")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                    }
-                    Text("更新通过 Classic 或软件源覆盖安装，应用和数据都会保留。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
                 .padding(20)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                footer
             }
             .navigationTitle("zContainer 更新")
             .navigationBarTitleDisplayMode(.inline)
@@ -396,6 +377,109 @@ struct ZCUpdateSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// The release notes, capped at six lines so a long
+    /// changelog cannot push the install buttons off the
+    /// sheet (2.0.0.30): 显示更多 opens the rest in its own
+    /// bounded scroll area, and the toggle only appears
+    /// when the cap actually cuts the text.
+    private var notesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if notesExpanded {
+                ScrollView {
+                    Text(update.notes)
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 260)
+            } else {
+                Text(update.notes)
+                    .font(.subheadline)
+                    .lineLimit(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if notesTruncated {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        notesExpanded.toggle()
+                    }
+                } label: {
+                    Label(
+                        notesExpanded ? "zc.update.showLess".loc : "zc.update.showMore".loc,
+                        systemImage: notesExpanded ? "chevron.up" : "chevron.down"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+            }
+        }
+        .background {
+            // Hidden copies of the notes at full length and
+            // capped at six lines: the toggle shows only
+            // when the full text runs taller than the cap.
+            ZStack {
+                Text(update.notes)
+                    .font(.subheadline)
+                    .lineLimit(6)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: NotesHeightKey.self,
+                                value: NotesHeights(capped: proxy.size.height)
+                            )
+                        }
+                    }
+                Text(update.notes)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: NotesHeightKey.self,
+                                value: NotesHeights(full: proxy.size.height)
+                            )
+                        }
+                    }
+            }
+            .hidden()
+            .onPreferenceChange(NotesHeightKey.self) { heights in
+                notesTruncated = heights.full > heights.capped + 1
+            }
+        }
+    }
+
+    /// The install actions, pinned under the notes so they
+    /// stay on screen however long the changelog runs.
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                openInClassic()
+            } label: {
+                Label("在 Classic 中打开更新源", systemImage: "arrow.up.forward.app")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            Button {
+                UIPasteboard.general.string = update.sourceURL.absoluteString
+                copied = true
+            } label: {
+                Label(copied ? "已复制" : "复制更新源地址", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            Text("更新通过 Classic 或软件源覆盖安装，应用和数据都会保留。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 20)
+        .background(.bar)
     }
 
     private var currentVersion: String {
@@ -420,5 +504,23 @@ struct ZCUpdateSheet: View {
                 UIApplication.shared.open(jump)
             }
         }
+    }
+}
+
+/// The update sheet's notes measurements: full height vs
+/// the six-line cap, gathered from hidden copies so the
+/// 显示更多 toggle appears only when the cap cuts text.
+private struct NotesHeights: Equatable {
+    var capped: CGFloat = 0
+    var full: CGFloat = 0
+}
+
+private struct NotesHeightKey: PreferenceKey {
+    static let defaultValue = NotesHeights()
+
+    static func reduce(value: inout NotesHeights, nextValue: () -> NotesHeights) {
+        let next = nextValue()
+        value.capped = max(value.capped, next.capped)
+        value.full = max(value.full, next.full)
     }
 }

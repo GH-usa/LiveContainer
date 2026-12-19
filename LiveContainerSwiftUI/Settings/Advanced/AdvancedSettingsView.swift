@@ -75,8 +75,15 @@ struct AdvancedSettingsView: View {
                     ZCDroidSettingsView()
                         .settingsPageMargins()
                 } label: {
-                    HStack {
-                        LabeledContent("zc.zcdroid.settingsTitle".loc, value: zcdroid.coreVersion ?? "zc.zcdroid.notInstalled".loc)
+                    // Explicit texts, not LabeledContent: in a
+                    // list row LabeledContent pins its value to
+                    // the row's trailing edge and the badge
+                    // after it lands on the version text.
+                    HStack(spacing: 8) {
+                        Text("zc.zcdroid.settingsTitle".loc)
+                        Spacer()
+                        Text(zcdroid.coreVersion ?? "zc.zcdroid.notInstalled".loc)
+                            .foregroundStyle(.secondary)
                         if zcdroid.coreInstalled && zcdroid.updateAvailable {
                             ModuleUpdateBadge(count: 1)
                         }
@@ -91,8 +98,15 @@ struct AdvancedSettingsView: View {
                     JITSettingsView()
                         .settingsPageMargins()
                 } label: {
-                    HStack {
-                        LabeledContent("zc.settings.advanced.jit".loc, value: jitEnabler.displayName)
+                    // Explicit texts, not LabeledContent, for
+                    // the same reason as the ZCDroid row
+                    // above: the badge must not land on the
+                    // value text.
+                    HStack(spacing: 8) {
+                        Text("zc.settings.advanced.jit".loc)
+                        Spacer()
+                        Text(jitEnabler.displayName)
+                            .foregroundStyle(.secondary)
                         if let declaration = ZCJITModule.declaration,
                            ModuleUpdateCenter.shared.updateVersion(for: declaration) != nil {
                             ModuleUpdateBadge(count: 1)

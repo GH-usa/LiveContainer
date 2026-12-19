@@ -121,7 +121,7 @@ final class TranslatorTableCenter {
         isChecking = true
         defer { isChecking = false }
         do {
-            let (data, _) = try await URLSession.shared.data(from: Self.channelURL)
+            let data = try await ZCDownloadEngine.shared.data(from: Self.channelURL)
             let channel = try JSONDecoder().decode(Channel.self, from: data)
             if channel.sha256.lowercased() == installedSHA256() {
                 available = nil
@@ -158,7 +158,7 @@ final class TranslatorTableCenter {
         isUpdating = true
         defer { isUpdating = false }
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let data = try await ZCDownloadEngine.shared.data(from: url)
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             guard digest == channel.sha256.lowercased() else {
                 statusText = "词表校验失败，未写入"
