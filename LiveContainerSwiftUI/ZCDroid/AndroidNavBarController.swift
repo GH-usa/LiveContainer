@@ -138,15 +138,30 @@ final class AndroidNavBarController {
 
     /// One display-link tick: resolve the core window,
     /// then show, move or hide the bar to match.
+    /// The last show/hide verdict, logged on change so a
+    /// device log says why the bar is or isn't there
+    /// (2.0.0.32: it never appeared on device, and every
+    /// gate failed silently).
+    private var lastVerdict = ""
+
+    private func noteVerdict(_ verdict: String) {
+        guard verdict != lastVerdict else { return }
+        lastVerdict = verdict
+        LCUtils.zcLog("[ZC] android nav bar \(verdict)")
+    }
+
     private func updateBar() {
         guard #available(iOS 16.0, *), let target = resolveTarget() else {
+            noteVerdict("hidden: \(hideReason())")
             hideBar()
             return
         }
         guard let frame = barFrame(for: target) else {
+            noteVerdict("hidden: no frame")
             hideBar()
             return
         }
+        noteVerdict("shown")
         if target !== targetWindow {
             targetWindow = target
             target.refreshSceneInsets()
@@ -164,6 +179,36 @@ final class AndroidNavBarController {
         window?.isHidden = true
         lastBarFrame = .null
         targetWindow = nil
+    }
+
+    /// Why resolveTarget found nothing, in gate order,
+    /// for the verdict log.
+    @available(iOS 16.0, *)
+    private func hideReason() -> String {
+        guard AndroidNavBarSetting.isEnabled else { return "switch off" }
+        guard let model else { return "no model" }
+        if onboarding?.isPresented == true { return "onboarding" }
+        if model.presentedScreen != nil { return "presented screen" }
+        if model.isSearching { return "searching" }
+        if model.isPickingSplitApp { return "split picker" }
+        if model.drag != nil { return "icon drag" }
+        if let root = MainWindow.window?.rootViewController, root.presentedViewController != nil {
+            return "sheet presented"
+        }
+        let hostView = MultitaskDockManager.shared.windowHostingView
+        for subview in hostView.subviews.reversed() {
+            guard let decorated = subview._viewDelegate() as? DecoratedAppSceneViewController,
+                  decorated.appSceneVC.bundleId == ZCDroidCoreManager.bundleID else {
+                continue
+            }
+            if decorated.view.isHidden { return "core window hidden" }
+            if decorated.view.alpha <= 0.1 { return "core window faded" }
+            if decorated.isStashed { return "core window stashed" }
+            if decorated.isAppTerminationRequested { return "core window closing" }
+            if decorated.appSceneVC.pid <= 0 { return "core guest not launched" }
+            return "core strip covered"
+        }
+        return "no core window"
     }
 
     /// The core window the bar rides, or nil when the bar
@@ -205,22 +250,35 @@ final class AndroidNavBarController {
             }
         }
         guard let core, isOnStage(core) else { return nil }
-        guard core.view.transform == .identity else { return nil }
+        // No transform gate (2.0.0.32): a window mid-flight
+        // still has a frame the bar can ride, and the
+        // display link tracks it; requiring identity hid
+        // the bar whenever a scale animation's last frame
+        // landed a hair off.
         let strip = bottomStrip(of: core)
-        if covering.contains(where: { $0.intersects(strip) }) { return nil }
+        // Only a window that swallows the whole strip
+        // vetoes the bar (2.0.0.32): a partial overlap is
+        // split screen or a floating window's corner, and
+        // the bar drawing over that corner beats no bar.
+        if covering.contains(where: { $0.contains(strip) }) { return nil }
         return core
     }
 
     /// Whether a window is on stage: visible, its guest
-    /// running, not closing, not tucked into a side.
+    /// launched, not closing, not tucked into a side.
     /// Minimized and PiP windows hide their view, so
-    /// visibility covers them.
+    /// visibility covers them. Liveness is the guest's
+    /// pid being set, not isAppRunning's getpgid probe
+    /// (2.0.0.32): LiveProcess guests run in another
+    /// session, where getpgid can fail for a live process
+    /// and hid the bar for good. A dead guest's window
+    /// is torn down by termination cleanup either way.
     private func isOnStage(_ decorated: DecoratedAppSceneViewController) -> Bool {
         !decorated.view.isHidden
             && decorated.view.alpha > 0.1
             && !decorated.isStashed
             && !decorated.isAppTerminationRequested
-            && decorated.appSceneVC.isAppRunning
+            && decorated.appSceneVC.pid > 0
     }
 
     /// The strip the bar occupies on the core window, in
@@ -298,7 +356,7 @@ final class AndroidNavBarController {
         let now = CACurrentMediaTime()
         guard now - lastBackDispatch >= AndroidNavBarMetrics.backDebounce else { return }
         lastBackDispatch = now
-        guard let target = targetWindow, target.appSceneVC.isAppRunning else { return }
+        guard let target = targetWindow, target.appSceneVC.pid > 0 else { return }
         guard coreSupportsBackRoute else {
             LCUtils.zcLog("[ZC] android nav back ignored: core \(ZCDroidCoreManager.shared.coreVersion ?? "?") has no back route (needs 1.0.8)")
             return

@@ -675,31 +675,30 @@ static id ZCDesktopSnapshotImageForScene(id scene) {
         // One snapshot per orientation (2.0.0.31): read the
         // file matching this scene's shape first, so a
         // landscape capture can't evict the portrait desktop
-        // a portrait cold start needs.
+        // a portrait cold start needs. Any saved snapshot
+        // stands (2.0.0.32): the cover fills the screen
+        // aspect-fill either way, and a slightly off-shape
+        // desktop beats a black cover — the .31 rejection
+        // left cold starts black whenever the metadata and
+        // the settling scene disagreed. The other
+        // orientation's file is the last resort.
         BOOL sceneLandscape = sceneBounds.size.width > sceneBounds.size.height;
-        NSString *metadataName = sceneLandscape ? @"DesktopSnapshotLandscape.json" : @"DesktopSnapshot.json";
-        NSString *imageName = sceneLandscape ? @"DesktopSnapshotLandscape.png" : @"DesktopSnapshot.png";
-        NSString *metadataPath = [lcAppGroupPath stringByAppendingPathComponent:metadataName];
-        NSData *metadataData = [NSData dataWithContentsOfFile:metadataPath];
-        NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
-        double width = [metadata[@"width"] doubleValue];
-        double height = [metadata[@"height"] doubleValue];
-        // Exact size, or the same shape (2.0.0.27): the
-        // scene's bounds at connect time can still be
-        // settling (the launch screen's size, a rotation
-        // in flight), and rejecting the snapshot for a
-        // few points dropped the cover to the default
-        // wallpaper. The cover fills the screen either
-        // way, so a same-aspect snapshot stands.
-        BOOL exactSize = fabs(width - sceneBounds.size.width) <= 1 && fabs(height - sceneBounds.size.height) <= 1;
-        BOOL sameAspect = width > 0 && height > 0 && sceneBounds.size.width > 0 && sceneBounds.size.height > 0 &&
-            fabs((width / height) - (sceneBounds.size.width / sceneBounds.size.height)) < 0.02;
-        if (width <= 0 || height <= 0 || (!exactSize && !sameAspect)) {
-            ZCSSLog([NSString stringWithFormat:@"[ZC] desktop snapshot rejected snapshot=%.0fx%.0f scene=%.0fx%.0f", width, height, sceneBounds.size.width, sceneBounds.size.height]);
-            return nil;
+        NSArray *names = sceneLandscape
+            ? @[@"DesktopSnapshotLandscape", @"DesktopSnapshot"]
+            : @[@"DesktopSnapshot", @"DesktopSnapshotLandscape"];
+        for (NSString *base in names) {
+            NSString *imagePath = [lcAppGroupPath stringByAppendingPathComponent:[base stringByAppendingString:@".png"]];
+            id image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
+            if (image) {
+                NSString *metadataPath = [lcAppGroupPath stringByAppendingPathComponent:[base stringByAppendingString:@".json"]];
+                NSData *metadataData = [NSData dataWithContentsOfFile:metadataPath];
+                NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
+                ZCSSLog([NSString stringWithFormat:@"[ZC] desktop snapshot loaded %@ snapshot=%.0fx%.0f scene=%.0fx%.0f", base, [metadata[@"width"] doubleValue], [metadata[@"height"] doubleValue], sceneBounds.size.width, sceneBounds.size.height]);
+                return image;
+            }
         }
-        NSString *imagePath = [lcAppGroupPath stringByAppendingPathComponent:imageName];
-        return ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
+        ZCSSLog([NSString stringWithFormat:@"[ZC] desktop snapshot missing scene=%.0fx%.0f", sceneBounds.size.width, sceneBounds.size.height]);
+        return nil;
     } @catch (__unused NSException *exception) {
         return nil;
     }
@@ -1092,6 +1091,16 @@ static void ZCInstallHostLaunchCover(void) {
                     NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
                     image = imageClass ? ((id (*)(id, SEL, id, id, id))objc_msgSend)(
                         imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, lcMainBundle, nil) : nil;
+                    if (!image && imageClass) {
+                        // Plain named lookup as the last word
+                        // (2.0.0.32): a black cover is the one
+                        // outcome every fallback exists to
+                        // prevent.
+                        image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageNamed:), name);
+                    }
+                    if (!image) {
+                        ZCSSLog(@"[ZC] host cover has no image at all");
+                    }
                 }
                 if (image && imageViewClass) {
                     id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
@@ -1128,6 +1137,23 @@ static void ZCInstallHostLaunchCover(void) {
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
         ZCHostCoverActivated = YES;
+        // The scene's geometry settles after connect
+        // (2.0.0.32): pin the cover image to the window
+        // again now that the bounds are real, so a
+        // connect-time zero frame can't leave the cover
+        // black.
+        @try {
+            if (ZCHostCoverWindow && !ZCHostCoverDown) {
+                id root = ((id (*)(id, SEL))objc_msgSend)(ZCHostCoverWindow, @selector(rootViewController));
+                id rootView = root ? ((id (*)(id, SEL))objc_msgSend)(root, @selector(view)) : nil;
+                CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(ZCHostCoverWindow, @selector(bounds));
+                NSArray *subviews = rootView ? ((id (*)(id, SEL))objc_msgSend)(rootView, @selector(subviews)) : nil;
+                for (id subview in subviews) {
+                    ((void (*)(id, SEL, CGRect))objc_msgSend)(subview, @selector(setFrame:), bounds);
+                }
+            }
+        } @catch (__unused NSException *exception) {
+        }
         ZCSSLog([NSString stringWithFormat:@"[ZC] host scene activated scene=%@ t=%.3f", ZCCoverSceneID(note.object), [NSDate date].timeIntervalSince1970]);
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidDisconnectNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {

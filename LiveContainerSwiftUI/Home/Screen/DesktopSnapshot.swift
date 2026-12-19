@@ -28,7 +28,12 @@ enum DesktopSnapshot {
     /// forced captures before a swap are unaffected).
     static func capture(page: Int?, wallpaperID: String?, force: Bool = false) {
         let now = Date.now
-        guard force || now.timeIntervalSince(lastCaptureAt) > 5 else { return }
+        // Forced captures (departures, swaps) still respect
+        // a two-second floor (2.0.0.32): resign-active fires
+        // for banners and Control Center too, and a
+        // full-screen render per banner is a hitch the
+        // desktop doesn't need.
+        guard now.timeIntervalSince(lastCaptureAt) > (force ? 2 : 5) else { return }
         guard let window = MainWindow.window, window.bounds.width > 0, window.bounds.height > 0 else { return }
         lastCaptureAt = now
         let bounds = window.bounds
@@ -40,6 +45,16 @@ enum DesktopSnapshot {
             // update pass the capture could catch layers
             // whose icon artwork hadn't landed yet.
             window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        // A capture taken after the scene left the render
+        // server comes back black (2.0.0.32): the .31
+        // background capture overwrote the good snapshot
+        // with a black frame, and every cold start's cover
+        // showed it. A near-uniform black render never
+        // replaces a saved snapshot.
+        if isNearBlack(image) {
+            LCUtils.zcLog("[ZC] desktop snapshot skipped: render is black")
+            return
         }
         guard let png = image.pngData(),
               let groupID = LCSharedUtils.appGroupID() as String?,
@@ -72,6 +87,26 @@ enum DesktopSnapshot {
         } catch {
             LCUtils.zcLog("[ZC] desktop snapshot save failed: \(error.localizedDescription)")
         }
+    }
+
+    /// Whether a render came back essentially black: the
+    /// average of a 4x4 downscale under 2% luminance. A real
+    /// desktop, even a dark one, carries icons and text far
+    /// above that.
+    private static func isNearBlack(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage else { return true }
+        var pixels = [UInt8](repeating: 0, count: 4 * 4 * 4)
+        guard let context = CGContext(
+            data: &pixels, width: 4, height: 4, bitsPerComponent: 8,
+            bytesPerRow: 16, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return false }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+        var total = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            total += Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])
+        }
+        return total < 4 * 4 * 3 * 5
     }
 
     /// Runs `completion` after `count` display-link beats on

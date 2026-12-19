@@ -12,11 +12,6 @@ import SwiftUI
 struct GeneralSettingsView: View {
     @EnvironmentObject private var sharedModel: SharedModel
 
-    /// Whether swiping in from a screen edge goes back, which the
-    /// host's edge recognizers read on every swipe. On until it's
-    /// turned off here.
-    @AppStorage(EdgeBackSetting.key, store: LCUtils.appGroupUserDefault) private var edgeBackEnabled = true
-
     @State private var isCheckingUpdate = false
     @State private var showZCUpdate = false
     @State private var showModules = false
@@ -84,12 +79,6 @@ struct GeneralSettingsView: View {
                         }
                     }
                 }
-            }
-
-            Section {
-                Toggle("zc.settings.general.edgeBack".loc, isOn: $edgeBackEnabled)
-            } footer: {
-                Text("zc.settings.general.edgeBackFooter".loc)
             }
 
             Section {

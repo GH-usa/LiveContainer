@@ -37,9 +37,9 @@ struct AppRootView: View {
         // always sees it (2.0.0.11).
         .homeStatusBarHidden(home.isEditing || home.isFolderShown)
         .onChange(of: onboarding.isPresented, onboardingChanged)
-        // The floating Home button's own window, edge back's
-        // recognizers and the Android navigation bar all
-        // follow the surface in front (2.0.0.10, 2.0.0.30):
+        // The floating Home button's own window and the
+        // Android navigation bar follow the surface in
+        // front (2.0.0.10, 2.0.0.30):
         // one refresh per surface change, fanned out here so
         // the modifier chain stays type-checkable.
         .onChange(of: home.presentedScreen?.id) { refreshSurfaces() }
@@ -51,7 +51,6 @@ struct AppRootView: View {
         // ones at once, then check in the background.
         .task {
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
-            HostEdgeBackController.shared.start(model: home, onboarding: onboarding)
             AndroidNavBarController.shared.start(model: home, onboarding: onboarding)
             // Module data consolidates under ZCModules/
             // (2.0.0.25) before anything reads the old
@@ -118,11 +117,10 @@ struct AppRootView: View {
     }
 
     /// Every host overlay that tracks the front surface
-    /// re-reads it: the floating Home button, edge back's
-    /// recognizers and the Android navigation bar.
+    /// re-reads it: the floating Home button and the
+    /// Android navigation bar.
     private func refreshSurfaces() {
         HostHomeButtonController.shared.refreshSurface()
-        HostEdgeBackController.shared.refreshSurface()
         AndroidNavBarController.shared.refreshSurface()
     }
 

@@ -318,21 +318,23 @@ static id ZCDesktopSnapshotImage(CGSize sceneSize) {
         if (!imageClass || !groupURL) {
             return nil;
         }
-        // One snapshot per orientation (2.0.0.31): read the
-        // file matching this scene's shape.
+        // One snapshot per orientation (2.0.0.31), any saved
+        // snapshot stands (2.0.0.32): the cover fills the
+        // screen aspect-fill either way, and rejecting on
+        // size left covers black. Matching orientation
+        // first, the other file last.
         BOOL sceneLandscape = sceneSize.width > sceneSize.height;
-        NSString *metadataName = sceneLandscape ? @"DesktopSnapshotLandscape.json" : @"DesktopSnapshot.json";
-        NSString *imageName = sceneLandscape ? @"DesktopSnapshotLandscape.png" : @"DesktopSnapshot.png";
-        NSString *metadataPath = [groupURL.path stringByAppendingPathComponent:metadataName];
-        NSData *metadataData = [NSData dataWithContentsOfFile:metadataPath];
-        NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
-        double width = [metadata[@"width"] doubleValue];
-        double height = [metadata[@"height"] doubleValue];
-        if (width <= 0 || height <= 0 || fabs(width - sceneSize.width) > 1 || fabs(height - sceneSize.height) > 1) {
-            return nil;
+        NSArray *names = sceneLandscape
+            ? @[@"DesktopSnapshotLandscape", @"DesktopSnapshot"]
+            : @[@"DesktopSnapshot", @"DesktopSnapshotLandscape"];
+        for (NSString *base in names) {
+            NSString *imagePath = [groupURL.path stringByAppendingPathComponent:[base stringByAppendingString:@".png"]];
+            id image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
+            if (image) {
+                return image;
+            }
         }
-        NSString *imagePath = [groupURL.path stringByAppendingPathComponent:imageName];
-        return ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
+        return nil;
     } @catch (__unused NSException *exception) {
         return nil;
     }

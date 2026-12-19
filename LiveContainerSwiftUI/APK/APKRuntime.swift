@@ -341,11 +341,11 @@ enum APKRuntimeSupport {
                 "apkFiles": ["ZCModules/ZCDroid/Apps/\(package)/base.apk"],
                 "dataDir": "ZCModules/ZCDroid/Apps/\(package)/data",
                 "displayName": app.displayName,
-                // APK edge back is off (Jonny, 2026-12-20):
-                // the core's edge swipe proved crash-prone,
-                // so launch.json always says false (core
-                // 1.0.7 reads it, absent means on). Host and
-                // IPA edge back are unaffected.
+                // Edge-swipe back is gone everywhere
+                // (Jonny, 2026-12-20): launch.json always
+                // says false so an old core that still
+                // reads the field (1.0.7, absent means on)
+                // keeps it off too.
                 "edgeBack": false,
             ]
             if fm.fileExists(atPath: iconDestination.path) {
