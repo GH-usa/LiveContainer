@@ -122,6 +122,19 @@ struct LCBackgroundSettingsView: View {
                 } label: {
                     Label(manager.image == nil ? "选择图片" : "更换图片", systemImage: "photo.on.rectangle")
                 }
+
+                if let current = manager.image {
+                    Button {
+                        UIImageWriteToSavedPhotosAlbum(current, nil, nil, nil)
+                    } label: {
+                        Label("保存背景图到相册", systemImage: "square.and.arrow.down")
+                    }
+                    Button {
+                        LCBackgroundExport.share(current)
+                    } label: {
+                        Label("分享背景图", systemImage: "square.and.arrow.up")
+                    }
+                }
                 if manager.image != nil {
                     Button(role: .destructive) {
                         manager.clear()
@@ -289,5 +302,17 @@ extension View {
             }),
             radius: 1.6, x: 0, y: 0
         )
+    }
+}
+
+enum LCBackgroundExport {
+    static func share(_ image: UIImage) {
+        guard let top = LCTransparentPanel.topViewController() else { return }
+        let activity = UIActivityViewController(activityItems: [image], applicationActivities: nil)
+        if let pop = activity.popoverPresentationController {
+            pop.sourceView = top.view
+            pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+        }
+        top.present(activity, animated: true)
     }
 }
