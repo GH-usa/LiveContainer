@@ -20,7 +20,7 @@ enum LCGlass {
     }
     static var tintPercent: Double {
         if store.object(forKey: tintKey) == nil { return 10 }
-        return min(80, max(0, store.double(forKey: tintKey)))
+        return min(100, max(0, store.double(forKey: tintKey)))
     }
     static var borderPercent: Double {
         if store.object(forKey: borderKey) == nil { return 45 }
@@ -28,11 +28,16 @@ enum LCGlass {
     }
 
     static func blurStyle(_ percent: Double) -> UIBlurEffect.Style {
-        if percent < 25 { return .systemUltraThinMaterialLight }
-        if percent < 50 { return .systemThinMaterialLight }
-        if percent < 75 { return .systemMaterialLight }
+        if percent < 40 { return .systemUltraThinMaterialLight }
+        if percent < 70 { return .systemThinMaterialLight }
+        if percent < 90 { return .systemMaterialLight }
         return .systemThickMaterialLight
     }
+
+    // 0 means "no glass at all"; the material is only added above zero.
+    static var hasBlur: Bool { enabled && blurPercent > 0 }
+    static var hasTint: Bool { enabled && tintPercent > 0 }
+    static var hasBorder: Bool { enabled && borderPercent > 0 }
 
     static var tintColor: UIColor { UIColor.white.withAlphaComponent(tintPercent / 100.0) }
     static var tintSwiftUIColor: Color { Color.white.opacity(tintPercent / 100.0) }
@@ -56,9 +61,9 @@ enum LCGlass {
             let appearance = UINavigationBarAppearance()
             appearance.configureWithTransparentBackground()
             if enabled {
-                appearance.backgroundEffect = UIBlurEffect(style: blurStyle(blurPercent))
-                appearance.backgroundColor = tintColor
-                appearance.shadowColor = borderColor
+                if blurPercent > 0 { appearance.backgroundEffect = UIBlurEffect(style: blurStyle(blurPercent)) }
+                if tintPercent > 0 { appearance.backgroundColor = tintColor }
+                if borderPercent > 0 { appearance.shadowColor = borderColor }
             }
             bar.standardAppearance = appearance
             bar.scrollEdgeAppearance = appearance
@@ -71,12 +76,12 @@ enum LCGlass {
 struct LCGlassVisualEffect: UIViewRepresentable {
     var percent: Double
     func makeUIView(context: Context) -> UIVisualEffectView {
-        let view = UIVisualEffectView(effect: UIBlurEffect(style: LCGlass.blurStyle(percent)))
+        let view = UIVisualEffectView(effect: percent > 0 ? UIBlurEffect(style: LCGlass.blurStyle(percent)) : nil)
         view.isUserInteractionEnabled = false
         return view
     }
     func updateUIView(_ view: UIVisualEffectView, context: Context) {
-        view.effect = UIBlurEffect(style: LCGlass.blurStyle(percent))
+        view.effect = percent > 0 ? UIBlurEffect(style: LCGlass.blurStyle(percent)) : nil
     }
 }
 
@@ -93,18 +98,18 @@ struct LCGlassBackground: View {
     @ViewBuilder var body: some View {
         if shape == .capsule {
             content.clipShape(Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(border / 100.0), lineWidth: showBorder ? 1 : 0))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(border / 100.0), lineWidth: (enabled && showBorder && border > 0) ? 1 : 0))
         } else {
             content.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(border / 100.0), lineWidth: showBorder ? 0.8 : 0))
+                    .strokeBorder(Color.white.opacity(border / 100.0), lineWidth: (enabled && showBorder && border > 0) ? 0.8 : 0))
         }
     }
 
     @ViewBuilder private var content: some View {
         ZStack {
-            if enabled { LCGlassVisualEffect(percent: blur) }
-            if tint > 0 { Color.white.opacity(tint / 100.0) }
+            if enabled, blur > 0 { LCGlassVisualEffect(percent: blur) }
+            if enabled, tint > 0 { Color.white.opacity(tint / 100.0) }
         }
     }
 }
@@ -125,7 +130,7 @@ struct LCGlassRowBackground: View {
 
     var body: some View {
         ZStack {
-            if enabled { Rectangle().fill(material) }
+            if enabled, blur > 0 { Rectangle().fill(material) }
             if tint > 0 { Color.white.opacity(tint / 100.0) }
         }
         .overlay(alignment: .bottom) {

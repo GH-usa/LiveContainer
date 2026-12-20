@@ -41,7 +41,7 @@ enum LCAlertTheme {
         for sub in root.subviews {
             if let effectView = sub as? UIVisualEffectView {
                 if LCGlass.enabled {
-                    effectView.effect = UIBlurEffect(style: LCGlass.blurStyle(LCGlass.blurPercent))
+                    effectView.effect = LCGlass.blurPercent > 0 ? UIBlurEffect(style: LCGlass.blurStyle(LCGlass.blurPercent)) : nil
                     effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(LCGlass.tintPercent / 100.0)
                 } else {
                     effectView.effect = nil

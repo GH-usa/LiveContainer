@@ -100,9 +100,9 @@ struct LCTabView: View {
         let nav = UINavigationBarAppearance()
         nav.configureWithTransparentBackground()
         if LCGlass.enabled {
-            nav.backgroundEffect = UIBlurEffect(style: LCGlass.blurStyle(LCGlass.blurPercent))
-            nav.backgroundColor = LCGlass.tintColor
-            nav.shadowColor = LCGlass.borderColor
+            if LCGlass.blurPercent > 0 { nav.backgroundEffect = UIBlurEffect(style: LCGlass.blurStyle(LCGlass.blurPercent)) }
+            if LCGlass.tintPercent > 0 { nav.backgroundColor = LCGlass.tintColor }
+            if LCGlass.borderPercent > 0 { nav.shadowColor = LCGlass.borderColor }
         } else {
             nav.backgroundColor = .clear
             nav.backgroundEffect = nil

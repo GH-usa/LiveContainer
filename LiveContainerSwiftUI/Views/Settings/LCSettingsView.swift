@@ -321,7 +321,7 @@ struct LCSettingsView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("玻璃模糊")
+                            Text("玻璃厚度")
                                 .foregroundStyle(.primary)
                                 .lcTextHalo()
                             Spacer()
@@ -334,7 +334,7 @@ struct LCSettingsView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("玻璃白雾")
+                            Text("玻璃不透明度")
                                 .foregroundStyle(.primary)
                                 .lcTextHalo()
                             Spacer()
@@ -342,7 +342,7 @@ struct LCSettingsView: View {
                                 .foregroundStyle(.primary)
                                 .lcTextHalo()
                         }
-                        Slider(value: $glassTintPercent, in: 0...80, step: 1)
+                        Slider(value: $glassTintPercent, in: 0...100, step: 1)
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -455,7 +455,7 @@ struct LCSettingsView: View {
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v26")
+                    Text(LCUtils.getVersionInfo() + " · UI v27")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {

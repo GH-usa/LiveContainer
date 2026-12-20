@@ -526,8 +526,9 @@ final class LCSourceBannerRootView: UIView {
 
     private func applyGlassBackdrop() {
         if LCGlass.enabled {
-            glassBackdropView.effect = UIBlurEffect(style: LCGlass.blurStyle(LCGlass.blurPercent))
-            glassBackdropView.isHidden = false
+            let glassBlur = LCGlass.blurPercent
+            glassBackdropView.effect = glassBlur > 0 ? UIBlurEffect(style: LCGlass.blurStyle(glassBlur)) : nil
+            glassBackdropView.isHidden = glassBlur <= 0
             opaqueBackdropView.backgroundColor = UIColor.white.withAlphaComponent(LCGlass.tintPercent / 100.0)
         } else {
             glassBackdropView.effect = nil
