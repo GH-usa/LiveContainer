@@ -31949,7 +31949,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-          "value": "小"
+            "value": "小"
           }
         }
       }
@@ -33231,6 +33231,96 @@
           "stringUnit": {
             "state": "translated",
             "value": "安卓应用靠 JIT 运行。打开安卓应用黑屏时先看这里的状态，可重新附着；移动数据下回环/VPN 隧道未通是常见原因。"
+          }
+        }
+      }
+    },
+    "zc.settings.launchAnimation": {
+      "comment": "Settings > General: the launch animation picker.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch Animation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动动画"
+          }
+        }
+      }
+    },
+    "zc.settings.launchAnimation.dawn": {
+      "comment": "Settings > General > Launch Animation: the expansion animation.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dawn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "破晓"
+          }
+        }
+      }
+    },
+    "zc.settings.launchAnimation.fade": {
+      "comment": "Settings > General > Launch Animation: the system launch screen crossfading to the Home Screen.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fade"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "渐显"
+          }
+        }
+      }
+    },
+    "zc.settings.launchAnimation.off": {
+      "comment": "Settings > General > Launch Animation: no opening animation.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
+    "zc.settings.launchAnimation.footer": {
+      "comment": "Settings > General > Launch Animation: footer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plays on cold start only; returning from the background goes straight to the Home Screen."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只在冷启动时播放，后台回来直接进桌面。"
           }
         }
       }

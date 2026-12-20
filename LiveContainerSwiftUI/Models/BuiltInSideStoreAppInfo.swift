@@ -246,6 +246,132 @@ final class BuiltInSideStoreAppInfo: LCAppInfo {
         set {}
     }
 
+    // MARK: - Home Screen icon (dock, switcher)
+
+    /// The dock and the task switcher read the Home
+    /// Screen icon, whose base implementation caches
+    /// inside the bundle — read-only here, so the
+    /// quick bar's SideStore circle stayed empty
+    /// (2.0.0.49). These overrides resolve the icon
+    /// from the desktop's own source instead: the
+    /// alternate icon SideStore published, then the
+    /// desktop's cache file, then a fresh drawing
+    /// from the framework, kept in the container
+    /// cache beside the legacy icon's.
+    private var homeScreenLight: UIImage?
+    private var homeScreenDark: UIImage?
+    private var homeScreenAltSignature: String?
+
+    override func cachedHomeScreenIconIsDarkIcon(_ isDarkIcon: Bool) -> UIImage! {
+        let signature = Self.altIconSignature()
+        if signature != homeScreenAltSignature {
+            homeScreenAltSignature = signature
+            homeScreenLight = nil
+            homeScreenDark = nil
+        }
+        if let memory = isDarkIcon ? homeScreenDark : homeScreenLight {
+            return memory
+        }
+        if let alt = Self.altIconImage() {
+            homeScreenLight = alt
+            homeScreenDark = alt
+            return alt
+        }
+        if let desktop = UIImage(contentsOfFile: Self.desktopCacheURL(isDark: isDarkIcon).path(percentEncoded: false)) {
+            if isDarkIcon { homeScreenDark = desktop } else { homeScreenLight = desktop }
+            return desktop
+        }
+        if let folder = ensureAndGetIconCacheFolder(),
+           let saved = UIImage(contentsOfFile: folder.appendingPathComponent(isDarkIcon ? "LCAppHomeScreenIconDark.png" : "LCAppHomeScreenIconLight.png").path) {
+            if isDarkIcon { homeScreenDark = saved } else { homeScreenLight = saved }
+            return saved
+        }
+        return nil
+    }
+
+    override func homeScreenIconIsDarkIcon(_ isDarkIcon: Bool) -> UIImage! {
+        if let cached = cachedHomeScreenIconIsDarkIcon(isDarkIcon) {
+            return cached
+        }
+        return drawHomeScreenIconNow(isDarkIcon)
+    }
+
+    override func drawHomeScreenIconIsDarkIcon(_ isDarkIcon: Bool, completion: @escaping () -> Void) {
+        if cachedHomeScreenIconIsDarkIcon(isDarkIcon) != nil {
+            completion()
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            _ = self?.drawHomeScreenIconNow(isDarkIcon)
+            DispatchQueue.main.async { completion() }
+        }
+    }
+
+    private func drawHomeScreenIconNow(_ isDarkIcon: Bool) -> UIImage? {
+        if let alt = Self.altIconImage() {
+            homeScreenLight = alt
+            homeScreenDark = alt
+            return alt
+        }
+        let framework = ZCSideStoreSupport.frameworkURL
+        var image = UIImage.generateIcon(forBundleURL: framework, style: isDarkIcon ? .Dark : .Light, hasBorder: false)
+        if image?.cgImage == nil {
+            image = UIImage(contentsOfFile: framework.appendingPathComponent("AppIcon60x60@2x.png").path)
+        }
+        guard let image, image.cgImage != nil else {
+            return nil
+        }
+        if isDarkIcon { homeScreenDark = image } else { homeScreenLight = image }
+        if let folder = ensureAndGetIconCacheFolder(), let png = image.pngData() {
+            try? png.write(to: folder.appendingPathComponent(isDarkIcon ? "LCAppHomeScreenIconDark.png" : "LCAppHomeScreenIconLight.png"), options: .atomic)
+        }
+        return image
+    }
+
+    /// The desktop icon's cache file, read so the
+    /// dock shows the very image the desktop drew.
+    private static func desktopCacheURL(isDark: Bool) -> URL {
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        let version = "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)"
+        return URL.cachesDirectory
+            .appending(path: "HomeScreen", directoryHint: .isDirectory)
+            .appending(path: "SideStoreIcon-\(version)-\(isDark ? "dark" : "light").png")
+    }
+
+    private static func altIconDirectory() -> URL? {
+        guard let groupID = LCSharedUtils.appGroupID(),
+              let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
+        else {
+            return nil
+        }
+        return groupURL.appendingPathComponent("ZCAltIcon", isDirectory: true)
+    }
+
+    private static func altIconSignature() -> String {
+        guard let directory = altIconDirectory() else {
+            return "nogroup"
+        }
+        let name = (try? String(contentsOf: directory.appendingPathComponent("SideStoreAltIconName.txt"),
+                                encoding: .utf8)) ?? ""
+        let pngPath = directory.appendingPathComponent("SideStoreAltIcon.png").path
+        let modified = (try? FileManager.default.attributesOfItem(atPath: pngPath)[.modificationDate] as? Date)?
+            .timeIntervalSince1970 ?? 0
+        return "\(name.trimmingCharacters(in: .whitespacesAndNewlines))@\(modified)"
+    }
+
+    private static func altIconImage() -> UIImage? {
+        guard let directory = altIconDirectory() else {
+            return nil
+        }
+        let namePath = directory.appendingPathComponent("SideStoreAltIconName.txt")
+        guard let name = try? String(contentsOf: namePath, encoding: .utf8),
+              !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
+        return UIImage(contentsOfFile: directory.appendingPathComponent("SideStoreAltIcon.png").path)
+    }
+
     private func ensureAndGetIconCacheFolder() -> URL? {
         let directory = ZCSideStoreSupport.containerURL
             .appendingPathComponent("Library/Caches", isDirectory: true)

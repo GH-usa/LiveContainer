@@ -166,6 +166,101 @@ NSString* _Nullable ipaBundleIdentifier(NSString* ipaPath)
     return bundleIdentifier;
 }
 
+/* Whether `path` is Payload/<App>.app/<file> with exactly
+ * three components, and when it is, where the app name and
+ * file name sit in it. */
+static BOOL
+payload_bundle_file(const char *path, const char **appName, size_t *appLength,
+                    const char **fileName)
+{
+    if (path == NULL)
+        return (NO);
+    const char *first = strchr(path, '/');
+    if (first == NULL || (size_t)(first - path) != 7 || strncmp(path, "Payload", 7) != 0)
+        return (NO);
+    const char *second = strchr(first + 1, '/');
+    if (second == NULL)
+        return (NO);
+    size_t length = (size_t)(second - (first + 1));
+    if (length < 4 || strncmp(second - 4, ".app", 4) != 0)
+        return (NO);
+    if (strchr(second + 1, '/') != NULL)
+        return (NO);
+    *appName = first + 1;
+    *appLength = length;
+    *fileName = second + 1;
+    return (YES);
+}
+
+NSString* _Nullable ipaPeekBundle(NSString* ipaPath, NSString* destinationPath)
+{
+    struct archive *a = archive_read_new();
+    archive_read_support_format_all(a);
+    archive_read_support_filter_all(a);
+    if (archive_read_open_filename(a, ipaPath.fileSystemRepresentation, 10240)) {
+        archive_read_free(a);
+        return nil;
+    }
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *bundlePath = nil;
+    BOOL foundInfoPlist = NO;
+    la_int64_t totalBytes = 0;
+    struct archive_entry *entry;
+    int r;
+    NSUInteger scanned = 0;
+    while ((r = archive_read_next_header(a, &entry)) != ARCHIVE_EOF) {
+        if (r < ARCHIVE_WARN) {
+            break;
+        }
+        if (++scanned > 200000) {
+            break;
+        }
+        const char *appName = NULL;
+        size_t appLength = 0;
+        const char *fileName = NULL;
+        if (!payload_bundle_file(archive_entry_pathname(entry), &appName, &appLength, &fileName)) {
+            continue;
+        }
+        if (archive_entry_filetype(entry) != AE_IFREG || could_escape(entry)) {
+            continue;
+        }
+        BOOL isInfoPlist = strcmp(fileName, "Info.plist") == 0;
+        BOOL isAssetsCar = strcmp(fileName, "Assets.car") == 0;
+        size_t fileLength = strlen(fileName);
+        BOOL isPNG = fileLength > 4 && strcmp(fileName + fileLength - 4, ".png") == 0;
+        if (!isInfoPlist && !isAssetsCar && !isPNG) {
+            continue;
+        }
+        la_int64_t size = archive_entry_size(entry);
+        la_int64_t cap = isInfoPlist ? 4 * 1024 * 1024 : (isAssetsCar ? 128 * 1024 * 1024 : 16 * 1024 * 1024);
+        if (size <= 0 || size > cap || totalBytes + size > 160 * 1024 * 1024) {
+            continue;
+        }
+        NSString *app = [[NSString alloc] initWithBytes:appName length:appLength encoding:NSUTF8StringEncoding];
+        NSString *file = [NSString stringWithUTF8String:fileName];
+        if (app == nil || file == nil || [app containsString:@"/"] || [file containsString:@"/"]) {
+            continue;
+        }
+        NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)size];
+        la_ssize_t read = archive_read_data(a, data.mutableBytes, (size_t)size);
+        if (read != size) {
+            continue;
+        }
+        totalBytes += size;
+        NSString *bundle = [destinationPath stringByAppendingPathComponent:app];
+        [fm createDirectoryAtPath:bundle withIntermediateDirectories:YES attributes:nil error:nil];
+        if ([data writeToFile:[bundle stringByAppendingPathComponent:file] atomically:YES]) {
+            bundlePath = bundle;
+            if (isInfoPlist) {
+                foundInfoPlist = YES;
+            }
+        }
+    }
+    archive_read_close(a);
+    archive_read_free(a);
+    return foundInfoPlist ? bundlePath : nil;
+}
+
 int extract(NSString* fileToExtract, NSString* extractionPath, NSProgress* progress)
 {
     struct archive *a;

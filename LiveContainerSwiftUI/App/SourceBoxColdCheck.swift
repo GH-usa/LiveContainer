@@ -93,7 +93,10 @@ enum SourceBoxColdCheck {
         var lastBadgeMtime = modificationDate(of: badgeFileURL())
         var quietSince = Date()
         while Date() < deadline {
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            // One-second polls (2.0.0.49): the state
+            // file moves at most a few times a run,
+            // and half-second wakeups bought nothing.
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
             if let state = updateCheckState() {
                 if state == .done {
                     return

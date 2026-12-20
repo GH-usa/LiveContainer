@@ -304,6 +304,14 @@ final class HomeScreenModel {
             return nil
         }
         let models = Array(Set(keys)).prefix(40).compactMap { apps[$0] }
+        // Only the variant on screen is drawn and
+        // masked synchronously (2.0.0.49): drawing
+        // both doubled the cold start's main-thread
+        // icon work for a variant nobody sees until
+        // the appearance flips, and the flip warms
+        // its own icons behind the desktop
+        // (prepareLaunchIcons' background pass).
+        let isDark = Self.launchIsDark
         for app in models {
             // An icon with no saved drawing is drawn now,
             // synchronously (2.0.0.27): the async draw
@@ -311,14 +319,25 @@ final class HomeScreenModel {
             // frame, which read as a default desktop
             // swapping to the real one. Bounded to the
             // return page and the dock, as the masking is.
-            if app.appInfo.cachedHomeScreenIconIsDarkIcon(false) == nil {
-                _ = app.appInfo.homeScreenIconIsDarkIcon(false)
+            if app.appInfo.cachedHomeScreenIconIsDarkIcon(isDark) == nil {
+                _ = app.appInfo.homeScreenIconIsDarkIcon(isDark)
             }
-            if app.appInfo.cachedHomeScreenIconIsDarkIcon(true) == nil {
-                _ = app.appInfo.homeScreenIconIsDarkIcon(true)
-            }
-            _ = app.homeScreenIcon(isDark: false)
-            _ = app.homeScreenIcon(isDark: true)
+            _ = app.homeScreenIcon(isDark: isDark)
+        }
+    }
+
+    /// Whether the desktop opens with dark icons:
+    /// the chosen appearance, or the system's when
+    /// the choice is automatic — the same answer
+    /// AppIconAppearance hands the views.
+    static var launchIsDark: Bool {
+        switch AppAppearance.saved {
+        case .dark:
+            true
+        case .light:
+            false
+        case .automatic:
+            UITraitCollection.current.userInterfaceStyle == .dark
         }
     }
 
@@ -364,13 +383,15 @@ final class HomeScreenModel {
         // Chunked with yields (2.0.0.47): a draw is
         // main-actor work, and a solid run of them
         // used to starve the opening animation's
-        // frames. A few icons, then a breath.
+        // frames. A few icons, then a breath. Only
+        // the shown variant rides this pass
+        // (2.0.0.49); the other warms in the
+        // background pass below, for the flip.
+        let isDark = Self.launchIsDark
         var drawn = 0
         for app in models {
-            await app.drawHomeScreenIcon(isDark: false)
-            await app.drawHomeScreenIcon(isDark: true)
-            _ = app.homeScreenIcon(isDark: false)
-            _ = app.homeScreenIcon(isDark: true)
+            await app.drawHomeScreenIcon(isDark: isDark)
+            _ = app.homeScreenIcon(isDark: isDark)
             drawn += 1
             if drawn % 3 == 0 {
                 await Task.yield()
@@ -381,8 +402,8 @@ final class HomeScreenModel {
             guard let self else { return }
             var warmed = 0
             for app in apps.values {
-                await app.drawHomeScreenIcon(isDark: false)
-                await app.drawHomeScreenIcon(isDark: true)
+                await app.drawHomeScreenIcon(isDark: isDark)
+                await app.drawHomeScreenIcon(isDark: !isDark)
                 warmed += 1
                 if warmed % 3 == 0 {
                     await Task.yield()

@@ -81,6 +81,15 @@ final class AppLaunchCoordinator {
     /// rides the target icon once known, and only a genuinely
     /// new app gets the placeholder.
     var installingHasInstalledCopy = false
+    /// The installing app's own icon and name, peeked
+    /// from the IPA (or the APK) before unpacking
+    /// (2.0.0.49): a new install stands on the
+    /// desktop as its real icon under the progress
+    /// pie, not a placeholder tile. Nil while the
+    /// IPA is still downloading, when nothing local
+    /// names the app yet.
+    var installingIcon: UIImage?
+    var installingName: String?
     /// Set by a silent SourceBox self-update: the new copy
     /// relaunches once the install lands (2.0.0.9).
     var relaunchAfterInstall = false
@@ -284,12 +293,16 @@ final class AppLaunchCoordinator {
         isInstalling = true
         installCancelRequested = false
         installingTargetKey = nil
+        installingIcon = nil
+        installingName = nil
         installingHasInstalledCopy = false
         relaunchAfterInstall = false
         relaunchFolderAfterInstall = nil
         defer {
             isInstalling = false
             installingTargetKey = nil
+            installingIcon = nil
+            installingName = nil
         installingHasInstalledCopy = false
         }
         do {
@@ -389,6 +402,8 @@ final class AppLaunchCoordinator {
         isInstalling = true
         installCancelRequested = false
         installingTargetKey = nil
+        installingIcon = nil
+        installingName = nil
         installingHasInstalledCopy = false
         relaunchAfterInstall = false
         relaunchFolderAfterInstall = nil
@@ -401,6 +416,8 @@ final class AppLaunchCoordinator {
         defer {
             isInstalling = false
             installingTargetKey = nil
+            installingIcon = nil
+            installingName = nil
         installingHasInstalledCopy = false
         }
         // A Zeus install names its app before the download, so
@@ -610,12 +627,18 @@ final class AppLaunchCoordinator {
         // Name the app before unpacking (2.0.0.47): the
         // bundle ID is readable straight from the IPA, so
         // an update's progress sits on the installed
-        // app's own icon from the first moment — the
-        // placeholder is only for a genuinely new app.
-        // A target a Zeus link already named stands.
-        if installingTargetKey == nil, let peeked = await Self.peekBundleIdentifier(url.path) {
+        // app's own icon from the first moment. The peek
+        // also draws the app's real icon and name
+        // (2.0.0.49), so a genuinely new app stands on
+        // the desktop as itself under the pie instead
+        // of a placeholder tile. A target a Zeus link
+        // already named stands.
+        let identity = await Self.peekInstallIdentity(url.path)
+        if installingTargetKey == nil, let peeked = identity.bundleIdentifier {
             installingTargetKey = installTargetKey(bundleIdentifier: peeked, replacesFolder: nil)
         }
+        installingIcon = identity.icon
+        installingName = identity.name
         let unpackStartedAt = Date()
         guard await Self.unpack(url.path, into: unpackFolder.path, progress: decompressProgress) == 0 else {
             LCUtils.zcLog("[ZC] install failed: unpack \(url.lastPathComponent)")
@@ -658,6 +681,13 @@ final class AppLaunchCoordinator {
         }
         // The bundle ID is known: from here an update rides
         // its installed icon, never a placeholder (2.0.0.12).
+        // The unpacked bundle also refreshes the peeked
+        // name and icon (2.0.0.49), in case the peek
+        // came up short.
+        installingName = newAppInfo.displayName()
+        if installingIcon == nil {
+            installingIcon = newAppInfo.iconIsDarkIcon(false) ?? newAppInfo.iconIsDarkIcon(true)
+        }
         if installingTargetKey == nil {
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: nil)
         } else {
@@ -978,6 +1008,27 @@ final class AppLaunchCoordinator {
     @concurrent
     private nonisolated static func peekBundleIdentifier(_ path: String) async -> String? {
         ipaBundleIdentifier(path)
+    }
+
+    /// The installing app's identity, peeked from the
+    /// IPA before unpacking (2.0.0.49): just enough of
+    /// the bundle comes out to draw its icon the way
+    /// an installed app's is drawn, so the desktop
+    /// shows the real icon under the progress pie
+    /// from the first moment. Falls back to the
+    /// bundle-ID-only peek when the icon parts don't
+    /// come out.
+    @concurrent
+    private nonisolated static func peekInstallIdentity(_ path: String) async -> (bundleIdentifier: String?, name: String?, icon: UIImage?) {
+        let fm = FileManager.default
+        let peekRoot = fm.temporaryDirectory.appending(path: "Peek-" + UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: peekRoot) }
+        guard let bundlePath = ipaPeekBundle(path, peekRoot.path),
+              let info = LCAppInfo(bundlePath: bundlePath) else {
+            return (ipaBundleIdentifier(path), nil, nil)
+        }
+        let icon = info.iconIsDarkIcon(false) ?? info.iconIsDarkIcon(true)
+        return (info.bundleIdentifier(), info.displayName(), icon)
     }
 
     // MARK: Removing

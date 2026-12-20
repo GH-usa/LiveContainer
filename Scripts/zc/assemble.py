@@ -467,16 +467,21 @@ def copy_prebuilt_assets_car(app):
         fail('Scripts/zc/Assets.car is missing; run Scripts/zc/make-assets-car.sh to rebuild it')
     shutil.copyfile(car, os.path.join(app, 'Assets.car'))
     note('Assets.car: prebuilt icon catalog (dark and tinted variants)')
-    # No launch storyboard (2.0.0.45): Info.plist's UILaunchScreen
-    # names ZCLaunchSolid, the translucent tint that composites
-    # over the system's white or black into the icon's field in
-    # either appearance. The opening cover's first frame is that
-    # same field with the app icon on it (light or dark variant,
-    # resolved from this car), and its single zoom-through is
-    # the whole animation: no blank dwell, no held beat, nothing
-    # between the tap and the Home Screen but the transition
-    # (2.0.0.47). Putting the icon into the launch screen itself
-    # waits on a catalog rebuild carrying ZCLaunchIcon.
+    # The launch storyboard carries the icon itself
+    # (2.0.0.49): the system's first frame is the
+    # ZCLaunchBackground field with ZCLaunchIcon on it
+    # (light or dark variant, resolved from this car),
+    # so the icon is on screen from the tap, not from
+    # whenever the app finishes starting. The opening
+    # cover's first frame repeats that exact frame and
+    # its single zoom-through is the whole animation:
+    # no blank dwell, no held beat, nothing between
+    # the tap and the Home Screen but the transition.
+    storyboard = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'LaunchScreen.storyboardc')
+    if not os.path.isdir(storyboard):
+        fail('Scripts/zc/LaunchScreen.storyboardc is missing; run Scripts/zc/make-assets-car.sh to rebuild it')
+    shutil.copytree(storyboard, os.path.join(app, 'LaunchScreen.storyboardc'))
+    note('LaunchScreen.storyboardc: launch screen with the icon in the first frame')
 
 
 def compile_asset_catalog(app, catalog, icon_name):
@@ -496,10 +501,10 @@ def compile_asset_catalog(app, catalog, icon_name):
             # Imagesets the prebuilt car already holds
             # need no loose copy (2.0.0.48): the default
             # wallpapers ride in the car (2.65 MB of
-            # duplicates gone), and ZCLaunchIcon's loose
-            # files served nothing — the cover resolves
-            # ZCAppIcon from the car. ZCLaunchSolid stays
-            # loose: the launch screen names it.
+            # duplicates gone), and ZCLaunchIcon rides
+            # in the car too — the launch storyboard
+            # and the opening cover both resolve it
+            # there (2.0.0.49).
             if name in ('DefaultWallpaperPhone', 'DefaultWallpaperPad', 'ZCLaunchIcon'):
                 note(f'{entry}: in the prebuilt car, no loose copy')
                 continue

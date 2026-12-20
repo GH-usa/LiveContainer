@@ -14,8 +14,19 @@
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <imageView opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="ZCLaunchIcon" translatesAutoresizingMaskIntoConstraints="NO" id="IcN-01-Lch">
+                                <rect key="frame" x="136.5" y="366" width="120" height="120"/>
+                            </imageView>
+                        </subviews>
                         <viewLayoutGuide key="safeArea" id="6Tk-OE-BBY"/>
-                        <color key="backgroundColor" red="0.0" green="0.0" blue="0.0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <color key="backgroundColor" name="ZCLaunchBackground"/>
+                        <constraints>
+                            <constraint firstItem="IcN-01-Lch" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="cX1-01-Lch"/>
+                            <constraint firstItem="IcN-01-Lch" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="cY1-01-Lch"/>
+                            <constraint firstItem="IcN-01-Lch" firstAttribute="width" constant="120" id="w01-01-Lch"/>
+                            <constraint firstItem="IcN-01-Lch" firstAttribute="height" constant="120" id="h01-01-Lch"/>
+                        </constraints>
                     </view>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
@@ -23,4 +34,10 @@
             <point key="canvasLocation" x="53" y="375"/>
         </scene>
     </scenes>
+    <resources>
+        <namedColor name="ZCLaunchBackground">
+            <color red="0.902" green="0.294" blue="0.682" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </namedColor>
+        <image name="ZCLaunchIcon" width="120" height="120"/>
+    </resources>
 </document>

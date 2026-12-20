@@ -590,6 +590,74 @@ class Checker:
         self.expect(icon_names == ['ZCAppIcon', 'ZCAppIcon'] and 'Assets.car' in names,
                     'Assets.car holds the icon variants (ZCAppIcon named for iPhone and iPad)',
                     f'names {icon_names}, car {"Assets.car" in names}')
+        # Launch first frame (2.0.0.49): the storyboard carries the
+        # icon itself, so the system's first frame is the
+        # ZCLaunchBackground field with ZCLaunchIcon on it. Gate on
+        # the built artifacts, not on claims: the storyboardc nib
+        # must reference both names, and the car must hold the
+        # launch icon (light and dark) and the background color
+        # with its exact components (rose in light, black in dark).
+        self.expect(app_info.get('UILaunchStoryboardName') == 'LaunchScreen',
+                    'launch storyboard named in Info.plist', str(app_info.get('UILaunchStoryboardName')))
+        sb_dir = os.path.join(self.app, 'LaunchScreen.storyboardc')
+        nib_bytes = b''
+        if os.path.isdir(sb_dir):
+            for fn in sorted(os.listdir(sb_dir)):
+                if fn.endswith('.nib'):
+                    nib_bytes += open(os.path.join(sb_dir, fn), 'rb').read()
+        self.expect(b'ZCLaunchIcon' in nib_bytes and b'ZCLaunchBackground' in nib_bytes,
+                    'launch storyboard nib references ZCLaunchIcon on ZCLaunchBackground',
+                    f'storyboardc {os.path.isdir(sb_dir)}, nib {len(nib_bytes)} bytes')
+        try:
+            car_renditions = {}
+            with open(os.path.join(self.app, 'Assets.car'), 'rb') as f:
+                car_data = f.read()
+            magic, _ver, _nb, ioff, _ilen, voff, _vlen = struct.unpack('>8sIIIIII', car_data[:32])
+            assert magic == b'BOMStore'
+            count, = struct.unpack('>I', car_data[ioff:ioff + 4])
+            blocks = [struct.unpack('>II', car_data[ioff + 4 + i * 8: ioff + 12 + i * 8]) for i in range(count)]
+            def block(i):
+                off, length = blocks[i]
+                return car_data[off:off + length]
+            variables = {}
+            p = voff
+            vcount, = struct.unpack('>I', car_data[p:p + 4]); p += 4
+            for _ in range(vcount):
+                idx, = struct.unpack('>I', car_data[p:p + 4]); p += 4
+                nl = car_data[p]; p += 1
+                variables[car_data[p:p + nl].decode()] = idx; p += nl
+            tb = block(variables['RENDITIONS'])
+            _m, _v, child, _bs, _pc = struct.unpack('>4sIIII', tb[:20])
+            entries = []
+            def walk(node_idx):
+                nb = block(node_idx)
+                isleaf, cnt, forward, _backward = struct.unpack('>HHII', nb[:12])
+                pairs = [struct.unpack('>II', nb[12 + i * 8: 20 + i * 8]) for i in range(cnt)]
+                if isleaf:
+                    entries.extend(pairs)
+                else:
+                    for _k, v in pairs:
+                        walk(v)
+                if forward:
+                    walk(forward)
+            walk(child)
+            for kidx, _vidx in entries:
+                kb = block(kidx)
+                rname = kb[40:120].split(b'\x00')[0].decode('utf-8', 'replace')
+                car_renditions.setdefault(rname, []).append(kb)
+            launch_icons = [n for n in ('ZCLaunchIcon@2x.png', 'ZCLaunchIcon@3x.png',
+                                         'ZCLaunchIconDark@2x.png', 'ZCLaunchIconDark@3x.png')
+                            if n in car_renditions]
+            bg_colors = []
+            for kb in car_renditions.get('ZCLaunchBackground', []):
+                comps = tuple(round(struct.unpack('<d', kb[off:off + 8])[0], 3) for off in (228, 236, 244))
+                bg_colors.append(comps)
+            self.expect(len(launch_icons) == 4,
+                        'Assets.car holds ZCLaunchIcon light and dark at 2x and 3x', ', '.join(launch_icons))
+            self.expect(sorted(bg_colors) == [(0.0, 0.0, 0.0), (0.902, 0.294, 0.682)],
+                        'ZCLaunchBackground is rose in light and black in dark', str(bg_colors))
+        except Exception as e:  # noqa: BLE001
+            self.fail(f'launch first-frame car gate: {e}')
         # The loose 1024 icon (and with it the picker's preview) must be the
         # upstream original artwork, not a re-render.
         try:

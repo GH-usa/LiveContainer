@@ -9,24 +9,45 @@ import UIKit
 /// rebuilt in 2.0.0.47 around one rule: the fastest way
 /// to the Home Screen wins, and the animation is only
 /// the transition — a moment of ceremony, never a wait.
-/// The launch screen shows the tinted field; the
-/// cover's first frame is that same field with the
-/// app icon on it (its light or dark variant, at
-/// rest), so the icon is there from the app's first
-/// frame and appears exactly once. The moment the desktop's first frame is up,
-/// the cover zooms through — the icon grows toward the
-/// viewer and is gone as the field lifts — and the
-/// Home Screen is interactive throughout (the cover
-/// never takes touches). Nothing holds the cover: no
-/// minimum stay, no settle-in beat, no waiting on icon
-/// preparation; the whole opening is the half-second
-/// zoom-through, and it plays on cold start only
-/// (2.0.0.46).
+/// Since 2.0.0.49 the launch storyboard itself carries
+/// the icon: the system's first frame is the
+/// ZCLaunchBackground field with ZCLaunchIcon on it
+/// (light or dark variant), so the icon is on screen
+/// from the tap. The cover's first frame repeats that
+/// exact frame — same field, same icon, same size and
+/// place — so the handover has no seam, and the icon
+/// appears exactly once. The moment the desktop's
+/// first presented frame is under it, the picked
+/// opening plays (Settings > General, 2.0.0.49):
+/// 破晓 breathes the icon small to large and expands
+/// it through while the field diffuses away over
+/// the still desktop, 渐显 crossfades, 关闭 goes
+/// straight in. The Home Screen is interactive
+/// throughout (the cover never takes touches).
+/// Nothing holds the cover: no minimum stay; the
+/// opening plays on cold start only (2.0.0.46).
 ///
 /// It is a UIKit view on the window, installed at scene
 /// connect before the first frame (2.0.0.43's SwiftUI
 /// overlay raced the window's first presentation: the
 /// desktop showed first and the animation flashed late).
+/// How zContainer opens (2.0.0.49), picked in
+/// Settings > General: 破晓 grows the launch icon
+/// through to the Home Screen, 渐显 crossfades from
+/// the system launch screen, 关闭 goes straight in.
+/// Cold start only, whichever is picked.
+enum ZCLaunchAnimationMode: String {
+    case dawn
+    case fade
+    case off
+
+    static let key = "ZCLaunchAnimationMode"
+
+    static var saved: ZCLaunchAnimationMode {
+        ZCLaunchAnimationMode(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .dawn
+    }
+}
+
 @MainActor
 final class ZCLaunchCover {
     static let shared = ZCLaunchCover()
@@ -42,6 +63,18 @@ final class ZCLaunchCover {
     private var iconView: UIView?
     private weak var iconImageView: UIImageView?
     private var rootReady = false
+    /// The desktop's first frame has actually
+    /// presented (2.0.0.49): the exit waits for this,
+    /// not for the root view merely being on screen —
+    /// leaving on the root signal faded the cover
+    /// over a desktop that had not drawn yet, and
+    /// the opening washed white.
+    private var desktopPresented = false
+    /// The cover's own first frame has presented
+    /// (2.0.0.49): the exit never starts before the
+    /// icon has been on screen for a frame.
+    private var coverPresented = false
+    private var presentedLink: CADisplayLink?
     private var didFinishFirstLaunch = false
     private var sceneActive = false
     private var animating = false
@@ -60,15 +93,20 @@ final class ZCLaunchCover {
             }
         }
         // The desktop's first presented frame is the
-        // real signal (2.0.0.47): the springboard posts
-        // it after its first layout, and the cover
-        // lifts on whichever of the two arrives first.
+        // exit signal (2.0.0.49): the springboard
+        // posts it after two presented frames, so the
+        // Home Screen is really drawn under the cover
+        // when it lifts. The root view's own signal
+        // only records readiness — it used to release
+        // the exit on its own, and the cover faded
+        // over an unrendered desktop.
         NotificationCenter.default.addObserver(
             forName: Notification.Name("ZCDesktopFirstFrame"), object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.rootReady = true
+                self.desktopPresented = true
                 self.playExitIfReady()
             }
         }
@@ -123,38 +161,36 @@ final class ZCLaunchCover {
         cover.backgroundColor = startColor
         cover.isUserInteractionEnabled = false
 
-        // The shadow rides a wrapper: a layer that
-        // clips to its rounded corners clips its own
-        // shadow away with them.
-        let iconShadow = UIView(frame: CGRect(x: 0, y: 0, width: 120, height: 120))
-        iconShadow.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY)
-        iconShadow.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin, .flexibleBottomMargin]
-        iconShadow.layer.shadowColor = UIColor.black.cgColor
-        iconShadow.layer.shadowOpacity = 0.18
-        iconShadow.layer.shadowRadius = 24
-        iconShadow.layer.shadowOffset = CGSize(width: 0, height: 10)
-        iconShadow.layer.shadowPath = UIBezierPath(
-            roundedRect: iconShadow.bounds, cornerRadius: 27
-        ).cgPath
+        // The icon exactly as the launch storyboard
+        // shows it (2.0.0.49): 120 points, centred,
+        // its corners already rounded in the artwork,
+        // no shadow the storyboard cannot match — the
+        // cover's first frame and the system's first
+        // frame are the same picture.
         let icon = UIImageView(image: Self.currentIconImage(for: scene))
         icon.contentMode = .scaleAspectFit
-        icon.frame = iconShadow.bounds
-        icon.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        icon.layer.cornerRadius = 27
-        icon.layer.cornerCurve = .continuous
-        icon.clipsToBounds = true
-        iconShadow.addSubview(icon)
-        // The icon is simply there (2.0.0.47), at
-        // rest, from the cover's first frame, on
-        // the launch screen's own field — and the
-        // only motion left is the zoom-through
-        // into the Home Screen.
-        cover.addSubview(iconShadow)
+        icon.frame = CGRect(x: 0, y: 0, width: 120, height: 120)
+        icon.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY)
+        icon.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin, .flexibleBottomMargin]
+        // The icon is simply there, at rest, from the
+        // cover's first frame, on the launch screen's
+        // own field — and the only motion left is the
+        // zoom-through into the Home Screen.
+        cover.addSubview(icon)
         window.addSubview(cover)
 
         coverView = cover
-        iconView = iconShadow
+        iconView = icon
         iconImageView = icon
+
+        // Mark the cover presented on its first
+        // display-link beat (2.0.0.49): the exit
+        // waits until the icon has truly been on
+        // screen for a frame.
+        presentedLink?.invalidate()
+        let link = CADisplayLink(target: self, selector: #selector(coverFramePresented))
+        link.add(to: .main, forMode: .common)
+        presentedLink = link
         animating = false
         shownAt = CACurrentMediaTime()
 
@@ -168,6 +204,8 @@ final class ZCLaunchCover {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.rootReady = true
+                self.desktopPresented = true
+                self.coverPresented = true
                 self.playExitIfReady()
             }
         }
@@ -190,43 +228,89 @@ final class ZCLaunchCover {
         iconImageView?.image = Self.currentIconImage(for: scene)
     }
 
-    /// The one motion (2.0.0.47): the icon zooms
-    /// through and the field lifts, the moment the
-    /// desktop's first frame is under the cover and
-    /// the scene is active. No held beat, no
-    /// settle-in — the animation is the transition,
-    /// half a second end to end, and the Home
-    /// Screen takes touches throughout.
+    /// The opening (2.0.0.49, as previewed and
+    /// approved): 破晓 breathes the icon small to
+    /// large and expands it through the viewer
+    /// while the field diffuses away over the
+    /// still desktop; 渐显 crossfades; 关闭 lifts
+    /// the cover with no motion at all. Every mode
+    /// starts the moment the desktop's first
+    /// presented frame is under the cover — ready
+    /// means enter, with no blank wait before it —
+    /// and the Home Screen takes touches
+    /// throughout.
+    @objc private func coverFramePresented() {
+        presentedLink?.invalidate()
+        presentedLink = nil
+        coverPresented = true
+        playExitIfReady()
+    }
+
     private func playExitIfReady() {
-        guard let coverView, let iconView, !animating, sceneActive, rootReady else { return }
+        guard let coverView, let iconView, !animating, sceneActive, rootReady, desktopPresented, coverPresented else { return }
         animating = true
         fallbackWork?.cancel()
-        if UIAccessibility.isReduceMotionEnabled {
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.allowUserInteraction], animations: {
+        let mode = ZCLaunchAnimationMode.saved
+        if mode == .off {
+            removeCover()
+            return
+        }
+        if mode == .fade || UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.35, delay: 0, options: [.allowUserInteraction], animations: {
                 coverView.alpha = 0
             }, completion: { _ in
                 self.removeCover()
             })
             return
         }
+        // 破晓: a breath small to large, then the
+        // exponential expansion, the field diffusing
+        // away in the second half over the still
+        // desktop. Eight tenths of a second.
+        let duration = 0.8
         UIView.animateKeyframes(
-            withDuration: 0.5, delay: 0,
+            withDuration: duration, delay: 0,
             options: [.allowUserInteraction],
             animations: {
-                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
-                    iconView.transform = CGAffineTransform(scaleX: 1.55, y: 1.55)
+                // The breath: in to 0.88, out past
+                // rest to 1.06.
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.16) {
+                    iconView.transform = CGAffineTransform(scaleX: 0.88, y: 0.88)
                 }
-                UIView.addKeyframe(withRelativeStartTime: 0.15, relativeDuration: 0.45) {
-                    iconView.alpha = 0
+                UIView.addKeyframe(withRelativeStartTime: 0.16, relativeDuration: 0.2) {
+                    iconView.transform = CGAffineTransform(scaleX: 1.06, y: 1.06)
                 }
-                UIView.addKeyframe(withRelativeStartTime: 0.3, relativeDuration: 0.7) {
+                // The field diffuses away in the
+                // second half, and the icon fades
+                // through the last of its travel.
+                UIView.addKeyframe(withRelativeStartTime: 0.42, relativeDuration: 0.58) {
                     coverView.alpha = 0
+                }
+                UIView.addKeyframe(withRelativeStartTime: 0.58, relativeDuration: 0.42) {
+                    iconView.alpha = 0
                 }
             },
             completion: { _ in
                 self.removeCover()
             }
         )
+        // The expansion itself, from the breath's
+        // crest: scale sampled from
+        // 1.06 * 7.1^(t^1.5), so the icon leaves
+        // slowly and rushes past the viewer.
+        let steps = 24
+        let scales: [NSNumber] = (0...steps).map { step in
+            let t = Double(step) / Double(steps)
+            return NSNumber(value: 1.06 * pow(7.1, pow(t, 1.5)))
+        }
+        let scaleAnimation = CAKeyframeAnimation(keyPath: "transform.scale")
+        scaleAnimation.values = scales
+        scaleAnimation.duration = duration * 0.64
+        scaleAnimation.beginTime = CACurrentMediaTime() + duration * 0.36
+        scaleAnimation.timingFunction = CAMediaTimingFunction(name: .linear)
+        scaleAnimation.fillMode = .forwards
+        scaleAnimation.isRemovedOnCompletion = false
+        iconView.layer.add(scaleAnimation, forKey: "zcLaunchExpand")
     }
 
     private func removeCover() {
@@ -250,22 +334,23 @@ final class ZCLaunchCover {
         return scene?.traitCollection.userInterfaceStyle == .dark
     }
 
-    /// The field behind the icon (2.0.0.47): for
-    /// the default icon it is the launch screen's
-    /// own field — ZCLaunchSolid's translucent tint
-    /// composited over the system's white in a
-    /// light appearance and black in a dark one,
-    /// the exact colours the launch screen shows,
-    /// so the handover has no step in either
-    /// appearance; an alternate icon keeps the
-    /// sampled easing — its colour toward white in
-    /// a light appearance, toward black in a dark
-    /// one.
+    /// The field behind the icon (2.0.0.49): for
+    /// the default icon it is the launch
+    /// storyboard's own named colour, resolved
+    /// against the same traits, so the cover's
+    /// field and the system's first frame are the
+    /// same colour by construction; an alternate
+    /// icon keeps the sampled easing — its colour
+    /// toward white in a light appearance, toward
+    /// black in a dark one.
     private static func tintColor(for scene: UIWindowScene?) -> UIColor {
         if UIApplication.shared.alternateIconName == nil {
+            if let named = UIColor(named: "ZCLaunchBackground") {
+                return named.resolvedColor(with: traitCollection(for: scene))
+            }
             return isDark(for: scene)
-                ? UIColor(red: 0.204, green: 0.086, blue: 0.161, alpha: 1)
-                : UIColor(red: 0.953, green: 0.835, blue: 0.910, alpha: 1)
+                ? UIColor(red: 0.000, green: 0.000, blue: 0.000, alpha: 1)
+                : UIColor(red: 0.902, green: 0.294, blue: 0.682, alpha: 1)
         }
         let base = sampledIconColor(for: scene) ?? UIColor(red: 0.81, green: 0.34, blue: 0.64, alpha: 1)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -284,27 +369,38 @@ final class ZCLaunchCover {
     }
 
     /// The traits the cover resolves assets
-    /// against: the scene's, with the Appearance
-    /// choice folded in, so the icon's dark
-    /// variant and the field's dark colour follow
-    /// the same appearance the rest of zContainer
-    /// wears (2.0.0.47).
+    /// against: the scene's own (scale, idiom and
+    /// all), with the Appearance choice folded in,
+    /// so the icon's dark variant and the field's
+    /// dark colour follow the same appearance the
+    /// rest of zContainer wears (2.0.0.49). A bare
+    /// style-only collection left the catalog
+    /// nothing to match renditions against, and
+    /// the icon lookup came back empty.
     private static func traitCollection(for scene: UIWindowScene?) -> UITraitCollection {
         let style: UIUserInterfaceStyle = isDark(for: scene) ? .dark : .light
-        return UITraitCollection(userInterfaceStyle: style)
+        let base = scene?.traitCollection ?? UITraitCollection.current
+        return UITraitCollection(traitsFrom: [base, UITraitCollection(userInterfaceStyle: style)])
     }
 
-    /// The icon zContainer is using, primary or
-    /// alternate, in the variant the appearance
-    /// calls for (2.0.0.47): resolved against the
-    /// scene's traits, so a dark appearance gets
-    /// the dark icon — the plain named lookup
-    /// always brought the light one.
+    /// The icon on the cover (2.0.0.49): for the
+    /// default icon it is ZCLaunchIcon, the very
+    /// artwork the launch storyboard shows, in the
+    /// variant the appearance calls for; an
+    /// alternate icon keeps its own artwork. The
+    /// image is decoded before it is handed over,
+    /// so the cover's first frame draws the icon
+    /// instead of an empty view waiting on decode.
     private static func currentIconImage(for scene: UIWindowScene?) -> UIImage? {
         let traits = traitCollection(for: scene)
-        let name = UIApplication.shared.alternateIconName ?? "ZCAppIcon"
-        return UIImage(named: name, in: nil, compatibleWith: traits)
-            ?? UIImage(named: "ZCAppIcon", in: nil, compatibleWith: traits)
+        let image: UIImage?
+        if let alternate = UIApplication.shared.alternateIconName {
+            image = UIImage(named: alternate, in: nil, compatibleWith: traits)
+                ?? UIImage(named: "ZCLaunchIcon", in: nil, compatibleWith: traits)
+        } else {
+            image = UIImage(named: "ZCLaunchIcon", in: nil, compatibleWith: traits)
+        }
+        return image?.preparingForDisplay() ?? image
     }
 
     /// The icon's average colour, sampled at a tiny

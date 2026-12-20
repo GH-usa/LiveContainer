@@ -19,6 +19,7 @@ struct GeneralSettingsView: View {
     @State private var showZCDroid = false
     @State private var showUpToDate = false
     @State private var tableCenter = TranslatorTableCenter.shared
+    @AppStorage(ZCLaunchAnimationMode.key) private var launchAnimationMode = ZCLaunchAnimationMode.dawn.rawValue
 
     var body: some View {
         List {
@@ -62,6 +63,25 @@ struct GeneralSettingsView: View {
                 .disabled(isCheckingUpdate)
             } footer: {
                 Text("lc.settings.warning".loc)
+            }
+
+            // The opening animation (2.0.0.49): 破晓
+            // expands the launch icon through to the
+            // Home Screen, 渐显 crossfades from the
+            // system launch screen, 关闭 goes straight
+            // in. Cold start only, whichever is picked.
+            Section {
+                Picker("zc.settings.launchAnimation".loc, selection: $launchAnimationMode) {
+                    Text("zc.settings.launchAnimation.dawn".loc)
+                        .tag(ZCLaunchAnimationMode.dawn.rawValue)
+                    Text("zc.settings.launchAnimation.fade".loc)
+                        .tag(ZCLaunchAnimationMode.fade.rawValue)
+                    Text("zc.settings.launchAnimation.off".loc)
+                        .tag(ZCLaunchAnimationMode.off.rawValue)
+                }
+                .pickerStyle(.navigationLink)
+            } footer: {
+                Text("zc.settings.launchAnimation.footer".loc)
             }
 
             // The built-in SideStore 汉化 (2.0.0.29): the

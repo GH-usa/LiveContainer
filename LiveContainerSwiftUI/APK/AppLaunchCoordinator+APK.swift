@@ -31,6 +31,11 @@ extension AppLaunchCoordinator {
               !folderStem.contains(where: { $0 == "/" || $0 == ":" || $0 == "\0" }) else {
             throw "zc.apk.noPackageName".loc
         }
+        // The APK's own icon and name stand on the
+        // desktop under the pie (2.0.0.49), as an
+        // IPA's peeked icon does.
+        installingName = metadata.label
+        installingIcon = metadata.iconPNG.flatMap { UIImage(data: $0) }
         if installingTargetKey == nil {
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: nil)
         } else {

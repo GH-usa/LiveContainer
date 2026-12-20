@@ -146,6 +146,16 @@ static void LCHomeButtonCloseAllAck(CFNotificationCenterRef center, void *observ
 // The button moves to the screen the person is using.
 - (void)sceneDidActivate:(NSNotification *)notification {
     if ([notification.object isKindOfClass:UIWindowScene.class] && [self isOwnScreen:notification.object]) {
+        // A minimized multitasking guest coming back
+        // (2.0.0.49): the desktop-snapshot cover the
+        // Home tap faded in is still over the window,
+        // and showInScene rightly does nothing for the
+        // scene it already sits in — lift the cover
+        // here instead.
+        if (self.goHomeAcknowledged) {
+            self.goHomeAcknowledged = NO;
+            [self.buttonController fadeBackIn];
+        }
         [self showSoonInScene:notification.object];
     }
 }
@@ -240,6 +250,36 @@ static void LCHomeButtonCloseAllAck(CFNotificationCenterRef center, void *observ
     }
     self.isLeaving = YES;
     self.goHomeAcknowledged = NO;
+    // Multitasking guests only minimize (2.0.0.49):
+    // the quick bar's Home minimizes and the window
+    // waits, but this button also announced a fake
+    // backgrounding and cleared the selection, and
+    // SideStore answered the announcement by ending
+    // its foreground run — its window died and the
+    // next tap transformed afresh. A window guest
+    // needs no departure theatre: the host hides the
+    // window, the guest's real scene lifecycle does
+    // the rest, and the tap means exactly what the
+    // quick bar's Home means.
+    if (NSUserDefaults.isLiveProcess) {
+        __weak LCHomeButtonController *weakSelf = self;
+        [self.buttonController fadeOutWithCompletion:^{
+            notify_post("com.kdt.livecontainer.goHome");
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LCHomeButtonLeaveTimeout * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                LCHomeButtonController *controller = weakSelf;
+                controller.isLeaving = NO;
+                // Acknowledged: the host minimized the
+                // window; the cover lifts when the
+                // scene activates again. Unacknowledged:
+                // nothing happened, so the guest simply
+                // gets its screen back — it never left.
+                if (!controller.goHomeAcknowledged) {
+                    [controller.buttonController fadeBackIn];
+                }
+            });
+        }];
+        return;
+    }
     __weak LCHomeButtonController *weakSelf = self;
     [self.buttonController fadeOutWithCompletion:^{
         NSUserDefaults *defaults = NSUserDefaults.lcUserDefaults;

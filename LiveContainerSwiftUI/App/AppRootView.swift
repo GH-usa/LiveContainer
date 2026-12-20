@@ -93,18 +93,28 @@ struct AppRootView: View {
             // carries switches for the rest of the run.
             await ZCDroidCoreManager.shared.consumeLaunchRequestIfPending()
             ZCDroidCoreManager.shared.startLaunchRequestWatcher()
-            // The core guest died under an APK (2.0.0.31):
-            // reopen the same APK instead of landing on a
-            // dead session. The death marker + log recency
-            // keep this to deaths that just happened.
-            await ZCDroidCoreManager.shared.relaunchLastAPKIfDied()
+            // Cold start lands on the desktop
+            // (2.0.0.49): the last APK is not reopened
+            // here, even when its guest died — a failed
+            // start would otherwise greet every cold
+            // start with the same failing window. The
+            // death relaunch lives on in-session only,
+            // where the guest dies under the person in
+            // its window (MultitaskAppWindow).
             // SourceBox gets its update check at cold
             // start too (2.0.0.48), a few seconds in so
             // the launch settles first; its badge lands
             // on the box icon through the live badge
             // watch.
+            // Staggered behind the opening (2.0.0.49):
+            // the cold start used to fire the box's
+            // guest launch, both update checks and the
+            // icon warming into the same first seconds,
+            // and the desktop stuttered under the pile.
+            // Each check now waits its turn; the known
+            // badges and prompts already showed.
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
                 await SourceBoxColdCheck.runIfNeeded()
             }
             // SideStore posts this the moment it publishes a
@@ -119,15 +129,23 @@ struct AppRootView: View {
                 .deliverImmediately)
             ModuleUpdateCenter.shared.refreshKnown()
             // The desktop prompt knows the same updates from
-            // the first frame, then checks both sources.
+            // the first frame, then checks both sources —
+            // a few seconds in (2.0.0.49), so its network
+            // work doesn't share the opening's frames.
             DesktopUpdateCenter.shared.refreshKnown()
-            Task { await DesktopUpdateCenter.shared.refresh() }
+            Task {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                await DesktopUpdateCenter.shared.refresh()
+            }
             // DeviceInfo.json stays current for guests that
             // unlock sources by UDID (2.0.0.9).
             ZeusGroup.refreshDeviceInfo()
             // Guest badge counts for the desktop icons.
             HomeBadgeCenter.shared.refresh()
-            await ModuleUpdateCenter.shared.checkAll()
+            Task {
+                try? await Task.sleep(nanoseconds: 9_000_000_000)
+                await ModuleUpdateCenter.shared.checkAll()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

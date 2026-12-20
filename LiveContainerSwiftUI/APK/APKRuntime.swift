@@ -724,11 +724,19 @@ extension AppLaunchCoordinator {
             errorMessage = "zc.zcdroid.stagingFailed".loc
             return false
         }
-        LCUtils.zcLog("[ZC] core settings open via zcdroid")
+        // No zcdroid:// link (2.0.0.49): the guest was
+        // stopped above, so the fresh launch reads the
+        // staged launch.json itself — mode "settings"
+        // is the whole instruction. Naming the page by
+        // URL instead routed the scheme through the
+        // host's open-url handling, which found no
+        // visible app declaring zcdroid (the core is a
+        // hidden guest) and refused the open.
+        LCUtils.zcLog("[ZC] core settings open direct mode=settings")
         do {
             try await runtimeApp.runApp(
                 multitask: nil,
-                urlStr: "zcdroid://run?package=\(APKRuntimeSupport.coreSettingsPackage)",
+                urlStr: nil,
                 forceJIT: JITEnablerType.current == .BuiltIn ? true : nil,
                 willLaunch: nil
             )

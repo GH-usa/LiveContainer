@@ -30,12 +30,16 @@ extension AppLaunchCoordinator {
         await waitForInstallTurn()
         isInstalling = true
         installingTargetKey = nil
+        installingIcon = nil
+        installingName = nil
         installingHasInstalledCopy = false
         relaunchAfterInstall = false
         relaunchFolderAfterInstall = nil
         defer {
             isInstalling = false
             installingTargetKey = nil
+            installingIcon = nil
+            installingName = nil
             installingHasInstalledCopy = false
         }
         if case let .fromZeus(bundleIdentifier, replacesFolder, _, _) = policy {

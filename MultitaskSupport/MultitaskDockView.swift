@@ -22,6 +22,15 @@ class AppInfoProvider {
     private init() {}
     
     public func findAppInfo(appName: String, dataUUID: String) -> LCAppInfo? {
+        // The built-in SideStore guest is no installed
+        // app: it lives in no model list and no
+        // Applications folder, so both lookups below
+        // miss it and its dock circle stayed empty
+        // (2.0.0.49). Its own declaration answers,
+        // with the desktop's icon source behind it.
+        if dataUUID == "builtinSideStore", ZCSideStoreSupport.isAvailable {
+            return BuiltInSideStoreAppInfo.shared
+        }
         return findAppInfoFromSharedModel(appName: appName, dataUUID: dataUUID) ?? findAppInfo(byName: appName)
     }
 

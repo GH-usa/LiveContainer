@@ -554,7 +554,10 @@ final class ZCDroidCoreManager: ObservableObject {
     /// APK inside five minutes (2.0.0.33, windowed like
     /// the multitask relaunch cap); a boot that finds
     /// the previous run clean clears the count. Returns
-    /// true when a relaunch was started.
+    /// true when a relaunch was started. In-session
+    /// only (2.0.0.49): cold start lands on the desktop
+    /// and never calls this, so a failed APK start is
+    /// not restored on the next launch.
     @discardableResult
     func relaunchLastAPKIfDied() async -> Bool {
         guard enabled, let coordinator, let sharedModel,
@@ -642,10 +645,16 @@ final class ZCDroidCoreManager: ObservableObject {
         guard launchRequestWatcher == nil else { return }
         launchRequestWatcher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                if let self, self.launchRequestURL() != nil, self.runningCorePID() == nil {
+                // 1.5s polls, and only while the core
+                // feature is on (2.0.0.49): the request
+                // file appears at a core exit, where a
+                // second of latency is invisible, and
+                // half-second main-actor wakeups forever
+                // were pure idle cost.
+                if let self, self.enabled, self.launchRequestURL() != nil, self.runningCorePID() == nil {
                     await self.consumeLaunchRequestIfPending()
                 }
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
             }
         }
     }

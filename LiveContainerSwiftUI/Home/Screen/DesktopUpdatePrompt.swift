@@ -426,6 +426,19 @@ struct ZCUpdateSheet: View {
     @State private var notesTruncated = false
     @State private var store = ZCUpdateStore.saved
     @State private var unavailableMessage: String?
+    /// The sheet's opening height, fitted to its content
+    /// (2.0.0.49): the plain medium detent left the sheet
+    /// one line short, so the notes' 显示更多 row hid
+    /// behind the install buttons until the sheet was
+    /// dragged up. The fitted height puts the whole
+    /// button block one line lower — the toggle is in
+    /// view the moment the sheet opens. Measured from
+    /// the collapsed content and the footer, so larger
+    /// text sizes fit too; 520 stands in until the
+    /// first measurement lands.
+    @State private var fittedHeight: CGFloat = 520
+    @State private var contentHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -448,6 +461,14 @@ struct ZCUpdateSheet: View {
                     }
                 }
                 .padding(20)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: SheetHeightsKey.self,
+                            value: SheetHeights(content: proxy.size.height)
+                        )
+                    }
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 footer
@@ -474,7 +495,31 @@ struct ZCUpdateSheet: View {
                 Text(unavailableMessage ?? "")
             }
         }
-        .presentationDetents([.medium, .large])
+        .onPreferenceChange(SheetHeightsKey.self) { heights in
+            if heights.content > 0 {
+                contentHeight = heights.content
+            }
+            if heights.footer > 0 {
+                footerHeight = heights.footer
+            }
+            refitHeight()
+        }
+        .presentationDetents([.height(fittedHeight), .large])
+    }
+
+    /// Recomputes the opening height from the measured
+    /// parts: navigation bar and grabber, the collapsed
+    /// content, and the footer. Only the collapsed
+    /// layout refits — expanding the notes scrolls
+    /// inside the sheet (or drags to large) instead of
+    /// resizing it under the finger. The floor keeps a
+    /// short changelog's sheet near the old medium.
+    private func refitHeight() {
+        guard !notesExpanded, contentHeight > 0, footerHeight > 0 else {
+            return
+        }
+        let fitted = contentHeight + footerHeight + 62
+        fittedHeight = min(max(fitted, 470), 720)
     }
 
     /// The release notes, capped at six lines so a long
@@ -590,6 +635,14 @@ struct ZCUpdateSheet: View {
         .padding(.top, 12)
         .padding(.bottom, 20)
         .background(.bar)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: SheetHeightsKey.self,
+                    value: SheetHeights(footer: proxy.size.height)
+                )
+            }
+        }
     }
 
     private var currentVersion: String {
@@ -709,5 +762,24 @@ private struct NotesHeightKey: PreferenceKey {
         let next = nextValue()
         value.capped = max(value.capped, next.capped)
         value.full = max(value.full, next.full)
+    }
+}
+
+/// The update sheet's fitted-height measurements: the
+/// scroll content and the footer, gathered so the
+/// opening detent can fit both plus the navigation bar
+/// (2.0.0.49).
+private struct SheetHeights: Equatable {
+    var content: CGFloat = 0
+    var footer: CGFloat = 0
+}
+
+private struct SheetHeightsKey: PreferenceKey {
+    static let defaultValue = SheetHeights()
+
+    static func reduce(value: inout SheetHeights, nextValue: () -> SheetHeights) {
+        let next = nextValue()
+        value.content = max(value.content, next.content)
+        value.footer = max(value.footer, next.footer)
     }
 }

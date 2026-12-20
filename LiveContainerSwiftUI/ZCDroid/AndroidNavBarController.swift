@@ -257,14 +257,15 @@ final class AndroidNavBarController {
     /// Drops the link to a few hertz once the bar's
     /// world has held still (or stayed absent) for a
     /// stretch of ticks. Events and refreshSurface
-    /// wake it again; at 8Hz a newly opened core
+    /// wake it again; at 4Hz a newly opened core
     /// window still gets its bar within a frame or
-    /// two of settling.
+    /// two of settling, and the idle link wakes the
+    /// main run loop half as often (2.0.0.49).
     private func throttleDisplayLinkIfSettled() {
         stableTicks += 1
-        guard stableTicks >= 30, !linkThrottled, let displayLink else { return }
+        guard stableTicks >= 45, !linkThrottled, let displayLink else { return }
         linkThrottled = true
-        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 4, maximum: 8, preferred: 8)
+        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 2, maximum: 4, preferred: 4)
     }
 
     // MARK: - The bar's place
@@ -628,7 +629,11 @@ final class AndroidNavBarController {
     private func sampleEdgeColorsIfNeeded(from decorated: DecoratedAppSceneViewController,
                                           barFrame: CGRect, statusFrame: CGRect) {
         let now = CACurrentMediaTime()
-        guard now - lastColorSample >= 0.4 else { return }
+        // One-second sampling (2.0.0.49): drawing the
+        // window's hierarchy is main-thread work, and
+        // the fallback color follows content just as
+        // well at this cadence.
+        guard now - lastColorSample >= 1.0 else { return }
         lastColorSample = now
         guard coreColors?.sampledTopColor == nil || coreColors?.sampledBottomColor == nil else { return }
         let view: UIView = decorated.view
