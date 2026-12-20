@@ -420,7 +420,7 @@ final class ModuleSettingsStore: ObservableObject {
         defer {
             Task { @MainActor in isCheckingForUpdate = false }
         }
-        guard let data = try? await ZCDownloadEngine.shared.data(from: url),
+        guard let data = try? await ZCDownloadEngine.shared.data(from: url, bypassCache: true),
               let meta = try? JSONDecoder().decode(ModuleUpdateMeta.self, from: data) else {
             return
         }
@@ -490,7 +490,7 @@ final class ModuleSettingsStore: ObservableObject {
             Task { @MainActor in isUpdating = false }
         }
         do {
-            let metaData = try await ZCDownloadEngine.shared.data(from: url)
+            let metaData = try await ZCDownloadEngine.shared.data(from: url, bypassCache: true)
             let meta = try JSONDecoder().decode(ModuleUpdateMeta.self, from: metaData)
             if let sha = meta.sha256,
                UserDefaults.standard.string(forKey: installedShaKey) == sha.lowercased() {

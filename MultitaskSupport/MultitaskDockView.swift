@@ -1365,7 +1365,7 @@ public struct MultitaskDockSwiftView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
     /// How solid the dock's glass is, from Settings; the icons on it
     /// stay full strength.
-    @AppStorage("LCDockOpacity", store: LCUtils.appGroupUserDefault) private var dockOpacity: Double = 1
+    @AppStorage("LCDockOpacity", store: LCUtils.appGroupUserDefault) private var dockOpacity: Double = 0.5
     @State private var dragOffset = CGSize.zero
     @State private var isMoving: Bool = false
 

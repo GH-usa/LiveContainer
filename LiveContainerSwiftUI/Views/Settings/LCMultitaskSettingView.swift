@@ -18,7 +18,10 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCMaxOneAppOnStage", store: LCUtils.appGroupUserDefault) var onlyOneAppOnStage = true
     @AppStorage("ZCDockShakeToHide", store: LCUtils.appGroupUserDefault) var shakeToHide = true
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 75
-    @AppStorage("LCDockOpacity", store: LCUtils.appGroupUserDefault) var dockOpacity: Double = 1
+    // Default 50% (2.0.0.43); a stored choice from the
+    // slider still wins, since @AppStorage only falls
+    // back to this when nothing was ever stored.
+    @AppStorage("LCDockOpacity", store: LCUtils.appGroupUserDefault) var dockOpacity: Double = 0.5
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     
     var body: some View {

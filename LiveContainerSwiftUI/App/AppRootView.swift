@@ -17,6 +17,13 @@ struct AppRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var sceneDelegate: SceneDelegate
 
+    /// The opening animation (2.0.0.43): shown from the
+    /// first frame of a cold start, replayed when the app
+    /// returns from the background, and removed once it
+    /// has zoomed through.
+    @State private var launchAnimationID: UUID? = UUID()
+    @State private var wasBackgrounded = false
+
     var body: some View {
         ZStack {
             HomeScreenView()
@@ -30,6 +37,29 @@ struct AppRootView: View {
                 OnboardingView(startsAtConnect: onboarding.startsAtConnect)
                     .transition(.opacity)
                     .zIndex(1)
+            }
+
+            if let launchAnimationID {
+                ZCLaunchAnimationView()
+                    .id(launchAnimationID)
+                    .zIndex(2)
+                    .task {
+                        try? await Task.sleep(for: .milliseconds(1050))
+                        if self.launchAnimationID == launchAnimationID {
+                            self.launchAnimationID = nil
+                        }
+                    }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // A return from the background replays the
+            // opening; a transient inactive (a prompt, the
+            // notification shade) does not.
+            if phase == .background {
+                wasBackgrounded = true
+            } else if phase == .active, wasBackgrounded {
+                wasBackgrounded = false
+                launchAnimationID = UUID()
             }
         }
         // Edit mode's buttons take the status bar's place; hiding is

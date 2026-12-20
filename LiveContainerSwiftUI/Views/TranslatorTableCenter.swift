@@ -121,7 +121,7 @@ final class TranslatorTableCenter {
         isChecking = true
         defer { isChecking = false }
         do {
-            let data = try await ZCDownloadEngine.shared.data(from: Self.channelURL)
+            let data = try await ZCDownloadEngine.shared.data(from: Self.channelURL, bypassCache: true)
             let channel = try JSONDecoder().decode(Channel.self, from: data)
             if channel.sha256.lowercased() == installedSHA256() {
                 available = nil

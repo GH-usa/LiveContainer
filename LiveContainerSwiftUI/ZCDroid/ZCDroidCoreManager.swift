@@ -625,12 +625,12 @@ final class ZCDroidCoreManager: ObservableObject {
     }
 
     private static func fetchLatestRelease() async throws -> ZCDroidCoreRelease {
-        var request = URLRequest(url: manifestURL)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 30
         let data: Data
         do {
-            data = try await ZCDownloadEngine.shared.data(from: request.url!)
+            // The manifest bypasses every cache: a cached
+            // copy from minutes ago hides a new core
+            // (2.0.0.43).
+            data = try await ZCDownloadEngine.shared.data(from: manifestURL, bypassCache: true)
         } catch {
             throw "zc.zcdroid.manifestFailed".loc
         }

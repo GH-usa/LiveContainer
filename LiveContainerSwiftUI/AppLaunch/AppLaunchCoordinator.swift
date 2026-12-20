@@ -302,7 +302,7 @@ final class AppLaunchCoordinator {
         }
 
         do {
-            let data = try await ZCDownloadEngine.shared.data(from: plistUrl)
+            let data = try await ZCDownloadEngine.shared.data(from: plistUrl, bypassCache: true)
             guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
                   let items = plist["items"] as? [[String: Any]],
                   let assets = items.first?["assets"] as? [[String: Any]] else {

@@ -107,6 +107,10 @@ final class DesktopUpdateCenter {
            let last = defaults.object(forKey: Self.lastCheckKey) as? Date,
            Date().timeIntervalSince(last) < 1800 {
             syncModules()
+            // The core's channel is one small manifest;
+            // the throttle must not hide a new core for
+            // half an hour (2.0.0.43).
+            await checkCoreUpdate()
             return
         }
         isRefreshing = true
@@ -117,9 +121,15 @@ final class DesktopUpdateCenter {
             await TranslatorTableCenter.shared.check()
             tableUpdateVersion = TranslatorTableCenter.shared.available?.version
         }
-        // The ZCDroid core's channel, checked only while a
-        // core is installed: without one there is nothing
-        // to update, only an install to offer in settings.
+        await checkCoreUpdate()
+        await checkZCUpdate()
+        defaults.set(Date(), forKey: Self.lastCheckKey)
+    }
+
+    /// The ZCDroid core's channel, checked only while a
+    /// core is installed: without one there is nothing
+    /// to update, only an install to offer in settings.
+    private func checkCoreUpdate() async {
         if ZCDroidCoreManager.shared.coreInstalled {
             await ZCDroidCoreManager.shared.checkUpdate()
             coreUpdateVersion = ZCDroidCoreManager.shared.updateAvailable
@@ -128,8 +138,6 @@ final class DesktopUpdateCenter {
         } else {
             coreUpdateVersion = nil
         }
-        await checkZCUpdate()
-        defaults.set(Date(), forKey: Self.lastCheckKey)
     }
 
     private func syncModules() {
@@ -145,7 +153,7 @@ final class DesktopUpdateCenter {
             ? "https://github.com/Jonny-Zhou/zContainer/releases/download/zc-ss/apps.json"
             : "https://github.com/Jonny-Zhou/zContainer/releases/download/zc/apps.json"
         guard let url = URL(string: source),
-              let data = try? await ZCDownloadEngine.shared.data(from: url),
+              let data = try? await ZCDownloadEngine.shared.data(from: url, bypassCache: true),
               let probe = try? JSONDecoder().decode(ZCSourceProbe.self, from: data),
               let app = probe.apps.first else {
             return

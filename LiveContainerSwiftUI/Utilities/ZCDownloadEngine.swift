@@ -120,6 +120,11 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         var failure: Error?
         var continuations: [CheckedContinuation<Void, Error>] = []
         var running = false
+        /// Version manifests must never come from a cache:
+        /// a stale copy hides a new release for minutes
+        /// (2.0.0.43). Held in memory only; a resumed bulk
+        /// download keeps the default.
+        var bypassCache = false
         /// Foreground stream tasks by chunk, so a
         /// background handoff can cut them.
         var foregroundTasks: [Int: URLSessionDataTask] = [:]
@@ -234,9 +239,11 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
     public func download(
         from url: URL,
         to destination: URL,
+        bypassCache: Bool = false,
         onProgress: (@MainActor (ZCDownloadProgress) -> Void)? = nil
     ) async throws {
         let job = try jobFor(url: url, destination: destination)
+        job.bypassCache = bypassCache
         job.onProgress = onProgress
         if job.finished {
             if FileManager.default.fileExists(atPath: destination.path) {
@@ -269,6 +276,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
     /// and retry as bulk downloads.
     public func data(
         from url: URL,
+        bypassCache: Bool = false,
         onProgress: (@MainActor (ZCDownloadProgress) -> Void)? = nil
     ) async throws -> Data {
         let temp = FileManager.default.temporaryDirectory
@@ -277,8 +285,18 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             try? FileManager.default.removeItem(at: temp)
             discardJobs(forDestination: temp)
         }
-        try await download(from: url, to: temp, onProgress: onProgress)
+        try await download(from: url, to: temp, bypassCache: bypassCache, onProgress: onProgress)
         return try Data(contentsOf: temp)
+    }
+
+    /// Applies the job's cache choice to a request: a
+    /// bypassed request reads neither the local nor a
+    /// shared cache, so a manifest check always sees the
+    /// newest copy the server has.
+    private func applyCachePolicy(_ request: inout URLRequest, job: Job) {
+        guard job.bypassCache else { return }
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
     }
 
     /// The app delegate's background-session wake-up for
@@ -599,6 +617,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         request.setValue("bytes=\(from)-\(to)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.timeoutInterval = 60
+        applyCachePolicy(&request, job: job)
 
         let state = StreamState()
         let delegate = StreamDelegate(state: state) { [weak self] data in
@@ -674,6 +693,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         var request = URLRequest(url: url)
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.timeoutInterval = 60
+        applyCachePolicy(&request, job: job)
         let state = StreamState()
         var skipped: Int64 = 0
         let delegate = StreamDelegate(state: state) { [weak self] data in
@@ -912,6 +932,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         var request = URLRequest(url: url)
         request.setValue("bytes=\(from)-\(to)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        applyCachePolicy(&request, job: job)
         let task = backgroundSession.downloadTask(with: request)
         task.taskDescription = "\(job.record.id)|\(chunk)"
         job.lock.lock()
