@@ -19,7 +19,7 @@ struct HomeScreenPresentation: ViewModifier {
         if #available(iOS 18.0, *) {
             content.fullScreenCover(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
                 coveredScreen(screen)
-                    .navigationTransition(.zoom(sourceID: screen.id, in: zoomNamespace))
+                    .modifier(HomeScreenZoom(screen: screen, namespace: zoomNamespace))
             }
         } else if SharedModel.isPhone {
             content.sheet(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
@@ -32,15 +32,14 @@ struct HomeScreenPresentation: ViewModifier {
         }
     }
 
-    /// A screen covering the Home Screen. While the zoom scales the
-    /// screen, the parts it doesn't cover yet — its corners rounding
-    /// out of the icon's squircle, and the frame around it while it
-    /// shrinks back — show the screen's own grouped-list color, the
-    /// same color the screen's background is (2.0.0.35): the wallpaper
-    /// copies that used to sit there never matched the desktop's
-    /// rendering exactly, and their edge read as a frame outline
-    /// around the scaling screen. One flat color behind and inside
-    /// the snapshot leaves no edge to see, in either direction.
+    /// A screen covering the Home Screen. While an app's settings
+    /// zoom, the parts the scaling screen doesn't cover yet — its
+    /// corners rounding out of the icon's squircle, and the frame
+    /// around it while it shrinks back — show the screen's own
+    /// grouped-list color, the same color the screen's background
+    /// is (2.0.0.35). Settings itself no longer zooms (2.0.0.37),
+    /// so nothing scales over the desktop while it opens or
+    /// closes and no snapshot edge is left to read as a frame.
     private func coveredScreen(_ screen: HomePresentedScreen) -> some View {
         HomePresentedScreenView(screen: screen)
             .presentationBackground {
@@ -61,6 +60,35 @@ struct HomeScreenPresentation: ViewModifier {
             true
         } else {
             !SharedModel.isPhone
+        }
+    }
+}
+
+/// The zoom out of the icon, for an app's settings. zContainer's own
+/// Settings opens without it (2.0.0.37): the zoom scales a snapshot
+/// of the screen over the desktop, and that snapshot's edge read as
+/// a frame outline around Settings while it opened and closed, in
+/// either direction, whatever sat behind it. Settings takes the
+/// cover's plain animation instead, so nothing scales over the
+/// desktop while it comes and goes; its Home button still closes
+/// it. An app's settings keep the zoom.
+private struct HomeScreenZoom: ViewModifier {
+    let screen: HomePresentedScreen
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), !isSettings {
+            content.navigationTransition(.zoom(sourceID: screen.id, in: namespace))
+        } else {
+            content
+        }
+    }
+
+    private var isSettings: Bool {
+        if case .settings = screen {
+            true
+        } else {
+            false
         }
     }
 }

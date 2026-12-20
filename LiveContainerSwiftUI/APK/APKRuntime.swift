@@ -597,6 +597,14 @@ extension AppLaunchCoordinator {
         // first, so a death-relaunch racing the switch
         // reopens the new app, not the old one.
         if runtime == .zcdroid {
+            // A manual open clears the death marker
+            // (2.0.0.37): after a fatal crash the marker
+            // blocks auto-relaunch, and the person's own
+            // tap is the fresh start that lifts it. The
+            // auto-relaunch reaches this same open only
+            // for non-fatal deaths, whose marker the core
+            // rewrites as the new run begins.
+            ZCDroidCoreManager.shared.clearDeathMarker()
             let previousAPK = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.lastAPKBundleID")
             LCUtils.appGroupUserDefault.set(previousAPK, forKey: "zc.zcdroid.previousAPKBundleID")
             LCUtils.appGroupUserDefault.set(app.bundleIdentifier, forKey: "zc.zcdroid.lastAPKBundleID")

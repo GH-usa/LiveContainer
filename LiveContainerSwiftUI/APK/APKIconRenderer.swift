@@ -24,14 +24,17 @@ enum APKIconRenderer {
     /// icons share one canvas, one squircle and one glyph size.
     static func renderIcon(resourceID: UInt32, resources: APKResources, zip: APKZip) -> Data? {
         let values = resources.valuesByDensity(forResource: resourceID)
+        var adaptiveImage: UIImage?
         for (_, value) in values.reversed() {
             guard case .string(let path) = value, path.hasSuffix(".xml"),
                   let data = zip.data(forEntry: path),
                   let image = renderAdaptiveIcon(xmlData: data, resources: resources, zip: zip) else {
                 continue
             }
-            return normalizedPNG(image, adaptive: true)
+            adaptiveImage = image
+            break
         }
+        var rasterImage: UIImage?
         for (_, value) in values.reversed() {
             guard case .string(let path) = value,
                   isRasterPath(path),
@@ -39,7 +42,23 @@ enum APKIconRenderer {
                   let image = UIImage(data: data) else {
                 continue
             }
-            return normalizedPNG(image, adaptive: false)
+            rasterImage = image
+            break
+        }
+        if let adaptiveImage {
+            // An adaptive icon whose foreground drew nothing, or
+            // whose art sits far smaller than the raster beside
+            // it, is a broken composite — a plain-color square or
+            // a shrunken glyph on the desktop (2.0.0.37). The
+            // raster is the icon Android shipped for launchers
+            // without adaptive support, so it wins then.
+            if let rasterImage, adaptiveLooksBroken(adaptiveImage, raster: rasterImage) {
+                return normalizedPNG(rasterImage, adaptive: false)
+            }
+            return normalizedPNG(adaptiveImage, adaptive: true)
+        }
+        if let rasterImage {
+            return normalizedPNG(rasterImage, adaptive: false)
         }
         // The icon may itself be a plain drawable reference chain.
         if case .string(let path)? = resources.resolvedValue(forResource: resourceID),
@@ -48,6 +67,25 @@ enum APKIconRenderer {
             return normalizedPNG(image, adaptive: false)
         }
         return nil
+    }
+
+    /// Whether an adaptive composite lost its art: the ink (the
+    /// pixels standing off the ground color) is missing entirely,
+    /// or covers far less of the canvas than the raster's ink
+    /// does. Either way the composite is not the icon its APK
+    /// means to show, and the raster takes its place.
+    private static func adaptiveLooksBroken(_ adaptive: UIImage, raster: UIImage) -> Bool {
+        guard let adaptiveInk = PixelBuffer(image: adaptive, side: 256)?.inkOccupancy() else {
+            return false
+        }
+        if adaptiveInk < 0.01 {
+            return true
+        }
+        guard adaptiveInk < 0.40,
+              let rasterInk = PixelBuffer(image: raster.uprighted(), side: 256)?.inkOccupancy() else {
+            return false
+        }
+        return rasterInk > adaptiveInk + 0.20
     }
 
     private static func isRasterPath(_ path: String) -> Bool {
@@ -71,6 +109,11 @@ enum APKIconRenderer {
     }
 
     static func normalize(_ image: UIImage, adaptive: Bool) -> UIImage? {
+        // Everything below reads the image's raw pixels or draws
+        // it into a fresh canvas; an image carrying an EXIF-style
+        // orientation would come out turned or flipped there
+        // (2.0.0.37). Upright it first, once.
+        let image = image.uprighted()
         let canvas: CGFloat = 1024
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -295,9 +338,43 @@ enum APKIconRenderer {
             return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
         }
 
+        /// How much of the canvas the ink covers: the long edge
+        /// of the box of pixels standing off the ground color,
+        /// as a fraction of the side. A composite that lost its
+        /// foreground measures near zero; a shrunken glyph
+        /// measures its shrunken size.
+        func inkOccupancy() -> Double {
+            let corners = cornerColors().compactMap { $0 }
+            guard let ground = corners.isEmpty ? dominantColor() : Self.median(corners) else {
+                return 0
+            }
+            var minX = side, maxX = -1, minY = side, maxY = -1
+            for y in 0..<side {
+                for x in 0..<side {
+                    let p = pixel(x, y)
+                    guard p.a > 200, Self.distance((p.r, p.g, p.b), ground) > 40 else {
+                        continue
+                    }
+                    minX = min(minX, x); maxX = max(maxX, x)
+                    minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+            guard maxX >= minX, maxY >= minY else {
+                return 0
+            }
+            return Double(max(maxX - minX + 1, maxY - minY + 1)) / Double(side)
+        }
+
         /// The glyph lifted off its ground: alpha feathered by
         /// color distance (18…38), the ground's own shadow
         /// suppressed, cropped to the strong pixels' box.
+        /// Extraction is fail-closed (2.0.0.37): a glyph whose
+        /// strong pixels are too few, whose edges live mostly
+        /// in the feather band (thin light strokes the feather
+        /// washes out), whose box is inflated by stray pixels
+        /// (the glyph would shrink inside it), or whose box is
+        /// the whole canvas, is not lifted at all — the caller
+        /// cover-fills the original instead, keeping its art.
         func glyphImage(against background: (r: Double, g: Double, b: Double)) -> UIImage? {
             func luminance(_ c: (r: Double, g: Double, b: Double)) -> Double {
                 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
@@ -311,13 +388,22 @@ enum APKIconRenderer {
             var output = [UInt8](repeating: 0, count: side * side * 4)
             var strongColumns = [Int](repeating: 0, count: side)
             var strongRows = [Int](repeating: 0, count: side)
+            var strongCount = 0
+            var featherCount = 0
             for y in 0..<side {
                 for x in 0..<side {
                     let p = pixel(x, y)
                     guard p.a >= 10 else { continue }
                     let color = (p.r, p.g, p.b)
                     let distance = Self.distance(color, background)
-                    let shadowLike = backgroundSaturation > 0.15
+                    // The ground's own drop shadow: a slight
+                    // darkening of the ground itself. A glyph in
+                    // a darker shade of the ground's hue stands
+                    // farther off it than a shadow does, so the
+                    // suppression stops at shadow distances and
+                    // leaves such glyphs standing (2.0.0.37).
+                    let shadowLike = distance < 70
+                        && backgroundSaturation > 0.15
                         && luminance(color) < backgroundLuminance
                         && saturation(color) >= backgroundSaturation - 0.05
                     var alpha = min(255, max(0, (distance - 18) / 20 * 255))
@@ -326,6 +412,9 @@ enum APKIconRenderer {
                         alpha = 0
                     }
                     guard alpha > 8 else { continue }
+                    if distance <= 55 {
+                        featherCount += 1
+                    }
                     let index = (y * side + x) * 4
                     // Premultiply for the context that reads this back.
                     output[index] = UInt8(p.r * alpha / 255)
@@ -337,14 +426,31 @@ enum APKIconRenderer {
                         || backgroundSaturation - saturation(color) > 0.16 {
                         strongColumns[x] += 1
                         strongRows[y] += 1
+                        strongCount += 1
                     }
                 }
             }
-            let trim = max(1, side / 200)
+            // Fail closed when the extraction can't be trusted:
+            // too little strong ink, edges mostly feather (the
+            // lift would come out washed), or a box the ink
+            // barely fills (stray pixels inflated it; the glyph
+            // would shrink inside its own box).
+            let canvasArea = Double(side * side)
+            guard Double(strongCount) / canvasArea >= 0.004,
+                  Double(featherCount) <= Double(strongCount) * 1.5 else {
+                return nil
+            }
+            let trim = max(2, side / 64)
             guard let minX = strongColumns.firstIndex(where: { $0 > trim }),
                   let maxX = strongColumns.lastIndex(where: { $0 > trim }),
                   let minY = strongRows.firstIndex(where: { $0 > trim }),
                   let maxY = strongRows.lastIndex(where: { $0 > trim }) else {
+                return nil
+            }
+            let boxWidth = maxX - minX + 1
+            let boxHeight = maxY - minY + 1
+            guard Double(strongCount) / Double(boxWidth * boxHeight) >= 0.015,
+                  !(boxWidth > side * 93 / 100 && boxHeight > side * 93 / 100) else {
                 return nil
             }
             let pad = side / 50
@@ -414,7 +520,7 @@ enum APKIconRenderer {
             if isRasterPath(path), let image = UIImage(data: data) {
                 image.draw(in: rect)
             } else if path.hasSuffix(".xml") {
-                APKVectorRenderer.draw(xmlData: data, resources: resources, in: rect, context: context)
+                drawDrawableXML(data, resources: resources, zip: zip, in: rect, context: context)
             }
         case .string(let path):
             if let data = zip.data(forEntry: path), let image = UIImage(data: data) {
@@ -422,6 +528,123 @@ enum APKIconRenderer {
             }
         default:
             break
+        }
+    }
+
+    /// A drawable written as XML, drawn into a rect: a vector's
+    /// paths, an inset's drawable shrunk by its insets, a layer
+    /// list's items in order, a bitmap's image, a selector's
+    /// first item, a shape's solid fill. Adaptive foregrounds
+    /// are often inset or layer-list wrappers around the art;
+    /// drawing only bare vectors left those foregrounds empty
+    /// and their icons plain ground color (2.0.0.37).
+    private static func drawDrawableXML(_ data: Data, resources: APKResources, zip: APKZip, in rect: CGRect, context: CGContext) {
+        guard let root = parseAPKBinaryXML(data) else {
+            return
+        }
+        drawDrawableNode(root, resources: resources, zip: zip, in: rect, context: context)
+    }
+
+    private static func drawDrawableNode(_ node: APKXMLElement, resources: APKResources, zip: APKZip, in rect: CGRect, context: CGContext) {
+        switch node.name {
+        case "vector":
+            APKVectorRenderer.draw(root: node, resources: resources, in: rect, context: context)
+        case "inset":
+            let inset = insetRect(node, in: rect)
+            drawInnerDrawable(node, resources: resources, zip: zip, in: inset, context: context)
+        case "layer-list":
+            for item in node.children where item.name == "item" {
+                let itemRect = itemRect(item, in: rect)
+                drawInnerDrawable(item, resources: resources, zip: zip, in: itemRect, context: context)
+            }
+        case "selector":
+            if let item = node.children.first(where: { $0.name == "item" }) {
+                drawInnerDrawable(item, resources: resources, zip: zip, in: rect, context: context)
+            }
+        case "bitmap":
+            if let src = node.attributes["src"] {
+                drawLayer(src, resources: resources, zip: zip, in: rect, context: context)
+            }
+        case "shape":
+            if let solid = node.children.first(where: { $0.name == "solid" }),
+               let color = drawableColor(solid.attributes["color"], resources: resources) {
+                context.setFillColor(color.cgColor)
+                context.fill(rect)
+            }
+        default:
+            break
+        }
+    }
+
+    /// The drawable an inset or layer item wraps: its `drawable`
+    /// attribute, or a drawable element written inside it.
+    private static func drawInnerDrawable(_ node: APKXMLElement, resources: APKResources, zip: APKZip, in rect: CGRect, context: CGContext) {
+        if let drawable = node.attributes["drawable"] {
+            drawLayer(drawable, resources: resources, zip: zip, in: rect, context: context)
+            return
+        }
+        for child in node.children {
+            drawDrawableNode(child, resources: resources, zip: zip, in: rect, context: context)
+        }
+    }
+
+    /// An inset drawable's inner rect. Insets arrive as
+    /// fractions of the canvas (values up to 1) or as dp on the
+    /// 108dp adaptive canvas.
+    private static func insetRect(_ node: APKXMLElement, in rect: CGRect) -> CGRect {
+        func inset(_ name: String, fallback: CGFloat) -> CGFloat {
+            guard let value = dimensionValue(node.attributes[name]) else {
+                return fallback
+            }
+            return value <= 1 ? value * rect.width : value / 108 * rect.width
+        }
+        let all = inset("inset", fallback: 0)
+        let left = inset("insetLeft", fallback: all)
+        let top = inset("insetTop", fallback: all)
+        let right = inset("insetRight", fallback: all)
+        let bottom = inset("insetBottom", fallback: all)
+        return CGRect(x: rect.minX + left, y: rect.minY + top,
+                      width: max(0, rect.width - left - right),
+                      height: max(0, rect.height - top - bottom))
+    }
+
+    /// A layer item's rect: the whole canvas shifted by its
+    /// left/top/right/bottom offsets (dp on the 108 canvas).
+    private static func itemRect(_ node: APKXMLElement, in rect: CGRect) -> CGRect {
+        func offset(_ name: String) -> CGFloat {
+            guard let value = dimensionValue(node.attributes[name]) else {
+                return 0
+            }
+            return value <= 1 && value > 0 ? value * rect.width : value / 108 * rect.width
+        }
+        let left = offset("left"), top = offset("top")
+        let right = offset("right"), bottom = offset("bottom")
+        return CGRect(x: rect.minX + left, y: rect.minY + top,
+                      width: max(0, rect.width - left - right),
+                      height: max(0, rect.height - top - bottom))
+    }
+
+    private static func dimensionValue(_ value: APKValue?) -> CGFloat? {
+        switch value {
+        case .dimension(let number)?:
+            return CGFloat(number)
+        case .integer(let number)?:
+            return CGFloat(number)
+        default:
+            return nil
+        }
+    }
+
+    private static func drawableColor(_ value: APKValue?, resources: APKResources) -> UIColor? {
+        switch value {
+        case .color(let argb)?:
+            return UIColor(argb: argb)
+        case .reference(let id)?:
+            return resources.color(forResource: id).map(UIColor.init(argb:))
+        case .string(let hex)?:
+            return UIColor(androidHex: hex)
+        default:
+            return nil
         }
     }
 }
@@ -434,7 +657,7 @@ enum APKIconRenderer {
 /// and its cached icons dropped so the desktop redraws it.
 enum APKIconMigration {
     static let markerName = "icon-normalize-version.txt"
-    static let currentVersion = "2"
+    static let currentVersion = "3"
 
     private static var didRun = false
 
@@ -477,6 +700,26 @@ enum APKIconMigration {
     }
 }
 
+extension UIImage {
+    /// The image with its orientation baked into its pixels.
+    /// `UIImage.draw` honors orientation but `cgImage` does
+    /// not, so pixel-level work on an oriented image reads it
+    /// turned or flipped; drawing it once into a fresh canvas
+    /// makes the two agree (2.0.0.37).
+    func uprighted() -> UIImage {
+        guard imageOrientation != .up else {
+            return self
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let pixelSize = CGSize(width: size.width * scale, height: size.height * scale)
+        return UIGraphicsImageRenderer(size: pixelSize, format: format).image { _ in
+            draw(in: CGRect(origin: .zero, size: pixelSize))
+        }
+    }
+}
+
 extension UIColor {
     /// An Android ARGB color value.
     convenience init(argb: UInt32) {
@@ -495,6 +738,13 @@ extension UIColor {
 enum APKVectorRenderer {
     static func draw(xmlData: Data, resources: APKResources, in rect: CGRect, context: CGContext) {
         guard let root = parseAPKBinaryXML(xmlData), root.name == "vector" else {
+            return
+        }
+        draw(root: root, resources: resources, in: rect, context: context)
+    }
+
+    static func draw(root: APKXMLElement, resources: APKResources, in rect: CGRect, context: CGContext) {
+        guard root.name == "vector" else {
             return
         }
         let viewportWidth = dimension(root.attributes["viewportWidth"]) ?? 108

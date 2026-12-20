@@ -566,6 +566,19 @@ class MultitaskRelaunchManager: NSObject {
               multitaskMode == .virtualWindow,
               !isManualTermination else { return }
 
+        // A fatal core crash is never relaunched
+        // (2.0.0.37, core 1.0.19): the core wrote a
+        // "fatal" death marker and exited 70, and
+        // relaunching would loop the same crash. The
+        // terminated screen shows once instead, as it
+        // does when the relaunch cap is reached; the
+        // marker stands until an APK is opened by hand.
+        if bundleId.hasPrefix(ZCDroidCoreManager.bundleID),
+           MainActor.assumeIsolated({ ZCDroidCoreManager.shared.previousRunDiedFatally() }) {
+            LCUtils.zcLog("[ZC] recovery: zcdroid died fatally, showing terminated screen")
+            return
+        }
+
         let attemptsKey = relaunchAttemptsKey(dataUUID: dataUUID)
         let windowKey = relaunchWindowKey(dataUUID: dataUUID)
         let now = Date().timeIntervalSince1970

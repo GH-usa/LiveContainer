@@ -363,16 +363,67 @@ final class ZCDroidCoreManager: ObservableObject {
         return colors
     }
 
+    /// The death marker the core guest last wrote, if any.
+    /// The core writes it beside its log: "clean …" on
+    /// orderly exits, "crash …" from its handlers, "fatal
+    /// …" on an unrecoverable crash it exits 70 from
+    /// (core 1.0.19), still "running" after a SIGKILL.
+    func deathMarkerText() -> String? {
+        guard let sharedModel, let guest = Self.realCoreApp(in: sharedModel),
+              let container = APKRuntimeSupport.container(of: guest) else {
+            return nil
+        }
+        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+        for dir in Self.deathMarkerDirs(documents: documents) {
+            if let text = try? String(contentsOf: dir.appending(path: "zcdroid-death-marker.txt"), encoding: .utf8) {
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return nil
+    }
+
+    private static func deathMarkerDirs(documents: URL) -> [URL] {
+        [
+            documents,
+            documents.appending(path: "Logs", directoryHint: .isDirectory),
+            documents.appending(path: "ZCModules/ZCDroid/Logs", directoryHint: .isDirectory),
+        ]
+    }
+
+    /// Whether the core's last run ended in a fatal crash
+    /// (2.0.0.37, core 1.0.19): the core wrote a "fatal"
+    /// death marker and exited 70, meaning relaunching
+    /// the same APK would walk into the same crash. A
+    /// fatal death is never auto-relaunched — the
+    /// terminated screen shows instead — and the marker
+    /// stands until the person opens an APK themselves,
+    /// which clears it (see `clearDeathMarker`).
+    func previousRunDiedFatally() -> Bool {
+        deathMarkerText()?.hasPrefix("fatal") ?? false
+    }
+
+    /// Removes the death marker. Opening an APK by hand
+    /// clears it (2.0.0.37): a manual launch is a fresh
+    /// start the person asked for, fatal or not, and the
+    /// core writes a new marker for the run it begins.
+    func clearDeathMarker() {
+        guard let sharedModel, let guest = Self.realCoreApp(in: sharedModel),
+              let container = APKRuntimeSupport.container(of: guest) else {
+            return
+        }
+        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+        for dir in Self.deathMarkerDirs(documents: documents) {
+            try? FileManager.default.removeItem(at: dir.appending(path: "zcdroid-death-marker.txt"))
+        }
+    }
+
     /// Whether the core guest's last run died without a
     /// clean exit, recently enough that it was the session
-    /// in front (2.0.0.31). The core writes a death marker
-    /// beside its log: "clean …" on orderly exits, "crash
-    /// …" from its handlers, still "running" after a
-    /// SIGKILL. The log's heartbeat keeps its mtime fresh
-    /// while the core lives, so an unclean marker with a
-    /// log touched in the last minute means the guest died
-    /// under the person, not that they swiped it away
-    /// hours ago.
+    /// in front (2.0.0.31). The log's heartbeat keeps its
+    /// mtime fresh while the core lives, so an unclean
+    /// marker with a log touched in the last minute means
+    /// the guest died under the person, not that they
+    /// swiped it away hours ago.
     func previousRunDiedUncleanly() -> Bool {
         guard let sharedModel, let guest = Self.realCoreApp(in: sharedModel),
               let container = APKRuntimeSupport.container(of: guest) else {
@@ -380,19 +431,8 @@ final class ZCDroidCoreManager: ObservableObject {
         }
         let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
         let fm = FileManager.default
-        let markerDirs = [
-            documents,
-            documents.appending(path: "Logs", directoryHint: .isDirectory),
-            documents.appending(path: "ZCModules/ZCDroid/Logs", directoryHint: .isDirectory),
-        ]
-        var marker: String?
-        for dir in markerDirs {
-            if let text = try? String(contentsOf: dir.appending(path: "zcdroid-death-marker.txt"), encoding: .utf8) {
-                marker = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                break
-            }
-        }
-        guard let marker, !marker.isEmpty, !marker.hasPrefix("clean") else {
+        let markerDirs = Self.deathMarkerDirs(documents: documents)
+        guard let marker = deathMarkerText(), !marker.isEmpty, !marker.hasPrefix("clean") else {
             return false
         }
         var logDate: Date?
@@ -427,6 +467,17 @@ final class ZCDroidCoreManager: ObservableObject {
         }
         let attemptsKey = "zc.zcdroid.relaunchAttempts.\(bundleID)"
         let windowKey = "zc.zcdroid.relaunchWindowStart.\(bundleID)"
+        if previousRunDiedFatally() {
+            // A fatal crash (2.0.0.37): relaunching walks
+            // into the same crash, so the death streak
+            // ends here and the terminated screen is the
+            // whole answer. The marker stands until the
+            // person opens an APK themselves.
+            LCUtils.zcLog("[ZC] zcdroid previous run died fatally (\(deathMarkerText() ?? "fatal")); not relaunching \(bundleID)")
+            LCUtils.appGroupUserDefault.removeObject(forKey: attemptsKey)
+            LCUtils.appGroupUserDefault.removeObject(forKey: windowKey)
+            return false
+        }
         guard previousRunDiedUncleanly() else {
             // The previous run ended cleanly (or long
             // ago): whatever death streak there was is
