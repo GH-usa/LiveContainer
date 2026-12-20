@@ -129,6 +129,7 @@ struct ZCDroidSettingsView: View {
         }
         .onAppear {
             manager.refreshState()
+            autoUpdateCoreIfNeeded()
         }
         .alert("zc.zcdroid.downloadPromptTitle".loc, isPresented: $isConfirmingDownload) {
             Button("zc.zcdroid.downloadCore".loc) {
@@ -149,6 +150,32 @@ struct ZCDroidSettingsView: View {
             Button("lc.common.cancel".loc, role: .cancel) { }
         } message: {
             Text("zc.zcdroid.uninstallMessage".loc)
+        }
+    }
+
+    /// Entering this page starts a core update on its own
+    /// when one is waiting (2.0.0.39): an update already
+    /// known begins at once, otherwise the page checks
+    /// first and begins when the check finds one. No
+    /// update, no core, or ZCDroid off leaves the page as
+    /// it was; the manual buttons stay.
+    private func autoUpdateCoreIfNeeded() {
+        guard manager.enabled, manager.coreInstalled, !manager.isBusy else {
+            return
+        }
+        if manager.updateAvailable {
+            LCUtils.zcLog("[ZC] zcdroid auto update on settings appear (known update)")
+            manager.downloadAndInstall()
+            return
+        }
+        Task {
+            await manager.checkUpdate()
+            guard manager.enabled, manager.coreInstalled,
+                  manager.updateAvailable, !manager.isBusy else {
+                return
+            }
+            LCUtils.zcLog("[ZC] zcdroid auto update on settings appear (found by check)")
+            manager.downloadAndInstall()
         }
     }
 

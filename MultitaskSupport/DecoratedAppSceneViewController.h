@@ -11,6 +11,10 @@ API_AVAILABLE(ios(16.0))
 @property(nonatomic) UIView* contentView;
 
 @property(nonatomic) BOOL isMaximized;
+/// Whether the window fills a half of an iPhone's split screen.
+/// Read by the Android navigation bar's top tint, which covers
+/// the guest's top inset band in every window mode.
+@property(nonatomic, readonly) BOOL isPhoneSplit;
 @property(nonatomic) CGFloat scaleRatio;
 /// Whether the card switcher has borrowed this window. While it has, the
 /// window's place on screen is the switcher's card to set, so scene

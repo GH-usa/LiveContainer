@@ -59,9 +59,23 @@ import UIKit
 /// flipping the switch takes effect at once.
 enum AndroidNavBarSetting {
     static let key = "zc.zcdroid.navBar.enabled"
+    /// Folded away by the bar's hide key (2.0.0.39): the
+    /// bar is gone, a small expand key floats at the
+    /// bottom edge, and the guest's bottom inset is
+    /// zero. The window code reads the same key for the
+    /// inset, so the two never disagree.
+    static let collapsedKey = "zc.zcdroid.navBar.collapsed"
 
     static var isEnabled: Bool {
         (LCUtils.appGroupUserDefault.object(forKey: key) as? Bool) ?? true
+    }
+
+    static var isCollapsed: Bool {
+        LCUtils.appGroupUserDefault.bool(forKey: collapsedKey)
+    }
+
+    static func setCollapsed(_ collapsed: Bool) {
+        LCUtils.appGroupUserDefault.set(collapsed, forKey: collapsedKey)
     }
 }
 
@@ -89,6 +103,18 @@ enum AndroidNavBarMetrics {
     /// The window's resize grab square, which keeps its
     /// touches through the bar's strip.
     static let resizeCorner: CGFloat = 68
+    /// The hide key's width at the bar's right end
+    /// (2.0.0.39), the keyboard-collapse key of the bar:
+    /// the three keys share what is left of the width.
+    static let collapseKeyWidth: CGFloat = 48
+    /// The expand key that stands in for the folded bar
+    /// (2.0.0.39): a small capsule floating at the
+    /// window's bottom-right, over content that now runs
+    /// to the bottom.
+    static let expandKeySize = CGSize(width: 48, height: 30)
+    /// Its inset from the bar frame's right and bottom
+    /// edges.
+    static let expandKeyInset: CGFloat = 8
     /// The shortest gap between two Back dispatches. A
     /// second tap inside it is the same press landing
     /// twice, not a second Back.
@@ -135,6 +161,9 @@ final class AndroidNavBarController {
     private var lastColorSample: TimeInterval = 0
     private var lastColorLog = ""
     private var lastStatusFrame: CGRect = .null
+    /// The fold state the bar was last laid out in, so a
+    /// toggle re-lays the bar even when its frame holds.
+    private var lastCollapsed = false
     private var lastBackDispatch: TimeInterval = 0
     private var lastHomeDispatch: TimeInterval = 0
     private var lastRecentsDispatch: TimeInterval = 0
@@ -189,7 +218,8 @@ final class AndroidNavBarController {
             hideBar()
             return
         }
-        noteVerdict("shown")
+        let collapsed = AndroidNavBarSetting.isCollapsed
+        noteVerdict(collapsed ? "shown (collapsed)" : "shown")
         if target !== targetWindow {
             targetWindow = target
             coreColors = nil
@@ -203,11 +233,14 @@ final class AndroidNavBarController {
         let statusFrame = statusBackingFrame(for: target)
         refreshCoreColors()
         sampleEdgeColorsIfNeeded(from: target, barFrame: frame, statusFrame: statusFrame)
-        if frame != lastBarFrame || statusFrame != lastStatusFrame {
+        if frame != lastBarFrame || statusFrame != lastStatusFrame || collapsed != lastCollapsed {
             lastBarFrame = frame
             lastStatusFrame = statusFrame
+            lastCollapsed = collapsed
             barController?.layoutBar(frame: frame, cornerRadius: barCornerRadius(for: target, frame: frame),
-                                     statusFrame: statusFrame)
+                                     statusFrame: statusFrame,
+                                     statusCornerRadius: statusBackingCornerRadius(for: target, frame: statusFrame),
+                                     collapsed: collapsed)
             window?.resizeCornerExclusion = resizeExclusion(for: target, barFrame: frame)
         }
         let resolved = resolvedColors()
@@ -222,24 +255,49 @@ final class AndroidNavBarController {
         targetWindow = nil
     }
 
-    /// The strip behind the iOS status bar the host
-    /// tints with the app's top color: the core window's
-    /// top safe-area band, only while the window runs
-    /// edge to edge at the screen's top (maximized,
-    /// portrait). Elsewhere the app's own top is nowhere
-    /// near the status bar and no strip is drawn.
+    /// The strip the host tints with the app's top color
+    /// over the guest's top inset band, in every window
+    /// mode (2.0.0.39): the core paints nothing of the
+    /// app's in that band — it reads as the window's own
+    /// light background — so wherever the guest keeps a
+    /// top band clear, the tint covers exactly that band
+    /// and meets the content at the inset edge with no
+    /// seam. At the screen's top (maximized, a split
+    /// screen's top half) the band is the top inset the
+    /// guest hears; on a floating window it is the
+    /// window-controls strip the guest keeps clear. A
+    /// bottom window bar keeps no top band, and neither
+    /// does a split screen's bottom half.
     private func statusBackingFrame(for decorated: DecoratedAppSceneViewController) -> CGRect {
-        guard decorated.isMaximized, decorated.snapSlot == 0,
-              let window = decorated.view.window else { return .null }
+        guard let window = decorated.view.window else { return .null }
         let windowFrame = decorated.view.convert(decorated.view.bounds, to: nil)
-        guard windowFrame.minY < 1, window.safeAreaInsets.top > 0 else { return .null }
-        // The strip stops a touch short of the full safe
-        // area (2.0.0.38): the guest's top inset is
-        // unchanged, so app content still clears the
-        // island, and the last few points show the app's
-        // own top edge instead of the host's tint.
-        return CGRect(x: windowFrame.minX, y: 0,
-                      width: windowFrame.width, height: max(0, window.safeAreaInsets.top - 8))
+        if decorated.isMaximized || decorated.isPhoneSplit,
+           windowFrame.minY < 1, window.safeAreaInsets.top > 0 {
+            // The guest's top inset at the screen's top:
+            // the screen's own safe area, floored at 24 —
+            // the same MAX the window code sends.
+            return CGRect(x: windowFrame.minX, y: 0,
+                          width: windowFrame.width,
+                          height: max(24, window.safeAreaInsets.top))
+        }
+        let bottomWindowBar = LCUtils.appGroupUserDefault.bool(forKey: "LCMultitaskBottomWindowBar")
+        guard !decorated.isMaximized, !decorated.isPhoneSplit, !bottomWindowBar else {
+            return .null
+        }
+        // LCWindowTopStripHeight in the window code: the
+        // strip the guest keeps clear for the window
+        // controls, and the band the tint covers.
+        return CGRect(x: windowFrame.minX, y: windowFrame.minY,
+                      width: windowFrame.width, height: 44)
+    }
+
+    /// The radius the top tint's top corners take: the
+    /// window's own on a floating window, square at the
+    /// screen's top.
+    private func statusBackingCornerRadius(for decorated: DecoratedAppSceneViewController,
+                                           frame: CGRect) -> CGFloat {
+        guard frame.minY >= 1 else { return 0 }
+        return decorated.view.layer.cornerRadius
     }
 
     /// Re-reads the core's bar-colors file when it
@@ -599,6 +657,25 @@ final class AndroidNavBarController {
         }
     }
 
+    /// 隐藏: folds the bar away (2.0.0.39). The expand
+    /// key takes its place at the bottom edge and the
+    /// guest's bottom inset goes to zero, so content
+    /// runs to the window's bottom — the iOS Home
+    /// indicator is the system's and stays.
+    private func collapsePressed() {
+        LCUtils.zcLog("[ZC] android nav bar collapsed")
+        AndroidNavBarSetting.setCollapsed(true)
+        refreshSurface()
+    }
+
+    /// 展开: brings the bar back and re-reserves its
+    /// strip in the guest's layout.
+    private func expandPressed() {
+        LCUtils.zcLog("[ZC] android nav bar expanded")
+        AndroidNavBarSetting.setCollapsed(false)
+        refreshSurface()
+    }
+
     // MARK: - Insets
 
     /// Re-asserts the bottom inset on the core window
@@ -633,6 +710,8 @@ final class AndroidNavBarController {
         controller.backHandler = { [weak self] in self?.backPressed() }
         controller.homeHandler = { [weak self] in self?.homePressed() }
         controller.recentsHandler = { [weak self] in self?.recentsPressed() }
+        controller.collapseHandler = { [weak self] in self?.collapsePressed() }
+        controller.expandHandler = { [weak self] in self?.expandPressed() }
         let window = AndroidNavBarWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.backgroundColor = .clear
@@ -719,10 +798,20 @@ final class AndroidNavBarWindow: UIWindow {
     var resizeCornerExclusion: CGRect = .null
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        // A key claims its own rect even inside the resize
+        // corner (2.0.0.39): the hide key stands at the
+        // bar's right end, squarely in the grab square of
+        // a floating window, and a dead key helps no one.
+        // The corner keeps the rest of its square — the
+        // bar's background and the strip above the keys —
+        // so resizing still has somewhere to grab.
+        if hit is AndroidNavKey {
+            return hit
+        }
         if !resizeCornerExclusion.isNull, resizeCornerExclusion.contains(point) {
             return nil
         }
-        let hit = super.hitTest(point, with: event)
         if hit == self || hit == rootViewController?.view {
             return nil
         }
@@ -740,12 +829,19 @@ final class AndroidNavBarViewController: UIViewController {
     var backHandler: (() -> Void)?
     var homeHandler: (() -> Void)?
     var recentsHandler: (() -> Void)?
+    var collapseHandler: (() -> Void)?
+    var expandHandler: (() -> Void)?
 
     private let bar = AndroidNavBarView()
     /// The strip behind the iOS status bar, wearing the
     /// app's top color so the status area reads as part
     /// of the app (2.0.0.35). Never takes touches.
     private let statusBacking = UIView()
+    /// The expand key standing in for the folded bar
+    /// (2.0.0.39): a small capsule at the bottom edge
+    /// wearing the bar's bottom color.
+    private let expandKey = AndroidNavKey(glyph: .expand, label: "zc.zcdroid.navShow".loc)
+    private var isCollapsed = false
 
     override func loadView() {
         let view = UIView()
@@ -758,33 +854,87 @@ final class AndroidNavBarViewController: UIViewController {
         bar.backKey.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
         bar.homeKey.addTarget(self, action: #selector(homeTapped), for: .touchUpInside)
         bar.recentsKey.addTarget(self, action: #selector(recentsTapped), for: .touchUpInside)
+        bar.collapseKey.addTarget(self, action: #selector(collapseTapped), for: .touchUpInside)
+        expandKey.addTarget(self, action: #selector(expandTapped), for: .touchUpInside)
+        expandKey.layer.cornerRadius = AndroidNavBarMetrics.expandKeySize.height / 2
+        expandKey.layer.masksToBounds = true
+        expandKey.layer.shadowColor = UIColor.black.cgColor
+        expandKey.layer.shadowOpacity = 0.25
+        expandKey.layer.shadowRadius = 6
+        expandKey.layer.shadowOffset = CGSize(width: 0, height: 1)
+        expandKey.isHidden = true
         statusBacking.isUserInteractionEnabled = false
         statusBacking.isHidden = true
         view.addSubview(statusBacking)
         view.addSubview(bar)
+        view.addSubview(expandKey)
     }
 
-    func layoutBar(frame: CGRect, cornerRadius: CGFloat, statusFrame: CGRect) {
+    func layoutBar(frame: CGRect, cornerRadius: CGFloat, statusFrame: CGRect,
+                   statusCornerRadius: CGFloat, collapsed: Bool) {
         bar.frame = frame
         bar.bottomCornerRadius = cornerRadius
         bar.setNeedsLayout()
+        let size = AndroidNavBarMetrics.expandKeySize
+        let inset = AndroidNavBarMetrics.expandKeyInset
+        expandKey.frame = CGRect(x: frame.maxX - inset - size.width,
+                                 y: frame.maxY - inset - size.height,
+                                 width: size.width, height: size.height)
         statusBacking.frame = statusFrame
+        statusBacking.layer.cornerRadius = statusCornerRadius
+        statusBacking.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        statusBacking.layer.masksToBounds = statusCornerRadius > 0
         statusBacking.isHidden = statusFrame.isNull || statusFrame.isEmpty
+        setCollapsed(collapsed, animated: collapsed != isCollapsed && !bar.frame.isEmpty)
+    }
+
+    /// Folds or unfolds the bar with a short crossfade:
+    /// the bar and its expand key trade places, neither
+    /// ever both gone nor both up.
+    private func setCollapsed(_ collapsed: Bool, animated: Bool) {
+        let changed = collapsed != isCollapsed
+        isCollapsed = collapsed
+        if collapsed {
+            expandKey.isHidden = false
+        } else {
+            bar.isHidden = false
+        }
+        let apply = {
+            self.bar.alpha = collapsed ? 0 : 1
+            self.expandKey.alpha = collapsed ? 1 : 0
+        }
+        let finish = {
+            self.bar.isHidden = collapsed
+            self.expandKey.isHidden = !collapsed
+        }
+        if animated && changed {
+            UIView.animate(withDuration: 0.2, delay: 0,
+                           options: [.beginFromCurrentState, .allowUserInteraction],
+                           animations: apply) { _ in finish() }
+        } else {
+            apply()
+            finish()
+        }
     }
 
     /// Wears the app's edge colors (2.0.0.36): the bar
     /// its bottom color, the status strip its top color.
     /// With no color yet both take the same fallback
-    /// dark, so the two strips never clash.
+    /// dark, so the two strips never clash. The expand
+    /// key wears the bar's bottom color too.
     func applyColors(top: UIColor?, bottom: UIColor?, glyphDark: Bool?) {
         let fallback = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
         statusBacking.backgroundColor = top ?? fallback
         bar.applyColor(bottom ?? fallback, sampled: bottom != nil, glyphDark: glyphDark)
+        expandKey.backgroundColor = (bottom ?? fallback).withAlphaComponent(0.95)
+        expandKey.setGlyphColor(bar.glyphColor)
     }
 
     @objc private func backTapped() { backHandler?() }
     @objc private func homeTapped() { homeHandler?() }
     @objc private func recentsTapped() { recentsHandler?() }
+    @objc private func collapseTapped() { collapseHandler?() }
+    @objc private func expandTapped() { expandHandler?() }
 
     // MARK: - Leaving the screen to the app below
 
@@ -826,13 +976,23 @@ final class AndroidNavBarViewController: UIViewController {
 /// The bar's face: dark glass with a hairline on top,
 /// three keys in equal thirds — triangle, circle,
 /// square, the outlines Android's three-button bar has
-/// drawn since it had three buttons. The keys' strip is
-/// the top 42pt; any height past it is safe-area room
-/// the keys stand clear of.
+/// drawn since it had three buttons — and the hide key
+/// at the right end (2.0.0.39), the keyboard-collapse
+/// key of the bar. The keys' strip is the top 42pt;
+/// any height past it is safe-area room the keys stand
+/// clear of.
 final class AndroidNavBarView: UIView {
     let backKey = AndroidNavKey(glyph: .back, label: "zc.zcdroid.navBack".loc)
     let homeKey = AndroidNavKey(glyph: .home, label: "zc.zcdroid.navHome".loc)
     let recentsKey = AndroidNavKey(glyph: .recents, label: "zc.zcdroid.navRecents".loc)
+    /// The hide key at the bar's right end (2.0.0.39),
+    /// the keyboard-collapse key of the bar: folds the
+    /// bar away and leaves its expand key behind.
+    let collapseKey = AndroidNavKey(glyph: .collapse, label: "zc.zcdroid.navHide".loc)
+
+    /// The glyph color the keys currently wear, so the
+    /// expand key can match without re-deriving it.
+    private(set) var glyphColor = UIColor(white: 1, alpha: 0.92)
 
     /// The radius the bar's bottom corners take, the
     /// window's own while the bar closes the window.
@@ -860,6 +1020,7 @@ final class AndroidNavBarView: UIView {
         addSubview(backKey)
         addSubview(homeKey)
         addSubview(recentsKey)
+        addSubview(collapseKey)
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.25
         layer.shadowRadius = 10
@@ -887,7 +1048,8 @@ final class AndroidNavBarView: UIView {
         let glyph = dark
             ? UIColor(white: 0.15, alpha: 0.9)
             : UIColor(white: 1, alpha: 0.92)
-        for key in [backKey, homeKey, recentsKey] {
+        glyphColor = glyph
+        for key in [backKey, homeKey, recentsKey, collapseKey] {
             key.setGlyphColor(glyph)
         }
         hairline.backgroundColor = dark
@@ -900,11 +1062,16 @@ final class AndroidNavBarView: UIView {
         colorView.frame = bounds
         glass.frame = bounds
         hairline.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0.5)
-        let third = bounds.width / 3
+        // The hide key stands at the right end; the three
+        // keys share what is left in thirds (2.0.0.39).
+        let collapseWidth = AndroidNavBarMetrics.collapseKeyWidth
+        let third = max(0, bounds.width - collapseWidth) / 3
         let keysHeight = AndroidNavBarMetrics.keysHeight
         backKey.frame = CGRect(x: 0, y: 0, width: third, height: keysHeight)
         homeKey.frame = CGRect(x: third, y: 0, width: third, height: keysHeight)
         recentsKey.frame = CGRect(x: third * 2, y: 0, width: third, height: keysHeight)
+        collapseKey.frame = CGRect(x: bounds.width - collapseWidth, y: 0,
+                                   width: collapseWidth, height: keysHeight)
         // Bottom corners round with the window's; the top
         // stays square under its hairline.
         let path = UIBezierPath(
@@ -929,6 +1096,12 @@ final class AndroidNavBarView: UIView {
 final class AndroidNavKey: UIControl {
     enum Glyph {
         case back, home, recents
+        /// The bar's hide key: a chevron pointing down,
+        /// the way the bar goes (2.0.0.39).
+        case collapse
+        /// The folded bar's expand key: the same chevron
+        /// pointing up, the way the bar comes back.
+        case expand
     }
 
     private let glyphLayer = CAShapeLayer()
@@ -993,6 +1166,18 @@ final class AndroidNavKey: UIControl {
             return UIBezierPath(roundedRect: CGRect(x: center.x - 8.5 * scale, y: center.y - 8.5 * scale,
                                                     width: 17 * scale, height: 17 * scale),
                                 cornerRadius: 3.5 * scale)
+        case .collapse, .expand:
+            // An open chevron, wider than tall, pointing
+            // the way the bar travels. The expand key's
+            // strip is shorter than the bar's, so its
+            // scale follows its own height.
+            let direction: CGFloat = glyph == .collapse ? 1 : -1
+            let s = glyph == .expand ? max(scale, 0.85) : scale
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: center.x - 8 * s, y: center.y - 3.5 * s * direction))
+            path.addLine(to: CGPoint(x: center.x, y: center.y + 3.5 * s * direction))
+            path.addLine(to: CGPoint(x: center.x + 8 * s, y: center.y - 3.5 * s * direction))
+            return path
         }
     }
 

@@ -6,7 +6,7 @@ on:
       staging_ref:
         description: Branch holding release assets under assets/
         required: true
-        default: zc-2038-assets
+        default: zc-2039-assets
 
 jobs:
   upload:
