@@ -48,6 +48,15 @@ final class DesktopUpdateCenter {
     /// for the same versions.
     private(set) var dismissedSignature: String
 
+    /// The update set the banner auto-hid itself for
+    /// (2.0.0.47): like a system banner, it leaves on
+    /// its own after a few seconds without being
+    /// dismissed — the set stays pending (the badge
+    /// still counts it), a newer set brings the banner
+    /// back, and so does the next launch. Not
+    /// persisted, unlike a manual dismissal.
+    private(set) var autoHiddenSignature = ""
+
     private let defaults = UserDefaults.standard
     private static let dismissedKey = "ZCDesktopUpdateDismissed"
     private static let lastCheckKey = "ZCDesktopUpdateLastCheck"
@@ -80,7 +89,13 @@ final class DesktopUpdateCenter {
     }
 
     var shouldShowBanner: Bool {
-        hasUpdates && signature != dismissedSignature
+        hasUpdates && signature != dismissedSignature && signature != autoHiddenSignature
+    }
+
+    /// The banner's auto-hide timer keys off this: a
+    /// changed update set restarts the countdown.
+    var bannerAutoHideToken: String {
+        signature
     }
 
     /// Hides the banner for this update set; a newer version
@@ -88,6 +103,15 @@ final class DesktopUpdateCenter {
     func dismiss() {
         dismissedSignature = signature
         defaults.set(signature, forKey: Self.dismissedKey)
+    }
+
+    /// The banner's own timeout (2.0.0.47): it steps
+    /// aside for this update set without dismissing
+    /// it — tapping and the close button keep their
+    /// meanings, and a newer set (or the next launch)
+    /// shows the banner again.
+    func autoHideBanner() {
+        autoHiddenSignature = signature
     }
 
     /// Shows the last known module updates at once, without
@@ -257,6 +281,21 @@ struct DesktopUpdateBanner: View {
                     }
             )
             .transition(.move(edge: .top).combined(with: .opacity))
+            // A system banner's own lifetime (2.0.0.47):
+            // about five seconds on screen, then it
+            // steps aside on its own. The countdown
+            // restarts when the update set changes,
+            // while a sheet it opened is up, and while
+            // a finger holds it — the key carries all
+            // three, so any of them changing starts
+            // the five seconds over.
+            .task(id: autoHideKey(center)) {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else {
+                    return
+                }
+                center.autoHideBanner()
+            }
             .sheet(isPresented: $showModules) {
                 NavigationStack {
                     LCTweakFolderView(baseUrl: LCPath.tweakPath, isRoot: true)
@@ -316,6 +355,14 @@ struct DesktopUpdateBanner: View {
         }
         .frame(width: 38, height: 38)
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    /// What restarts the auto-hide countdown: the
+    /// update set, a sheet standing open, or a finger
+    /// holding the banner mid-drag.
+    private func autoHideKey(_ center: DesktopUpdateCenter) -> String {
+        let sheetUp = showModules || showTranslator || showZCDroid || showZCUpdate
+        return "\(center.bannerAutoHideToken)|\(sheetUp)|\(dragOffset != 0)"
     }
 
     /// Every waiting update in one body line, the way a

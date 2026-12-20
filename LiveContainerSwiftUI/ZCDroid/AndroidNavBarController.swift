@@ -219,6 +219,17 @@ final class AndroidNavBarController {
         if window == nil {
             observeScenes()
             startDisplayLink()
+            // The host writes launch.json at the
+            // switch's instant and posts this
+            // (2.0.0.47): the immersive colors reset
+            // then, not a poll later.
+            NotificationCenter.default.addObserver(
+                forName: Notification.Name("ZCDroidLaunchPackageDidChange"), object: nil, queue: .main
+            ) { [weak self] note in
+                MainActor.assumeIsolated {
+                    self?.launchPackageDidChange(note.userInfo?["package"] as? String)
+                }
+            }
         }
         refreshSurface()
     }
@@ -379,7 +390,7 @@ final class AndroidNavBarController {
     /// app's own color is read (2.0.0.45).
     private func refreshLaunchPackage() {
         let now = CACurrentMediaTime()
-        guard now - lastLaunchStat >= 0.25 else { return }
+        guard now - lastLaunchStat >= 0.1 else { return }
         lastLaunchStat = now
         guard let docs = ZCDroidCoreManager.shared.guestDocumentsURL() else { return }
         let url = docs.appending(path: "ZCModules/ZCDroid/launch.json", directoryHint: .notDirectory)
@@ -390,8 +401,26 @@ final class AndroidNavBarController {
         guard package != colorPackage else { return }
         colorPackage = package
         resetColorState()
-        barController?.applyColors(top: nil, bottom: nil, glyphDark: nil)
+        barController?.applyColors(top: nil, bottom: nil, glyphDark: nil, animated: false)
+        wakeDisplayLink()
         LCUtils.zcLog("[ZC] android bar colors reset for package \(package ?? "none")")
+    }
+
+    /// The switch's own instant (2.0.0.47): the host
+    /// writes launch.json before the core switches,
+    /// and posts this as it does — the chrome drops
+    /// to the system color then, not a poll later,
+    /// and the first sample of the new app is taken
+    /// at full rate.
+    func launchPackageDidChange(_ package: String?) {
+        guard package != colorPackage else { return }
+        colorPackage = package
+        launchJSONModified = nil
+        resetColorState()
+        barController?.applyColors(top: nil, bottom: nil, glyphDark: nil, animated: false)
+        wakeDisplayLink()
+        LCUtils.zcLog("[ZC] android bar colors reset at switch for package \(package ?? "none")")
+        updateBar()
     }
 
     /// Runs the sampled candidates through the
@@ -418,6 +447,17 @@ final class AndroidNavBarController {
         }
         if Self.maxDelta(candidate, current) <= 6 {
             pending = nil
+            return
+        }
+        // A jump this wide is a different app (or a
+        // different scene), not scroll noise
+        // (2.0.0.47): it lands at once instead of
+        // waiting out the stability hold with the
+        // previous color up.
+        if Self.maxDelta(candidate, current) > 60 {
+            stable = candidate
+            pending = nil
+            colorEpoch += 1
             return
         }
         if let held = pending, Self.maxDelta(candidate, held.color) <= 10 {
@@ -496,13 +536,26 @@ final class AndroidNavBarController {
         // second; statting it every display tick was
         // 120 syscalls a second for nothing (2.0.0.42).
         let now = CACurrentMediaTime()
-        guard now - lastCoreColorsStat >= 0.25 else { return }
+        guard now - lastCoreColorsStat >= 0.1 else { return }
         lastCoreColorsStat = now
         guard let url = ZCDroidCoreManager.shared.barColorsFileURL() else { return }
         let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         guard modified != coreColorsModified else { return }
         coreColorsModified = modified
-        coreColors = ZCDroidCoreManager.parseBarColors(at: url)
+        let parsed = ZCDroidCoreManager.parseBarColors(at: url)
+        // A core that names its package in the file
+        // (2.0.0.47) gives the switch away even when
+        // it happened inside the core (recents),
+        // where launch.json never moved: reset, then
+        // adopt this write as the new app's first.
+        if let package = parsed?.package, package != colorPackage {
+            colorPackage = package
+            resetColorState()
+            coreColorsModified = modified
+            barController?.applyColors(top: nil, bottom: nil, glyphDark: nil, animated: false)
+            LCUtils.zcLog("[ZC] android bar colors reset for core-reported package \(package)")
+        }
+        coreColors = parsed
     }
 
     /// The colors the chrome wears: a color the app
@@ -1187,7 +1240,7 @@ final class AndroidNavBarViewController: UIViewController {
         trait.userInterfaceStyle == .dark ? .black : .white
     }
 
-    func applyColors(top: UIColor?, bottom: UIColor?, glyphDark: Bool?) {
+    func applyColors(top: UIColor?, bottom: UIColor?, glyphDark: Bool?, animated: Bool = true) {
         if hasAppliedColors,
            appliedTop == top, appliedBottom == bottom, appliedGlyphDark == glyphDark {
             return
@@ -1200,24 +1253,32 @@ final class AndroidNavBarViewController: UIViewController {
         // (2.0.0.44): samples arrive in steps, and a
         // hard swap between two close colors reads as
         // banding at the seam with the app's content.
-        Self.setBackgroundColorAnimated(statusBacking, top ?? Self.unreadColor)
-        bar.applyColor(bottom ?? Self.unreadColor, sampled: bottom != nil, glyphDark: glyphDark)
-        Self.setBackgroundColorAnimated(bottomBacking, bottom ?? Self.unreadColor)
-        Self.setBackgroundColorAnimated(expandKey, bottom ?? Self.unreadColor)
+        // A switch's reset to the system color snaps
+        // instead (2.0.0.47): crossfading away from
+        // the previous app's color is exactly the
+        // lingering tint the reset exists to end.
+        Self.setBackgroundColorAnimated(statusBacking, top ?? Self.unreadColor, animated: animated)
+        bar.applyColor(bottom ?? Self.unreadColor, sampled: bottom != nil, glyphDark: glyphDark, animated: animated)
+        Self.setBackgroundColorAnimated(bottomBacking, bottom ?? Self.unreadColor, animated: animated)
+        Self.setBackgroundColorAnimated(expandKey, bottom ?? Self.unreadColor, animated: animated)
         expandKey.setGlyphColor(bar.glyphColor)
     }
 
     /// A short crossfade between two solid colors, so
     /// the chrome eases into the app's color instead
     /// of stepping to it.
-    static func setBackgroundColorAnimated(_ view: UIView, _ color: UIColor) {
+    static func setBackgroundColorAnimated(_ view: UIView, _ color: UIColor, animated: Bool = true) {
         let layer = view.layer
+        layer.backgroundColor = color.cgColor
+        guard animated else {
+            layer.removeAnimation(forKey: "zcBarColor")
+            return
+        }
         let animation = CABasicAnimation(keyPath: "backgroundColor")
         animation.fromValue = layer.presentation()?.backgroundColor ?? layer.backgroundColor
         animation.toValue = color.cgColor
         animation.duration = 0.3
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        layer.backgroundColor = color.cgColor
         layer.add(animation, forKey: "zcBarColor")
     }
 
@@ -1333,8 +1394,8 @@ final class AndroidNavBarView: UIView {
     /// flip by the bottom color's own luminance —
     /// the unread system color included, so a light
     /// appearance starts with dark keys on white.
-    func applyColor(_ color: UIColor, sampled: Bool, glyphDark: Bool?) {
-        AndroidNavBarViewController.setBackgroundColorAnimated(colorView, color)
+    func applyColor(_ color: UIColor, sampled: Bool, glyphDark: Bool?, animated: Bool = true) {
+        AndroidNavBarViewController.setBackgroundColorAnimated(colorView, color, animated: animated)
         colorView.alpha = 1
         glass.alpha = 0
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

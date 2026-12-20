@@ -12,11 +12,13 @@
 import SwiftUI
 
 struct ZCDroidSettingsView: View {
+    @Environment(AppLaunchCoordinator.self) private var coordinator
     @ObservedObject private var manager = ZCDroidCoreManager.shared
     @ObservedObject private var jitStatus = ZCJITStatus.shared
     /// The Android navigation bar over APK windows
     /// (2.0.0.30), on unless turned off.
     @AppStorage(AndroidNavBarSetting.key, store: LCUtils.appGroupUserDefault) private var navBarEnabled = true
+    @AppStorage("ZCDroidFontScaleOption", store: LCUtils.appGroupUserDefault) private var fontScaleOption = "system"
 
     @State private var isConfirmingDownload = false
     @State private var isConfirmingUninstall = false
@@ -38,14 +40,46 @@ struct ZCDroidSettingsView: View {
 
             Section {
                 Toggle("zc.zcdroid.navBar".loc, isOn: $navBarEnabled)
+                Picker("zc.zcdroid.fontSize".loc, selection: $fontScaleOption) {
+                    Text("zc.zcdroid.fontSize.system".loc).tag("system")
+                    Text("zc.zcdroid.fontSize.small".loc).tag("small")
+                    Text("zc.zcdroid.fontSize.standard".loc).tag("standard")
+                    Text("zc.zcdroid.fontSize.large".loc).tag("large")
+                    Text("zc.zcdroid.fontSize.xlarge".loc).tag("xlarge")
+                }
             } footer: {
                 Text("zc.zcdroid.navBarFooter".loc)
             }
 
+            // The core's own Android settings page
+            // (2.0.0.47): app management, clear data,
+            // font size, about — provided by the core,
+            // opened from here.
             Section {
-                LabeledContent("zc.zcdroid.coreVersion".loc, value: manager.coreVersion ?? "zc.zcdroid.notInstalled".loc)
+                Button {
+                    Task { _ = await coordinator.openCoreSettings() }
+                } label: {
+                    HStack {
+                        Text("zc.zcdroid.androidSettings".loc)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .disabled(!manager.enabled || !manager.coreInstalled || manager.isBusy)
+            } footer: {
+                Text("zc.zcdroid.androidSettingsFooter".loc)
+            }
+
+            Section {
+                // The core's size rides beside its
+                // version (2.0.0.47), and the newest
+                // core's beside its own, so an update's
+                // weight is known before it downloads.
+                LabeledContent("zc.zcdroid.coreVersion".loc, value: versionWithSize(manager.coreVersion, manager.coreSize) ?? "zc.zcdroid.notInstalled".loc)
                 if let latest = manager.latestVersion {
-                    LabeledContent("zc.zcdroid.latestVersion".loc, value: latest)
+                    LabeledContent("zc.zcdroid.latestVersion".loc, value: versionWithSize(latest, manager.latestSize) ?? latest)
                 }
                 LabeledContent("zc.zcdroid.selfCheck".loc, value: selfCheckValue)
             }
@@ -349,6 +383,15 @@ struct ZCDroidSettingsView: View {
             isRechecking = false
             recheckCount += 1
         }
+    }
+
+    /// A version with its package size beside it
+    /// (2.0.0.47): "1.0.28 · 55.2 MB". No size
+    /// known, the version stands alone.
+    private func versionWithSize(_ version: String?, _ size: Int64?) -> String? {
+        guard let version else { return nil }
+        guard let size, size > 0 else { return version }
+        return "\(version) · \(String(format: "%.1f MB", Double(size) / 1_000_000))"
     }
 
     private var selfCheckValue: String {

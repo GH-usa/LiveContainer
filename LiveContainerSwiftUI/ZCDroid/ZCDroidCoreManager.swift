@@ -148,8 +148,17 @@ final class ZCDroidCoreManager: ObservableObject {
     @Published private(set) var coreVersion: String?
     /// Whether a real core (not the placeholder) is installed.
     @Published private(set) var coreInstalled = false
+    /// The installed core's payload size in bytes
+    /// (2.0.0.47): the files its own bundle manifest
+    /// lists, summed — settings shows it beside the
+    /// version so the core's weight is never a guess.
+    @Published private(set) var coreSize: Int64?
     /// The newest core version the manifest names, once checked.
     @Published private(set) var latestVersion: String?
+    /// The newest core's package size in bytes
+    /// (2.0.0.47), as its release entry declares —
+    /// an update's size is visible before it starts.
+    @Published private(set) var latestSize: Int64?
     @Published private(set) var updateAvailable = false
     @Published private(set) var checkingUpdate = false
     @Published private(set) var updateCheckError: String?
@@ -356,6 +365,12 @@ final class ZCDroidCoreManager: ObservableObject {
     /// so its colors are the ones a host-side snapshot
     /// of a remote scene cannot be trusted to give.
     struct CoreBarColors {
+        /// The package the colors belong to, when the
+        /// core names it (2.0.0.47): a switch inside
+        /// the core (recents) moves this without
+        /// launch.json moving, and the host resets
+        /// its immersive colors on it.
+        var package: String?
         var statusBarColor: UIColor?
         var navigationBarColor: UIColor?
         var statusBarColorSet = false
@@ -431,6 +446,7 @@ final class ZCDroidCoreManager: ObservableObject {
             )
         }
         var colors = CoreBarColors()
+        colors.package = json["package"] as? String
         colors.statusBarColor = color("statusBarColor")
         colors.navigationBarColor = color("navigationBarColor")
         colors.statusBarColorSet = json["statusBarColorSet"] as? Bool ?? false
@@ -593,9 +609,11 @@ final class ZCDroidCoreManager: ObservableObject {
         if let core = Self.realCoreApp(in: sharedModel) {
             coreInstalled = true
             coreVersion = core.appInfo.version()
+            coreSize = Self.installedCoreSize(core)
         } else {
             coreInstalled = false
             coreVersion = nil
+            coreSize = nil
         }
         // An update counts only when this host can
         // install it (2.0.0.46): a newest core whose
@@ -610,7 +628,43 @@ final class ZCDroidCoreManager: ObservableObject {
         } ?? true
         updateAvailable = compatible
             && (latestVersion.map { Self.compareVersions($0, coreVersion ?? "0") > 0 } ?? false)
+        // The displayed check outcome follows the
+        // installed core, not the moment of the last
+        // check (2.0.0.47): a hot update refreshed
+        // coreVersion and updateAvailable while
+        // lastCheckOutcome still said the version just
+        // installed was waiting, so settings showed
+        // "new version X" with X already installed. A
+        // failed check keeps its own verdict; every
+        // other state is re-derived from the known
+        // release whenever the installed state moves.
+        if lastCheckOutcome != .failed {
+            refreshCheckOutcomeFromKnownRelease()
+        }
         syncLogsToHostLogs()
+    }
+
+    /// Re-derives `lastCheckOutcome` from the newest
+    /// release already fetched and the core now
+    /// installed (2.0.0.47), so the settings prompt
+    /// always names the real state: the installed
+    /// version once it catches up, a waiting update
+    /// while one is genuinely newer, or the
+    /// newer-zContainer verdict for a core this host
+    /// cannot install.
+    private func refreshCheckOutcomeFromKnownRelease() {
+        guard let release = latestRelease else {
+            return
+        }
+        let newer = Self.compareVersions(release.version, coreVersion ?? "0") > 0
+        if newer, let minimum = release.minimumZCVersion,
+           Self.compareVersions(Self.hostVersion, minimum) < 0 {
+            lastCheckOutcome = .requiresNewerZC(version: release.version, minimumZC: minimum)
+        } else if newer {
+            lastCheckOutcome = .updateAvailable(version: release.version)
+        } else {
+            lastCheckOutcome = .upToDate(version: coreVersion ?? release.version)
+        }
     }
 
     // MARK: Enabling and the placeholder
@@ -689,21 +743,16 @@ final class ZCDroidCoreManager: ObservableObject {
             let release = try await Self.fetchLatestRelease()
             latestRelease = release
             latestVersion = release.version
+            latestSize = release.size
             refreshState()
             // The outcome names the real state
             // (2.0.0.46): newer but incompatible is
             // its own verdict, and "current" reports
             // the installed version when it is the
-            // newer of the two.
-            let newer = Self.compareVersions(release.version, coreVersion ?? "0") > 0
-            if newer, let minimum = release.minimumZCVersion,
-               Self.compareVersions(Self.hostVersion, minimum) < 0 {
-                lastCheckOutcome = .requiresNewerZC(version: release.version, minimumZC: minimum)
-            } else if newer {
-                lastCheckOutcome = .updateAvailable(version: release.version)
-            } else {
-                lastCheckOutcome = .upToDate(version: coreVersion ?? release.version)
-            }
+            // newer of the two. A successful check
+            // always re-derives it, even over an
+            // earlier failure (2.0.0.47).
+            refreshCheckOutcomeFromKnownRelease()
             LCUtils.zcLog("[ZC] zcdroid update check latest=\(release.version) installed=\(coreVersion ?? "none") outcome=\(String(describing: lastCheckOutcome))")
             return release
         } catch {
@@ -850,6 +899,14 @@ final class ZCDroidCoreManager: ObservableObject {
             downloadProgress = 0
             downloadSpeed = 0
             refreshState()
+            // The install just landed (2.0.0.47):
+            // settle the check prompt on the version
+            // now installed at once, even when the
+            // state before the update was a failed
+            // check — the settings page must not keep
+            // offering the update it just applied.
+            refreshCheckOutcomeFromKnownRelease()
+            LCUtils.zcLog("[ZC] zcdroid update prompt refreshed installed=\(coreVersion ?? "none") outcome=\(String(describing: lastCheckOutcome))")
             if let app = pendingLaunchApp {
                 pendingLaunchApp = nil
                 onLaunchRequested?(app)
@@ -911,6 +968,32 @@ final class ZCDroidCoreManager: ObservableObject {
     /// zContainer re-signs guests at install, so a Mach-O's
     /// bytes (and size) after signing never match the
     /// manifest recorded before signing.
+    /// The installed core's payload size (2.0.0.47):
+    /// the on-disk sizes of the files its bundle
+    /// manifest lists, summed. On-disk, not the
+    /// manifest's recorded sizes — re-signing
+    /// changes Mach-O sizes, and the number beside
+    /// the version should be the core as it stands.
+    nonisolated static func installedCoreSize(_ core: LCAppModel) -> Int64? {
+        guard let bundlePath = core.appInfo.bundlePath() else {
+            return nil
+        }
+        let bundle = URL(filePath: bundlePath)
+        let manifestURL = bundle.appending(path: "core-manifest.json", directoryHint: .notDirectory)
+        guard let data = try? Data(contentsOf: manifestURL),
+              let manifest = try? JSONDecoder().decode(ZCDroidCoreBundleManifest.self, from: data) else {
+            return nil
+        }
+        var total: Int64 = 0
+        for file in manifest.files {
+            let url = bundle.appending(path: file.path, directoryHint: .notDirectory)
+            if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64 {
+                total += size
+            }
+        }
+        return total > 0 ? total : nil
+    }
+
     nonisolated static func selfCheck(core: LCAppModel) -> SelfCheck {
         guard let bundlePath = core.appInfo.bundlePath() else {
             return .failed("bundle")

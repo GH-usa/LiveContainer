@@ -468,12 +468,15 @@ def copy_prebuilt_assets_car(app):
     shutil.copyfile(car, os.path.join(app, 'Assets.car'))
     note('Assets.car: prebuilt icon catalog (dark and tinted variants)')
     # No launch storyboard (2.0.0.45): Info.plist's UILaunchScreen
-    # names the ZCLaunchSolid image — one solid icon-colour field
-    # at partial alpha over the system's light/dark backdrop, no
-    # icon graphic (2.0.0.46: the launch icon plus the cover's
-    # icon read as two icons stacked, and the cover's zoom left
-    # a ghost over the Home Screen; the icon now appears once,
-    # in the cover, whose first frame matches this field).
+    # names ZCLaunchSolid, the translucent tint that composites
+    # over the system's white or black into the icon's field in
+    # either appearance. The opening cover's first frame is that
+    # same field with the app icon on it (light or dark variant,
+    # resolved from this car), and its single zoom-through is
+    # the whole animation: no blank dwell, no held beat, nothing
+    # between the tap and the Home Screen but the transition
+    # (2.0.0.47). Putting the icon into the launch screen itself
+    # waits on a catalog rebuild carrying ZCLaunchIcon.
 
 
 def compile_asset_catalog(app, catalog, icon_name):

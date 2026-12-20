@@ -158,6 +158,15 @@ extension AppLaunchCoordinator {
         Self.makeAPKContainer(for: newAppModel)
         sharedModel.apps.append(newAppModel)
         LCUtils.zcLog("[ZC] APK installed \(bundleIdentifier) \(metadata.versionName)")
+        // A new app announces itself (2.0.0.47), as
+        // an IPA install does: the desktop turns to
+        // its page.
+        if let key = newAppModel.homeKey {
+            NotificationCenter.default.post(
+                name: Notification.Name("ZCNewAppInstalled"), object: nil,
+                userInfo: ["homeKey": key]
+            )
+        }
         return .added(newAppModel)
     }
 

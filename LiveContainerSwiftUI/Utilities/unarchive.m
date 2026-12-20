@@ -99,6 +99,73 @@ is_app_entry(struct archive_entry *entry)
   }
 }
 
+/* Whether `path` is exactly Payload/<App>.app/Info.plist:
+ * three components, the second an app bundle. */
+static BOOL
+is_payload_info_plist(const char *path)
+{
+  if (path == NULL)
+    return (NO);
+  const char *first = strchr(path, '/');
+  if (first == NULL || (size_t)(first - path) != 7 || strncmp(path, "Payload", 7) != 0)
+    return (NO);
+  const char *second = strchr(first + 1, '/');
+  if (second == NULL)
+    return (NO);
+  size_t appLength = (size_t)(second - (first + 1));
+  if (appLength < 4 || strncmp(second - 4, ".app", 4) != 0)
+    return (NO);
+  return (strcmp(second + 1, "Info.plist") == 0);
+}
+
+NSString* _Nullable ipaBundleIdentifier(NSString* ipaPath)
+{
+    struct archive *a = archive_read_new();
+    archive_read_support_format_all(a);
+    archive_read_support_filter_all(a);
+    if (archive_read_open_filename(a, ipaPath.fileSystemRepresentation, 10240)) {
+        archive_read_free(a);
+        return nil;
+    }
+    NSString *bundleIdentifier = nil;
+    struct archive_entry *entry;
+    int r;
+    NSUInteger scanned = 0;
+    while ((r = archive_read_next_header(a, &entry)) != ARCHIVE_EOF) {
+        if (r < ARCHIVE_WARN) {
+            break;
+        }
+        /* A hostile archive could list entries forever; the
+         * app's Info.plist sits near the front of every real
+         * IPA, so a generous cap still bounds the scan. */
+        if (++scanned > 200000) {
+            break;
+        }
+        if (!is_payload_info_plist(archive_entry_pathname(entry))) {
+            continue;
+        }
+        la_int64_t size = archive_entry_size(entry);
+        if (size <= 0 || size > 4 * 1024 * 1024) {
+            break;
+        }
+        NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)size];
+        la_ssize_t read = archive_read_data(a, data.mutableBytes, (size_t)size);
+        if (read == size) {
+            id plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
+            if ([plist isKindOfClass:NSDictionary.class]) {
+                id identifier = plist[@"CFBundleIdentifier"];
+                if ([identifier isKindOfClass:NSString.class] && [identifier length] > 0) {
+                    bundleIdentifier = identifier;
+                }
+            }
+        }
+        break;
+    }
+    archive_read_close(a);
+    archive_read_free(a);
+    return bundleIdentifier;
+}
+
 int extract(NSString* fileToExtract, NSString* extractionPath, NSProgress* progress)
 {
     struct archive *a;

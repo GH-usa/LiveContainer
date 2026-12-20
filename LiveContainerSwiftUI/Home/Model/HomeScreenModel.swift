@@ -216,6 +216,14 @@ final class HomeScreenModel {
     /// while the screen it was opened with shows.
     var zoomsFromRecent: HomeItem?
 
+    /// The new app the desktop still owes a page turn
+    /// (2.0.0.47): set when an install adds an app,
+    /// cleared once the turn lands. The install's
+    /// announcement can arrive before the sync that
+    /// places the icon, so the turn waits for the
+    /// placement rather than racing it.
+    @ObservationIgnored private var pendingNewAppKey: String?
+
     /// Loads the saved layout, or makes the first one from LiveContainer's
     /// custom order or the install order, and brings it in line with the apps.
     /// When zContainer comes back from an app, it opens on the page the app
@@ -245,6 +253,36 @@ final class HomeScreenModel {
             self?.zcdroidInstallApp = nil
             self?.launch(app)
         }
+        // A finished install of a new app turns the
+        // desktop to its page (2.0.0.47).
+        NotificationCenter.default.addObserver(
+            forName: Notification.Name("ZCNewAppInstalled"), object: nil, queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let key = note.userInfo?["homeKey"] as? String else { return }
+                self.pendingNewAppKey = key
+                self.turnToPendingNewApp()
+            }
+        }
+    }
+
+    /// Turns to the page a just-installed app landed
+    /// on, once the layout places it (2.0.0.47). An
+    /// app with no page — hidden, or not yet placed
+    /// — keeps the turn pending only until the sync
+    /// that places it; a hidden app never places,
+    /// and the next new install replaces the debt.
+    private func turnToPendingNewApp() {
+        guard let key = pendingNewAppKey,
+              let targetPage = layout.slot(of: .app(key))?.page else {
+            return
+        }
+        pendingNewAppKey = nil
+        guard targetPage != (page ?? 0) else { return }
+        withAnimation(.easeInOut(duration: 0.35)) {
+            page = targetPage
+        }
+        LCUtils.zcLog("[ZC] desktop turned to page \(targetPage) for new app \(key)")
     }
 
     /// Masks the return page's icons before the first frame
@@ -286,15 +324,18 @@ final class HomeScreenModel {
 
     /// Draws the return page's and dock's icons —
     /// folder minis included — and warms their masks
-    /// before the launch cover lifts (2.0.0.45). The
-    /// init-time prerender draws synchronously, but a
-    /// draw IconServices refuses that early (or an
-    /// icon never saved) used to land after the first
-    /// frame, and the desktop opened with placeholder
-    /// tiles that filled in over a second. The root
-    /// view holds the cover until this finishes, so
-    /// the first desktop frame already wears every
-    /// icon. The rest of the desktop warms behind it.
+    /// (2.0.0.45). The init-time prerender draws
+    /// synchronously, but a draw IconServices refuses
+    /// that early (or an icon never saved) used to
+    /// land after the first frame, and the desktop
+    /// opened with placeholder tiles that filled in
+    /// over a second. Since 2.0.0.47 this warms
+    /// behind the desktop instead of holding the
+    /// launch cover: the desktop is interactive at
+    /// once, and the draws are chunked with yields
+    /// so they never block a frame of the opening
+    /// zoom-through. The rest of the desktop warms
+    /// behind it.
     func prepareLaunchIcons() async {
         var keys: [String] = []
         let returnPage = page ?? 0
@@ -320,21 +361,33 @@ final class HomeScreenModel {
             return nil
         }
         let models = Array(Set(keys)).compactMap { apps[$0] }
-        await withTaskGroup(of: Void.self) { group in
-            for app in models {
-                group.addTask { @MainActor in
-                    await app.drawHomeScreenIcon(isDark: false)
-                    await app.drawHomeScreenIcon(isDark: true)
-                    _ = app.homeScreenIcon(isDark: false)
-                    _ = app.homeScreenIcon(isDark: true)
-                }
+        // Chunked with yields (2.0.0.47): a draw is
+        // main-actor work, and a solid run of them
+        // used to starve the opening animation's
+        // frames. A few icons, then a breath.
+        var drawn = 0
+        for app in models {
+            await app.drawHomeScreenIcon(isDark: false)
+            await app.drawHomeScreenIcon(isDark: true)
+            _ = app.homeScreenIcon(isDark: false)
+            _ = app.homeScreenIcon(isDark: true)
+            drawn += 1
+            if drawn % 3 == 0 {
+                await Task.yield()
+                try? await Task.sleep(nanoseconds: 12_000_000)
             }
         }
         Task(priority: .background) { @MainActor [weak self] in
             guard let self else { return }
+            var warmed = 0
             for app in apps.values {
                 await app.drawHomeScreenIcon(isDark: false)
                 await app.drawHomeScreenIcon(isDark: true)
+                warmed += 1
+                if warmed % 3 == 0 {
+                    await Task.yield()
+                    try? await Task.sleep(nanoseconds: 12_000_000)
+                }
             }
         }
     }
@@ -465,6 +518,9 @@ final class HomeScreenModel {
             }
             HomeLayoutStorage.save(updated)
         }
+        // The sync that places a just-installed app
+        // also turns to its page (2.0.0.47).
+        turnToPendingNewApp()
         // A folder whose last app went away closes with it, and one that lost
         // its last page shows the page now last.
         if let openFolderID, updated.folders[openFolderID] == nil, drag == nil {

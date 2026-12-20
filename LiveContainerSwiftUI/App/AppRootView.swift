@@ -34,25 +34,17 @@ struct AppRootView: View {
 
         }
         // The opening cover (2.0.0.45) is a UIKit view
-        // on the window, installed at scene connect; it
-        // exits once this root view is on screen and
-        // the desktop's first page has its icons drawn,
-        // so the desktop never opens on placeholder
-        // tiles. The wait is capped: a slow icon must
-        // not hold the cover hostage.
+        // on the window, installed at scene connect.
+        // It lifts the moment the desktop is on
+        // screen (2.0.0.47): this signal goes out at
+        // once, and icon preparation warms up behind
+        // the desktop at utility priority — it never
+        // holds the cover, and never blocks the
+        // zoom-through's frames.
         .onAppear {
-            Task { @MainActor in
-                await withTaskGroup(of: Void.self) { group in
-                    group.addTask { @MainActor in
-                        await home.prepareLaunchIcons()
-                    }
-                    group.addTask {
-                        try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    }
-                    await group.next()
-                    group.cancelAll()
-                }
-                NotificationCenter.default.post(name: ZCLaunchCover.rootReadyNotification, object: nil)
+            NotificationCenter.default.post(name: ZCLaunchCover.rootReadyNotification, object: nil)
+            Task(priority: .utility) { @MainActor in
+                await home.prepareLaunchIcons()
             }
         }
         // Edit mode's buttons take the status bar's place; hiding is

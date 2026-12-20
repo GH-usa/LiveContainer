@@ -347,7 +347,12 @@ final class AppLaunchCoordinator {
                 errorMessage = "lc.appList.plistNoIpaError".loc
                 return
             }
-            await installFromUrl(urlStr: ipaUrlStr)
+            // The manifest names its app (2.0.0.47): an
+            // update's progress can sit on the installed
+            // icon from the download on, not only after
+            // the unpack.
+            let manifestBundleIdentifier = (items.first?["metadata"] as? [String: Any])?["bundle-identifier"] as? String
+            await installFromUrl(urlStr: ipaUrlStr, expectedBundleIdentifier: manifestBundleIdentifier)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -356,11 +361,11 @@ final class AppLaunchCoordinator {
     /// Installs the IPA at a web address, downloading it first, or at a file
     /// URL, such as an IPA opened with zContainer or shared to it. Any other
     /// scheme is turned away.
-    func installFromUrl(urlStr: String) async {
+    func installFromUrl(urlStr: String, expectedBundleIdentifier: String? = nil) async {
         guard let installUrl = claimInstall(urlStr: urlStr) else {
             return
         }
-        await install(claimed: installUrl)
+        await install(claimed: installUrl, expectedBundleIdentifier: expectedBundleIdentifier)
     }
 
     /// Marks an install from `urlStr` as running and returns its URL, or says
@@ -392,7 +397,7 @@ final class AppLaunchCoordinator {
 
     /// Installs from a URL `claimInstall(urlStr:)` claimed, and ends the
     /// claim however the install ends.
-    private func install(claimed installUrl: URL, policy: AppInstallPolicy = .ask) async {
+    private func install(claimed installUrl: URL, policy: AppInstallPolicy = .ask, expectedBundleIdentifier: String? = nil) async {
         defer {
             isInstalling = false
             installingTargetKey = nil
@@ -400,9 +405,12 @@ final class AppLaunchCoordinator {
         }
         // A Zeus install names its app before the download, so
         // the progress pie can sit on the installed icon from
-        // the start (2.0.0.9).
+        // the start (2.0.0.9). A manifest names its app the
+        // same way (2.0.0.47).
         if case let .fromZeus(bundleIdentifier, replacesFolder, _, _) = policy {
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: replacesFolder)
+        } else if let expectedBundleIdentifier {
+            installingTargetKey = installTargetKey(bundleIdentifier: expectedBundleIdentifier, replacesFolder: nil)
         }
 
         if installUrl.isFileURL {
@@ -584,7 +592,11 @@ final class AppLaunchCoordinator {
             }
         }
         let decompressProgress = Progress.discreteProgress(totalUnitCount: 100)
-        overallProgress.addChild(decompressProgress, withPendingUnitCount: 80)
+        // Unpack 70, signing 20, the signature check after
+        // it 10 (2.0.0.47): the check used to run with no
+        // progress of its own, so the pie sat still for
+        // the whole tail.
+        overallProgress.addChild(decompressProgress, withPendingUnitCount: 70)
 
         // A folder of its own for each install, deleted however it ends, in
         // the background, since an app left in it can hold thousands of
@@ -595,10 +607,21 @@ final class AppLaunchCoordinator {
 
         let ipaBytes = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
         LCUtils.zcLog("[ZC] install start file=\(url.lastPathComponent) sizeMB=\(String(format: "%.1f", Double(ipaBytes?.uint64Value ?? 0) / 1048576))")
+        // Name the app before unpacking (2.0.0.47): the
+        // bundle ID is readable straight from the IPA, so
+        // an update's progress sits on the installed
+        // app's own icon from the first moment — the
+        // placeholder is only for a genuinely new app.
+        // A target a Zeus link already named stands.
+        if installingTargetKey == nil, let peeked = await Self.peekBundleIdentifier(url.path) {
+            installingTargetKey = installTargetKey(bundleIdentifier: peeked, replacesFolder: nil)
+        }
+        let unpackStartedAt = Date()
         guard await Self.unpack(url.path, into: unpackFolder.path, progress: decompressProgress) == 0 else {
             LCUtils.zcLog("[ZC] install failed: unpack \(url.lastPathComponent)")
             throw "lc.appList.urlFileIsNotIpaError".loc
         }
+        LCUtils.zcLog("[ZC] install unpack done file=\(url.lastPathComponent) seconds=\(String(format: "%.1f", Date().timeIntervalSince(unpackStartedAt)))")
         if installCancelRequested {
             throw CancellationError()
         }
@@ -730,10 +753,12 @@ final class AppLaunchCoordinator {
         // unpack folder goes with tmp, the staged folder is swept
         // at launch, and a replaced app keeps its working copy
         // (2.0.0.42).
+        let signStartedAt = Date()
         if let appToReplace {
             settingsAtSwap = NSDictionary(dictionary: appToReplace.appInfo.info())
             let stagedApp = try await stageReplacement(of: appToReplace, withAppAt: appFolderPath)
             (signSuccess, signError) = await Self.patchAndSign(stagedApp, progress: overallProgress)
+            LCUtils.zcLog("[ZC] install patch+sign+verify done bundle=\(bundleIdentifier) seconds=\(String(format: "%.1f", Date().timeIntervalSince(signStartedAt)))")
             finalNewApp = try await swapStagedReplacement(stagedApp, replacing: appToReplace)
         } else {
             newAppInfo.relativeBundlePath = choice.nameOfFolderToInstall
@@ -741,6 +766,7 @@ final class AppLaunchCoordinator {
                 newAppInfo.dontSign = true
             }
             (signSuccess, signError) = await Self.patchAndSign(newAppInfo, progress: overallProgress)
+            LCUtils.zcLog("[ZC] install patch+sign+verify done bundle=\(bundleIdentifier) seconds=\(String(format: "%.1f", Date().timeIntervalSince(signStartedAt)))")
             let outputFolder = LCPath.bundlePath.appending(path: choice.nameOfFolderToInstall, directoryHint: .isDirectory)
             try fm.moveItem(at: appFolderPath, to: outputFolder)
             guard let installedApp = LCAppInfo(bundlePath: outputFolder.path) else {
@@ -799,6 +825,17 @@ final class AppLaunchCoordinator {
         sharedModel.apps.append(newAppModel)
         if finalNewApp.is32bitEmulator {
             sharedModel.arm32EmuApps.append(newAppModel)
+        }
+        // A new app announces itself (2.0.0.47): the
+        // desktop turns to the page it landed on, so
+        // an install that filled onto a later page
+        // doesn't read as a failure. Updates return
+        // above and never turn the page.
+        if let key = newAppModel.homeKey {
+            NotificationCenter.default.post(
+                name: Notification.Name("ZCNewAppInstalled"), object: nil,
+                userInfo: ["homeKey": key]
+            )
         }
         return .added(newAppModel)
     }
@@ -899,16 +936,32 @@ final class AppLaunchCoordinator {
 
     /// Patches a new app and signs it when it needs it, off the main actor:
     /// patching and listing the bundle for ZSign read every file in it. ZSign
-    /// then signs on its own queue, and its progress fills the last 20 units of
-    /// `progress`. Returns whether it worked and what went wrong, if anything.
+    /// then signs on its own queue; its progress fills 20 units of
+    /// `progress`, and the signature check after it fills the last 10
+    /// (2.0.0.47), so the tail reports instead of sitting still.
+    /// Returns whether it worked and what went wrong, if anything.
     @concurrent
     private nonisolated static func patchAndSign(_ app: LCAppInfo, progress: Progress) async -> (Bool, String?) {
-        await withCheckedContinuation { continuation in
+        // The progress handler fires once for signing and
+        // once for the check after it, from whichever
+        // queue each runs on.
+        final class ChildCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var count = 0
+            func next() -> Int {
+                lock.lock()
+                defer { lock.unlock() }
+                count += 1
+                return count
+            }
+        }
+        let children = ChildCounter()
+        return await withCheckedContinuation { continuation in
             app.patchExecAndSignIfNeed(completionHandler: { success, error in
                 continuation.resume(returning: (success, error))
-            }, progressHandler: { signProgress in
-                if let signProgress {
-                    progress.addChild(signProgress, withPendingUnitCount: 20)
+            }, progressHandler: { childProgress in
+                if let childProgress {
+                    progress.addChild(childProgress, withPendingUnitCount: children.next() == 1 ? 20 : 10)
                 }
             }, forceSign: false)
         }
@@ -918,6 +971,13 @@ final class AppLaunchCoordinator {
     @concurrent
     private nonisolated static func unpack(_ path: String, into destination: String, progress: Progress) async -> Int32 {
         extract(path, destination, progress)
+    }
+
+    /// The bundle identifier inside an IPA, read without
+    /// unpacking (2.0.0.47), off the main actor.
+    @concurrent
+    private nonisolated static func peekBundleIdentifier(_ path: String) async -> String? {
+        ipaBundleIdentifier(path)
     }
 
     // MARK: Removing

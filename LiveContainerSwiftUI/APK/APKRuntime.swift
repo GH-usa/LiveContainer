@@ -273,6 +273,52 @@ enum APKRuntimeSupport {
         return stageForZCDroid(app, apkFile: apkFile, documents: documents)
     }
 
+    /// The core's own settings page as a launch target
+    /// (2.0.0.47): the core provides the page (app
+    /// management, clear data, font size, about); the
+    /// host only names it. The package is core-internal
+    /// — no APK is staged for it.
+    static let coreSettingsPackage = "com.jonny.zcdroid.settings"
+
+    /// Stages the core settings launch (2.0.0.47):
+    /// launch.json names the settings package with the
+    /// coreSettings marker, and the core opens its
+    /// settings page instead of an APK. Reports
+    /// whether it landed, like APK staging.
+    static func stageCoreSettings(for runtimeApp: LCAppModel) -> Bool {
+        guard let container = container(of: runtimeApp) else {
+            return false
+        }
+        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+        let zcdroidDir = documents
+            .appending(path: "ZCModules", directoryHint: .isDirectory)
+            .appending(path: "ZCDroid", directoryHint: .isDirectory)
+        let launch: [String: Any] = [
+            "package": coreSettingsPackage,
+            "coreSettings": true,
+            "displayName": "zc.zcdroid.androidSettings".loc,
+            "edgeBack": false,
+            "fontScale": effectiveFontScale(),
+        ]
+        do {
+            try FileManager.default.createDirectory(at: zcdroidDir, withIntermediateDirectories: true)
+            let data = try JSONSerialization.data(withJSONObject: launch, options: [.sortedKeys])
+            try data.write(
+                to: zcdroidDir.appending(path: "launch.json", directoryHint: .notDirectory),
+                options: .atomic
+            )
+            NotificationCenter.default.post(
+                name: Notification.Name("ZCDroidLaunchPackageDidChange"), object: nil,
+                userInfo: ["package": coreSettingsPackage]
+            )
+            LCUtils.zcLog("[ZC] zcdroid core settings staged")
+            return true
+        } catch {
+            LCUtils.zcLog("[ZC] zcdroid core settings staging failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
     /// Stages the APK for the ZCDroid core guest, the launch
     /// contract the core reads: the APK hard-linked (or
     /// copied) to ZCModules/ZCDroid/Apps/<package>/base.apk
@@ -367,6 +413,11 @@ enum APKRuntimeSupport {
                 // reads the field (1.0.7, absent means on)
                 // keeps it off too.
                 "edgeBack": false,
+                // Font size (2.0.0.47): the core scales
+                // Android text by this at APK launch.
+                // Manual option wins; the default follows
+                // iOS Dynamic Type.
+                "fontScale": Self.effectiveFontScale(),
             ]
             if fm.fileExists(atPath: iconDestination.path) {
                 launch["iconPath"] = "ZCModules/ZCDroid/Apps/\(package)/icon.png"
@@ -376,10 +427,47 @@ enum APKRuntimeSupport {
                 to: zcdroidDir.appending(path: "launch.json", directoryHint: .notDirectory),
                 options: .atomic
             )
+            // The switch's instant (2.0.0.47): the nav
+            // bar drops the previous app's immersive
+            // colors now, before the core switches,
+            // instead of a poll later.
+            NotificationCenter.default.post(
+                name: Notification.Name("ZCDroidLaunchPackageDidChange"), object: nil,
+                userInfo: ["package": package]
+            )
             return true
         } catch {
             LCUtils.zcLog("[ZC] zcdroid staging failed for \(package): \(error.localizedDescription)")
             return false
+        }
+    }
+
+    /// The fontScale launch.json carries (2.0.0.47): the
+    /// ZCDroid settings option — a manual step wins; the
+    /// default, "system", follows iOS Dynamic Type.
+    static func effectiveFontScale() -> Double {
+        let option = LCUtils.appGroupUserDefault.string(forKey: "ZCDroidFontScaleOption") ?? "system"
+        switch option {
+        case "small": return 0.85
+        case "standard": return 1.0
+        case "large": return 1.15
+        case "xlarge": return 1.3
+        default:
+            switch UIApplication.shared.preferredContentSizeCategory {
+            case .extraSmall: return 0.85
+            case .small: return 0.9
+            case .medium: return 0.95
+            case .large: return 1.0
+            case .extraLarge: return 1.12
+            case .extraExtraLarge: return 1.24
+            case .extraExtraExtraLarge: return 1.36
+            case .accessibilityMedium: return 1.5
+            case .accessibilityLarge: return 1.65
+            case .accessibilityExtraLarge: return 1.8
+            case .accessibilityExtraExtraLarge: return 2.0
+            case .accessibilityExtraExtraExtraLarge: return 2.2
+            default: return 1.0
+            }
         }
     }
 
@@ -579,14 +667,20 @@ extension AppLaunchCoordinator {
         let wasSameApp = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.previousAPKBundleID") == app.bundleIdentifier
         if wasSameApp { return }
         LCUtils.zcLog("[ZC] APK switch: stopping core guest for \(app.bundleIdentifier)")
+        await stopCoreGuest(container: container)
+    }
+
+    /// Closes the core guest's window and waits for it
+    /// to be gone (2.0.0.35's switch discipline,
+    /// factored out in 2.0.0.47 for the core settings
+    /// open, which always switches): launching into a
+    /// half-dead guest is what crashed.
+    private func stopCoreGuest(container: String) async {
+        let dock = MultitaskDockManager.shared
         await MainActor.run {
             dock.forceCloseWindow(container: container)
             MultitaskWindowManager.closeAppWindow(dataUUID: container)
         }
-        // Wait for the guest to actually be gone (dock
-        // entry dropped, native session destroyed), up to
-        // a few seconds; launching into a half-dead guest
-        // is what crashed.
         for _ in 0..<40 {
             let stillThere = await MainActor.run {
                 dock.hasWindow(container: container)
@@ -597,6 +691,50 @@ extension AppLaunchCoordinator {
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
         LCUtils.zcLog("[ZC] APK switch: core guest stopped")
+    }
+
+    /// Opens the core's Android settings page
+    /// (2.0.0.47) from ZCDroid settings: the same
+    /// one-at-a-time discipline as an APK switch —
+    /// stop the running guest, stage the settings
+    /// launch, open the core guest on it. The
+    /// last-APK record stays where it was: settings
+    /// is not an APK, and a death relaunch belongs to
+    /// the last APK opened.
+    func openCoreSettings() async -> Bool {
+        guard ZCDroidCoreManager.storedEnabled,
+              let runtimeApp = ZCDroidCoreManager.realCoreApp(in: sharedModel) else {
+            errorMessage = "zc.zcdroid.coreMissing".loc
+            return false
+        }
+        ZCDroidCoreManager.shared.clearDeathMarker()
+        if #available(iOS 16.0, *),
+           let container = runtimeApp.uiSelectedContainer?.folderName
+                ?? runtimeApp.uiContainers.first?.folderName {
+            let dock = MultitaskDockManager.shared
+            if dock.hasWindow(container: container)
+                || MultitaskWindowManager.hasWindowRemains(dataUUID: container) {
+                LCUtils.zcLog("[ZC] core settings: stopping core guest")
+                await stopCoreGuest(container: container)
+            }
+        }
+        guard APKRuntimeSupport.stageCoreSettings(for: runtimeApp) else {
+            errorMessage = "zc.zcdroid.stagingFailed".loc
+            return false
+        }
+        LCUtils.zcLog("[ZC] core settings open via zcdroid")
+        do {
+            try await runtimeApp.runApp(
+                multitask: nil,
+                urlStr: "zcdroid://run?package=\(APKRuntimeSupport.coreSettingsPackage)",
+                forceJIT: JITEnablerType.current == .BuiltIn ? true : nil,
+                willLaunch: nil
+            )
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
     /// Opens an APK app through its runtime guest, with the same

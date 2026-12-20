@@ -25,6 +25,10 @@ struct HomeSpringboard: View {
     @EnvironmentObject private var sceneDelegate: SceneDelegate
     /// Whether the iPad's dock shows recent apps, as Settings > Appearance says.
     @AppStorage(HomeDockRecents.settingKey) private var showsDockRecents = true
+    /// The update banner's measured height, so its
+    /// bottom edge can sit on the first row's icon
+    /// midline however tall its body runs (2.0.0.47).
+    @State private var updateBannerHeight: CGFloat = 62
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -67,12 +71,30 @@ struct HomeSpringboard: View {
             HomeFolderView(metrics: metrics, zoomNamespace: zoomNamespace)
 
             // The desktop update prompt (2.0.0.10): module and
-            // zContainer updates announce themselves here,
-            // under the status bar, and step aside for folders,
-            // edit mode, search and launches.
-            GeometryReader { geo in
+            // zContainer updates announce themselves here
+            // and step aside for folders, edit mode, search
+            // and launches. It hangs lower than a system
+            // banner's slot (2.0.0.47): its bottom edge
+            // rests on the first row's icon midline,
+            // covering about half of those icons, so the
+            // top inset is that midline minus the banner's
+            // own measured height.
+            GeometryReader { _ in
                 DesktopUpdateBanner()
-                    .padding(.top, max(geo.safeAreaInsets.top, 20) + 8)
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: UpdateBannerHeightKey.self,
+                                value: proxy.size.height
+                            )
+                        }
+                    }
+                    .onPreferenceChange(UpdateBannerHeightKey.self) { height in
+                        if height > 0 {
+                            updateBannerHeight = height
+                        }
+                    }
+                    .padding(.top, max(metrics.iconCenter(at: 0).y - updateBannerHeight, 8))
                     .frame(maxWidth: .infinity, alignment: .top)
             }
             .opacity(model.isFolderShown || model.isEditing || model.launchZoom != nil ? 0 : 1 - model.searchPresence)
@@ -221,5 +243,16 @@ struct HomeSpringboard: View {
         DesktopSnapshot.afterPresentedFrames(2) {
             DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"), force: true)
         }
+    }
+}
+
+/// The update banner's height, measured where it is
+/// laid out so its bottom edge can be anchored to
+/// the first row's icon midline (2.0.0.47).
+private struct UpdateBannerHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
