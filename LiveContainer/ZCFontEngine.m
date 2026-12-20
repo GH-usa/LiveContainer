@@ -156,6 +156,16 @@ static ZCCTFontRef zcReplacementCTFont(CGFloat size, CGFloat weight, BOOL italic
     if (!descriptor) return NULL;
     ZCCTFontRef font = zcCTFontCreateWithFontDescriptor(descriptor, size, NULL);
     CFRelease(descriptor);
+    if (font) {
+        // One log line the first time a replacement is
+        // actually handed out (2.0.0.57), so a device
+        // log can tell "hooks active but never hit"
+        // from "replacements flowing".
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            zcFontLog([NSString stringWithFormat:@"first replacement served family=%@", zcReplacementFamily ?: @"(null)"]);
+        });
+    }
     return font;
 }
 
@@ -194,7 +204,13 @@ static ZCCTFontRef zcHookCTFontCreateWithFontDescriptor(ZCCTFontDescriptorRef de
         if (!family) {
             postScript = (__bridge_transfer NSString *)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSFontNameAttribute"));
         }
-        BOOL system = zcIsSystemFamily(family) || zcIsSystemFontName(postScript);
+        // SwiftUI's system fonts arrive as descriptors
+        // carrying a UI usage instead of a family or
+        // name (2.0.0.57): without this, the host's
+        // SwiftUI interface kept the system font while
+        // UIKit factories were replaced.
+        NSString *usage = (__bridge_transfer NSString *)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSCTFontUIUsageAttribute"));
+        BOOL system = zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0;
         if (system) {
             CGFloat weight = 0;
             BOOL italic = NO;
@@ -238,7 +254,8 @@ static id zcHookFontWithDescriptor(id self, SEL _cmd, id descriptor, CGFloat fon
         NSDictionary *attrs = ((NSDictionary * (*)(id, SEL))objc_msgSend)(descriptor, @selector(fontAttributes));
         NSString *family = attrs[@"NSFontFamilyAttribute"];
         NSString *postScript = ((NSString * (*)(id, SEL))objc_msgSend)(descriptor, @selector(postscriptName));
-        if (zcIsSystemFamily(family) || zcIsSystemFontName(postScript)) {
+        NSString *usage = attrs[@"NSCTFontUIUsageAttribute"];
+        if (zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0) {
             CGFloat weight = 0;
             NSDictionary *traits = attrs[@"NSCTFontTraitsAttribute"];
             NSNumber *weightValue = traits[@"NSCTFontWeightTrait"];
@@ -364,7 +381,23 @@ static void zcFontInstallHooks(void) {
 // MARK: - Registration and validation
 
 NSString *ZCFontLibraryPath(void) {
-    NSString *group = NSUserDefaults.lcAppGroupPath;
+    // Resolve the group folder directly (2.0.0.57):
+    // the lcAppGroupPath global is only set inside
+    // LiveContainerMain, which runs after this
+    // library's constructor — reading it here found
+    // nil and every imported font was skipped while
+    // built-in fonts (no file to register) worked.
+    // LCSharedUtils computes the path itself and is
+    // safe to ask this early.
+    NSString *group = nil;
+    Class sharedUtils = NSClassFromString(@"LCSharedUtils");
+    if (sharedUtils && [sharedUtils respondsToSelector:@selector(appGroupPath)]) {
+        NSURL *url = [sharedUtils performSelector:@selector(appGroupPath)];
+        group = url.path;
+    }
+    if (!group.length) {
+        group = NSUserDefaults.lcAppGroupPath;
+    }
     if (!group.length) return nil;
     return [[group stringByAppendingPathComponent:@"LiveContainer"] stringByAppendingPathComponent:@"ZCFonts"];
 }
@@ -424,6 +457,10 @@ static NSString *zcFontPrepare(NSString *family, NSString *fileName) {
             return nil;
         }
         NSString *path = [library stringByAppendingPathComponent:fileName.lastPathComponent];
+        if (![NSFileManager.defaultManager fileExistsAtPath:path]) {
+            zcFontLog([NSString stringWithFormat:@"font file missing path=%@", path]);
+            return nil;
+        }
         CFErrorRef cfError = NULL;
         if (!zcCTFontManagerRegisterFontsForURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], 1, &cfError)) {
             NSError *error = cfError ? (__bridge_transfer NSError *)cfError : nil;
@@ -439,9 +476,25 @@ static NSString *zcFontPrepare(NSString *family, NSString *fileName) {
     NSString *actualFamily = (__bridge_transfer NSString *)zcCTFontCopyFamilyName(probe);
     BOOL hasCJK = zcFontHasCJK(probe);
     CFRelease(probe);
-    if (![actualFamily isEqualToString:family]) {
-        zcFontLog([NSString stringWithFormat:@"family mismatch want=%@ got=%@", family, actualFamily ?: @"(null)"]);
+    // CTFontCreateWithName answers an unknown name
+    // with a system fallback font instead of nil, so
+    // the proof is that the created font is not the
+    // fallback. An exact family match is not required
+    // (2.0.0.57): the family stored at import comes
+    // from the descriptor, while CTFontCopyFamilyName
+    // may answer a localized family (LXGW WenKai vs
+    // its Chinese family name) for the same face.
+    BOOL isFallback = !actualFamily.length
+        || [actualFamily hasPrefix:@".SFUI"]
+        || [actualFamily hasPrefix:@".AppleSystemUIFont"]
+        || [actualFamily isEqualToString:@"Helvetica"]
+        || [actualFamily isEqualToString:@"Times New Roman"];
+    if (isFallback && ![actualFamily isEqualToString:family]) {
+        zcFontLog([NSString stringWithFormat:@"family not found want=%@ got=%@", family, actualFamily ?: @"(null)"]);
         return nil;
+    }
+    if (![actualFamily isEqualToString:family]) {
+        zcFontLog([NSString stringWithFormat:@"family alias want=%@ got=%@", family, actualFamily ?: @"(null)"]);
     }
     zcFontLog([NSString stringWithFormat:@"prepared family=%@ file=%@ cjk=%@", family, fileName ?: @"(builtin)", hasCJK ? @"yes" : @"no"]);
     return family;
@@ -527,8 +580,9 @@ static void ZCFontEngineInit(void) {
         if ([bundlePath.pathExtension isEqualToString:@"appex"]) return;
         NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
         NSString *family = [shared stringForKey:@"ZCFontHostName"];
-        if (!family.length) return;
         NSString *fileName = [shared stringForKey:@"ZCFontHostFile"];
+        zcFontLog([NSString stringWithFormat:@"host config family=%@ file=%@", family ?: @"(none)", fileName ?: @"(none)"]);
+        if (!family.length) return;
         zcFontActivate(family, fileName, @"host");
     }
 }

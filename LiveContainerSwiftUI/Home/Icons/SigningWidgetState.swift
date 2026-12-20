@@ -96,13 +96,12 @@ final class SigningWidgetState {
     private var lastStoreStamp: Date?
 
     private func reloadIfStoreChanged() {
-        guard let store = Self.storeURL() else {
-            if hasLoaded && !apps.isEmpty {
-                reload()
-            }
-            return
-        }
-        let stamp = (try? FileManager.default.attributesOfItem(atPath: store.path))?[.modificationDate] as? Date
+        // Any candidate store's stamp moving counts
+        // (2.0.0.57): SideStore may write a different
+        // store than the one last read.
+        let stamp = Self.storeCandidates()
+            .compactMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
+            .max()
         guard stamp != lastStoreStamp else {
             return
         }
@@ -188,16 +187,117 @@ final class SigningWidgetState {
 
     // MARK: Reading SideStore's database
 
-    /// The signed apps from SideStore's CoreData store
-    /// in the Zeus group (`Database/AltStore.sqlite`),
-    /// copied aside and read read-only so SideStore's
-    /// own process is never locked out. An unreadable
-    /// store reads as no apps; the widget then points
-    /// at SideStore instead of inventing days.
+    /// The signed apps from every SideStore CoreData
+    /// store this install can hold (2.0.0.57). Which
+    /// folder SideStore's store lands in depends on
+    /// how the install was signed: the app group's
+    /// Database folder when the group hooks answer,
+    /// the guest's own Application Support when they
+    /// don't, and an install that changed signing
+    /// route (AltStore-signed after a Zeus-group one,
+    /// or the reverse) can hold both — one of them
+    /// empty or stale. Reading only the first store
+    /// that exists read the empty one on device while
+    /// SideStore showed the apps signed, so every
+    /// candidate is read and the rows merge by bundle
+    /// ID, the freshest refresh winning. Each store
+    /// is copied aside first so SideStore's own
+    /// process is never locked out. A store that
+    /// can't be read contributes nothing; the widget
+    /// points at SideStore instead of inventing days.
     private static func readSignedApps() -> [SignedApp] {
-        guard let store = storeURL() else {
+        let stores = storeCandidates()
+        LCUtils.zcLog("[ZC] signing widget stores \(stores.map(\.path))")
+        var merged: [String: SignedApp] = [:]
+        var refreshed: [String: Date] = [:]
+        for store in stores {
+            for (app, stamp) in readStore(store) {
+                if let known = refreshed[app.id], known >= stamp {
+                    continue
+                }
+                merged[app.id] = app
+                refreshed[app.id] = stamp
+            }
+        }
+        let apps = merged.values.sorted {
+            $0.daysRemaining != $1.daysRemaining
+                ? $0.daysRemaining < $1.daysRemaining
+                : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+        LCUtils.zcLog("[ZC] signing widget merged apps=\(apps.count) from \(stores.count) stores")
+        return apps
+    }
+
+    /// Every AltStore.sqlite this install may hold,
+    /// existing ones only, each path once.
+    private static func storeCandidates() -> [URL] {
+        var candidates: [URL] = []
+        func add(_ url: URL) {
+            if !candidates.contains(url) {
+                candidates.append(url)
+            }
+        }
+        // The app group's Database folder, the store's
+        // main path; the host's own group whether or
+        // not Zeus shares it (2.0.0.55).
+        if let group = LCSharedUtils.appGroupPath() {
+            add(group.appending(path: "Database/AltStore.sqlite"))
+            // A store an older layout left at the group
+            // root or one folder down.
+            for found in findStores(under: group, depth: 2) {
+                add(found)
+            }
+        }
+        if let root = ZeusGroup.root {
+            add(root.appending(path: "Database/AltStore.sqlite"))
+        }
+        // The guest's own container: Application
+        // Support is where CoreData lands when the
+        // group hooks don't answer, Database mirrors
+        // the group layout, and the scan catches any
+        // other folder a SideStore version chose.
+        let container = ZCSideStoreSupport.containerURL
+        add(container.appending(path: "Library/Application Support/AltStore.sqlite"))
+        add(container.appending(path: "Database/AltStore.sqlite"))
+        for found in findStores(under: container, depth: 3) {
+            add(found)
+        }
+        return candidates.filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// AltStore.sqlite files under a folder, a few
+    /// levels down, newest first.
+    private static func findStores(under root: URL, depth: Int) -> [URL] {
+        guard depth > 0,
+              let entries = try? FileManager.default.contentsOfDirectory(
+                  at: root, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey]
+              ) else {
             return []
         }
+        var found: [URL] = []
+        for entry in entries {
+            let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            if isDirectory {
+                found += findStores(under: entry, depth: depth - 1)
+            } else if entry.lastPathComponent == "AltStore.sqlite" {
+                found.append(entry)
+            }
+        }
+        return found.sorted {
+            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            return a > b
+        }
+    }
+
+    /// One store's signed apps with each app's last
+    /// refresh stamp, for the merge. The store is
+    /// copied aside (with its WAL sidecars) and the
+    /// copy opened read-write (2.0.0.55): a read-only
+    /// open cannot recover a WAL whose copied -shm
+    /// no longer matches, and the rows SideStore just
+    /// wrote live in that WAL. The copy is ours.
+    private static func readStore(_ store: URL) -> [(SignedApp, Date)] {
         let scratch = FileManager.default.temporaryDirectory
             .appending(path: "zc-signing-widget-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer {
@@ -213,61 +313,62 @@ final class SigningWidgetState {
                     try? FileManager.default.copyItem(at: sidecar, to: URL(fileURLWithPath: copy.path + suffix))
                 }
             }
-            return query(copy)
+            let size = (try? FileManager.default.attributesOfItem(atPath: store.path))?[.size] as? Int ?? 0
+            LCUtils.zcLog("[ZC] signing widget store \(store.path) size=\(size)")
+            return query(copy, source: store.path)
         } catch {
-            LCUtils.zcLog("[ZC] signing widget store copy failed: \(error.localizedDescription)")
+            LCUtils.zcLog("[ZC] signing widget store copy failed \(store.path): \(error.localizedDescription)")
             return []
         }
     }
 
-    private static func storeURL() -> URL? {
-        // SideStore's store lives in the app group's
-        // Database folder (its preflight's main path);
-        // the group folder is the host's own app group
-        // whether or not Zeus shares it (2.0.0.55:
-        // gating on the Zeus group read an empty store
-        // on installs whose group is not Zeus's). The
-        // guest Application Support copy stays as the
-        // fallback for stores an older layout left.
-        var candidates: [URL] = []
-        if let group = LCSharedUtils.appGroupPath() {
-            candidates.append(group.appending(path: "Database/AltStore.sqlite"))
+    /// The installed-apps table in a store: the
+    /// CoreData table holding name and bundle ID
+    /// columns, found by shape rather than by name
+    /// so a SideStore model rename still answers.
+    private static func installedAppsTable(_ db: OpaquePointer) -> (table: String, columns: Set<String>)? {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(
+            db, "SELECT name FROM sqlite_master WHERE type='table'", -1, &statement, nil
+        ) == SQLITE_OK, let statement else {
+            return nil
         }
-        if let root = ZeusGroup.root {
-            candidates.append(root.appending(path: "Database/AltStore.sqlite"))
+        defer {
+            sqlite3_finalize(statement)
         }
-        candidates.append(
-            ZCSideStoreSupport.containerURL
-                .appending(path: "Library/Application Support/AltStore.sqlite")
-        )
-        let found = candidates.first { FileManager.default.fileExists(atPath: $0.path) }
-        LCUtils.zcLog("[ZC] signing widget store \(found?.path ?? "none of \(candidates.map(\.path))")")
-        return found
+        var tables: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let bytes = sqlite3_column_text(statement, 0) {
+                tables.append(String(cString: bytes))
+            }
+        }
+        // The known name first, then any table shaped
+        // like it.
+        let ordered = tables.sorted { $0 == "ZINSTALLEDAPP" && $1 != "ZINSTALLEDAPP" }
+        for table in ordered {
+            let columns = tableColumns(db, table: table)
+            if columns.contains("ZNAME") && columns.contains("ZBUNDLEIDENTIFIER") {
+                return (table, columns)
+            }
+        }
+        LCUtils.zcLog("[ZC] signing widget store tables \(tables)")
+        return nil
     }
 
-    private static func query(_ url: URL) -> [SignedApp] {
+    private static func query(_ url: URL, source: String) -> [(SignedApp, Date)] {
         var db: OpaquePointer?
-        // Read-write on the scratch copy (2.0.0.55):
-        // a read-only open cannot recover a WAL whose
-        // copied -shm no longer matches, and the rows
-        // SideStore just wrote live in that WAL — the
-        // widget read an empty store while SideStore
-        // showed the apps. The copy is ours to write.
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
-            LCUtils.zcLog("[ZC] signing widget store open failed")
+            LCUtils.zcLog("[ZC] signing widget store open failed \(source)")
             return []
         }
         defer {
             sqlite3_close(db)
         }
-        // The columns this read uses, where the store
-        // has them; a SideStore that renames one still
-        // answers with the rest.
-        let columns = tableColumns(db, table: "ZINSTALLEDAPP")
-        LCUtils.zcLog("[ZC] signing widget store columns \(columns.sorted())")
-        guard columns.contains("ZNAME") else {
+        guard let (table, columns) = installedAppsTable(db) else {
+            LCUtils.zcLog("[ZC] signing widget store no installed-apps table \(source)")
             return []
         }
+        LCUtils.zcLog("[ZC] signing widget store \(source) table=\(table) columns \(columns.sorted())")
         func column(_ name: String) -> String {
             columns.contains(name) ? name : "NULL"
         }
@@ -275,17 +376,18 @@ final class SigningWidgetState {
             SELECT \(column("ZNAME")), \(column("ZBUNDLEIDENTIFIER")), \
             \(column("ZEXPIRATIONDATE")), \(column("ZREFRESHEDDATE")), \
             \(column("ZICONURL")), \(column("ZISACTIVE")) \
-            FROM ZINSTALLEDAPP
+            FROM \(table)
             """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            LCUtils.zcLog("[ZC] signing widget store query failed \(source)")
             return []
         }
         defer {
             sqlite3_finalize(statement)
         }
         let now = Date()
-        var apps: [SignedApp] = []
+        var apps: [(SignedApp, Date)] = []
         var rows = 0
         while sqlite3_step(statement) == SQLITE_ROW {
             rows += 1
@@ -316,24 +418,21 @@ final class SigningWidgetState {
             // A missing expiration falls back to seven
             // days after the last refresh, a free
             // signature's span.
-            let expiration = date(2) ?? date(3)?.addingTimeInterval(7 * 24 * 3600)
+            let refreshed = date(3)
+            let expiration = date(2) ?? refreshed?.addingTimeInterval(7 * 24 * 3600)
             guard let expiration else {
                 continue
             }
             let days = Int(ceil(expiration.timeIntervalSince(now) / 86400))
-            apps.append(SignedApp(
+            apps.append((SignedApp(
                 id: bundleID,
                 name: name,
                 daysRemaining: days,
                 iconURL: text(4).flatMap(URL.init(string:))
-            ))
+            ), refreshed ?? expiration))
         }
-        LCUtils.zcLog("[ZC] signing widget store rows=\(rows) kept=\(apps.count)")
-        return apps.sorted {
-            $0.daysRemaining != $1.daysRemaining
-                ? $0.daysRemaining < $1.daysRemaining
-                : $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
+        LCUtils.zcLog("[ZC] signing widget store \(source) rows=\(rows) kept=\(apps.count)")
+        return apps
     }
 
     private static func tableColumns(_ db: OpaquePointer, table: String) -> Set<String> {

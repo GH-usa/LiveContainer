@@ -14,42 +14,96 @@
 import UIKit
 
 enum APKIconRenderer {
-    /// An APK raster decoded to plain RGBA pixels. Palette PNGs
-    /// (color type 3, the pngquant output many APK icons are)
-    /// come back from UIImage(data:) as indexed images whose
-    /// transparent palette entries carry garbage RGB; drawing
-    /// them drops the alpha and the garbage shows as a solid
-    /// ground (2.0.0.56: Pinduoduo's transparent entry is a
-    /// muted green, so its icon rendered green). Decoding
-    /// through ImageIO's thumbnail path expands the palette
-    /// and honors tRNS, so transparency survives.
+    /// An APK raster decoded to plain RGBA pixels (2.0.0.57).
+    /// The image is decoded by ImageIO and redrawn into a
+    /// premultiplied RGBA bitmap, which expands palette
+    /// PNGs (color type 3, the pngquant output many APK
+    /// icons are) through their tRNS alpha: a transparent
+    /// palette entry's garbage RGB — Pinduoduo's is a muted
+    /// green — never reaches a pixel. The .56 thumbnail
+    /// decode left that to ImageIO's thumbnail path; the
+    /// explicit redraw makes the expansion certain and
+    /// gives every later pixel read one known layout.
     static func decodedImage(_ data: Data) -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             return UIImage(data: data)
         }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1024,
-            kCGImageSourceShouldCacheImmediately: true,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return UIImage(data: data)
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0, width <= 4096, height <= 4096,
+              let context = CGContext(data: nil, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return UIImage(cgImage: cgImage)
         }
-        return UIImage(cgImage: image)
+        context.interpolationQuality = .high
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let decoded = context.makeImage() else {
+            return UIImage(cgImage: cgImage)
+        }
+        return UIImage(cgImage: decoded)
     }
 
-    /// The icon for a resource id as PNG data, or nil when nothing
-    /// readable stands behind it. The adaptive icon wins when the
-    /// APK ships one (2.0.0.35): its layers composite to the art
-    /// Android launchers show, while the legacy raster beside it
-    /// is often a small unmasked square — the mix of the two was
-    /// why desktop APK icons looked inconsistent. Every result
-    /// goes through the normalization below, so all desktop APK
-    /// icons share one canvas, one squircle and one glyph size.
-    static func renderIcon(resourceID: UInt32, resources: APKResources, zip: APKZip) -> Data? {
-        let values = resources.valuesByDensity(forResource: resourceID)
+    /// Whether the bytes are a raster image, by signature
+    /// (2.0.0.57): obfuscated APKs ship icon files with no
+    /// extension at all — MT管理器's rasters are bare
+    /// unicode names — and the extension check read those
+    /// as not rasters, leaving the adaptive composite with
+    /// no fallback and its layers undrawn.
+    static func isRasterData(_ data: Data) -> Bool {
+        guard data.count >= 12 else {
+            return false
+        }
+        let png: [UInt8] = [0x89, 0x50, 0x4e, 0x47]
+        if Array(data.prefix(4)) == png {
+            return true
+        }
+        if data.prefix(3) == Data([0xff, 0xd8, 0xff]) {
+            return true
+        }
+        // RIFF....WEBP
+        return data.prefix(4) == Data("RIFF".utf8) && data[8..<12] == Data("WEBP".utf8)
+    }
+
+    /// The icon for the manifest's candidate resource ids
+    /// as PNG data, or nil when nothing readable stands
+    /// behind any of them (2.0.0.57). Candidates arrive
+    /// best first — launcher icon, application icon, round
+    /// icons — and each resolves through reference chains
+    /// into config-scored values, so an alias icon whose
+    /// only value points at the real mipmap renders like
+    /// the mipmap itself. The adaptive icon wins when the
+    /// APK ships one (2.0.0.35): its layers composite to
+    /// the art Android launchers show, while the legacy
+    /// raster beside it is often a small unmasked square.
+    /// Every result goes through the normalization below,
+    /// so all desktop APK icons share one canvas, one
+    /// squircle and one glyph size.
+    static func renderIcon(resourceIDs: [UInt32], resources: APKResources, zip: APKZip) -> Data? {
+        for resourceID in resourceIDs {
+            if let png = renderIcon(resourceID: resourceID, resources: resources, zip: zip) {
+                return png
+            }
+        }
+        // Last resort (2.0.0.57): the resource table named
+        // nothing readable — a framework default icon, a
+        // resource in a split the base table points at, a
+        // table shape this parser still misses — but the
+        // archive itself holds the launcher art under the
+        // conventional names. The largest decodable
+        // launcher raster wins over the letter placeholder.
+        if let image = scannedLauncherRaster(zip: zip) {
+            return normalizedPNG(image, adaptive: false)
+        }
+        return nil
+    }
+
+    private static func renderIcon(resourceID: UInt32, resources: APKResources, zip: APKZip) -> Data? {
+        let values = resources.candidates(forResource: resourceID)
         var adaptiveImage: UIImage?
-        for (_, value) in values.reversed() {
+        for value in values {
             guard case .string(let path) = value, path.hasSuffix(".xml"),
                   let data = zip.data(forEntry: path),
                   let image = renderAdaptiveIcon(xmlData: data, resources: resources, zip: zip) else {
@@ -59,10 +113,10 @@ enum APKIconRenderer {
             break
         }
         var rasterImage: UIImage?
-        for (_, value) in values.reversed() {
+        for value in values {
             guard case .string(let path) = value,
-                  isRasterPath(path),
                   let data = zip.data(forEntry: path),
+                  isRasterData(data),
                   let image = decodedImage(data) else {
                 continue
             }
@@ -84,13 +138,33 @@ enum APKIconRenderer {
         if let rasterImage {
             return normalizedPNG(rasterImage, adaptive: false)
         }
-        // The icon may itself be a plain drawable reference chain.
-        if case .string(let path)? = resources.resolvedValue(forResource: resourceID),
-           let data = zip.data(forEntry: path),
-           let image = decodedImage(data) {
-            return normalizedPNG(image, adaptive: false)
-        }
         return nil
+    }
+
+    /// The largest launcher raster the archive carries
+    /// under a conventional name, decoded (2.0.0.57).
+    private static func scannedLauncherRaster(zip: APKZip) -> UIImage? {
+        let names = zip.entryNames.filter { name in
+            let lower = name.lowercased()
+            guard lower.contains("mipmap") || lower.contains("drawable") else {
+                return false
+            }
+            let file = (lower as NSString).lastPathComponent
+            return file.contains("ic_launcher") || file.contains("launcher_icon")
+                || file == "icon.png" || file == "icon.webp" || file == "appicon.png"
+        }
+        var best: (pixels: Int, image: UIImage)?
+        for name in names {
+            guard let data = zip.data(forEntry: name), isRasterData(data),
+                  let image = decodedImage(data), let cg = image.cgImage else {
+                continue
+            }
+            let pixels = cg.width * cg.height
+            if best == nil || pixels > best!.pixels {
+                best = (pixels, image)
+            }
+        }
+        return best?.image
     }
 
     /// Whether an adaptive composite lost its art: the ink (the
@@ -112,10 +186,36 @@ enum APKIconRenderer {
         return rasterInk > adaptiveInk + 0.20
     }
 
-    private static func isRasterPath(_ path: String) -> Bool {
-        let lower = path.lowercased()
-        return lower.hasSuffix(".png") || lower.hasSuffix(".webp")
-            || lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg")
+    /// The image cropped to its opaque content when a
+    /// transparent margin surrounds it (2.0.0.57). Some
+    /// adaptive icons carry an empty background layer and
+    /// foreground art inset in the 108 canvas （淘宝）:
+    /// Android's 72dp mask fills the icon with that art,
+    /// while the 96dp window kept here left a transparent
+    /// frame inside the squircle. Cropping to the content
+    /// box restores the full-bleed art; a composite whose
+    /// background fills the canvas has no margin and is
+    /// returned untouched.
+    private static func contentCropped(_ image: UIImage) -> UIImage {
+        guard let buffer = PixelBuffer(image: image, side: 256),
+              let box = buffer.opaqueBBox() else {
+            return image
+        }
+        let side: CGFloat = 256
+        let margin: CGFloat = 4
+        guard box.minX > margin || box.minY > margin
+            || box.maxX < side - margin || box.maxY < side - margin else {
+            return image
+        }
+        let scaleX = image.size.width / side
+        let scaleY = image.size.height / side
+        let crop = CGRect(x: box.minX * scaleX, y: box.minY * scaleY,
+                          width: box.width * scaleX, height: box.height * scaleY)
+        guard crop.width > 8, crop.height > 8,
+              let cropped = image.cgImage?.cropping(to: crop) else {
+            return image
+        }
+        return UIImage(cgImage: cropped)
     }
 
     /// The icon normalized for the desktop (2.0.0.35), PNG at
@@ -144,6 +244,7 @@ enum APKIconRenderer {
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: canvas, height: canvas), format: format)
         if adaptive {
+            let image = contentCropped(image)
             return renderer.image { context in
                 clipSquircle(context.cgContext, side: canvas)
                 drawCoverFill(image, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), overscan: 1)
@@ -172,9 +273,60 @@ enum APKIconRenderer {
             case .artwork(let base):
                 cg.setFillColor(base.cgColor)
                 cg.fill(CGRect(x: 0, y: 0, width: canvas, height: canvas))
-                drawCoverFill(image, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), overscan: 1.05)
+                drawCoverFill(contentCropped(image), in: CGRect(x: 0, y: 0, width: canvas, height: canvas), overscan: 1.05)
             }
         }
+    }
+
+    /// Whether a lifted glyph, laid back on its sampled
+    /// ground, still looks like the icon it came from
+    /// (2.0.0.57). The lift feathers alpha by color
+    /// distance, which can wash a light glyph out or eat
+    /// a same-hue one; comparing the recomposite against
+    /// the original catches that before the desktop does,
+    /// and a glyph that fails is not lifted at all — the
+    /// original cover-fills instead, colors intact.
+    private static func glyphReproduces(_ glyph: UIImage, box: CGRect, background: (r: Double, g: Double, b: Double), original: UIImage) -> Bool {
+        let side = 256
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let recomposite = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { context in
+            context.cgContext.setFillColor(UIColor(red: background.r / 255, green: background.g / 255,
+                                                   blue: background.b / 255, alpha: 1).cgColor)
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            // Lay the glyph back into the box its extraction
+            // cropped it from (512-space, scaled to 256).
+            let scale = CGFloat(side) / 512
+            glyph.draw(in: CGRect(x: box.minX * scale, y: box.minY * scale,
+                                  width: box.width * scale, height: box.height * scale))
+        }
+        guard let a = PixelBuffer(image: recomposite, side: side),
+              let b = PixelBuffer(image: original, side: side) else {
+            return false
+        }
+        var totalDiff = 0.0
+        var badPixels = 0
+        var counted = 0
+        for y in stride(from: 0, to: side, by: 2) {
+            for x in stride(from: 0, to: side, by: 2) {
+                let pa = a.pixel(x, y)
+                let pb = b.pixel(x, y)
+                guard pb.a > 200 else {
+                    continue
+                }
+                let diff = PixelBuffer.distance((pa.r, pa.g, pa.b), (pb.r, pb.g, pb.b))
+                totalDiff += diff
+                if diff > 70 {
+                    badPixels += 1
+                }
+                counted += 1
+            }
+        }
+        guard counted > 0 else {
+            return false
+        }
+        return totalDiff / Double(counted) < 26 && Double(badPixels) / Double(counted) < 0.10
     }
 
     private static func clipSquircle(_ context: CGContext, side: CGFloat) {
@@ -243,7 +395,9 @@ enum APKIconRenderer {
                 background = small.dominantColor()
             }
             if let background,
-               let glyph = PixelBuffer(image: image, side: 512)?.glyphImage(against: background) {
+               let lifted = PixelBuffer(image: image, side: 512)?.glyphImage(against: background),
+               glyphReproduces(lifted.glyph, box: lifted.box, background: background, original: image) {
+                let glyph = lifted.glyph
                 kind = .glyph(background: UIColor(red: background.r / 255, green: background.g / 255,
                                                   blue: background.b / 255, alpha: 1),
                               glyph: glyph)
@@ -310,11 +464,17 @@ enum APKIconRenderer {
             return (channel(\.r), channel(\.g), channel(\.b))
         }
 
-        /// The median opaque color of each corner patch (20% inset,
-        /// 5% patch), nil where a corner is transparent.
+        /// The median opaque color of each corner patch, nil
+        /// where a corner is transparent. The patches sit at
+        /// the true corners (2.0.0.57): the 20% inset they
+        /// used to sit at is inside the glyph of most icons,
+        /// so a large glyph's own colors were sampled as
+        /// "corners" and the ground came out a blend of
+        /// glyph and ground — the pink, green and washed
+        /// grounds raster icons rendered with.
         func cornerColors() -> [(r: Double, g: Double, b: Double)?] {
-            let patch = max(4, side / 20)
-            let inset = side / 5
+            let patch = max(4, side / 16)
+            let inset = patch / 2 + 1
             var colors: [(r: Double, g: Double, b: Double)?] = []
             for (cx, cy) in [(inset, inset), (side - inset, inset), (inset, side - inset), (side - inset, side - inset)] {
                 var samples: [(r: Double, g: Double, b: Double)] = []
@@ -331,17 +491,51 @@ enum APKIconRenderer {
             return colors
         }
 
+        /// The most common opaque color, averaged over its
+        /// quantization bucket (2.0.0.57). The channel-wise
+        /// median this replaces invents colors that exist
+        /// nowhere in the icon — red ground with white text
+        /// medians to pink, blue with white to near-white —
+        /// and those inventions became icon grounds. The
+        /// mode is the ground the icon actually wears.
         func dominantColor() -> (r: Double, g: Double, b: Double)? {
-            var samples: [(r: Double, g: Double, b: Double)] = []
-            for y in stride(from: 0, to: side, by: 4) {
-                for x in stride(from: 0, to: side, by: 4) {
+            var buckets: [Int: (count: Int, r: Double, g: Double, b: Double)] = [:]
+            for y in stride(from: 0, to: side, by: 2) {
+                for x in stride(from: 0, to: side, by: 2) {
                     let p = pixel(x, y)
-                    if p.a > 200 {
-                        samples.append((p.r, p.g, p.b))
+                    guard p.a > 200 else {
+                        continue
                     }
+                    let key = ((Int(p.r) >> 4) << 8) | ((Int(p.g) >> 4) << 4) | (Int(p.b) >> 4)
+                    var bucket = buckets[key] ?? (0, 0, 0, 0)
+                    bucket.count += 1
+                    bucket.r += p.r
+                    bucket.g += p.g
+                    bucket.b += p.b
+                    buckets[key] = bucket
                 }
             }
-            return samples.isEmpty ? nil : Self.median(samples)
+            guard let best = buckets.values.max(by: { $0.count < $1.count }) else {
+                return nil
+            }
+            let n = Double(best.count)
+            return (best.r / n, best.g / n, best.b / n)
+        }
+
+        /// The box of pixels with any real alpha, for the
+        /// transparent-margin crop (2.0.0.57).
+        func opaqueBBox() -> CGRect? {
+            var minX = side, maxX = -1, minY = side, maxY = -1
+            for y in 0..<side {
+                for x in 0..<side where pixel(x, y).a > 10 {
+                    minX = min(minX, x); maxX = max(maxX, x)
+                    minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+            guard maxX >= minX, maxY >= minY else {
+                return nil
+            }
+            return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
         }
 
         /// The box of rows and columns more than 40% opaque.
@@ -370,8 +564,12 @@ enum APKIconRenderer {
         /// foreground measures near zero; a shrunken glyph
         /// measures its shrunken size.
         func inkOccupancy() -> Double {
-            let corners = cornerColors().compactMap { $0 }
-            guard let ground = corners.isEmpty ? dominantColor() : Self.median(corners) else {
+            // The ground is the icon's most common color
+            // (2.0.0.57): corner medians at glyph depth
+            // measured the glyph as ground and the ink as
+            // nearly nothing, waving broken composites
+            // through and flagging sound ones.
+            guard let ground = dominantColor() else {
                 return 0
             }
             var minX = side, maxX = -1, minY = side, maxY = -1
@@ -401,7 +599,7 @@ enum APKIconRenderer {
         /// (the glyph would shrink inside it), or whose box is
         /// the whole canvas, is not lifted at all — the caller
         /// cover-fills the original instead, keeping its art.
-        func glyphImage(against background: (r: Double, g: Double, b: Double)) -> UIImage? {
+        func glyphImage(against background: (r: Double, g: Double, b: Double)) -> (glyph: UIImage, box: CGRect)? {
             func luminance(_ c: (r: Double, g: Double, b: Double)) -> Double {
                 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
             }
@@ -494,7 +692,7 @@ enum APKIconRenderer {
                   let cropped = full.cropping(to: box) else {
                 return nil
             }
-            return UIImage(cgImage: cropped)
+            return (UIImage(cgImage: cropped), box)
         }
     }
 
@@ -513,7 +711,28 @@ enum APKIconRenderer {
                       let drawable = layer.attributes["drawable"] else {
                     continue
                 }
-                drawLayer(drawable, resources: resources, zip: zip, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), context: context.cgContext)
+                if layerName == "foreground" {
+                    // The foreground is masked to the center
+                    // 72dp Android launchers show (2.0.0.57):
+                    // art drawn outside the safe zone — a
+                    // campaign banner along the bottom edge,
+                    // as 抖音 ships — is clipped by every
+                    // Android mask, and the 96dp window kept
+                    // below would otherwise reveal it. The
+                    // background still fills the whole canvas,
+                    // and full-bleed foreground art clipped
+                    // to 72 is restored to the edges by the
+                    // normalization's content crop.
+                    let safeInset = canvas * (18.0 / 108.0)
+                    context.cgContext.saveGState()
+                    context.cgContext.clip(to: CGRect(x: safeInset, y: safeInset,
+                                                      width: canvas - safeInset * 2,
+                                                      height: canvas - safeInset * 2))
+                    drawLayer(drawable, resources: resources, zip: zip, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), context: context.cgContext)
+                    context.cgContext.restoreGState()
+                } else {
+                    drawLayer(drawable, resources: resources, zip: zip, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), context: context.cgContext)
+                }
             }
         }
         // The middle 96 of the 108 canvas (2.0.0.35): Android's
@@ -534,7 +753,7 @@ enum APKIconRenderer {
             context.setFillColor(UIColor(argb: argb).cgColor)
             context.fill(rect)
         case .reference(let id):
-            if let color = resources.color(forResource: id) {
+            if let color = resources.color(forResource: id, zip: zip) {
                 context.setFillColor(UIColor(argb: color).cgColor)
                 context.fill(rect)
                 return
@@ -543,7 +762,7 @@ enum APKIconRenderer {
                   let data = zip.data(forEntry: path) else {
                 return
             }
-            if isRasterPath(path), let image = decodedImage(data) {
+            if isRasterData(data), let image = decodedImage(data) {
                 image.draw(in: rect)
             } else if path.hasSuffix(".xml") {
                 drawDrawableXML(data, resources: resources, zip: zip, in: rect, context: context)
@@ -574,7 +793,7 @@ enum APKIconRenderer {
     private static func drawDrawableNode(_ node: APKXMLElement, resources: APKResources, zip: APKZip, in rect: CGRect, context: CGContext) {
         switch node.name {
         case "vector":
-            APKVectorRenderer.draw(root: node, resources: resources, in: rect, context: context)
+            APKVectorRenderer.draw(root: node, resources: resources, zip: zip, in: rect, context: context)
         case "inset":
             let inset = insetRect(node, in: rect)
             drawInnerDrawable(node, resources: resources, zip: zip, in: inset, context: context)
@@ -584,21 +803,143 @@ enum APKIconRenderer {
                 drawInnerDrawable(item, resources: resources, zip: zip, in: itemRect, context: context)
             }
         case "selector":
-            if let item = node.children.first(where: { $0.name == "item" }) {
-                drawInnerDrawable(item, resources: resources, zip: zip, in: rect, context: context)
+            // The default item carries no state attributes
+            // (2.0.0.57): the first item is often a pressed
+            // or focused variant, and drawing it put the
+            // wrong art on the desktop.
+            let items = node.children.filter { $0.name == "item" }
+            let chosen = items.first { item in
+                !item.attributes.keys.contains { $0.hasPrefix("state_") }
+            } ?? items.first
+            if let chosen {
+                if chosen.attributes["drawable"] != nil || !chosen.children.isEmpty {
+                    drawInnerDrawable(chosen, resources: resources, zip: zip, in: rect, context: context)
+                } else if let color = drawableColor(chosen.attributes["color"], resources: resources, zip: zip) {
+                    context.setFillColor(color.cgColor)
+                    context.fill(rect)
+                }
             }
         case "bitmap":
-            if let src = node.attributes["src"] {
-                drawLayer(src, resources: resources, zip: zip, in: rect, context: context)
-            }
+            drawBitmap(node, resources: resources, zip: zip, in: rect, context: context)
         case "shape":
-            if let solid = node.children.first(where: { $0.name == "solid" }),
-               let color = drawableColor(solid.attributes["color"], resources: resources) {
-                context.setFillColor(color.cgColor)
-                context.fill(rect)
+            drawShape(node, resources: resources, zip: zip, in: rect, context: context)
+        case "gradient":
+            // A standalone gradient drawable, the shape aapt
+            // compiles an inline vector gradient into.
+            if let gradient = APKGradient(node: node, resources: resources, zip: zip) {
+                gradient.fill(rect: rect, clipPath: nil, context: context)
             }
         default:
             break
+        }
+    }
+
+    /// A bitmap drawable: its image at the rect its gravity
+    /// and tile mode place it, tinted when it names a tint
+    /// (2.0.0.57: tint and gravity were ignored, so tinted
+    /// foregrounds drew in their raw colors, stretched).
+    private static func drawBitmap(_ node: APKXMLElement, resources: APKResources, zip: APKZip, in rect: CGRect, context: CGContext) {
+        guard let src = node.attributes["src"],
+              case .reference(let id) = src,
+              case .string(let path)? = resources.resolvedValue(forResource: id),
+              let data = zip.data(forEntry: path),
+              let image = decodedImage(data) else {
+            if let src = node.attributes["src"] {
+                drawLayer(src, resources: resources, zip: zip, in: rect, context: context)
+            }
+            return
+        }
+        let gravity = integerValue(node.attributes["gravity"]) ?? 0x77
+        let tileMode = integerValue(node.attributes["tileMode"]) ?? -1
+        var drawRect = rect
+        if tileMode < 0, image.size.width > 0, image.size.height > 0 {
+            // No tiling: the bitmap keeps its aspect inside
+            // the rect, placed by gravity. Fill gravity (the
+            // adaptive-layer norm, where the bitmap already
+            // matches the canvas) stretches as before.
+            if gravity & 0x07 != 0x07 || gravity & 0x70 != 0x70 {
+                let scale = min(rect.width / image.size.width, rect.height / image.size.height)
+                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                drawRect = CGRect(x: rect.minX + gravityOffset(gravity & 0x07, span: rect.width - size.width),
+                                  y: rect.minY + gravityOffset((gravity & 0x70) >> 4, span: rect.height - size.height, vertical: true),
+                                  width: size.width, height: size.height)
+            }
+        }
+        context.saveGState()
+        context.clip(to: rect)
+        if let tint = drawableColor(node.attributes["tint"], resources: resources, zip: zip) {
+            // The tint composites against the bitmap's own
+            // alpha inside a layer, never against whatever
+            // the canvas already holds beneath it.
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            image.draw(in: drawRect)
+            context.setBlendMode(blendMode(tintMode: integerValue(node.attributes["tintMode"])))
+            context.setFillColor(tint.cgColor)
+            context.fill(drawRect)
+            context.setBlendMode(.normal)
+            context.endTransparencyLayer()
+        } else {
+            image.draw(in: drawRect)
+        }
+        context.restoreGState()
+    }
+
+    /// Where a gravity places content of the leftover span:
+    /// start, center, or end (2.0.0.57).
+    private static func gravityOffset(_ gravity: Int, span: CGFloat, vertical: Bool = false) -> CGFloat {
+        // Horizontal: left 3, right 5, center 1, fill 7.
+        // Vertical (shifted): top 3, bottom 5, center 1,
+        // fill 7 — the same low bits once shifted down.
+        switch gravity {
+        case 1, 7:
+            return span / 2
+        case 5:
+            return span
+        default:
+            return 0
+        }
+    }
+
+    /// A shape drawable: rectangle or oval, solid or
+    /// gradient fill, corner radius, stroke (2.0.0.57: a
+    /// gradient shape — a common adaptive background —
+    /// used to draw nothing at all).
+    private static func drawShape(_ node: APKXMLElement, resources: APKResources, zip: APKZip, in rect: CGRect, context: CGContext) {
+        let shapeKind = integerValue(node.attributes["shape"]) ?? 0
+        var radius: CGFloat = 0
+        if let corners = node.children.first(where: { $0.name == "corners" }) {
+            radius = dimensionPoints(corners.attributes["radius"], in: rect) ?? 0
+        }
+        let path: CGPath
+        if shapeKind == 1 {
+            path = CGPath(ellipseIn: rect, transform: nil)
+        } else if radius > 0 {
+            path = UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath
+        } else {
+            path = CGPath(rect: rect, transform: nil)
+        }
+        if let gradientNode = node.children.first(where: { $0.name == "gradient" }),
+           let gradient = APKGradient(node: gradientNode, resources: resources, zip: zip, fractionGeometry: true) {
+            gradient.fill(rect: rect, clipPath: path, context: context)
+        } else if let solid = node.children.first(where: { $0.name == "solid" }),
+                  let color = drawableColor(solid.attributes["color"], resources: resources, zip: zip) {
+            context.saveGState()
+            context.addPath(path)
+            context.setFillColor(color.cgColor)
+            context.fillPath()
+            context.restoreGState()
+        }
+        if let stroke = node.children.first(where: { $0.name == "stroke" }),
+           let color = drawableColor(stroke.attributes["color"], resources: resources, zip: zip) {
+            let width = dimensionPoints(stroke.attributes["width"], in: rect) ?? 0
+            if width > 0 {
+                context.saveGState()
+                context.addPath(path)
+                context.setStrokeColor(color.cgColor)
+                context.setLineWidth(width)
+                context.strokePath()
+                context.restoreGState()
+            }
         }
     }
 
@@ -614,15 +955,14 @@ enum APKIconRenderer {
         }
     }
 
-    /// An inset drawable's inner rect. Insets arrive as
-    /// fractions of the canvas (values up to 1) or as dp on the
-    /// 108dp adaptive canvas.
+    /// An inset drawable's inner rect (2.0.0.57): a
+    /// fraction inset is that share of the canvas, a
+    /// dimension inset is dp on the 108dp adaptive
+    /// canvas. The two used to merge into one number
+    /// guessed at by size.
     private static func insetRect(_ node: APKXMLElement, in rect: CGRect) -> CGRect {
         func inset(_ name: String, fallback: CGFloat) -> CGFloat {
-            guard let value = dimensionValue(node.attributes[name]) else {
-                return fallback
-            }
-            return value <= 1 ? value * rect.width : value / 108 * rect.width
+            dimensionPoints(node.attributes[name], in: rect) ?? fallback
         }
         let all = inset("inset", fallback: 0)
         let left = inset("insetLeft", fallback: all)
@@ -634,44 +974,283 @@ enum APKIconRenderer {
                       height: max(0, rect.height - top - bottom))
     }
 
-    /// A layer item's rect: the whole canvas shifted by its
-    /// left/top/right/bottom offsets (dp on the 108 canvas).
+    /// A layer item's rect (2.0.0.57): the canvas shifted
+    /// by its offsets, sized by its width/height when it
+    /// names them, and placed by its gravity — a centered
+    /// badge item used to stretch across the whole icon.
     private static func itemRect(_ node: APKXMLElement, in rect: CGRect) -> CGRect {
-        func offset(_ name: String) -> CGFloat {
-            guard let value = dimensionValue(node.attributes[name]) else {
-                return 0
-            }
-            return value <= 1 && value > 0 ? value * rect.width : value / 108 * rect.width
+        let left = dimensionPoints(node.attributes["left"], in: rect) ?? 0
+        let top = dimensionPoints(node.attributes["top"], in: rect) ?? 0
+        let right = dimensionPoints(node.attributes["right"], in: rect) ?? 0
+        let bottom = dimensionPoints(node.attributes["bottom"], in: rect) ?? 0
+        let area = CGRect(x: rect.minX + left, y: rect.minY + top,
+                          width: max(0, rect.width - left - right),
+                          height: max(0, rect.height - top - bottom))
+        guard let width = dimensionPoints(node.attributes["width"], in: rect),
+              let height = dimensionPoints(node.attributes["height"], in: rect) else {
+            return area
         }
-        let left = offset("left"), top = offset("top")
-        let right = offset("right"), bottom = offset("bottom")
-        return CGRect(x: rect.minX + left, y: rect.minY + top,
-                      width: max(0, rect.width - left - right),
-                      height: max(0, rect.height - top - bottom))
+        let gravity = integerValue(node.attributes["gravity"]) ?? 0x11
+        return CGRect(x: area.minX + gravityOffset(gravity & 0x07, span: area.width - width),
+                      y: area.minY + gravityOffset((gravity & 0x70) >> 4, span: area.height - height, vertical: true),
+                      width: width, height: height)
     }
 
-    private static func dimensionValue(_ value: APKValue?) -> CGFloat? {
+    /// A drawable dimension in canvas points: a fraction
+    /// of the rect, or dp on the 108dp canvas (2.0.0.57).
+    private static func dimensionPoints(_ value: APKValue?, in rect: CGRect) -> CGFloat? {
         switch value {
-        case .dimension(let number)?:
-            return CGFloat(number)
+        case .fraction(let fraction)?:
+            return CGFloat(fraction) * rect.width
+        case .dimension(let number, _)?:
+            return CGFloat(number) / 108 * rect.width
         case .integer(let number)?:
-            return CGFloat(number)
+            return CGFloat(number) / 108 * rect.width
         default:
             return nil
         }
     }
 
-    private static func drawableColor(_ value: APKValue?, resources: APKResources) -> UIColor? {
+    private static func dimensionValue(_ value: APKValue?) -> CGFloat? {
+        switch value {
+        case .dimension(let number, _)?:
+            return CGFloat(number)
+        case .integer(let number)?:
+            return CGFloat(number)
+        case .fraction(let fraction)?:
+            return CGFloat(fraction)
+        default:
+            return nil
+        }
+    }
+
+    private static func integerValue(_ value: APKValue?) -> Int? {
+        if case .integer(let number)? = value {
+            return number
+        }
+        return nil
+    }
+
+    /// The blend a tint mode names (2.0.0.57).
+    private static func blendMode(tintMode: Int?) -> CGBlendMode {
+        switch tintMode {
+        case 3: return .normal // src_over
+        case 9: return .sourceAtop // src_atop
+        case 14: return .multiply
+        case 15: return .screen
+        case 16: return .plusLighter // add
+        default: return .sourceIn // src_in, the default
+        }
+    }
+
+    private static func drawableColor(_ value: APKValue?, resources: APKResources, zip: APKZip?) -> UIColor? {
         switch value {
         case .color(let argb)?:
             return UIColor(argb: argb)
         case .reference(let id)?:
-            return resources.color(forResource: id).map(UIColor.init(argb:))
+            return resources.color(forResource: id, zip: zip).map(UIColor.init(argb:))
         case .string(let hex)?:
             return UIColor(androidHex: hex)
         default:
             return nil
         }
+    }
+}
+
+/// A gradient fill (2.0.0.57): linear, radial, or sweep,
+/// from a `<gradient>` element's stops or its
+/// start/center/end colors. Vector paths fill with these
+/// through a reference to the gradient drawable aapt
+/// compiles an inline gradient into, and shape drawables
+/// carry one as a child; both used to draw nothing, so
+/// gradient grounds and glyphs vanished from their icons
+/// (Kiwi's sky among them).
+struct APKGradient {
+    enum Kind {
+        case linear(start: CGPoint, end: CGPoint)
+        case radial(center: CGPoint, radius: CGFloat)
+        case sweep(center: CGPoint)
+    }
+
+    var kind: Kind
+    var colors: [CGColor]
+    var locations: [CGFloat]
+    /// Whether the geometry is in viewport coordinates
+    /// (a vector gradient) rather than fractions of the
+    /// filled rect (a shape gradient).
+    var viewportSpace: Bool
+    var viewport: CGSize
+
+    init?(node: APKXMLElement, resources: APKResources, zip: APKZip?, viewport: CGSize = CGSize(width: 108, height: 108), fractionGeometry: Bool = false) {
+        self.viewport = viewport
+        var stops: [(offset: CGFloat, color: CGColor)] = []
+        for item in node.children where item.name == "item" {
+            guard let color = APKIconRenderer.gradientColor(item.attributes["color"], resources: resources, zip: zip) else {
+                continue
+            }
+            let offset = APKIconRenderer.gradientNumber(item.attributes["offset"]) ?? 0
+            stops.append((offset, color.cgColor))
+        }
+        if stops.isEmpty {
+            let start = APKIconRenderer.gradientColor(node.attributes["startColor"], resources: resources, zip: zip)
+            let center = APKIconRenderer.gradientColor(node.attributes["centerColor"], resources: resources, zip: zip)
+            let end = APKIconRenderer.gradientColor(node.attributes["endColor"], resources: resources, zip: zip)
+            if let start {
+                stops.append((0, start.cgColor))
+            }
+            if let center {
+                stops.append((0.5, center.cgColor))
+            }
+            if let end {
+                stops.append((1, end.cgColor))
+            }
+        }
+        if stops.count < 2 {
+            if let only = stops.first {
+                stops = [(0, only.color), (1, only.color)]
+            } else {
+                return nil
+            }
+        }
+        stops.sort { $0.offset < $1.offset }
+        colors = stops.map(\.color)
+        locations = stops.map(\.offset)
+        let type = APKIconRenderer.gradientInteger(node.attributes["type"]) ?? 0
+        let startX = APKIconRenderer.gradientNumber(node.attributes["startX"])
+        let centerX = APKIconRenderer.gradientNumber(node.attributes["centerX"])
+        viewportSpace = !fractionGeometry && (startX != nil || node.attributes["gradientRadius"] != nil)
+        switch type {
+        case 1:
+            let cx = centerX ?? (viewportSpace ? viewport.width / 2 : 0.5)
+            let cy = APKIconRenderer.gradientNumber(node.attributes["centerY"]) ?? (viewportSpace ? viewport.height / 2 : 0.5)
+            // A shape gradient's radius is a fraction of
+            // the shape or a dp length on the 108 canvas;
+            // a vector gradient's is in viewport units.
+            let radius: CGFloat
+            if fractionGeometry {
+                switch node.attributes["gradientRadius"] {
+                case .fraction(let fraction)?:
+                    radius = CGFloat(fraction)
+                case .dimension(let number, _)?:
+                    radius = CGFloat(number) / 108
+                default:
+                    radius = 0.5
+                }
+            } else {
+                radius = APKIconRenderer.gradientNumber(node.attributes["gradientRadius"]) ?? (viewportSpace ? max(viewport.width, viewport.height) / 2 : 0.5)
+            }
+            kind = .radial(center: CGPoint(x: cx, y: cy), radius: radius)
+        case 2:
+            let cx = centerX ?? (viewportSpace ? viewport.width / 2 : 0.5)
+            let cy = APKIconRenderer.gradientNumber(node.attributes["centerY"]) ?? (viewportSpace ? viewport.height / 2 : 0.5)
+            kind = .sweep(center: CGPoint(x: cx, y: cy))
+        default:
+            if let startX, let endX = APKIconRenderer.gradientNumber(node.attributes["endX"]) {
+                kind = .linear(start: CGPoint(x: startX, y: APKIconRenderer.gradientNumber(node.attributes["startY"]) ?? 0),
+                               end: CGPoint(x: endX, y: APKIconRenderer.gradientNumber(node.attributes["endY"]) ?? 0))
+            } else {
+                // Angle in degrees: 0 left-to-right, 90
+                // bottom-to-top, counter-clockwise.
+                let angle = (APKIconRenderer.gradientNumber(node.attributes["angle"]) ?? 0) * .pi / 180
+                let dx = cos(angle), dy = -sin(angle)
+                kind = .linear(start: CGPoint(x: 0.5 - dx / 2, y: 0.5 - dy / 2),
+                               end: CGPoint(x: 0.5 + dx / 2, y: 0.5 + dy / 2))
+                viewportSpace = false
+            }
+        }
+    }
+
+    /// Fills `rect` (clipped to `clipPath` when given)
+    /// with the gradient. The context is expected to be
+    /// in the space the gradient's geometry was authored
+    /// for when `viewportSpace` — the vector renderer
+    /// calls this inside its viewport transform.
+    func fill(rect: CGRect, clipPath: CGPath?, context: CGContext) {
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                        colors: colors as CFArray,
+                                        locations: locations) else {
+            return
+        }
+        context.saveGState()
+        if let clipPath {
+            context.addPath(clipPath)
+            context.clip()
+        } else {
+            context.clip(to: rect)
+        }
+        func point(_ p: CGPoint) -> CGPoint {
+            viewportSpace ? p : CGPoint(x: rect.minX + p.x * rect.width, y: rect.minY + p.y * rect.height)
+        }
+        switch kind {
+        case .linear(let start, let end):
+            context.drawLinearGradient(gradient, start: point(start), end: point(end),
+                                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        case .radial(let center, let radius):
+            let r = viewportSpace ? radius : radius * max(rect.width, rect.height)
+            context.drawRadialGradient(gradient, startCenter: point(center), startRadius: 0,
+                                       endCenter: point(center), endRadius: max(r, 1),
+                                       options: [.drawsAfterEndLocation])
+        case .sweep(let center):
+            // No conic gradient in Core Graphics: wedges
+            // of interpolated color, clipped as above.
+            let c = point(center)
+            let reach = max(rect.width, rect.height) * 1.5
+            let steps = 72
+            for i in 0..<steps {
+                let fraction = CGFloat(i) / CGFloat(steps)
+                let a0 = fraction * 2 * .pi
+                let a1 = CGFloat(i + 1) / CGFloat(steps) * 2 * .pi
+                let path = CGMutablePath()
+                path.move(to: c)
+                path.addLine(to: CGPoint(x: c.x + reach * cos(a0), y: c.y + reach * sin(a0)))
+                path.addLine(to: CGPoint(x: c.x + reach * cos(a1), y: c.y + reach * sin(a1)))
+                path.closeSubpath()
+                context.addPath(path)
+                context.setFillColor(color(at: fraction))
+                context.fillPath()
+            }
+        }
+        context.restoreGState()
+    }
+
+    private func color(at fraction: CGFloat) -> CGColor {
+        guard colors.count >= 2 else {
+            return colors.first ?? UIColor.clear.cgColor
+        }
+        var lower = 0
+        while lower < locations.count - 2, locations[lower + 1] < fraction {
+            lower += 1
+        }
+        let span = max(locations[lower + 1] - locations[lower], 0.0001)
+        let t = min(max((fraction - locations[lower]) / span, 0), 1)
+        func components(_ color: CGColor) -> [CGFloat] {
+            color.components ?? [0, 0, 0, 1]
+        }
+        let a = components(colors[lower])
+        let b = components(colors[lower + 1])
+        let mixed = (0..<4).map { i in
+            (a.indices.contains(i) ? a[i] : 1) * (1 - t) + (b.indices.contains(i) ? b[i] : 1) * t
+        }
+        return CGColor(red: mixed[0], green: mixed[1], blue: mixed[2], alpha: mixed[3])
+    }
+}
+
+extension APKIconRenderer {
+    /// The blend a vector tint mode names (2.0.0.57).
+    fileprivate static func tintBlendMode(_ value: APKValue?) -> CGBlendMode {
+        blendMode(tintMode: integerValue(value))
+    }
+
+    fileprivate static func gradientColor(_ value: APKValue?, resources: APKResources, zip: APKZip?) -> UIColor? {
+        drawableColor(value, resources: resources, zip: zip)
+    }
+
+    fileprivate static func gradientNumber(_ value: APKValue?) -> CGFloat? {
+        dimensionValue(value)
+    }
+
+    fileprivate static func gradientInteger(_ value: APKValue?) -> Int? {
+        integerValue(value)
     }
 }
 
@@ -683,7 +1262,11 @@ enum APKIconRenderer {
 /// and its cached icons dropped so the desktop redraws it.
 enum APKIconMigration {
     static let markerName = "icon-normalize-version.txt"
-    static let currentVersion = "5"
+    // 6 (2.0.0.57): the icon pipeline's systematic fixes —
+    // reference-chain icons, extensionless rasters, vector
+    // orientation and gradients, config scoring, ground
+    // sampling — so every installed APK icon regenerates.
+    static let currentVersion = "6"
 
     private static var didRun = false
 
@@ -704,8 +1287,23 @@ enum APKIconMigration {
             for app in stale {
                 guard let apkURL = app.appInfo.apkFileURL,
                       let metadata = try? readAPKMetadata(at: apkURL),
-                      let iconPNG = metadata.iconPNG,
                       let bundlePath = app.appInfo.bundlePath() else {
+                    continue
+                }
+                guard let iconPNG = metadata.iconPNG else {
+                    // No readable icon even after the .57
+                    // fallbacks: keep the icon already on
+                    // the desktop and stamp the marker, so
+                    // the migration does not retry (and
+                    // re-log) on every launch; the next
+                    // pipeline version retries it
+                    // (2.0.0.57: a nil render used to leave
+                    // the stale broken icon in place while
+                    // retrying forever).
+                    LCUtils.zcLog("[ZC] APK icon re-render found no icon for \(metadata.package), keeping existing")
+                    try? currentVersion.write(
+                        to: URL(filePath: bundlePath).appending(path: markerName, directoryHint: .notDirectory),
+                        atomically: true, encoding: .utf8)
                     continue
                 }
                 let folder = URL(filePath: bundlePath)
@@ -723,11 +1321,21 @@ enum APKIconMigration {
                     // dock icon follows the desktop's
                     // without waiting for the next launch
                     // to re-stage.
-                    if let package = app.appInfo.apkPackage,
-                       let documents = ZCDroidCoreManager.shared.guestDocumentsURL() {
-                        let staged = documents
-                            .appending(path: "ZCModules/ZCDroid/Apps/\(package)/icon.png", directoryHint: .notDirectory)
-                        if FileManager.default.fileExists(atPath: staged.path) {
+                    if let package = app.appInfo.apkPackage {
+                        // The staged icon lives beside
+                        // base.apk: Android/Apps since
+                        // since 2.0.0.57, the core
+                        // container's Apps folder before.
+                        var candidates: [URL] = []
+                        if let container = APKRuntimeSupport.container(of: app) {
+                            candidates.append(APKRuntimeSupport.androidDataDir(package: package, isShared: container.isShared)
+                                .appending(path: "icon.png", directoryHint: .notDirectory))
+                        }
+                        if let documents = ZCDroidCoreManager.shared.guestDocumentsURL() {
+                            candidates.append(documents
+                                .appending(path: "ZCModules/ZCDroid/Apps/\(package)/icon.png", directoryHint: .notDirectory))
+                        }
+                        for staged in candidates where FileManager.default.fileExists(atPath: staged.path) {
                             try? iconPNG.write(to: staged, options: .atomic)
                             let bundleIcon = folder.appending(path: "LCAppHomeScreenIconLight.png", directoryHint: .notDirectory)
                             if let modified = (try? FileManager.default.attributesOfItem(atPath: bundleIcon.path))?[.modificationDate] as? Date {
@@ -782,14 +1390,14 @@ extension UIColor {
 /// groups carrying their transforms. Enough of the format for the
 /// foregrounds adaptive icons are drawn with.
 enum APKVectorRenderer {
-    static func draw(xmlData: Data, resources: APKResources, in rect: CGRect, context: CGContext) {
+    static func draw(xmlData: Data, resources: APKResources, zip: APKZip, in rect: CGRect, context: CGContext) {
         guard let root = parseAPKBinaryXML(xmlData), root.name == "vector" else {
             return
         }
-        draw(root: root, resources: resources, in: rect, context: context)
+        draw(root: root, resources: resources, zip: zip, in: rect, context: context)
     }
 
-    static func draw(root: APKXMLElement, resources: APKResources, in rect: CGRect, context: CGContext) {
+    static func draw(root: APKXMLElement, resources: APKResources, zip: APKZip, in rect: CGRect, context: CGContext) {
         guard root.name == "vector" else {
             return
         }
@@ -798,21 +1406,38 @@ enum APKVectorRenderer {
         guard viewportWidth > 0, viewportHeight > 0 else {
             return
         }
+        let viewport = CGSize(width: viewportWidth, height: viewportHeight)
         context.saveGState()
-        // The renderer context is UIKit-flipped (Y down on
-        // screen, path coordinates Y down in the drawable), so
-        // the viewport maps with a negative Y scale anchored
-        // at the rect's bottom; a plain positive scale drew
-        // every vector glyph upside down (2.0.0.56).
-        context.translateBy(x: rect.minX, y: rect.maxY)
-        context.scaleBy(x: rect.width / viewportWidth, y: -rect.height / viewportHeight)
+        // The renderer context is UIKit's (Y down on screen)
+        // and drawable coordinates are Y down too, so the
+        // viewport maps with a plain positive scale
+        // (2.0.0.57: .56 anchored a negative Y scale at the
+        // rect's bottom, which turned every vector glyph
+        // upside down — 抖音's note and MT's folder both
+        // rendered flipped on device).
+        context.translateBy(x: rect.minX, y: rect.minY)
+        context.scaleBy(x: rect.width / viewportWidth, y: rect.height / viewportHeight)
+        if let alpha = dimension(root.attributes["alpha"]) {
+            context.setAlpha(alpha)
+        }
+        let tint = color(root.attributes["tintColor"], resources: resources, zip: zip)
+        if tint != nil {
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
         for child in root.children {
-            drawNode(child, resources: resources, context: context)
+            drawNode(child, resources: resources, zip: zip, viewport: viewport, context: context)
+        }
+        if let tint {
+            context.setBlendMode(APKIconRenderer.tintBlendMode(root.attributes["tintMode"]))
+            context.setFillColor(tint.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: viewportWidth, height: viewportHeight))
+            context.setBlendMode(.normal)
+            context.endTransparencyLayer()
         }
         context.restoreGState()
     }
 
-    private static func drawNode(_ node: APKXMLElement, resources: APKResources, context: CGContext) {
+    private static func drawNode(_ node: APKXMLElement, resources: APKResources, zip: APKZip, viewport: CGSize, context: CGContext) {
         switch node.name {
         case "group":
             context.saveGState()
@@ -824,35 +1449,67 @@ enum APKVectorRenderer {
             let scaleY = dimension(node.attributes["scaleY"]) ?? 1
             let rotation = dimension(node.attributes["rotation"]) ?? 0
             context.translateBy(x: pivotX + translateX, y: pivotY + translateY)
-            // Negated: the viewport's Y flip turns CG's
-            // rotation sense around, and Android group
-            // rotation is clockwise in drawable space.
-            context.rotate(by: -rotation * .pi / 180)
+            // Android group rotation is clockwise in Y-down
+            // drawable space; CGContext.rotate in UIKit's
+            // flipped context turns clockwise on screen for
+            // a positive angle, so the angle passes through
+            // unchanged (2.0.0.57: .56 negated it to match
+            // its Y flip).
+            context.rotate(by: rotation * .pi / 180)
             context.scaleBy(x: scaleX, y: scaleY)
             context.translateBy(x: -pivotX, y: -pivotY)
             for child in node.children {
-                drawNode(child, resources: resources, context: context)
+                drawNode(child, resources: resources, zip: zip, viewport: viewport, context: context)
             }
             context.restoreGState()
+        case "clip-path":
+            // A clip path clips its following siblings in
+            // the group (2.0.0.57: clips were ignored, so
+            // art authored to be clipped — Kiwi's full-
+            // canvas gradient wash — spilled over the icon).
+            // The group's save/restore bounds the clip.
+            if case .string(let pathData)? = node.attributes["pathData"],
+               let path = parsePathData(pathData) {
+                context.addPath(path)
+                context.clip()
+            }
         case "path":
             guard case .string(let pathData)? = node.attributes["pathData"],
-                  let path = parsePathData(pathData) else {
+                  var path = parsePathData(pathData) else {
                 return
             }
-            let fill = color(node.attributes["fillColor"], resources: resources)
-            let stroke = color(node.attributes["strokeColor"], resources: resources)
+            // trimPathStart/End/Offset keep a slice of the
+            // path's length (2.0.0.57).
+            let trimStart = dimension(node.attributes["trimPathStart"]) ?? 0
+            let trimEnd = dimension(node.attributes["trimPathEnd"]) ?? 1
+            let trimOffset = dimension(node.attributes["trimPathOffset"]) ?? 0
+            if trimEnd - trimStart >= 1 {
+                // A full-length trim draws the whole path.
+            } else if trimStart != 0 || trimEnd != 1 || trimOffset != 0 {
+                path = trimmed(path, start: trimStart, end: trimEnd, offset: trimOffset)
+            }
+            let fill = color(node.attributes["fillColor"], resources: resources, zip: zip)
+            let fillGradient = fill == nil
+                ? gradient(node.attributes["fillColor"], resources: resources, zip: zip, viewport: viewport)
+                : nil
+            let stroke = color(node.attributes["strokeColor"], resources: resources, zip: zip)
             let fillAlpha = dimension(node.attributes["fillAlpha"]) ?? 1
             let strokeAlpha = dimension(node.attributes["strokeAlpha"]) ?? 1
             let strokeWidth = dimension(node.attributes["strokeWidth"]) ?? 0
             let evenOdd = node.attributes["fillType"] == .integer(1)
             context.saveGState()
-            context.addPath(path)
-            if let fill {
+            if let fillGradient {
+                if fillAlpha < 1 {
+                    context.setAlpha(fillAlpha)
+                }
+                fillGradient.fill(rect: CGRect(origin: .zero, size: viewport), clipPath: path, context: context)
+            } else if let fill {
+                context.addPath(path)
                 context.setFillColor(fill.withAlphaComponent(fillAlpha).cgColor)
                 context.fillPath(using: evenOdd ? .evenOdd : .winding)
-                context.addPath(path)
             }
             if let stroke, strokeWidth > 0 {
+                context.addPath(path)
                 context.setStrokeColor(stroke.withAlphaComponent(strokeAlpha).cgColor)
                 context.setLineWidth(strokeWidth)
                 // strokeLineCap: 0 butt, 1 round, 2 square;
@@ -874,12 +1531,124 @@ enum APKVectorRenderer {
         }
     }
 
-    private static func color(_ value: APKValue?, resources: APKResources) -> UIColor? {
+    /// The gradient a fill reference names: a drawable
+    /// resource whose file is a `<gradient>` (2.0.0.57).
+    private static func gradient(_ value: APKValue?, resources: APKResources, zip: APKZip, viewport: CGSize) -> APKGradient? {
+        guard case .reference(let id)? = value,
+              case .string(let path)? = resources.resolvedValue(forResource: id),
+              path.hasSuffix(".xml"),
+              let data = zip.data(forEntry: path),
+              let root = parseAPKBinaryXML(data), root.name == "gradient" else {
+            return nil
+        }
+        return APKGradient(node: root, resources: resources, zip: zip, viewport: viewport)
+    }
+
+    /// The slice of a path between two fractions of its
+    /// length, offset around the path (2.0.0.57). Curves
+    /// flatten to short segments; icon glyphs trim rarely
+    /// and coarsely, so the flattening is invisible.
+    private static func trimmed(_ path: CGPath, start: CGFloat, end: CGFloat, offset: CGFloat) -> CGPath {
+        var subpaths: [[CGPoint]] = []
+        var current: [CGPoint] = []
+        var currentPoint = CGPoint.zero
+        var subpathStart = CGPoint.zero
+        func flattenCurve(to end: CGPoint, control1: CGPoint, control2: CGPoint) {
+            let steps = 24
+            for i in 1...steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                let mt = 1 - t
+                let x = mt * mt * mt * currentPoint.x + 3 * mt * mt * t * control1.x
+                    + 3 * mt * t * t * control2.x + t * t * t * end.x
+                let y = mt * mt * mt * currentPoint.y + 3 * mt * mt * t * control1.y
+                    + 3 * mt * t * t * control2.y + t * t * t * end.y
+                current.append(CGPoint(x: x, y: y))
+            }
+            currentPoint = end
+        }
+        path.applyWithBlock { element in
+            let points = element.pointee.points
+            switch element.pointee.type {
+            case .moveToPoint:
+                if current.count > 1 {
+                    subpaths.append(current)
+                }
+                current = [points[0]]
+                currentPoint = points[0]
+                subpathStart = points[0]
+            case .addLineToPoint:
+                current.append(points[0])
+                currentPoint = points[0]
+            case .addQuadCurveToPoint:
+                let control = CGPoint(x: (currentPoint.x + 2 * points[0].x) / 3,
+                                      y: (currentPoint.y + 2 * points[0].y) / 3)
+                let control2 = CGPoint(x: (points[1].x + 2 * points[0].x) / 3,
+                                       y: (points[1].y + 2 * points[0].y) / 3)
+                flattenCurve(to: points[1], control1: control, control2: control2)
+            case .addCurveToPoint:
+                flattenCurve(to: points[2], control1: points[0], control2: points[1])
+            case .closeSubpath:
+                current.append(subpathStart)
+                currentPoint = subpathStart
+            @unknown default:
+                break
+            }
+        }
+        if current.count > 1 {
+            subpaths.append(current)
+        }
+        // Measure and slice each subpath by length.
+        let result = CGMutablePath()
+        for subpath in subpaths {
+            var lengths: [CGFloat] = [0]
+            for i in 1..<subpath.count {
+                let dx = subpath[i].x - subpath[i - 1].x
+                let dy = subpath[i].y - subpath[i - 1].y
+                lengths.append(lengths[i - 1] + sqrt(dx * dx + dy * dy))
+            }
+            let total = lengths.last ?? 0
+            guard total > 0 else {
+                continue
+            }
+            var from = (start + offset).truncatingRemainder(dividingBy: 1)
+            var to = (end + offset).truncatingRemainder(dividingBy: 1)
+            if from < 0 { from += 1 }
+            if to < 0 { to += 1 }
+            if to == 0 { to = 1 }
+            let ranges: [(CGFloat, CGFloat)] = from <= to ? [(from, to)] : [(from, 1), (0, to)]
+            for (rangeStart, rangeEnd) in ranges {
+                let startDistance = rangeStart * total
+                let endDistance = rangeEnd * total
+                var started = false
+                for i in 1..<subpath.count {
+                    let segmentStart = lengths[i - 1]
+                    let segmentEnd = lengths[i]
+                    guard segmentEnd > startDistance, segmentStart < endDistance else {
+                        continue
+                    }
+                    func point(at distance: CGFloat) -> CGPoint {
+                        let span = max(segmentEnd - segmentStart, 0.0001)
+                        let t = (distance - segmentStart) / span
+                        return CGPoint(x: subpath[i - 1].x + (subpath[i].x - subpath[i - 1].x) * t,
+                                       y: subpath[i - 1].y + (subpath[i].y - subpath[i - 1].y) * t)
+                    }
+                    if !started {
+                        result.move(to: point(at: max(startDistance, segmentStart)))
+                        started = true
+                    }
+                    result.addLine(to: point(at: min(endDistance, segmentEnd)))
+                }
+            }
+        }
+        return result
+    }
+
+    private static func color(_ value: APKValue?, resources: APKResources, zip: APKZip) -> UIColor? {
         switch value {
         case .color(let argb)?:
             return UIColor(argb: argb)
         case .reference(let id)?:
-            return resources.color(forResource: id).map(UIColor.init(argb:))
+            return resources.color(forResource: id, zip: zip).map(UIColor.init(argb:))
         case .string(let hex)?:
             return UIColor(androidHex: hex)
         default:
@@ -889,10 +1658,12 @@ enum APKVectorRenderer {
 
     private static func dimension(_ value: APKValue?) -> CGFloat? {
         switch value {
-        case .dimension(let number)?:
+        case .dimension(let number, _)?:
             return CGFloat(number)
         case .integer(let number)?:
             return CGFloat(number)
+        case .fraction(let fraction)?:
+            return CGFloat(fraction)
         default:
             return nil
         }

@@ -21,6 +21,7 @@ static const NSTimeInterval LCHomeButtonLeaveTimeout = 4;
 // landed, so the leave timeout must not bounce the guest back.
 @property (nonatomic) BOOL goHomeAcknowledged;
 @property (nonatomic) BOOL closeAllAcknowledged;
+@property (nonatomic) BOOL selfHealScheduled;
 @end
 
 static void LCHomeButtonGoHomeAck(CFNotificationCenterRef center, void *observer,
@@ -209,7 +210,19 @@ static void LCHomeButtonCloseAllAck(CFNotificationCenterRef center, void *observ
 
 - (void)showInScene:(UIWindowScene *)scene {
     @try {
-        if (self.window.windowScene == scene || ![self appHasWindowInScene:scene]) {
+        if (self.window.windowScene == scene) {
+            // Self-heal (2.0.0.57): a button window
+            // left hidden or rootless in the live
+            // scene used to stay lost until the
+            // scene changed. Rebuild it in place.
+            if (self.window.hidden || !self.window.rootViewController) {
+                self.window = nil;
+                self.buttonController = nil;
+            } else {
+                return;
+            }
+        }
+        if (![self appHasWindowInScene:scene]) {
             return;
         }
         if (self.window) {
@@ -233,9 +246,34 @@ static void LCHomeButtonCloseAllAck(CFNotificationCenterRef center, void *observ
         self.buttonController = buttonController;
         self.window = window;
         window.hidden = NO;
+        [self scheduleSelfHeal];
     } @catch (NSException *exception) {
         NSLog(@"[LC] The Home button couldn't show: %@", exception);
     }
+}
+
+// The button validates itself on a slow timer
+// while its scene is foreground (2.0.0.57): a
+// window torn down under it is rebuilt without
+// waiting for a scene change.
+- (void)scheduleSelfHeal {
+    if (self.selfHealScheduled) {
+        return;
+    }
+    self.selfHealScheduled = YES;
+    __weak LCHomeButtonController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        LCHomeButtonController *strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        strongSelf.selfHealScheduled = NO;
+        UIWindowScene *scene = strongSelf.window.windowScene;
+        if (scene && scene.activationState == UISceneActivationStateForegroundActive) {
+            [strongSelf showInScene:scene];
+            [strongSelf scheduleSelfHeal];
+        }
+    });
 }
 
 // Opens zContainer again with no app chosen, after covering the app in black

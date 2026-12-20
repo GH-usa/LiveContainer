@@ -117,12 +117,21 @@ extension AppLaunchCoordinator {
             let stagedApp = try await stageReplacement(of: appToReplace, withAppAt: staging)
             finalNewApp = try await swapStagedReplacement(stagedApp, replacing: appToReplace)
         } else {
-            let outputFolder = LCPath.bundlePath.appending(path: choice.nameOfFolderToInstall, directoryHint: .isDirectory)
+            // A new Android app's shell goes straight to
+            // Android/Apps (2.0.0.57), its data in
+            // Android/data — never into Applications.
+            let folderName = choice.nameOfFolderToInstall
+            let relativePath = LCPath.androidBundleRelativePath(package: bundleIdentifier, folder: folderName)
+            let outputFolder = LCPath.bundleURL(relativePath: relativePath, isShared: false)
+            try fm.createDirectory(at: outputFolder.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: outputFolder.path) {
+                throw "lc.appList.appInfoInitError".loc
+            }
             try fm.moveItem(at: staging, to: outputFolder)
             guard let installedApp = LCAppInfo(bundlePath: outputFolder.path) else {
                 throw "lc.appList.appInfoInitError".loc
             }
-            installedApp.relativeBundlePath = choice.nameOfFolderToInstall
+            installedApp.relativeBundlePath = relativePath
             installedApp.installationDate = Date.now
             finalNewApp = installedApp
         }

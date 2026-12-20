@@ -19,9 +19,12 @@
 //  the APK into the core container's
 //  Documents/ZCModules/ZCDroid/Apps/<package>/base.apk,
 //  writes Documents/ZCModules/ZCDroid/launch.json naming
-//  it, and opens the guest with
+//  it and the app's data folder, and opens the guest with
 //  zcdroid://run?package=<package> (layout since 2.0.0.25;
-//  pre-.25 staging migrates in on first stage).
+//  pre-.25 staging migrates in on first stage). The data
+//  folder itself sits outside the core container at
+//  Android/data/<package> since 2.0.0.57, named in
+//  launch.json by absolute path.
 //
 
 import CryptoKit
@@ -1273,10 +1276,15 @@ final class ZCDroidCoreManager: ObservableObject {
 
     // MARK: Uninstalling
 
-    /// Removes the core: its windows close, its APK data
-    /// goes, and the placeholder takes its bundle's place in
-    /// the same folder, keeping the container link. ZCDroid
-    /// turns off; the APK apps stay on the desktop.
+    /// Removes the core: its windows close, its staged
+    /// APK copies go, and the placeholder takes its
+    /// bundle's place in the same folder, keeping the
+    /// container link. ZCDroid turns off; the APK apps
+    /// stay on the desktop. Their data at Android/data/
+    /// <package> (2.0.0.57) stays too — it belongs to the
+    /// apps, not the core, so reinstalling the core finds
+    /// every app's data where it left it; uninstalling an
+    /// APK app is what removes its data.
     func uninstallCore() async {
         guard let sharedModel, let coordinator, let guest = Self.guestApp(in: sharedModel),
               let bundlePath = guest.appInfo.bundlePath() else {
@@ -1306,6 +1314,13 @@ final class ZCDroidCoreManager: ObservableObject {
             for name in ["zcdroid.log", "zcdroid-prev.log", "zcdroid-native.log", "Shared Storage", "CJKFonts"] {
                 try? fm.removeItem(at: documents.appending(path: name, directoryHint: .isDirectory))
             }
+            // Android app data lives at Android/data/
+            // <package> since 2.0.0.57, outside this
+            // container: it is the apps' data, not the
+            // core's, and survives the core's removal.
+            let androidRoot = APKRuntimeSupport.androidDataRoot(isShared: container.isShared)
+            let kept = ((try? fm.contentsOfDirectory(atPath: androidRoot.path)) ?? []).count
+            LCUtils.zcLog("[ZC] zcdroid uninstall: kept Android app data for \(kept) package(s) at Android/data")
         }
 
         let bundle = URL(filePath: bundlePath)

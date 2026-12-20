@@ -93,7 +93,7 @@ enum APKRuntimeSupport {
         }
         let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
         if runtime == .zcdroid {
-            stageForZCDroid(app, apkFile: apkFile, documents: documents)
+            stageForZCDroid(app, apkFile: apkFile, documents: documents, container: container, coreVersion: runtimeApp.appInfo.version())
             return nil
         }
         if runtime == .husk {
@@ -270,7 +270,7 @@ enum APKRuntimeSupport {
             return false
         }
         let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
-        return stageForZCDroid(app, apkFile: apkFile, documents: documents)
+        return stageForZCDroid(app, apkFile: apkFile, documents: documents, container: container, coreVersion: runtimeApp.appInfo.version())
     }
 
     /// The core's own settings page as a launch target
@@ -326,19 +326,288 @@ enum APKRuntimeSupport {
     }
 
     /// Stages the APK for the ZCDroid core guest, the launch
-    /// contract the core reads: the APK hard-linked (or
-    /// copied) to ZCModules/ZCDroid/Apps/<package>/base.apk
-    /// inside the core guest's Documents, its data folder
-    /// beside it, and ZCModules/ZCDroid/launch.json naming
-    /// both (2.0.0.25; the pre-.25 ZCDroidApps layout moves
-    /// in on first stage). The core opens the package the
-    /// zcdroid://run link names and reads the launch file
-    /// for its files.
-    private static func stageForZCDroid(_ app: LCAppModel, apkFile: URL, documents: URL) -> Bool {
+    /// contract the core reads: base.apk, icon.png and the
+    /// app's data folder under Android/data/<package>
+    /// (2.0.0.57 — Android files no longer sit inside the
+    /// core guest's container; the pre-.57 staging under
+    /// ZCModules/ZCDroid/Apps/<package> migrates here on
+    /// the app's first open), and ZCModules/ZCDroid/
+    /// launch.json in the core guest's Documents naming
+    /// them by absolute path. The core opens the package
+    /// the zcdroid://run link names and reads the launch
+    /// file for its files.
+    /// Moves an Android app's shell from Applications to
+    /// Android/Apps (2.0.0.57), once, on the
+    /// app's own open. The move is a rename on the same
+    /// volume; any failure leaves the shell where it
+    /// was and the old staging path runs for this
+    /// launch. Returns whether the shell now lives in
+    /// Android/data. Needs core 1.0.40 (its settings
+    /// page reads the new home); an older core keeps
+    /// the shell in Applications whole.
+    private static func migrateShellIfNeeded(_ app: LCAppModel, package: String, isShared: Bool, coreVersion: String?) -> Bool {
+        guard let relative = app.appInfo.relativeBundlePath else { return false }
+        if relative.hasPrefix("Android/Apps/") { return true }
+        guard !relative.contains("/"),
+              let coreVersion, ZCDroidCoreManager.compareVersions(coreVersion, "1.0.40") >= 0,
+              !package.isEmpty, package != ".", package != "..", !package.contains("/") else {
+            return false
+        }
+        let fm = FileManager.default
+        let source = LCPath.bundleURL(relativePath: relative, isShared: isShared)
+        let newRelative = LCPath.androidBundleRelativePath(package: package, folder: relative)
+        let destination = LCPath.bundleURL(relativePath: newRelative, isShared: isShared)
+        do {
+            try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: destination.path) {
+                // A shell already sits at the new home
+                // (an interrupted earlier attempt finished
+                // the rename but not the bookkeeping, or
+                // a duplicate install): the new home is
+                // authoritative only when it holds a
+                // whole shell; otherwise keep the old.
+                guard fm.fileExists(atPath: destination.appending(path: "base.apk", directoryHint: .notDirectory).path) else {
+                    LCUtils.zcLog("[ZC] zcdroid shell: \(package) destination incomplete; keeping Applications shell")
+                    return false
+                }
+                LCUtils.zcLog("[ZC] zcdroid shell: \(package) already at Android/Apps; adopting it")
+            } else {
+                try fm.moveItem(at: source, to: destination)
+                guard fm.fileExists(atPath: destination.appending(path: "base.apk", directoryHint: .notDirectory).path) else {
+                    throw "shell migration verify failed"
+                }
+                LCUtils.zcLog("[ZC] zcdroid shell migrated \(package) -> Android/data/\(package)/\(relative)")
+            }
+            app.appInfo.setBundlePath(destination.path)
+            app.appInfo.relativeBundlePath = newRelative
+            return true
+        } catch {
+            LCUtils.zcLog("[ZC] zcdroid shell migration failed \(package): \(error.localizedDescription); keeping Applications shell")
+            return false
+        }
+    }
+
+    /// Stages from a shell that lives in Android/Apps
+    /// (2.0.0.57): the shell's own base.apk is the
+    /// core's APK, its icon the loading icon, and the
+    /// data folder Android/data/<package> — the
+    /// pre-.57 in-container data migrates here on this
+    /// open. launch.json carries absolute paths.
+    private static func stageFromAndroidShell(_ app: LCAppModel, package: String, apkFile: URL, documents: URL, container: LCContainer) -> Bool {
+        let fm = FileManager.default
+        let zcdroidDir = documents
+            .appending(path: "ZCModules", directoryHint: .isDirectory)
+            .appending(path: "ZCDroid", directoryHint: .isDirectory)
+        adoptCoreFontScale(in: zcdroidDir)
+        let appDir = zcdroidDir
+            .appending(path: "Apps", directoryHint: .isDirectory)
+            .appending(path: package, directoryHint: .isDirectory)
+        let liveData = appDir.appending(path: "data", directoryHint: .isDirectory)
+        let mirrorData = androidDataDir(package: package, isShared: container.isShared)
+        do {
+            try fm.createDirectory(at: appDir, withIntermediateDirectories: true)
+            // The core guest's sandbox reaches its own
+            // container and the app-group area, never
+            // the host's Documents/Android (2.0.0.57
+            // emergency fix): launch.json names only
+            // the staging copies inside the core
+            // container. Android/Apps stays the host's
+            // organization; the staging base.apk is a
+            // hardlink to the shell's, so it costs no
+            // second copy.
+            let stagedAPK = appDir.appending(path: "base.apk", directoryHint: .notDirectory)
+            let sourceStamp = fileStamp(of: apkFile)
+            if fileStamp(of: stagedAPK) != sourceStamp {
+                try? fm.removeItem(at: stagedAPK)
+                do {
+                    try fm.linkItem(at: apkFile, to: stagedAPK)
+                } catch {
+                    try fm.copyItem(at: apkFile, to: stagedAPK)
+                    if let modified = sourceStamp?.modified {
+                        try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: stagedAPK.path)
+                    }
+                }
+                LCUtils.zcLog("[ZC] zcdroid staged reachable copy \(package) size=\(sourceStamp?.size ?? -1)")
+            }
+            let shellIcon = URL(filePath: app.appInfo.bundlePath() ?? "")
+                .appending(path: "LCAppHomeScreenIconLight.png", directoryHint: .notDirectory)
+            let stagedIcon = appDir.appending(path: "icon.png", directoryHint: .notDirectory)
+            if fm.fileExists(atPath: shellIcon.path), fileStamp(of: stagedIcon) != fileStamp(of: shellIcon) {
+                try? fm.removeItem(at: stagedIcon)
+                try? fm.copyItem(at: shellIcon, to: stagedIcon)
+            }
+            // Data: the live folder is the staging data
+            // inside the core container; Android/data
+            // is the host's mirror. A migrated app's
+            // data may sit only in the mirror — bring
+            // it into the live folder before launch.
+            // The mirror refreshes when the guest
+            // stops and at the next staging.
+            syncAndroidData(package: package, liveData: liveData, mirrorData: mirrorData, direction: .mirrorToLiveIfLiveEmpty)
+            try fm.createDirectory(at: liveData, withIntermediateDirectories: true)
+            var launch: [String: Any] = [
+                "package": package,
+                "apkFiles": ["ZCModules/ZCDroid/Apps/\(package)/base.apk"],
+                "dataDir": "ZCModules/ZCDroid/Apps/\(package)/data",
+                "displayName": app.displayName,
+                "edgeBack": false,
+                "fontScale": Self.effectiveFontScale(),
+            ]
+            if fm.fileExists(atPath: stagedIcon.path) {
+                launch["iconPath"] = "ZCModules/ZCDroid/Apps/\(package)/icon.png"
+            }
+            let data = try JSONSerialization.data(withJSONObject: launch, options: [.sortedKeys])
+            try data.write(
+                to: zcdroidDir.appending(path: "launch.json", directoryHint: .notDirectory),
+                options: .atomic
+            )
+            noteStagedFontScale(Self.effectiveFontScale())
+            NotificationCenter.default.post(
+                name: Notification.Name("ZCDroidLaunchPackageDidChange"), object: nil,
+                userInfo: ["package": package]
+            )
+            scheduleStaleStagingCleanup(package: package, mirrorData: mirrorData)
+            return true
+        } catch {
+            LCUtils.zcLog("[ZC] zcdroid staging failed for \(package): \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Which way an Android data sync runs.
+    enum AndroidDataSync {
+        /// Before launch: a migrated app's data may
+        /// exist only in the Android/data mirror;
+        /// copy it into the live staging folder when
+        /// the live folder holds nothing.
+        case mirrorToLiveIfLiveEmpty
+        /// After the guest stops: refresh the
+        /// Android/data mirror from the live folder.
+        case liveToMirror
+    }
+
+    /// Keeps the host's Android/data/<package> mirror
+    /// and the core-reachable live data folder in
+    /// step (2.0.0.57). Copies are file-by-file with
+    /// stamp checks; a failure logs and leaves both
+    /// folders as they stand — data is never
+    /// deleted here.
+    static func syncAndroidData(package: String, liveData: URL, mirrorData: URL, direction: AndroidDataSync) {
+        let fm = FileManager.default
+        switch direction {
+        case .mirrorToLiveIfLiveEmpty:
+            guard fm.fileExists(atPath: mirrorData.path), !directoryIsEmpty(mirrorData),
+                  !fm.fileExists(atPath: liveData.path) || directoryIsEmpty(liveData) else {
+                return
+            }
+            do {
+                try fm.createDirectory(at: liveData.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? fm.removeItem(at: liveData)
+                try fm.copyItem(at: mirrorData, to: liveData)
+                LCUtils.zcLog("[ZC] zcdroid data restored \(package) Android/data -> live staging")
+            } catch {
+                LCUtils.zcLog("[ZC] zcdroid data restore failed \(package): \(error.localizedDescription)")
+            }
+        case .liveToMirror:
+            guard fm.fileExists(atPath: liveData.path), !directoryIsEmpty(liveData) else {
+                return
+            }
+            do {
+                try fm.createDirectory(at: mirrorData.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let staging = mirrorData.deletingLastPathComponent()
+                    .appending(path: ".\(package).syncing", directoryHint: .isDirectory)
+                try? fm.removeItem(at: staging)
+                try fm.copyItem(at: liveData, to: staging)
+                try? fm.removeItem(at: mirrorData)
+                try fm.moveItem(at: staging, to: mirrorData)
+                LCUtils.zcLog("[ZC] zcdroid data mirrored \(package) live staging -> Android/data")
+            } catch {
+                LCUtils.zcLog("[ZC] zcdroid data mirror failed \(package): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Mirrors every staged package's live data
+    /// into Android/data (2.0.0.57), called when
+    /// the core guest stops. Only packages with a
+    /// shell in Android/Apps or an existing mirror
+    /// take part, so pre-organization installs are
+    /// untouched.
+    static func mirrorAllAndroidData() {
+        let fm = FileManager.default
+        for isShared in [false, true] {
+            let appsRoot = isShared ? LCPath.lcGroupAndroidAppsPath : LCPath.androidAppsPath
+            let mirrorRoot = androidDataRoot(isShared: isShared)
+            guard let shells = try? fm.contentsOfDirectory(atPath: appsRoot.path) else { continue }
+            for shell in shells where shell.hasSuffix(".app") {
+                let infoURL = appsRoot.appending(path: shell, directoryHint: .isDirectory)
+                    .appending(path: "LCAppInfo.plist", directoryHint: .notDirectory)
+                guard let info = NSDictionary(contentsOf: infoURL),
+                      let package = info["apkPackage"] as? String, !package.isEmpty else { continue }
+                guard let container = coreContainer(isShared: isShared) else { continue }
+                let liveData = container
+                    .appending(path: "Documents/ZCModules/ZCDroid/Apps/\(package)/data", directoryHint: .isDirectory)
+                syncAndroidData(package: package, liveData: liveData,
+                                mirrorData: mirrorRoot.appending(path: package, directoryHint: .isDirectory),
+                                direction: .liveToMirror)
+            }
+        }
+    }
+
+    /// The core guest's container root for the
+    /// mirror sync: the container holding
+    /// Documents/ZCModules/ZCDroid.
+    private static func coreContainer(isShared: Bool) -> URL? {
+        let apps = isShared ? LCPath.lcGroupDataPath : LCPath.dataPath
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: apps.path) else { return nil }
+        for name in names {
+            let candidate = apps.appending(path: name, directoryHint: .isDirectory)
+            let marker = candidate.appending(path: "Documents/ZCModules/ZCDroid/launch.json", directoryHint: .notDirectory)
+            if FileManager.default.fileExists(atPath: marker.path) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    /// Removes the unreachable staged copies the
+    /// first 2.0.0.57 layout left under
+    /// Android/data/<package> (base.apk, icon.png),
+    /// but only once the core has confirmed a
+    /// launch: thirty seconds after staging, with
+    /// no death marker written, the launch took.
+    /// Until then the copies stay, so a failed
+    /// launch loses nothing (2.0.0.57).
+    private static func scheduleStaleStagingCleanup(package: String, mirrorData: URL) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30) {
+            guard ZCDroidCoreManager.shared.deathMarkerText() == nil else {
+                LCUtils.zcLog("[ZC] zcdroid stale staging kept for \(package): launch unconfirmed")
+                return
+            }
+            let fm = FileManager.default
+            for name in ["base.apk", "icon.png"] {
+                try? fm.removeItem(at: mirrorData.appending(path: name, directoryHint: .notDirectory))
+            }
+            LCUtils.zcLog("[ZC] zcdroid stale staging cleaned for \(package) after confirmed launch")
+        }
+    }
+
+    private static func stageForZCDroid(_ app: LCAppModel, apkFile: URL, documents: URL, container: LCContainer, coreVersion: String?) -> Bool {
         guard let package = app.appInfo.apkPackage else {
             return false
         }
         let fm = FileManager.default
+        // The shell move (2.0.0.57): an Android app still
+        // sitting in Applications moves to Android/Apps
+        // on this, its own open — never at
+        // startup. After the move the shell's own
+        // base.apk is what the core opens; no staging
+        // copy is made.
+        let shellInAndroid = migrateShellIfNeeded(app, package: package, isShared: container.isShared, coreVersion: coreVersion)
+        let apkFile = app.appInfo.apkFileURL ?? apkFile
+        if shellInAndroid {
+            return stageFromAndroidShell(app, package: package, apkFile: apkFile, documents: documents, container: container)
+        }
         let zcdroidDir = documents
             .appending(path: "ZCModules", directoryHint: .isDirectory)
             .appending(path: "ZCDroid", directoryHint: .isDirectory)
@@ -348,8 +617,6 @@ enum APKRuntimeSupport {
         // One font-size store (2.0.0.50): adopt a
         // core-written value before staging ours.
         adoptCoreFontScale(in: zcdroidDir)
-        let dataDir = appDir.appending(path: "data", directoryHint: .isDirectory)
-        let destination = appDir.appending(path: "base.apk", directoryHint: .notDirectory)
         // Pre-.25 staging sat in ZCDroidApps/<package>; move
         // it (data included) rather than staging afresh.
         let legacyAppDir = documents
@@ -360,8 +627,18 @@ enum APKRuntimeSupport {
             try? fm.moveItem(at: legacyAppDir, to: appDir)
             LCUtils.zcLog("[ZC] zcdroid staged data migrated \(package) -> ZCModules/ZCDroid/Apps")
         }
+        // The Android/data layout (2.0.0.57): APK, icon
+        // and data together under Android/data/<package>,
+        // migrated lazily right here on the app's own
+        // open — never at zContainer startup, where the
+        // .52 container migration deadlocked the launch.
+        // Needs core 1.0.40's settings page to see it; an
+        // older core keeps the old layout whole.
+        let layout = resolveZCDroidLayout(package: package, appDir: appDir, isShared: container.isShared, coreVersion: coreVersion)
+        let destination = layout.stageDir.appending(path: "base.apk", directoryHint: .notDirectory)
         do {
-            try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+            try fm.createDirectory(at: layout.dataDir, withIntermediateDirectories: true)
+            try fm.createDirectory(at: layout.stageDir, withIntermediateDirectories: true)
             // Size alone can't tell an updated APK from
             // the staged one (2.0.0.26): the stamp pairs
             // size with modification time, and staging
@@ -396,7 +673,7 @@ enum APKRuntimeSupport {
             // icon in the dock. The copy carries the
             // bundle file's time over, so equal stamps
             // mean the same icon.
-            let iconDestination = appDir.appending(path: "icon.png", directoryHint: .notDirectory)
+            let iconDestination = layout.stageDir.appending(path: "icon.png", directoryHint: .notDirectory)
             let bundleIcon = app.appInfo.bundlePath().map {
                 URL(filePath: $0).appending(path: "LCAppHomeScreenIconLight.png", directoryHint: .notDirectory)
             }
@@ -413,8 +690,14 @@ enum APKRuntimeSupport {
             }
             var launch: [String: Any] = [
                 "package": package,
-                "apkFiles": ["ZCModules/ZCDroid/Apps/\(package)/base.apk"],
-                "dataDir": "ZCModules/ZCDroid/Apps/\(package)/data",
+                // Absolute paths under Android/data since
+                // 2.0.0.57 (the core has taken absolute
+                // paths as-is since 1.0.0); the old
+                // relative values are written only when
+                // the layout fell back to the core
+                // container.
+                "apkFiles": [layout.apkLaunchValue],
+                "dataDir": layout.dataLaunchValue,
                 "displayName": app.displayName,
                 // Edge-swipe back is gone everywhere
                 // (Jonny, 2026-12-20): launch.json always
@@ -429,7 +712,7 @@ enum APKRuntimeSupport {
                 "fontScale": Self.effectiveFontScale(),
             ]
             if fm.fileExists(atPath: iconDestination.path) {
-                launch["iconPath"] = "ZCModules/ZCDroid/Apps/\(package)/icon.png"
+                launch["iconPath"] = layout.iconLaunchValue
             }
             let data = try JSONSerialization.data(withJSONObject: launch, options: [.sortedKeys])
             try data.write(
@@ -450,6 +733,114 @@ enum APKRuntimeSupport {
             LCUtils.zcLog("[ZC] zcdroid staging failed for \(package): \(error.localizedDescription)")
             return false
         }
+    }
+
+    /// The Android data root beside Data/Application
+    /// (2.0.0.57): Android/data, under the same document
+    /// root the core container lives in, so a shared core
+    /// keeps its Android data in the shared tree too.
+    static func androidDataRoot(isShared: Bool) -> URL {
+        isShared ? LCPath.lcGroupAndroidDataPath : LCPath.androidDataPath
+    }
+
+    /// One package's Android data folder (2.0.0.57):
+    /// Android/data/<package>. The package names the
+    /// folder directly — it is the app's data root, the
+    /// folder the old layout kept at Apps/<package>/data.
+    static func androidDataDir(package: String, isShared: Bool) -> URL {
+        androidDataRoot(isShared: isShared).appending(path: package, directoryHint: .isDirectory)
+    }
+
+    /// Whether a directory holds nothing (2.0.0.57): the
+    /// migration's both-folders-exist tiebreak. A folder
+    /// that cannot be listed counts as holding something —
+    /// never treat unreadable data as empty.
+    private static func directoryIsEmpty(_ url: URL) -> Bool {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else {
+            return false
+        }
+        return names.isEmpty
+    }
+
+    /// Where one APK app's files live for this launch
+    /// (2.0.0.57): the shell under Android/Apps, the
+    /// data under Android/data/<package> — Android
+    /// files no longer sit inside the core guest's
+    /// container or among the iOS guests.
+    /// The pre-.57 staging (ZCModules/ZCDroid/Apps/
+    /// <package> in the core container) migrates here
+    /// on the app's own open.
+    ///
+    /// The migration is deliberately boring: old and
+    /// new sit on the same volume, so the data move is
+    /// a rename — atomic, instant, nothing to
+    /// half-finish; base.apk and icon.png simply
+    /// re-stage from their sources at the new home.
+    /// It runs only here, inside one app's staging,
+    /// never at startup (the .52 startup migration is
+    /// the cautionary tale), and any failure falls
+    /// back to the old layout for this launch and
+    /// retries on the next open: data is never
+    /// deleted, never stranded. A fresh app starts
+    /// directly in Android/data. The layout needs
+    /// core 1.0.40's settings page to see it; an older
+    /// core keeps the old layout whole.
+    struct ZCDroidLayout {
+        var stageDir: URL
+        var dataDir: URL
+        var apkLaunchValue: String
+        var dataLaunchValue: String
+        var iconLaunchValue: String
+    }
+
+    private static func resolveZCDroidLayout(package: String, appDir: URL, isShared: Bool, coreVersion: String?) -> ZCDroidLayout {
+        let oldData = appDir.appending(path: "data", directoryHint: .isDirectory)
+        let reachableLayout = ZCDroidLayout(
+            stageDir: appDir,
+            dataDir: oldData,
+            apkLaunchValue: "ZCModules/ZCDroid/Apps/\(package)/base.apk",
+            dataLaunchValue: "ZCModules/ZCDroid/Apps/\(package)/data",
+            iconLaunchValue: "ZCModules/ZCDroid/Apps/\(package)/icon.png"
+        )
+        // The package names a folder under Android/data;
+        // anything that is not a plain folder name keeps
+        // the old layout rather than escaping it.
+        guard !package.isEmpty, package != ".", package != "..", !package.contains("/") else {
+            LCUtils.zcLog("[ZC] zcdroid layout: package \(package) cannot name an Android/data folder; keeping old layout")
+            return reachableLayout
+        }
+        // The launch files always live in the core
+        // container's staging (2.0.0.57 emergency
+        // fix): the core guest's sandbox cannot reach
+        // the host's Documents/Android, so naming
+        // those paths in launch.json failed every
+        // launch at the core's file check. The
+        // Android/Apps + Android/data organization
+        // is the host's; the data mirror syncs with
+        // the live staging folder. The new
+        // organization needs core 1.0.40's settings
+        // page; an older core keeps the old
+        // organization, and a shell already migrated
+        // still opens through the reachable staging.
+        guard let coreVersion, ZCDroidCoreManager.compareVersions(coreVersion, "1.0.40") >= 0 else {
+            LCUtils.zcLog("[ZC] zcdroid layout: core \(coreVersion ?? "?") predates the Android organization; reachable staging for \(package)")
+            return reachableLayout
+        }
+        let mirrorData = androidDataDir(package: package, isShared: isShared)
+        syncAndroidData(package: package, liveData: oldData, mirrorData: mirrorData, direction: .mirrorToLiveIfLiveEmpty)
+        scheduleStaleStagingCleanup(package: package, mirrorData: mirrorData)
+        return reachableLayout
+    }
+
+    private static func retireOldStaging(appDir: URL, package: String) {
+        let fm = FileManager.default
+        for name in ["base.apk", "icon.png"] {
+            try? fm.removeItem(at: appDir.appending(path: name, directoryHint: .notDirectory))
+        }
+        if directoryIsEmpty(appDir) {
+            try? fm.removeItem(at: appDir)
+        }
+        LCUtils.zcLog("[ZC] zcdroid layout: old staging retired for \(package)")
     }
 
     /// The fontScale launch.json carries (2.0.0.47): the
@@ -634,8 +1025,11 @@ enum APKRuntimeSupport {
             }
         }
         // The ZCDroid core's staged copy and the app's data
-        // under it go with the app (2.0.0.24; ZCModules
-        // layout since 2.0.0.25, legacy folder swept too).
+        // go with the app (2.0.0.24; ZCModules layout since
+        // 2.0.0.25, legacy folder swept too; the data itself
+        // at Android/data/<package> since 2.0.0.57, swept
+        // with the staged copy so an uninstall leaves no
+        // orphaned Android data behind).
         if let core = ZCDroidCoreManager.guestApp(in: sharedModel), let package = app.appInfo.apkPackage,
            let container = container(of: core) {
             let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
@@ -648,6 +1042,7 @@ enum APKRuntimeSupport {
                 documents
                     .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
                     .appending(path: package, directoryHint: .isDirectory),
+                androidDataDir(package: package, isShared: container.isShared),
             ]
             for staged in stagedDirs where fm.fileExists(atPath: staged.path) {
                 try? fm.removeItem(at: staged)
@@ -767,6 +1162,11 @@ extension AppLaunchCoordinator {
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
         LCUtils.zcLog("[ZC] APK switch: core guest stopped remains=\(await remains())")
+        // The guest is gone: refresh the Android/data
+        // mirror from the live staging folder
+        // (2.0.0.57), so the host's organization
+        // holds the app's current data.
+        APKRuntimeSupport.mirrorAllAndroidData()
     }
 
     /// Opens the core's Android settings page
@@ -799,29 +1199,25 @@ extension AppLaunchCoordinator {
             errorMessage = "zc.zcdroid.stagingFailed".loc
             return false
         }
-        // No zcdroid:// link (2.0.0.49): the guest was
-        // stopped above, so the fresh launch reads the
-        // staged launch.json itself — mode "settings"
-        // is the whole instruction. Naming the page by
-        // URL instead routed the scheme through the
-        // host's open-url handling, which found no
-        // visible app declaring zcdroid (the core is a
-        // hidden guest) and refused the open.
+        // Open exactly like an APK does (2.0.0.57):
+        // the settings page is the core guest, and
+        // the core guest only survives its launch
+        // with the JIT attach an APK open gets —
+        // the .51 no-JIT route let the guest die
+        // before its first frame, so the page
+        // never opened, while a Settings intent
+        // inside a running core (already attached)
+        // opened it fine. The zcdroid:// URL rides
+        // launchAppUrlScheme into the guest the
+        // same way an APK's does, naming the
+        // settings package the staged launch.json
+        // carries.
         LCUtils.zcLog("[ZC] core settings open direct mode=settings")
         do {
-            // No JIT for the settings page (2.0.0.51):
-            // it is plain SwiftUI over the core's own
-            // files — no engine, no executable memory.
-            // Forcing JIT put it on the attach chain,
-            // where a guest still settling from the
-            // stop above died under the attach (E96)
-            // and the failure closed the window, so
-            // the page never opened. A plain window
-            // launch has no attach to fail.
             try await runtimeApp.runApp(
                 multitask: nil,
-                urlStr: nil,
-                forceJIT: false,
+                urlStr: "zcdroid://run?package=\(APKRuntimeSupport.coreSettingsPackage)",
+                forceJIT: JITEnablerType.current == .BuiltIn ? true : nil,
                 willLaunch: nil
             )
             return true

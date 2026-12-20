@@ -2652,13 +2652,114 @@ static void SSSweepNewsTabs(void) {
     }
 }
 
+
+#pragma mark - Native swipe back (2.0.0.57)
+
+/// Keeps SideStore's native interactive pop gesture
+/// alive and gives the last swipe somewhere to go:
+/// pages pop level by level on UIKit's own
+/// recognizer, and a root-level swipe closes the
+/// guest window back to the desktop. Only the
+/// recognizer's enablement and delegate are
+/// touched; the pop itself stays UIKit's, and the
+/// signing chain is untouched.
+@interface SSPopGestureDelegate : NSObject <UIGestureRecognizerDelegate>
+@end
+
+@implementation SSPopGestureDelegate
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    return YES;
+}
+- (void)popGestureChanged:(UIScreenEdgePanGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateEnded) {
+        return;
+    }
+    UIViewController *root = gesture.view.window.rootViewController;
+    UINavigationController *nav = nil;
+    if ([root isKindOfClass:UINavigationController.class]) {
+        nav = (UINavigationController *)root;
+    } else if ([root isKindOfClass:UITabBarController.class]) {
+        UIViewController *selected = ((UITabBarController *)root).selectedViewController;
+        if ([selected isKindOfClass:UINavigationController.class]) {
+            nav = (UINavigationController *)selected;
+        }
+    }
+    if (!nav || nav.viewControllers.count > 1) {
+        return;
+    }
+    if ([gesture translationInView:gesture.view].x > 60) {
+        ZCSSLog(@"swipe back: root swipe, closing to desktop");
+        // The guest window closes when the guest
+        // process ends; SS is at its root, so no
+        // signing operation is in flight.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            exit(0);
+        });
+    }
+}
+@end
+
+static SSPopGestureDelegate *SSSharedPopDelegate(void) {
+    static SSPopGestureDelegate *delegate = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        delegate = [[SSPopGestureDelegate alloc] init];
+    });
+    return delegate;
+}
+
+static const void *SSPopInstalledKey = &SSPopInstalledKey;
+
+static void SSInstallPopGestureOnNav(UINavigationController *nav) {
+    UIGestureRecognizer *pop = nav.interactivePopGestureRecognizer;
+    if (!pop) {
+        return;
+    }
+    pop.enabled = YES;
+    pop.delegate = SSSharedPopDelegate();
+    if (!objc_getAssociatedObject(nav, SSPopInstalledKey)) {
+        [pop addTarget:SSSharedPopDelegate() action:@selector(popGestureChanged:)];
+        objc_setAssociatedObject(nav, SSPopInstalledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void SSCollectNavControllers(UIViewController *vc, NSMutableArray<UINavigationController *> *out, NSUInteger depth) {
+    if (!vc || depth > 8) {
+        return;
+    }
+    if ([vc isKindOfClass:UINavigationController.class] && ![out containsObject:(UINavigationController *)vc]) {
+        [out addObject:(UINavigationController *)vc];
+    }
+    for (UIViewController *child in vc.childViewControllers) {
+        SSCollectNavControllers(child, out, depth + 1);
+    }
+    if (vc.presentedViewController) {
+        SSCollectNavControllers(vc.presentedViewController, out, depth + 1);
+    }
+}
+
+static void SSSweepPopGestures(void) {
+    NSMutableArray<UINavigationController *> *found = [NSMutableArray array];
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) {
+            continue;
+        }
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            SSCollectNavControllers(window.rootViewController, found, 0);
+        }
+    }
+    for (UINavigationController *nav in found) {
+        SSInstallPopGestureOnNav(nav);
+    }
+}
+
 static void SSScheduleNewsSweeps(void) {
     // Storyboard stacks and tab items settle over the first
     // runloops; sweep a few times, bounded. Removal marks the
     // controller, so later sweeps are no-ops.
-    dispatch_async(dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); });
+    dispatch_async(dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); SSSweepPopGestures(); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); SSSweepPopGestures(); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ SSSweepNewsTabs(); SSSweepPopGestures(); });
 }
 
 // Filter BEFORE the original setter runs (2.0.0.6): the News tab

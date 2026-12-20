@@ -21,6 +21,10 @@ import SwiftUI
 struct HomeMetrics: Equatable {
     /// The size of the whole screen.
     let size: CGSize
+    /// The top safe-area inset (status bar height),
+    /// so overlays like the update banner can stay
+    /// below the clock and battery (2.0.0.57).
+    let safeAreaTop: Double
     /// The factor HomeDesign's sizes are multiplied by.
     let scale: Double
     /// How many columns a page has.
@@ -84,6 +88,7 @@ struct HomeMetrics: Equatable {
     /// and iPhones with a Home button each get their own layout.
     init(size: CGSize, safeArea: EdgeInsets, isPhone: Bool = true) {
         self.size = size
+        self.safeAreaTop = safeArea.top
         let labelBlock = HomeDesign.labelSpacing + HomeDesign.labelLineHeight
         // Only iPhones stand the dock on the side; iPadOS keeps it at the bottom.
         isDockVertical = isPhone && size.width > size.height

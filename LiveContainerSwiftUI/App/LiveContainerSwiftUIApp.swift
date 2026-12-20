@@ -88,6 +88,49 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     }
                 }
             }
+            // Android apps live under Android/Apps since
+            // 2.0.0.57, beside their data in
+            // Android/data; the scan reads them there
+            // too. A shell still in Applications (not
+            // yet migrated) loads from there as before —
+            // its first open moves it. When both hold
+            // the same folder name, the Android/Apps
+            // copy wins and the stale Applications one
+            // is skipped.
+            var androidFolders: Set<String> = []
+            func loadAndroidApps(root: URL, isShared: Bool) {
+                guard let entries = try? fm.contentsOfDirectory(atPath: root.path) else { return }
+                for entry in entries where entry.hasSuffix(".app") {
+                    let newApp = LCAppInfo(bundlePath: root.appending(path: entry, directoryHint: .isDirectory).path)!
+                    newApp.relativeBundlePath = LCPath.androidBundleRelativePath(package: "", folder: entry)
+                    newApp.isShared = isShared
+                    androidFolders.insert(entry)
+                    let model = LCAppModel(appInfo: newApp)
+                    if newApp.isHidden {
+                        tempHiddenApps.append(model)
+                    } else {
+                        tempApps.append(model)
+                        tempURLSchemes?.formUnion(newApp.urlSchemes() as? [String] ?? [])
+                    }
+                    if newApp.is32bitEmulator {
+                        tempArm32EmuApps.append(model)
+                    }
+                }
+            }
+            loadAndroidApps(root: LCPath.androidAppsPath, isShared: false)
+            if LCPath.lcGroupDocPath != LCPath.docPath {
+                loadAndroidApps(root: LCPath.lcGroupAndroidAppsPath, isShared: true)
+            }
+            if !androidFolders.isEmpty {
+                tempApps.removeAll { model in
+                    guard let rel = model.appInfo.relativeBundlePath, !rel.contains("/") else { return false }
+                    return androidFolders.contains(rel)
+                }
+                tempHiddenApps.removeAll { model in
+                    guard let rel = model.appInfo.relativeBundlePath, !rel.contains("/") else { return false }
+                    return androidFolders.contains(rel)
+                }
+            }
         } catch {
             NSLog("[LC] error:\(error)")
         }

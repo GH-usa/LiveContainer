@@ -674,7 +674,7 @@ struct LCAppSettingsView: View {
             var moves: [(URL, URL)] = [];
             moves.append((
                 URL(fileURLWithPath: appInfo.bundlePath()),
-                LCPath.lcGroupBundlePath.appendingPathComponent(appInfo.relativeBundlePath)
+                LCPath.bundleURL(relativePath: appInfo.relativeBundlePath, isShared: true)
             ))
             for container in model.uiContainers {
                 if container.storageBookMark != nil {
@@ -711,7 +711,7 @@ struct LCAppSettingsView: View {
                 })
             }
             
-            appInfo.setBundlePath(LCPath.lcGroupBundlePath.appendingPathComponent(appInfo.relativeBundlePath).path)
+            appInfo.setBundlePath(LCPath.bundleURL(relativePath: appInfo.relativeBundlePath, isShared: true).path)
             appInfo.isShared = true
             model.uiIsShared = true
         } catch {
@@ -738,7 +738,7 @@ struct LCAppSettingsView: View {
             var moves: [(URL, URL)] = [];
             moves.append((
                 URL(fileURLWithPath: appInfo.bundlePath()),
-                LCPath.bundlePath.appendingPathComponent(appInfo.relativeBundlePath)
+                LCPath.bundleURL(relativePath: appInfo.relativeBundlePath, isShared: false)
             ))
             for container in model.uiContainers {
                 if container.storageBookMark != nil {
@@ -769,7 +769,7 @@ struct LCAppSettingsView: View {
                 model.uiTweakFolder = tweakFolder
             }
             
-            appInfo.setBundlePath(LCPath.bundlePath.appendingPathComponent(appInfo.relativeBundlePath).path)
+            appInfo.setBundlePath(LCPath.bundleURL(relativePath: appInfo.relativeBundlePath, isShared: false).path)
             appInfo.isShared = false
             model.uiIsShared = false
             for container in model.uiContainers {

@@ -33130,13 +33130,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Applies to zContainer's desktop, settings and menus. Takes effect the next time zContainer starts."
+            "value": "Applies to zContainer's desktop, settings and menus."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用于 zContainer 的桌面、设置和菜单，下次启动 zContainer 时生效。"
+            "value": "用于 zContainer 的桌面、设置和菜单。"
           }
         }
       }
@@ -33166,13 +33166,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import TTF, OTF or TTC font files. Apps pick their font in their own settings."
+            "value": "Tap a font, then Apply. Takes effect after restart."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导入 TTF、OTF 或 TTC 字体文件。每个应用在自己的设置里选字体。"
+            "value": "点选字体后点「应用」，重启生效。"
           }
         }
       }
@@ -33425,6 +33425,546 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个文件不是可用的字体。"
+          }
+        }
+      }
+    },
+    "zc.home.signingNoApps": {
+      "comment": "Signing widget: shown when SideStore has signed no apps.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No signed apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无签名应用"
+          }
+        }
+      }
+    },
+    "zc.home.signingExpired": {
+      "comment": "Signing widget: an app whose signature has expired.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expired"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已过期"
+          }
+        }
+      }
+    },
+    "zc.home.signingDaysLeft %@": {
+      "comment": "Signing widget: days until an app's signature expires.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ days left"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还剩 %@ 天"
+          }
+        }
+      }
+    },
+    "zc.home.signingWidget": {
+      "comment": "Home Screen: the signing widget's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing Widget"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名小组件"
+          }
+        }
+      }
+    },
+    "zc.home.signingWidget2x2": {
+      "comment": "Home Screen edit menu: add the square signing widget.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing Widget 2×2"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名小组件 2×2"
+          }
+        }
+      }
+    },
+    "zc.home.signingWidget4x2": {
+      "comment": "Home Screen edit menu: add the wide signing widget.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing Widget 4×2"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名小组件 4×2"
+          }
+        }
+      }
+    },
+    "zc.home.addSigningWidget": {
+      "comment": "Home Screen edit menu: the add-widget entry.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Signing Widget"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加签名小组件"
+          }
+        }
+      }
+    },
+    "zc.home.removeWidget": {
+      "comment": "Home Screen: the widget's remove action.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Widget"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除小组件"
+          }
+        }
+      }
+    },
+    "zc.home.signingRefreshTimeout": {
+      "comment": "Signing widget: the background refresh did not finish in time.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh timed out. Open the signing app to check."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签超时，请打开签名应用查看"
+          }
+        }
+      }
+    },
+    "zc.settings.appInstall.title": {
+      "comment": "Settings > Apps: how same-bundle installs behave.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Install"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 安装"
+          }
+        }
+      }
+    },
+    "zc.settings.appInstall.default": {
+      "comment": "Settings > Apps: confirm before replacing an installed app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard Install"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准安装"
+          }
+        }
+      }
+    },
+    "zc.settings.appInstall.silent": {
+      "comment": "Settings > Apps: replace an installed app without confirming.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silent Install"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静默安装"
+          }
+        }
+      }
+    },
+    "zc.settings.appInstall.footer": {
+      "comment": "Settings > Apps: explains silent install.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silent install replaces an app with the same bundle ID directly, including downgrades and batch installs. Apps with multiple containers still ask, and locked apps still need authentication."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静默安装下，同 BID 的应用直接替换不弹确认，降级与批量安装同样；多容器应用仍会询问，锁定应用仍需验证。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.androidSettings": {
+      "comment": "ZCDroid settings: opens the core's Android settings page.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安卓设置"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.androidSettingsFooter": {
+      "comment": "ZCDroid settings: explains the Android settings entry.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the Android system's settings inside the core."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开核心内的安卓系统设置。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.fontSize": {
+      "comment": "ZCDroid settings: the Android font size.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Font Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字体大小"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.fontSize.small": {
+      "comment": "ZCDroid font size: small.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.fontSize.standard": {
+      "comment": "ZCDroid font size: standard.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.fontSize.large": {
+      "comment": "ZCDroid font size: large.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.fontSize.xlarge": {
+      "comment": "ZCDroid font size: extra large.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extra Large"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "特大"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.fontSize.system": {
+      "comment": "ZCDroid font size: follow the system.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow System"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统"
+          }
+        }
+      }
+    },
+    "zc.font.preview": {
+      "comment": "Font settings: the preview section showing sample text in the selected font.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字体预览"
+          }
+        }
+      }
+    },
+    "zc.font.restoreDefault": {
+      "comment": "Font settings: the button that returns the interface font to the system default.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Default"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认"
+          }
+        }
+      }
+    },
+    "zc.font.apply": {
+      "comment": "Font settings: the bottom button that applies the selected font.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
+          }
+        }
+      }
+    },
+    "zc.font.applyTitle": {
+      "comment": "Font settings: the restart confirmation title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply Font"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用字体"
+          }
+        }
+      }
+    },
+    "zc.font.applyMessage": {
+      "comment": "Font settings: the restart confirmation message.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zContainer will restart so the font takes effect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将重启 zContainer 使字体生效。"
+          }
+        }
+      }
+    },
+    "zc.font.applyConfirm": {
+      "comment": "Font settings: the restart confirmation button.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确定"
+          }
+        }
+      }
+    },
+    "zc.font.importFooter": {
+      "comment": "Font settings: the footer under the import entry.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import TTF, OTF or TTC font files."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入 TTF、OTF 或 TTC 字体文件。"
+          }
+        }
+      }
+    },
+    "zc.font.builtIn": {
+      "comment": "Font settings: the built-in system fonts section.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in Fonts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置字体"
+          }
+        }
+      }
+    },
+    "zc.font.imported": {
+      "comment": "Font settings: the imported fonts section.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported Fonts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入字体"
           }
         }
       }

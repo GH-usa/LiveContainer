@@ -552,6 +552,22 @@ final class HomeScreenModel {
         apps = lookup
 
         var updated = layout
+        // Android shells that moved to Android/Apps
+        // (2.0.0.57) carry new keys; remap their old
+        // keys first so their icons keep their places.
+        var remap: [String: String] = [:]
+        for app in newApps {
+            guard let key = app.homeKey,
+                  let rel = app.appInfo.relativeBundlePath,
+                  rel.hasPrefix("Android/Apps/"),
+                  let bid = app.appInfo.bundleIdentifier() else { continue }
+            let folder = (rel as NSString).lastPathComponent
+            let oldKey = "\(bid):\(folder)"
+            if oldKey != key, !keys.contains(oldKey) {
+                remap[oldKey] = key
+            }
+        }
+        updated.remapAppKeys(remap)
         updated.reconcile(withAppKeys: keys)
         if updated != layout {
             // Syncs before the desktop's first presented

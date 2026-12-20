@@ -53,8 +53,8 @@ struct APKSettingsView: View {
             // The data section, as a guest's page has it
             // (2.0.0.27): the container row opens the
             // app's data folder in Files. An APK's data
-            // lives in the ZCDroid core's container, under
-            // ZCModules/ZCDroid/Apps/<package>/data.
+            // lives at Android/data/<package> (2.0.0.57),
+            // beside the iOS containers.
             Section {
                 if let dataFolder = apkDataFolder {
                     Button {
@@ -137,32 +137,48 @@ struct APKSettingsView: View {
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 
-    /// The app's data folder inside the ZCDroid core's
-    /// container, where the running app keeps its data.
-    /// Nil while no core guest is installed to hold it.
-    private var apkDataFolder: URL? {
+    /// Every folder this app's Android data may sit in
+    /// (2.0.0.57), newest layout first: Android/data/
+    /// <package>/data, the pre-.57 in-container folder, and
+    /// the pre-.25 legacy one. Clear-data and the cache
+    /// sweep cover all three, so no layout leaves data
+    /// behind; the folder row opens the first that
+    /// exists, or the new one for an app that hasn't
+    /// run yet. Empty while no core guest is installed
+    /// to anchor the paths.
+    private var apkDataFolders: [URL] {
         guard let package = model.appInfo.apkPackage,
               let core = ZCDroidCoreManager.guestApp(in: home.sharedModel),
               let container = APKRuntimeSupport.container(of: core) else {
-            return nil
+            return []
         }
         let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
-        let current = documents
-            .appending(path: "ZCModules", directoryHint: .isDirectory)
-            .appending(path: "ZCDroid", directoryHint: .isDirectory)
-            .appending(path: "Apps", directoryHint: .isDirectory)
-            .appending(path: package, directoryHint: .isDirectory)
-            .appending(path: "data", directoryHint: .isDirectory)
-        if FileManager.default.fileExists(atPath: current.path) {
-            return current
+        return [
+            APKRuntimeSupport.androidDataDir(package: package, isShared: container.isShared),
+            documents
+                .appending(path: "ZCModules", directoryHint: .isDirectory)
+                .appending(path: "ZCDroid", directoryHint: .isDirectory)
+                .appending(path: "Apps", directoryHint: .isDirectory)
+                .appending(path: package, directoryHint: .isDirectory)
+                .appending(path: "data", directoryHint: .isDirectory),
+            documents
+                .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
+                .appending(path: package, directoryHint: .isDirectory)
+                .appending(path: "data", directoryHint: .isDirectory),
+        ]
+    }
+
+    /// The app's data folder, where the running app
+    /// keeps its data (2.0.0.57: Android/data/<package>
+    /// once migrated or freshly started; the old folder
+    /// until its first open migrates it). Nil while no
+    /// core guest is installed.
+    private var apkDataFolder: URL? {
+        let folders = apkDataFolders
+        guard let first = folders.first else {
+            return nil
         }
-        // Pre-.25 staging kept data under ZCDroidApps
-        // until the first stage moved it.
-        let legacy = documents
-            .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
-            .appending(path: package, directoryHint: .isDirectory)
-            .appending(path: "data", directoryHint: .isDirectory)
-        return FileManager.default.fileExists(atPath: legacy.path) ? legacy : current
+        return folders.first { FileManager.default.fileExists(atPath: $0.path) } ?? first
     }
 
     /// Opens the data folder in Files, the way a guest's
@@ -180,8 +196,9 @@ struct APKSettingsView: View {
 
     /// Empties the app's data container, keeping the
     /// container itself and its info plist, and clears the
-    /// app's data in the ZCDroid core (2.0.0.24), where the
-    /// running app keeps it.
+    /// app's Android data (2.0.0.24; at Android/data/
+    /// <package> since 2.0.0.57), where the running app
+    /// keeps it.
     private func clearData() {
         let fm = FileManager.default
         for container in model.uiContainers {
@@ -195,23 +212,11 @@ struct APKSettingsView: View {
                 withIntermediateDirectories: true
             )
         }
-        if let package = model.appInfo.apkPackage,
-           let core = ZCDroidCoreManager.guestApp(in: home.sharedModel),
-           let container = APKRuntimeSupport.container(of: core) {
-            let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
-            let dataDirs = [
-                documents
-                    .appending(path: "ZCModules", directoryHint: .isDirectory)
-                    .appending(path: "ZCDroid", directoryHint: .isDirectory)
-                    .appending(path: "Apps", directoryHint: .isDirectory)
-                    .appending(path: package, directoryHint: .isDirectory)
-                    .appending(path: "data", directoryHint: .isDirectory),
-                documents
-                    .appending(path: "ZCDroidApps", directoryHint: .isDirectory)
-                    .appending(path: package, directoryHint: .isDirectory)
-                    .appending(path: "data", directoryHint: .isDirectory),
-            ]
-            for data in dataDirs {
+        if let package = model.appInfo.apkPackage {
+            // All layouts (2.0.0.57): Android/data plus
+            // the old in-container folders, so clearing
+            // never leaves a copy behind to resurrect.
+            for data in apkDataFolders {
                 try? fm.removeItem(at: data)
             }
             LCUtils.zcLog("[ZC] zcdroid cleared data for \(package)")
@@ -222,9 +227,10 @@ struct APKSettingsView: View {
     }
 
     /// The cache folders an APK keeps (2.0.0.29): its
-    /// Android cache and code_cache under its data in
-    /// the core's container, its external cache under
-    /// Shared Storage, and its iOS container's caches.
+    /// Android cache and code_cache under its data
+    /// (Android/data/<package> since 2.0.0.57), its
+    /// external cache under Shared Storage, and its iOS
+    /// container's caches.
     /// Clearing empties them without touching the
     /// app's data.
     private static func cacheFolders(of model: LCAppModel, sharedModel: SharedModel) -> [URL] {
@@ -237,7 +243,9 @@ struct APKSettingsView: View {
            let core = ZCDroidCoreManager.guestApp(in: sharedModel),
            let container = APKRuntimeSupport.container(of: core) {
             let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+            // All layouts (2.0.0.57), as clear-data covers.
             let dataDirs = [
+                APKRuntimeSupport.androidDataDir(package: package, isShared: container.isShared),
                 documents
                     .appending(path: "ZCModules", directoryHint: .isDirectory)
                     .appending(path: "ZCDroid", directoryHint: .isDirectory)

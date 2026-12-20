@@ -139,44 +139,167 @@ enum ZCFontLibrary {
         }
         return choice.family
     }
+
+    /// Registers an imported font in this process so
+    /// the settings preview can render it before any
+    /// restart (2.0.0.57). Built-in families need
+    /// nothing. Registration is process-scoped and
+    /// idempotent for our purposes; a failure leaves
+    /// the preview on the system font.
+    static func registerForPreview(_ choice: ZCFontChoice) {
+        guard !choice.file.isEmpty, let libraryURL else { return }
+        let path = libraryURL.appendingPathComponent(choice.file).path
+        var family: NSString?
+        var hasCJK = ObjCBool(false)
+        var error: NSError?
+        _ = ZCFontValidateFile(path, &family, &hasCJK, &error)
+    }
+}
+
+/// The font preview (2.0.0.57): the selected font
+/// rendering sample text — Chinese, Latin and
+/// digits — at a few sizes and weights, updating
+/// the moment the selection changes.
+struct ZCFontPreview: View {
+    let choice: ZCFontChoice?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("永和九年，岁在癸丑")
+                .font(previewFont(size: 24, weight: .regular))
+            Text("天地玄黄，宇宙洪荒")
+                .font(previewFont(size: 20, weight: .regular))
+            Text("The quick brown fox")
+                .font(previewFont(size: 17, weight: .regular))
+            Text("0123456789")
+                .font(previewFont(size: 17, weight: .regular))
+            HStack {
+                Spacer()
+                Text(choice.map { ZCFontLibrary.displayName(for: $0) } ?? "zc.font.default".loc)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+        .onAppear { register() }
+        .onChange(of: choice?.value) { _, _ in register() }
+    }
+
+    private func register() {
+        if let choice {
+            ZCFontLibrary.registerForPreview(choice)
+        }
+    }
+
+    private func previewFont(size: CGFloat, weight: Font.Weight) -> Font {
+        guard let choice, !choice.family.isEmpty,
+              UIFont(name: choice.family, size: size) != nil else {
+            return .system(size: size, weight: weight)
+        }
+        return .custom(choice.family, size: size).weight(weight)
+    }
 }
 
 /// Settings > Appearance > Fonts: the font library (built-in system
 /// fonts and imported files) and the font zContainer's own interface
 /// uses. Each app picks its font in the app's own settings.
 struct ZCFontSettingsView: View {
-    @AppStorage("ZCFontHostName", store: LCUtils.appGroupUserDefault) private var hostFontName = ""
-    @AppStorage("ZCFontHostFile", store: LCUtils.appGroupUserDefault) private var hostFontFile = ""
+    // One stored value for the picker's selection
+    // (2.0.0.57): binding the picker to a value
+    // recomposed from two separately stored keys let
+    // an intermediate state (new name, old file) match
+    // no tag, and the picker wrote the default back —
+    // the choice never persisted. The engine's two
+    // keys are written from this one, together.
+    @AppStorage("ZCFontHostChoice", store: LCUtils.appGroupUserDefault) private var hostChoice = ""
 
-    @State private var imported: [ZCFontChoice] = []
+    @State private var imported: [ZCFontChoice] = ZCFontLibrary.importedChoices
     @State private var importing = false
     @State private var errorInfo = ""
     @State private var errorShow = false
+    // The tapped-but-not-yet-applied choice (2.0.0.57):
+    // tapping a font previews it and offers 应用;
+    // applying asks, then restarts zContainer so the
+    // font takes effect at launch.
+    @State private var pendingChoice: String? = nil
+    @State private var applyConfirm = false
 
-    private var hostChoice: String {
-        get { hostFontName.isEmpty ? "" : "\(hostFontName)|\(hostFontFile)" }
+    private var selectedChoice: String { pendingChoice ?? hostChoice }
+    private var hasPendingChange: Bool { pendingChoice != nil && pendingChoice != hostChoice }
+
+    /// The choice the preview renders: the pending
+    /// selection when there is one, else the stored
+    /// host choice; the system font when default.
+    private var previewChoice: ZCFontChoice? {
+        let value = selectedChoice
+        guard !value.isEmpty else { return nil }
+        let parts = value.split(separator: "|", maxSplits: 1).map(String.init)
+        return ZCFontChoice(family: parts.first ?? "", file: parts.count > 1 ? parts[1] : "", hasCJK: true)
+    }
+
+    private var currentFontName: String {
+        guard let previewChoice else { return "zc.font.default".loc }
+        return ZCFontLibrary.displayName(for: previewChoice)
+    }
+
+    /// Writes the pending choice for the engine, then
+    /// restarts zContainer so the font applies at
+    /// launch: open our own URL scheme and exit — the
+    /// system relaunches the app to handle the link.
+    private func applyAndRestart() {
+        guard let pendingChoice else { return }
+        hostChoice = pendingChoice
+        let parts = pendingChoice.split(separator: "|", maxSplits: 1).map(String.init)
+        LCUtils.appGroupUserDefault.set(parts.first ?? "", forKey: "ZCFontHostName")
+        LCUtils.appGroupUserDefault.set(parts.count > 1 ? parts[1] : "", forKey: "ZCFontHostFile")
+        LCUtils.appGroupUserDefault.synchronize()
+        if let url = URL(string: "zcontainer://") {
+            UIApplication.shared.open(url)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            exit(0)
+        }
+    }
+
+    /// One library row: tapping selects the font for
+    /// preview; the bottom 应用 button makes it the
+    /// interface font. The selected row is checked.
+    @ViewBuilder
+    private func fontRow(_ choice: ZCFontChoice, fileName: String?) -> some View {
+        Button {
+            pendingChoice = choice.value
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(.tint)
+                    .opacity(selectedChoice == choice.value ? 1 : 0)
+                Text(ZCFontLibrary.displayName(for: choice))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if let fileName {
+                    Text(fileName)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     var body: some View {
         List {
             Section {
-                Picker(selection: Binding(
-                    get: { hostChoice },
-                    set: { newValue in
-                        let parts = newValue.split(separator: "|", maxSplits: 1).map(String.init)
-                        hostFontName = parts.first ?? ""
-                        hostFontFile = parts.count > 1 ? parts[1] : ""
-                    }
-                )) {
-                    Text("zc.font.default".loc).tag("")
-                    ForEach(ZCFontLibrary.builtInChoices) { choice in
-                        Text(ZCFontLibrary.displayName(for: choice)).tag(choice.value)
-                    }
-                    ForEach(imported) { choice in
-                        Text(choice.family).tag(choice.value)
-                    }
-                } label: {
+                HStack {
                     Text("zc.font.host".loc)
+                    Spacer()
+                    Button("zc.font.restoreDefault".loc) {
+                        pendingChoice = ""
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selectedChoice.isEmpty)
                 }
             } header: {
                 Text("zc.font.hostSection".loc)
@@ -186,44 +309,96 @@ struct ZCFontSettingsView: View {
             }
 
             Section {
-                ForEach(imported) { choice in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(choice.family)
-                            if !choice.hasCJK {
-                                Text("zc.font.noCJK".loc)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        Text(choice.file)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    .swipeActions {
-                        Button("lc.common.delete".loc, role: .destructive) {
-                            ZCFontLibrary.deleteFont(choice)
-                            imported = ZCFontLibrary.importedChoices
-                        }
-                    }
-                }
+                ZCFontPreview(choice: previewChoice)
+            } header: {
+                Text("zc.font.preview".loc)
+                    .settingsSectionHeader()
+            }
+
+            Section {
                 Button {
                     importing = true
                 } label: {
                     Label("zc.font.import".loc, systemImage: "plus")
                 }
+            } footer: {
+                Text("zc.font.importFooter".loc)
+            }
+
+            Section {
+                ForEach(ZCFontLibrary.builtInChoices) { choice in
+                    fontRow(choice, fileName: nil)
+                }
             } header: {
-                Text("zc.font.library".loc)
+                Text("zc.font.builtIn".loc)
+                    .settingsSectionHeader()
+            }
+
+            Section {
+                ForEach(imported) { choice in
+                    fontRow(choice, fileName: choice.hasCJK ? choice.file : "zc.font.noCJK".loc)
+                        .swipeActions {
+                            Button("lc.common.delete".loc, role: .destructive) {
+                                if selectedChoice == choice.value {
+                                    pendingChoice = ""
+                                }
+                                if hostChoice == choice.value {
+                                    hostChoice = ""
+                                }
+                                ZCFontLibrary.deleteFont(choice)
+                                imported = ZCFontLibrary.importedChoices
+                            }
+                        }
+                }
+            } header: {
+                Text("zc.font.imported".loc)
                     .settingsSectionHeader()
             } footer: {
                 Text("zc.font.libraryFooter".loc)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                applyConfirm = true
+            } label: {
+                Text("zc.font.apply".loc)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!hasPendingChange)
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+        }
+        .alert("zc.font.applyTitle".loc, isPresented: $applyConfirm) {
+            Button("lc.common.cancel".loc, role: .cancel) {}
+            Button("zc.font.applyConfirm".loc) {
+                applyAndRestart()
+            }
+        } message: {
+            Text("zc.font.applyMessage".loc)
+        }
         .navigationTitle("zc.font.title".loc)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { imported = ZCFontLibrary.importedChoices }
+        .onAppear {
+            imported = ZCFontLibrary.importedChoices
+            // A choice stored by the two-key layout
+            // (.54–.56) carries over once.
+            if hostChoice.isEmpty {
+                let name = LCUtils.appGroupUserDefault.string(forKey: "ZCFontHostName") ?? ""
+                if !name.isEmpty {
+                    let file = LCUtils.appGroupUserDefault.string(forKey: "ZCFontHostFile") ?? ""
+                    hostChoice = "\(name)|\(file)"
+                }
+            }
+        }
+        .onChange(of: hostChoice) { _, newValue in
+            // The engine reads the name and file keys at
+            // launch; write both from the one choice.
+            let parts = newValue.split(separator: "|", maxSplits: 1).map(String.init)
+            LCUtils.appGroupUserDefault.set(parts.first ?? "", forKey: "ZCFontHostName")
+            LCUtils.appGroupUserDefault.set(parts.count > 1 ? parts[1] : "", forKey: "ZCFontHostFile")
+        }
         .fileImporter(isPresented: $importing,
                       allowedContentTypes: [UTType(filenameExtension: "ttf") ?? .data,
                                             UTType(filenameExtension: "otf") ?? .data,

@@ -438,6 +438,10 @@ class LCAppModel: ObservableObject, Hashable {
         }
         if jitNeeded {
             if multitask, #available(iOS 17.4, *) {
+                // The C launch zoom plays before the
+                // window spawns (2.0.0.57), as it does
+                // on the classic path.
+                await willLaunch?()
                 writeLaunchKeys()
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     LCUtils.launchMultitaskGuestApp(appInfo.displayName()) { pidNumber, error in
@@ -461,6 +465,7 @@ class LCAppModel: ObservableObject, Hashable {
                 }
             } else {
                 // Non-multitask JIT flow remains unchanged
+                await willLaunch?()
                 writeLaunchKeys()
                 if let scriptData = jitLaunchScriptJs, !scriptData.isEmpty {
                     await delegate?.jitLaunch(withScript: scriptData, appName: self.appInfo.displayName(), classicMode: classicMode)
@@ -470,6 +475,11 @@ class LCAppModel: ObservableObject, Hashable {
             }
         } else if multitask, #available(iOS 16.0, *) {
             LCUtils.zcLog("[ZC] runApp \(appInfo.displayName() ?? "?") branch=window")
+            // The C launch zoom plays before the
+            // window spawns (2.0.0.57): without it
+            // the window's first frame flashed
+            // black over the desktop.
+            await willLaunch?()
             writeLaunchKeys()
             try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
         } else {

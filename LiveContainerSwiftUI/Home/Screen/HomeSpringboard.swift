@@ -94,7 +94,11 @@ struct HomeSpringboard: View {
                             updateBannerHeight = height
                         }
                     }
-                    .padding(.top, max(metrics.iconCenter(at: 0).y - updateBannerHeight, 8))
+                    // Below the status bar (2.0.0.57):
+                    // the icon-midline anchor alone put
+                    // the banner over the clock when its
+                    // measured height ran tall.
+                    .padding(.top, max(metrics.iconCenter(at: 0).y - updateBannerHeight, metrics.safeAreaTop + 8))
                     .frame(maxWidth: .infinity, alignment: .top)
             }
             .opacity(model.isFolderShown || model.isEditing || model.launchZoom != nil ? 0 : 1 - model.searchPresence)
@@ -111,6 +115,16 @@ struct HomeSpringboard: View {
             // this tree (2.0.0.10).
 
             HomeLiftedIcon(metrics: metrics)
+
+            // The C launch zoom (2.0.0.57): rendered
+            // over everything while an app opens —
+            // the icon expands in place to the full
+            // screen, then the launch proceeds
+            // behind the cover.
+            if let zoom = model.launchZoom {
+                HomeLaunchZoomView(zoom: zoom, metrics: metrics)
+                    .id(zoom.id)
+            }
 
         }
         .frame(width: metrics.size.width, height: metrics.size.height)

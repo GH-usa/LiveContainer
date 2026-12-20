@@ -768,6 +768,39 @@ class Checker:
             return
         short = {lang: len(tables['en'] - keys) for lang, keys in tables.items() if tables['en'] - keys}
         self.expect(not short, f'{len(tables)} languages, each with all {len(tables["en"])} keys', str(short))
+        # Every zc.* key the code looks up must be in the
+        # tables (2.0.0.57): a missing key shows the raw
+        # key on screen, which shipped more than once
+        # because nothing compared code against tables.
+        # The scan takes every zc.* string literal in
+        # code, not just .loc call sites — keys reach
+        # the screen through variables, menus and
+        # navigation titles too. The literals that are
+        # not localization keys (defaults keys, queue
+        # labels) are named here; anything else missing
+        # from the tables fails the build.
+        non_localization = {
+            'zc.shortcutDarkIcons.v1', 'zc.shortcutsSeeded.v1',
+            'zc.translatorEnabled', 'zc.zcsslog',
+            'zc.zcdroid.appSwitchCount', 'zc.zcdroid.appSwitchWindowStart',
+            'zc.zcdroid.enabled', 'zc.zcdroid.lastAPKBundleID',
+            'zc.zcdroid.lastAPKOpenedAt', 'zc.zcdroid.previousAPKBundleID',
+            'zc.zcdroid.navBar.appHidden', 'zc.zcdroid.navBar.appStatusHidden',
+            'zc.zcdroid.navBar.collapsed', 'zc.zcdroid.navBar.enabled',
+        }
+        used = set()
+        for folder in ('LiveContainerSwiftUI', 'LiveContainer', 'SideStoreSupport', 'LaunchAppExtension'):
+            for root, _, files in os.walk(os.path.join(self.repo, folder)):
+                for name in files:
+                    if not name.endswith(('.swift', '.m')):
+                        continue
+                    with open(os.path.join(root, name), encoding='utf-8', errors='ignore') as f:
+                        text = f.read()
+                    used |= set(re.findall(r'"(zc\.[A-Za-z0-9_.]+)"', text))
+        used -= non_localization
+        missing_keys = sorted(used - tables['en'])
+        self.expect(not missing_keys, f'all {len(used)} zc.* keys used in code are localized',
+                    ', '.join(missing_keys[:20]))
         self.expect(not stores, 'no string mentions SideStore or AltStore', ', '.join(stores[:10]))
         infoplist = [e for e in os.listdir(self.app) if os.path.isfile(os.path.join(self.app, e, 'InfoPlist.strings'))]
         for entry in infoplist:

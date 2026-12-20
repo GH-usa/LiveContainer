@@ -172,8 +172,7 @@ extension AppLaunchCoordinator {
     func stageReplacement(of target: LCAppModel, withAppAt source: URL) async throws -> LCAppInfo {
         let fileManager = FileManager.default
         let folderName: String = target.appInfo.relativeBundlePath
-        let applications = target.uiIsShared ? LCPath.lcGroupBundlePath : LCPath.bundlePath
-        let destination = applications.appending(path: folderName, directoryHint: .isDirectory)
+        let destination = LCPath.bundleURL(relativePath: folderName, isShared: target.uiIsShared)
         let staged = AppBundleSwap.stagedURL(for: destination)
 
         // One left by an install that stopped halfway.
@@ -193,8 +192,7 @@ extension AppLaunchCoordinator {
     /// - Returns: The new app, at the old app's path.
     func swapStagedReplacement(_ stagedApp: LCAppInfo, replacing target: LCAppModel) async throws -> LCAppInfo {
         let folderName: String = target.appInfo.relativeBundlePath
-        let applications = target.uiIsShared ? LCPath.lcGroupBundlePath : LCPath.bundlePath
-        let destination = applications.appending(path: folderName, directoryHint: .isDirectory)
+        let destination = LCPath.bundleURL(relativePath: folderName, isShared: target.uiIsShared)
         let staged = AppBundleSwap.stagedURL(for: destination)
 
         do {
