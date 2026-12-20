@@ -295,7 +295,9 @@ enum APKRuntimeSupport {
             .appending(path: "ZCDroid", directoryHint: .isDirectory)
         let launch: [String: Any] = [
             "package": coreSettingsPackage,
-            "coreSettings": true,
+            // Core 1.0.29's contract (2.0.0.48): the
+            // settings page opens on mode "settings".
+            "mode": "settings",
             "displayName": "zc.zcdroid.androidSettings".loc,
             "edgeBack": false,
             "fontScale": effectiveFontScale(),

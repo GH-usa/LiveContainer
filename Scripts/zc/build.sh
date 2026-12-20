@@ -470,4 +470,18 @@ fi
 
 # 8. Package.
 (cd "$WORK" && zip -qrX -y "$ZC_BUILD_DIR/$ZC_IPA_NAME" Payload)
+
+# Size caps (Jonny, 2026-12-20): standalone at most
+# 15 MB, +SideStore at most 30 MB — over the cap the
+# build fails here, before anything ships.
+IPA_BYTES=$(stat -c %s "$ZC_BUILD_DIR/$ZC_IPA_NAME")
+if [[ "$ZC_SIDESTORE" == 1 ]]; then
+    IPA_CAP=30000000
+else
+    IPA_CAP=15000000
+fi
+if (( IPA_BYTES > IPA_CAP )); then
+    echo "error: $ZC_IPA_NAME is $IPA_BYTES bytes, over the $IPA_CAP byte cap" >&2
+    exit 1
+fi
 echo "Built $ZC_BUILD_DIR/$ZC_IPA_NAME ($(du -h "$ZC_BUILD_DIR/$ZC_IPA_NAME" | cut -f1)) in $((SECONDS - started))s"

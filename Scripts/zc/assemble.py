@@ -493,6 +493,16 @@ def compile_asset_catalog(app, catalog, icon_name):
             note(f'{entry}: loose ZCAppIcon PNGs')
             copy_prebuilt_assets_car(app)
         elif kind == '.imageset':
+            # Imagesets the prebuilt car already holds
+            # need no loose copy (2.0.0.48): the default
+            # wallpapers ride in the car (2.65 MB of
+            # duplicates gone), and ZCLaunchIcon's loose
+            # files served nothing — the cover resolves
+            # ZCAppIcon from the car. ZCLaunchSolid stays
+            # loose: the launch screen names it.
+            if name in ('DefaultWallpaperPhone', 'DefaultWallpaperPad', 'ZCLaunchIcon'):
+                note(f'{entry}: in the prebuilt car, no loose copy')
+                continue
             with open(os.path.join(path, 'Contents.json'), encoding='utf-8') as f:
                 images = json.load(f)['images']
             for image in images:

@@ -87,11 +87,26 @@ struct AppRootView: View {
             // a Tweaks copy from earlier builds migrates
             // there first.
             ZCJITModule.seedIfAbsent()
+            // An app-switch the core asked for before
+            // zContainer went away (2.0.0.48, core
+            // 1.0.29) lands first; the watcher then
+            // carries switches for the rest of the run.
+            await ZCDroidCoreManager.shared.consumeLaunchRequestIfPending()
+            ZCDroidCoreManager.shared.startLaunchRequestWatcher()
             // The core guest died under an APK (2.0.0.31):
             // reopen the same APK instead of landing on a
             // dead session. The death marker + log recency
             // keep this to deaths that just happened.
             await ZCDroidCoreManager.shared.relaunchLastAPKIfDied()
+            // SourceBox gets its update check at cold
+            // start too (2.0.0.48), a few seconds in so
+            // the launch settles first; its badge lands
+            // on the box icon through the live badge
+            // watch.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                await SourceBoxColdCheck.runIfNeeded()
+            }
             // SideStore posts this the moment it publishes a
             // (re-)paired UDID; DeviceInfo.json refreshes then,
             // not at the next launch or Zeus query (2.0.0.10).

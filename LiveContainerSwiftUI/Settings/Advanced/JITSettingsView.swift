@@ -12,6 +12,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct JITSettingsView: View {
+    @ObservedObject private var jitStatus = ZCJITStatus.shared
     @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) private var enabler: JITEnablerType = .Zeus
     @AppStorage("LCSideJITServerAddress", store: LCUtils.appGroupUserDefault) private var serverAddress = ""
     @AppStorage("LCDeviceUDID", store: LCUtils.appGroupUserDefault) private var deviceUDID = ""
@@ -123,6 +124,36 @@ struct JITSettingsView: View {
                 } footer: {
                     Text("StikJIT 是可移除的内置模块（StikJIT 2.0.1）。需要 iOS 17.4+、开发者模式、LocalDevVPN 回环与配对文件；首次使用会下载约 17MB 的 DDI 并缓存。禁用或删除模块后此处可恢复。")
                 }
+
+                // Built-in JIT's attach state (2.0.0.46,
+                // moved here in 2.0.0.48): an APK opening
+                // black used to leave no sign whether JIT
+                // was attaching or dead. The state, the
+                // last failure's reason, and a reattach
+                // for a running core guest live with
+                // StikJIT itself.
+                Section {
+                    LabeledContent("zc.zcdroid.jitStatus".loc, value: jitStatusText)
+                    if case .failed(let reason, _) = jitStatus.state {
+                        Text(reason)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else if let line = jitStatus.lastProgressLine, isJITBusy {
+                        Text(line)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Button("zc.zcdroid.jitReattach".loc) {
+                        reattachJIT()
+                    }
+                    .disabled(isJITBusy || ZCDroidCoreManager.shared.runningCorePID() == nil || isJITAttachedToCore)
+                } header: {
+                    Text("zc.zcdroid.jitSection".loc)
+                    .settingsSectionHeader()
+                } footer: {
+                    Text("zc.zcdroid.jitFooter".loc)
+                }
             }
 
             if enabler.needsServerAddress {
@@ -206,6 +237,48 @@ struct JITSettingsView: View {
             Button("好", role: .cancel) { }
         } message: {
             Text(updateOutcome ?? "")
+        }
+    }
+
+    // MARK: - Built-in JIT attach state (2.0.0.46, moved 2.0.0.48)
+
+    private var isJITBusy: Bool {
+        switch jitStatus.state {
+        case .downloadingDDI, .attaching:
+            return true
+        case .idle, .attached, .failed:
+            return false
+        }
+    }
+
+    private var isJITAttachedToCore: Bool {
+        guard case .attached(let pid, _) = jitStatus.state else { return false }
+        return ZCDroidCoreManager.shared.runningCorePID() == pid
+    }
+
+    private var jitStatusText: String {
+        switch jitStatus.state {
+        case .idle:
+            return "zc.zcdroid.jitIdle".loc
+        case .downloadingDDI:
+            return "zc.zcdroid.jitDownloadingDDI".loc
+        case .attaching(let pid):
+            return String(format: "zc.zcdroid.jitAttaching".loc, pid)
+        case .attached(let pid, let at):
+            let time = at.formatted(date: .omitted, time: .shortened)
+            return String(format: "zc.zcdroid.jitAttached".loc, pid, time)
+        case .failed:
+            return "zc.zcdroid.jitFailed".loc
+        }
+    }
+
+    /// Reattaches built-in JIT to the running core
+    /// guest (2.0.0.46): the recovery for a core
+    /// window stuck black on a failed attach.
+    private func reattachJIT() {
+        guard let pid = ZCDroidCoreManager.shared.runningCorePID() else { return }
+        Task {
+            _ = await ZCJITModule.attach(pid: pid, scriptBase64: nil) { _ in }
         }
     }
 

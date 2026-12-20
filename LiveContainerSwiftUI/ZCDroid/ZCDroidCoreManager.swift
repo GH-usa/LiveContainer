@@ -602,6 +602,112 @@ final class ZCDroidCoreManager: ObservableObject {
         return await coordinator.openAPKApp(app, willLaunch: nil)
     }
 
+    // MARK: - App-switch launch requests (2.0.0.48, core 1.0.29)
+
+    private var launchRequestWatcher: Task<Void, Never>?
+
+    /// The core guest's Documents, where launch.json
+    /// and launch-request.json live.
+    private func coreGuestDocuments() -> URL? {
+        guard let sharedModel, let guest = Self.realCoreApp(in: sharedModel),
+              let container = APKRuntimeSupport.container(of: guest) else {
+            return nil
+        }
+        return container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+    }
+
+    /// A pending app-switch request (core 1.0.29): the
+    /// core writes launch-request.json beside
+    /// launch.json, naming the package to open next,
+    /// then exits cleanly; the host consumes the file
+    /// and relaunches the core on that package, so an
+    /// Android app can hand over to another.
+    private func launchRequestURL() -> URL? {
+        guard let documents = coreGuestDocuments() else { return nil }
+        let fm = FileManager.default
+        let candidates = [
+            documents.appending(path: "ZCModules/ZCDroid/launch-request.json", directoryHint: .notDirectory),
+            documents.appending(path: "launch-request.json", directoryHint: .notDirectory),
+        ]
+        return candidates.first { fm.fileExists(atPath: $0.path) }
+    }
+
+    /// Watches for app-switch requests while zContainer
+    /// runs (2.0.0.48): half-second ticks, consuming a
+    /// request once the core guest is down — the core
+    /// exits cleanly after writing it, and the switch
+    /// relaunches a fresh core process on the named
+    /// package.
+    func startLaunchRequestWatcher() {
+        guard launchRequestWatcher == nil else { return }
+        launchRequestWatcher = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                if let self, self.launchRequestURL() != nil, self.runningCorePID() == nil {
+                    await self.consumeLaunchRequestIfPending()
+                }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+    }
+
+    /// Consumes a pending app-switch request: reads
+    /// and removes the file (exactly once), then
+    /// opens the named package through the ordinary
+    /// APK open, which rewrites launch.json and
+    /// relaunches the core. A settings request opens
+    /// the core settings page. Requests older than
+    /// two minutes are stale (zContainer was gone
+    /// when the core exited) and drop. Switches are
+    /// capped at five a minute so two apps cannot
+    /// bounce the core between them forever.
+    @discardableResult
+    func consumeLaunchRequestIfPending() async -> Bool {
+        guard enabled, let coordinator, let sharedModel, let url = launchRequestURL() else {
+            return false
+        }
+        let fm = FileManager.default
+        let modified = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        let data = try? Data(contentsOf: url)
+        try? fm.removeItem(at: url)
+        if let modified, Date().timeIntervalSince(modified) > 120 {
+            LCUtils.zcLog("[ZC] zcdroid launch request stale; dropped")
+            return false
+        }
+        guard let data,
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            LCUtils.zcLog("[ZC] zcdroid launch request unreadable; dropped")
+            return false
+        }
+        let countKey = "zc.zcdroid.appSwitchCount"
+        let windowKey = "zc.zcdroid.appSwitchWindowStart"
+        let now = Date().timeIntervalSince1970
+        var count = LCUtils.appGroupUserDefault.integer(forKey: countKey)
+        let windowStart = LCUtils.appGroupUserDefault.double(forKey: windowKey)
+        if windowStart == 0 || now - windowStart > 60 {
+            count = 0
+            LCUtils.appGroupUserDefault.set(now, forKey: windowKey)
+        }
+        guard count < 5 else {
+            LCUtils.zcLog("[ZC] zcdroid launch request dropped: app-switch cap reached")
+            return false
+        }
+        LCUtils.appGroupUserDefault.set(count + 1, forKey: countKey)
+        let package = json["package"] as? String
+        if (json["mode"] as? String) == "settings" || package == APKRuntimeSupport.coreSettingsPackage {
+            LCUtils.zcLog("[ZC] zcdroid launch request: core settings")
+            return await coordinator.openCoreSettings()
+        }
+        guard let package,
+              let app = (sharedModel.apps + sharedModel.hiddenApps).first(where: {
+                  $0.uiIsAPKApp && $0.appInfo.apkPackage == package
+              }) else {
+            LCUtils.zcLog("[ZC] zcdroid launch request dropped: no APK app for package \(package ?? "?")")
+            return false
+        }
+        LCUtils.zcLog("[ZC] zcdroid launch request: app-switch to \(package)")
+        return await coordinator.openAPKApp(app, willLaunch: nil)
+    }
+
     func refreshState() {
         guard let sharedModel else {
             return
