@@ -44,13 +44,11 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                 let newApp = LCAppInfo(bundlePath: "\(LCPath.bundlePath.path)/\(appDir)")!
                 newApp.relativeBundlePath = appDir
                 newApp.isShared = false
-                // UUID container folders take their
-                // app's bundle ID name in the
-                // background after launch (2.0.0.53):
-                // doing it here blocked the first
-                // frame on every app's folders and
-                // keychain, and the launch watchdog
-                // read that as a frozen app.
+                // Existing UUID container folders are
+                // not renamed automatically (2.0.0.53):
+                // new containers take the bundle ID
+                // name, old ones keep theirs until a
+                // manual, interruptible migration.
                 let model = LCAppModel(appInfo: newApp)
                 if newApp.isHidden {
                     tempHiddenApps.append(model)
@@ -123,10 +121,6 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         Task { @MainActor in
             await coordinator.reconcileAPKRegistry()
         }
-        // Container folders take their bundle ID names
-        // behind the first frame (2.0.0.53), a few apps
-        // at a time, never blocking launch.
-        ContainerBIDMigration.runInBackground(models: tempApps + tempHiddenApps)
     }
 
     /// Scans the data and tweak folder names off the launch path; only the
