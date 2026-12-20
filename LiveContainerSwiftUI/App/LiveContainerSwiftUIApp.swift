@@ -11,6 +11,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     init() {
+        _ = LCAlertTheme.install
         let fm = FileManager()
         var tempApps: [LCAppModel] = []
         var tempArm32EmuApps: [LCAppModel] = []

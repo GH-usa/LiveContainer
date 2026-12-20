@@ -52,7 +52,7 @@ struct LCAppSettingsView: View {
                     Text("lc.appSettings.bundleId".loc)
                     Spacer()
                     Text(appInfo.relativeBundlePath)
-                        .foregroundColor(.gray)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .multilineTextAlignment(.trailing)
                         .textSelection(.enabled)
                 }
@@ -60,7 +60,7 @@ struct LCAppSettingsView: View {
                     Text("lc.appSettings.remark".loc)
                     Spacer()
                     TextField("lc.appSettings.remarkPlaceholder".loc, text: $model.uiRemark)
-                        .foregroundColor(.gray)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .multilineTextAlignment(.trailing)
                 }
                 if !model.uiIsShared {
@@ -88,7 +88,7 @@ struct LCAppSettingsView: View {
                             .foregroundColor(.primary)
                         Spacer()
                         Text(model.uiTweakFolder == nil ? "lc.common.none".loc : model.uiTweakFolder!)
-                            .foregroundColor(.gray)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .multilineTextAlignment(.trailing)
                     }
                 }
@@ -171,12 +171,12 @@ struct LCAppSettingsView: View {
                                 model.jitLaunchScriptJs = nil
                             }) {
                                 Image(systemName: "xmark.circle.fill")
-                                    .foregroundColor(.gray)
+                                    .foregroundStyle(.primary).lcTextHalo()
                             }
                             .buttonStyle(BorderlessButtonStyle())
                         } else {
                             Text("No file selected")
-                                .foregroundColor(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                         Button(action: {
                             // This will trigger the file picker
@@ -277,7 +277,7 @@ struct LCAppSettingsView: View {
                                             Text(Locale(identifier: language).localizedString(forIdentifier: language) ?? language)
                                             Text("\(Locale.current.localizedString(forIdentifier: language) ?? "") - \(language)")
                                                 .font(.footnote)
-                                                .foregroundStyle(.gray)
+                                                .foregroundStyle(.primary).lcTextHalo()
                                         }
                                         .tag(language)
                                     }
@@ -301,10 +301,10 @@ struct LCAppSettingsView: View {
                         Spacer()
                         if model.uiSelectedLanguage == "" {
                             Text("lc.common.auto".loc)
-                                .foregroundStyle(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         } else {
                             Text(Locale.current.localizedString(forIdentifier: model.uiSelectedLanguage) ?? model.uiSelectedLanguage)
-                                .foregroundStyle(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                     }
                     
@@ -432,13 +432,13 @@ struct LCAppSettingsView: View {
                     Text("lc.appList.sort.lastLaunched".loc)
                     Spacer()
                     Text(formatDate(date: appInfo.lastLaunched))
-                        .foregroundStyle(.gray)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
                 HStack {
                     Text("lc.appList.sort.installationDate".loc)
                     Spacer()
                     Text(formatDate(date: appInfo.installationDate))
-                        .foregroundStyle(.gray)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
             } header: {
                 Text("lc.common.statistics")

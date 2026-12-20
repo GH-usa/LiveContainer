@@ -49,7 +49,7 @@ struct InstallAnotherLCButton : View {
                         .foregroundStyle(.green)
                 } else {
                     Text("✗")
-                        .foregroundStyle(.gray)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
 
             }

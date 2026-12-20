@@ -64,7 +64,7 @@ struct LCContainerView : View {
                         Text("lc.container.containerFolderName".loc)
                         Spacer()
                         Text(container.folderName)
-                            .foregroundStyle(.gray)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                     Toggle(isOn: $container.isolateAppGroup) {
                         Text("lc.container.isolateAppGroup".loc)
@@ -82,7 +82,7 @@ struct LCContainerView : View {
                     }
                     if container.folderName == uiDefaultDataFolder {
                         Text("lc.container.alreadyDefaultContainer".loc)
-                            .foregroundStyle(.gray)
+                            .foregroundStyle(.primary).lcTextHalo()
                     } else {
                         Button {
                             setAsDefault()
@@ -121,7 +121,7 @@ struct LCContainerView : View {
                 Section {
                     if inUse {
                         Text("lc.container.inUse".loc)
-                            .foregroundStyle(.gray)
+                            .foregroundStyle(.primary).lcTextHalo()
                         
                     } else {
                         if !container.isShared || container.storageBookMark != nil {

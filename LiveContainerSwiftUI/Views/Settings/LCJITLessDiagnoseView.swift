@@ -39,14 +39,14 @@ struct LCEntitlementView : View {
                                 Text("lc.jitlessDiag.bundleIdExpected".loc)
                                 Spacer()
                                 Text(correctBundleId ?? "lc.common.unknown".loc)
-                                    .foregroundStyle(.gray)
+                                    .foregroundStyle(.primary).lcTextHalo()
                             }
                         }
                         HStack {
                             Text("lc.jitlessDiag.teamId".loc)
                             Spacer()
                             Text(teamId ?? "lc.common.unknown".loc)
-                                .foregroundStyle(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                         HStack {
                             Text("get-task-allow")
@@ -198,7 +198,7 @@ struct LCJITLessDiagnoseView : View {
                         Text("lc.jitlessDiag.bundleId".loc)
                         Spacer()
                         Text(Bundle.main.bundleIdentifier ?? "lc.common.unknown".loc)
-                            .foregroundStyle(.gray)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .textSelection(.enabled)
                     }
 
@@ -219,16 +219,16 @@ struct LCJITLessDiagnoseView : View {
                         Spacer()
                         if store == .AltStore {
                             Text("AltStore")
-                                .foregroundStyle(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         } else if store == .SideStore {
                             Text("SideStore")
-                                .foregroundStyle(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         } else if store == .ADP {
                             Text("lc.common.ADP".loc)
-                                .foregroundStyle(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         } else {
                             Text("lc.common.unknown".loc)
-                                .foregroundStyle(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                         
                     }
@@ -280,7 +280,7 @@ struct LCJITLessDiagnoseView : View {
                             Text("lc.jitlessDiag.expectedTeamId".loc)
                             Spacer()
                             Text(expectedTeamId ?? "lc.common.unknown".loc)
-                                .foregroundStyle(.gray)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                     }
                     if certificateDataFound {

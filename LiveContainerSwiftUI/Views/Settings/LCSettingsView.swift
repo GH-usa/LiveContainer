@@ -229,12 +229,27 @@ struct LCSettingsView: View {
                                 .multilineTextAlignment(.trailing)
                         }
                     }
-                    Picker(selection: $JITEnabler) {
+                    Menu {
                         ForEach(JITEnablerType.allCases) { enablerType in
-                            Text(enablerType.displayName).tag(enablerType)
+                            Button {
+                                JITEnabler = enablerType
+                            } label: {
+                                Text(enablerType.displayName)
+                            }
                         }
                     } label: {
-                        Text("lc.settings.jitEnabler".loc)
+                        HStack(spacing: 6) {
+                            Text("lc.settings.jitEnabler".loc)
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                            Spacer()
+                            Text(JITEnabler.displayName)
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.footnote)
+                                .foregroundStyle(.primary)
+                        }
                     }
 
                 } header: {
@@ -381,7 +396,7 @@ struct LCSettingsView: View {
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v9")
+                    Text(LCUtils.getVersionInfo() + " · UI v10")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {

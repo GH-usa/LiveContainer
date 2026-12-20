@@ -284,7 +284,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                             
                             if sharedModel.hiddenApps.count == 0 {
                                 Text("lc.appList.hideAppTip".loc)
-                                    .foregroundStyle(.gray)
+                                    .foregroundStyle(.primary).lcTextHalo()
                             }
                         }
                     } else if sharedModel.hiddenApps.count > 0 {
@@ -324,7 +324,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     let appCount = sharedModel.isHiddenAppUnlocked ? filteredApps.count + filteredHiddenApps.count : filteredApps.count
                     Text(appCount > 0 || searchContext.debouncedQuery != "" ? "lc.appList.appCounter %lld".localizeWithFormat(appCount) : (sharedModel.multiLCStatus == 2 ? "lc.appList.convertToSharedToShowInLC2".loc : "lc.appList.installTip".loc))
                         .padding(.horizontal)
-                        .foregroundStyle(.gray)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .animation(searchContext.isTyping ? nil : .easeInOut, value: appCount)
                         .onTapGesture(count: 3) {
                             Task { await authenticateUser() }
@@ -332,7 +332,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }.animation(searchContext.isTyping ? nil : .easeInOut, value: LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding"))
 
                 if sharedModel.multiLCStatus == 2 {
-                    Text("lc.appList.manageInPrimaryTip".loc).foregroundStyle(.gray).padding()
+                    Text("lc.appList.manageInPrimaryTip".loc).foregroundStyle(.primary).lcTextHalo().padding()
                 }
 
             }
