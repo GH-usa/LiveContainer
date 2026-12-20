@@ -112,15 +112,26 @@ final class AndroidNavBarController {
     /// window change instead of every frame.
     private weak var targetWindow: DecoratedAppSceneViewController?
     private var lastBarFrame: CGRect = .null
-    /// The app's edge colors, sampled from its rendered
-    /// frame (2.0.0.35): the bar and the strip behind the
-    /// status bar wear them, so the chrome reads as part
-    /// of the app instead of a gray bar under a black
-    /// status strip. Sampled a few times a second, not
-    /// per frame.
+    /// The app's edge colors (2.0.0.36): the core
+    /// reports them — the window colors the app declared
+    /// and the edges sampled from its own rendered frame
+    /// — and the bar and the strip behind the status bar
+    /// wear them, so the chrome reads as part of the app
+    /// instead of a gray bar under a black status strip.
+    /// A host-side snapshot of the guest's remote scene
+    /// stays as the fallback for a core too old to
+    /// report: sampled a few times a second, not per
+    /// frame, from the content rows just inside the
+    /// chrome (2.0.0.35 sampled the inset band itself at
+    /// the top and the bar's own rows at the bottom, and
+    /// a remote scene's snapshot cannot be trusted to
+    /// carry the guest's pixels at all).
+    private var coreColors: ZCDroidCoreManager.CoreBarColors?
+    private var coreColorsModified: Date?
     private var sampledTopColor: UIColor?
     private var sampledBottomColor: UIColor?
     private var lastColorSample: TimeInterval = 0
+    private var lastColorLog = ""
     private var lastStatusFrame: CGRect = .null
     private var lastBackDispatch: TimeInterval = 0
     private var lastHomeDispatch: TimeInterval = 0
@@ -179,14 +190,17 @@ final class AndroidNavBarController {
         noteVerdict("shown")
         if target !== targetWindow {
             targetWindow = target
+            coreColors = nil
+            coreColorsModified = nil
             sampledTopColor = nil
             sampledBottomColor = nil
             lastColorSample = 0
             target.refreshSceneInsets()
         }
         showWindow()
-        sampleEdgeColorsIfNeeded(from: target)
         let statusFrame = statusBackingFrame(for: target)
+        refreshCoreColors()
+        sampleEdgeColorsIfNeeded(from: target, barFrame: frame, statusFrame: statusFrame)
         if frame != lastBarFrame || statusFrame != lastStatusFrame {
             lastBarFrame = frame
             lastStatusFrame = statusFrame
@@ -194,7 +208,8 @@ final class AndroidNavBarController {
                                      statusFrame: statusFrame)
             window?.resizeCornerExclusion = resizeExclusion(for: target, barFrame: frame)
         }
-        barController?.applyColors(top: sampledTopColor, bottom: sampledBottomColor)
+        let resolved = resolvedColors()
+        barController?.applyColors(top: resolved.top, bottom: resolved.bottom, glyphDark: resolved.glyphDark)
         window?.isHidden = false
     }
 
@@ -220,18 +235,78 @@ final class AndroidNavBarController {
                       width: windowFrame.width, height: window.safeAreaInsets.top)
     }
 
-    /// Samples the app's top and bottom edge colors from
-    /// its rendered frame, a few times a second: the
-    /// window's hierarchy drawn small, the top rows and
-    /// the rows just above the bar averaged. The core
-    /// reports no statusBarColor to the host, so the
-    /// frame itself is the source; a failed sample keeps
-    /// the last colors, and no sample at all leaves both
-    /// strips the bar's fallback dark.
-    private func sampleEdgeColorsIfNeeded(from decorated: DecoratedAppSceneViewController) {
+    /// Re-reads the core's bar-colors file when it
+    /// changes. The file is small and the check is one
+    /// stat per sample tick; a missing file (a core too
+    /// old to report) leaves the fallback sampling in
+    /// charge.
+    private func refreshCoreColors() {
+        guard let url = ZCDroidCoreManager.shared.barColorsFileURL() else { return }
+        let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        guard modified != coreColorsModified else { return }
+        coreColorsModified = modified
+        coreColors = ZCDroidCoreManager.parseBarColors(at: url)
+    }
+
+    /// The colors the chrome wears: a color the app
+    /// declared for its bar wins; an app that declared
+    /// none wears its frame's edge color, as the core
+    /// sampled it, then the host's fallback sample. A
+    /// translucent declared color blends over the edge
+    /// color under it.
+    private func resolvedColors() -> (top: UIColor?, bottom: UIColor?, glyphDark: Bool?) {
+        func resolve(declared: UIColor?, declaredSet: Bool, sampled: UIColor?, fallback: UIColor?) -> UIColor? {
+            let edge = sampled ?? fallback
+            guard declaredSet, let declared else { return edge }
+            var alpha: CGFloat = 0
+            declared.getRed(nil, green: nil, blue: nil, alpha: &alpha)
+            if alpha >= 0.99 { return declared }
+            if alpha <= 0.01 { return edge }
+            guard let edge else { return declared }
+            var dr: CGFloat = 0, dg: CGFloat = 0, db: CGFloat = 0
+            var er: CGFloat = 0, eg: CGFloat = 0, eb: CGFloat = 0
+            declared.getRed(&dr, green: &dg, blue: &db, alpha: nil)
+            edge.getRed(&er, green: &eg, blue: &eb, alpha: nil)
+            return UIColor(red: dr * alpha + er * (1 - alpha),
+                           green: dg * alpha + eg * (1 - alpha),
+                           blue: db * alpha + eb * (1 - alpha), alpha: 1)
+        }
+        let top = resolve(declared: coreColors?.statusBarColor,
+                          declaredSet: coreColors?.statusBarColorSet ?? false,
+                          sampled: coreColors?.sampledTopColor, fallback: sampledTopColor)
+        let bottom = resolve(declared: coreColors?.navigationBarColor,
+                             declaredSet: coreColors?.navigationBarColorSet ?? false,
+                             sampled: coreColors?.sampledBottomColor, fallback: sampledBottomColor)
+        let glyphDark = coreColors?.lightNavigationBars
+        let line = "[ZC] android bar colors top=\(Self.hex(top)) bottom=\(Self.hex(bottom)) "
+            + "src=\(coreColors == nil ? "host-sample" : "core") glyphDark=\(glyphDark.map { "\($0)" } ?? "auto")"
+        if line != lastColorLog {
+            lastColorLog = line
+            LCUtils.zcLog(line)
+        }
+        return (top, bottom, glyphDark)
+    }
+
+    private static func hex(_ color: UIColor?) -> String {
+        guard let color else { return "none" }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: nil)
+        return String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
+    }
+
+    /// The fallback sampler, for a core too old to
+    /// report its colors: the window's hierarchy drawn
+    /// small, the app's first content rows below the
+    /// status inset and its last rows above the bar
+    /// averaged. A remote scene's snapshot may not carry
+    /// the guest's pixels, which is why this is the
+    /// fallback and not the source.
+    private func sampleEdgeColorsIfNeeded(from decorated: DecoratedAppSceneViewController,
+                                          barFrame: CGRect, statusFrame: CGRect) {
         let now = CACurrentMediaTime()
         guard now - lastColorSample >= 0.4 else { return }
         lastColorSample = now
+        guard coreColors?.sampledTopColor == nil || coreColors?.sampledBottomColor == nil else { return }
         let view: UIView = decorated.view
         guard view.bounds.width > 8, view.bounds.height > 32, view.window != nil else { return }
         let sampleWidth: CGFloat = 48
@@ -273,11 +348,22 @@ final class AndroidNavBarController {
             return UIColor(red: CGFloat(r / n / 255), green: CGFloat(g / n / 255),
                            blue: CGFloat(b / n / 255), alpha: 1)
         }
-        // The bottom sample sits just above the bar, in
-        // the app's own last rows of content.
-        let barRows = Int((AndroidNavBarMetrics.keysHeight * scale).rounded())
-        if let top = average(rows: 1..<4) { sampledTopColor = top }
-        if let bottom = average(rows: max(0, height - barRows - 4)..<max(1, height - barRows - 1)) {
+        func rows(fromPt lo: CGFloat, toPt hi: CGFloat) -> Range<Int> {
+            let a = max(0, Int((lo * scale).rounded()))
+            let b = min(height, max(a + 1, Int((hi * scale).rounded())))
+            return a..<b
+        }
+        // Content rows just inside the chrome: below the
+        // status inset at the top, above the bar's top
+        // edge at the bottom — never the inset band or
+        // the bar's own rows.
+        let topInsetPt = statusFrame.isNull ? 0 : statusFrame.height
+        let windowFrame = view.convert(view.bounds, to: nil)
+        let barTopPt = barFrame.minY - windowFrame.minY
+        if let top = average(rows: rows(fromPt: topInsetPt + 2, toPt: topInsetPt + 10)) {
+            sampledTopColor = top
+        }
+        if let bottom = average(rows: rows(fromPt: barTopPt - 10, toPt: barTopPt - 2)) {
             sampledBottomColor = bottom
         }
     }
@@ -679,14 +765,14 @@ final class AndroidNavBarViewController: UIViewController {
         statusBacking.isHidden = statusFrame.isNull || statusFrame.isEmpty
     }
 
-    /// Wears the app's sampled edge colors (2.0.0.35):
-    /// the bar its bottom color, the status strip its
-    /// top color. With no sample yet both take the same
-    /// fallback dark, so the two strips never clash.
-    func applyColors(top: UIColor?, bottom: UIColor?) {
+    /// Wears the app's edge colors (2.0.0.36): the bar
+    /// its bottom color, the status strip its top color.
+    /// With no color yet both take the same fallback
+    /// dark, so the two strips never clash.
+    func applyColors(top: UIColor?, bottom: UIColor?, glyphDark: Bool?) {
         let fallback = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
         statusBacking.backgroundColor = top ?? fallback
-        bar.applyColor(bottom ?? fallback, sampled: bottom != nil)
+        bar.applyColor(bottom ?? fallback, sampled: bottom != nil, glyphDark: glyphDark)
     }
 
     @objc private func backTapped() { backHandler?() }
@@ -778,24 +864,26 @@ final class AndroidNavBarView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// Wears the app's bottom edge color (2.0.0.35):
-    /// solid under a faint glass sheen, keys flipped
-    /// dark on a light app edge. Unsampled, the bar
-    /// keeps its dark glass.
-    func applyColor(_ color: UIColor, sampled: Bool) {
+    /// Wears the app's bottom edge color (2.0.0.36):
+    /// solid under a faint glass sheen. The keys follow
+    /// the app's own light-bar flag when it sent one,
+    /// else flip dark on a light edge. Unsampled, the
+    /// bar keeps its dark glass.
+    func applyColor(_ color: UIColor, sampled: Bool, glyphDark: Bool?) {
         colorView.backgroundColor = color
         colorView.alpha = sampled ? 1 : 0
         glass.alpha = sampled ? 0.18 : 1
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)
         let luminance = 0.299 * r + 0.587 * g + 0.114 * b
-        let glyph = sampled && luminance > 0.6
+        let dark = glyphDark ?? (sampled && luminance > 0.6)
+        let glyph = dark
             ? UIColor(white: 0.15, alpha: 0.9)
             : UIColor(white: 1, alpha: 0.92)
         for key in [backKey, homeKey, recentsKey] {
             key.setGlyphColor(glyph)
         }
-        hairline.backgroundColor = sampled && luminance > 0.6
+        hairline.backgroundColor = dark
             ? UIColor(white: 0, alpha: 0.12)
             : UIColor(white: 1, alpha: 0.1)
     }

@@ -26,6 +26,7 @@
 
 import CryptoKit
 import Foundation
+import UIKit
 
 /// One core release in the version manifest.
 struct ZCDroidCoreRelease: Decodable {
@@ -292,6 +293,74 @@ final class ZCDroidCoreManager: ObservableObject {
                 LCUtils.zcLog("[ZC] zcdroid log sync failed \(name): \(error.localizedDescription)")
             }
         }
+    }
+
+    /// The running app's system-bar colors, as the core
+    /// reports them (core 1.0.17+): the window attributes
+    /// it declared and the edge colors sampled from its
+    /// own rendered frame, in
+    /// `Documents/ZCModules/ZCDroid/bar-colors.json` in
+    /// the guest container. The host's immersive bars
+    /// wear these (2.0.0.36) — the core owns the frame,
+    /// so its colors are the ones a host-side snapshot
+    /// of a remote scene cannot be trusted to give.
+    struct CoreBarColors {
+        var statusBarColor: UIColor?
+        var navigationBarColor: UIColor?
+        var statusBarColorSet = false
+        var navigationBarColorSet = false
+        var sampledTopColor: UIColor?
+        var sampledBottomColor: UIColor?
+        var lightStatusBars: Bool?
+        var lightNavigationBars: Bool?
+        var statusBarVisible = true
+        var navigationBarVisible = true
+    }
+
+    /// Where the core writes its bar colors, when a real
+    /// core guest is installed.
+    func barColorsFileURL() -> URL? {
+        guard let sharedModel, let guest = Self.realCoreApp(in: sharedModel),
+              let container = APKRuntimeSupport.container(of: guest) else {
+            return nil
+        }
+        return container.containerURL
+            .appending(path: "Documents", directoryHint: .isDirectory)
+            .appending(path: "ZCModules/ZCDroid/bar-colors.json", directoryHint: .notDirectory)
+    }
+
+    /// Parses the core's bar-colors file. Colors arrive
+    /// as "#AARRGGBB"; a missing or malformed file reads
+    /// as no colors, never as a guess.
+    static func parseBarColors(at url: URL) -> CoreBarColors? {
+        guard let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        func color(_ key: String) -> UIColor? {
+            guard let text = json[key] as? String, text.hasPrefix("#"), text.count == 9,
+                  let value = UInt32(text.dropFirst(), radix: 16) else {
+                return nil
+            }
+            return UIColor(
+                red: CGFloat((value >> 16) & 0xFF) / 255,
+                green: CGFloat((value >> 8) & 0xFF) / 255,
+                blue: CGFloat(value & 0xFF) / 255,
+                alpha: CGFloat((value >> 24) & 0xFF) / 255
+            )
+        }
+        var colors = CoreBarColors()
+        colors.statusBarColor = color("statusBarColor")
+        colors.navigationBarColor = color("navigationBarColor")
+        colors.statusBarColorSet = json["statusBarColorSet"] as? Bool ?? false
+        colors.navigationBarColorSet = json["navigationBarColorSet"] as? Bool ?? false
+        colors.sampledTopColor = color("sampledTopColor")
+        colors.sampledBottomColor = color("sampledBottomColor")
+        colors.lightStatusBars = json["lightStatusBars"] as? Bool
+        colors.lightNavigationBars = json["lightNavigationBars"] as? Bool
+        colors.statusBarVisible = json["statusBarVisible"] as? Bool ?? true
+        colors.navigationBarVisible = json["navigationBarVisible"] as? Bool ?? true
+        return colors
     }
 
     /// Whether the core guest's last run died without a

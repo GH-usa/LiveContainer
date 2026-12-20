@@ -649,33 +649,38 @@ final class WeakSceneControllerBox {
 }
 
 /// The Android nav bar as a native window draws it
-/// (2.0.0.33): the same dark strip and three keys the
+/// (2.0.0.33): the same strip and three keys the
 /// virtual window's bar carries — triangle, circle,
 /// square — in SwiftUI, since this scene has no host
 /// window to ride. The keys' strip is 48pt; the bar
 /// pads itself by the bottom safe area so the keys
-/// clear the Home indicator.
+/// clear the Home indicator. It wears the app's
+/// reported bottom color like the virtual bar does
+/// (2.0.0.36), re-read on a slow tick.
 @available(iOS 16.1, *)
 struct NativeAndroidNavBar: View {
     let onBack: () -> Void
     let onHome: () -> Void
     let onRecents: () -> Void
 
+    @State private var barColor: Color?
+    @State private var glyphDark = false
+
     var body: some View {
         HStack(spacing: 0) {
             key(action: onBack, label: "zc.zcdroid.navBack".loc) {
                 TriangleGlyph()
-                    .stroke(Color.white.opacity(0.92), lineWidth: 1.9)
+                    .stroke(glyphColor, lineWidth: 1.9)
                     .frame(width: 16, height: 18)
             }
             key(action: onHome, label: "zc.zcdroid.navHome".loc) {
                 Circle()
-                    .stroke(Color.white.opacity(0.92), lineWidth: 1.9)
+                    .stroke(glyphColor, lineWidth: 1.9)
                     .frame(width: 18, height: 18)
             }
             key(action: onRecents, label: "zc.zcdroid.navRecents".loc) {
                 RoundedRectangle(cornerRadius: 3.5)
-                    .stroke(Color.white.opacity(0.92), lineWidth: 1.9)
+                    .stroke(glyphColor, lineWidth: 1.9)
                     .frame(width: 17, height: 17)
             }
         }
@@ -684,15 +689,44 @@ struct NativeAndroidNavBar: View {
         .background {
             Rectangle()
                 .fill(.ultraThinMaterial)
-                .overlay(Color.black.opacity(0.35))
+                .overlay(barColor ?? Color.black.opacity(0.35))
                 .overlay(alignment: .top) {
                     Rectangle()
-                        .fill(Color.white.opacity(0.1))
+                        .fill(glyphDark ? Color.black.opacity(0.12) : Color.white.opacity(0.1))
                         .frame(height: 0.5)
                 }
                 .ignoresSafeArea(edges: .bottom)
         }
         .environment(\.colorScheme, .dark)
+        .task {
+            while !Task.isCancelled {
+                refreshColors()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private var glyphColor: Color {
+        glyphDark ? Color(white: 0.15).opacity(0.9) : Color.white.opacity(0.92)
+    }
+
+    private func refreshColors() {
+        guard let url = ZCDroidCoreManager.shared.barColorsFileURL(),
+              let colors = ZCDroidCoreManager.parseBarColors(at: url) else {
+            return
+        }
+        let resolved: UIColor?
+        if colors.navigationBarColorSet, let declared = colors.navigationBarColor {
+            resolved = declared
+        } else {
+            resolved = colors.sampledBottomColor
+        }
+        if let resolved {
+            barColor = Color(resolved)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            resolved.getRed(&r, green: &g, blue: &b, alpha: nil)
+            glyphDark = colors.lightNavigationBars ?? (0.299 * r + 0.587 * g + 0.114 * b > 0.6)
+        }
     }
 
     private func key<Content: View>(action: @escaping () -> Void, label: String, @ViewBuilder glyph: () -> Content) -> some View {

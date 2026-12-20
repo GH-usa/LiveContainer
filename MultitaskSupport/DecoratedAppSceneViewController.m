@@ -1895,16 +1895,22 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         settings.peripheryInsets = periphery;
     }
     // A full-screen core window runs edge to edge at the
-    // top (2.0.0.35): the frame reaches the screen's top
-    // and the guest hears an Android-sized status bar
-    // inset (24pt) instead of the iPhone's taller safe
-    // area, so its content starts higher; the host tints
-    // the strip behind the iOS status bar with the app's
-    // own top color (AndroidNavBarController).
+    // top: the frame reaches the screen's top and the
+    // guest hears the screen's own top safe area as its
+    // Android status bar inset (2.0.0.36). The 24pt inset
+    // 2.0.0.35 sent put app titles under the Dynamic
+    // Island — measured on an iPhone 15 Pro Max the
+    // island ends at 47pt and a title laid out from a
+    // 24pt inset starts at 35pt. The screen's safe area
+    // (59pt there) clears the island with room to spare,
+    // and the host tints the strip behind the iOS status
+    // bar with the app's own top color
+    // (AndroidNavBarController), so the taller strip
+    // reads as the app's, not as a gap.
     if ([self isZCDroidCoreGuest] &&
         UIInterfaceOrientationIsPortrait(UIApp.statusBarOrientation)) {
         UIEdgeInsets periphery = settings.peripheryInsets;
-        periphery.top = 24.0;
+        periphery.top = MAX(24.0, safeAreaInsets.top);
         settings.peripheryInsets = periphery;
         safeAreaInsets.top = 0;
     }
@@ -2030,13 +2036,15 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // the addition in every layout.
     CGFloat bottom = [self androidNavBarBottomInset];
     if (self.isMaximized && [self isZCDroidCoreGuest]) {
-        // Edge-to-edge core window (2.0.0.35): the view's
-        // own safe area is the screen's; top it up to an
-        // Android status bar's 24pt at the top and to the
-        // nav bar's whole 60pt at the bottom, matching
-        // the periphery insets the scene path sends.
+        // Edge-to-edge core window: the view's own safe
+        // area is the screen's, which is the top inset
+        // the guest hears (2.0.0.36 — the 24pt top-up
+        // 2.0.0.35 sent put titles under the Dynamic
+        // Island); the bottom tops up to the nav bar's
+        // whole 60pt, matching the periphery insets the
+        // scene path sends.
         if (UIInterfaceOrientationIsPortrait(UIApp.statusBarOrientation)) {
-            top = MAX(0, 24.0 - self.view.safeAreaInsets.top);
+            top = MAX(0, MAX(24.0, self.view.safeAreaInsets.top) - self.view.safeAreaInsets.top);
         }
         if (bottom > 0) {
             bottom = MAX(0, bottom + 12.0 - self.view.safeAreaInsets.bottom);
