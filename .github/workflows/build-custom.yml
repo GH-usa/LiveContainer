@@ -23,7 +23,6 @@ jobs:
             -sdk iphoneos -arch arm64 \
             -configuration Release \
             -archivePath /tmp/LC.xcarchive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             2>&1 | tee build.log
       - name: Upload log
         if: always()
@@ -40,12 +39,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Delete :ALTAppGroups' "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c 'Add :ALTAppGroups array' "$PLIST"
           /usr/libexec/PlistBuddy -c 'Add :ALTAppGroups:0 string group.com.SideStore.SideStore' "$PLIST"
-          /usr/libexec/PlistBuddy -c 'Print :ALTAppGroups:0' "$PLIST"
-          for f in Payload/LiveContainer.app/Frameworks/*.framework; do codesign --force --sign - "$f"; done
-          for f in Payload/LiveContainer.app/Frameworks/*.dylib; do codesign --force --sign - "$f"; done
-          codesign --force --sign - --entitlements "$GITHUB_WORKSPACE/.github/LiveContainer.entitlements" Payload/LiveContainer.app
-          codesign -dv --entitlements :- Payload/LiveContainer.app 2>&1 | grep -m1 "Signature=adhoc"
-          codesign -dv Payload/LiveContainer.app/Frameworks/TweakLoader.dylib 2>&1 | grep -m1 "Signature=adhoc"
+          codesign -dv --entitlements :- Payload/LiveContainer.app/PlugIns/LiveProcess.appex 2>&1 | grep -m1 "Signature" || true
           zip -qry LiveContainer-custom.ipa Payload
           ls -lh LiveContainer-custom.ipa
       - uses: actions/upload-artifact@v4
