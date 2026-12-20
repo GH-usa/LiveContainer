@@ -452,6 +452,13 @@ final class LCSourceBannerRootView: UIView {
     private(set) var opaqueBackgroundColor: UIColor = .secondarySystemBackground
 
     private var currentApp: AltStoreSourceApp?
+    private var fogObserver: Any?
+
+    deinit {
+        if let fogObserver = fogObserver {
+            NotificationCenter.default.removeObserver(fogObserver)
+        }
+    }
 
     override var intrinsicContentSize: CGSize {
         CGSize(width: UIView.noIntrinsicMetric,
@@ -516,7 +523,16 @@ final class LCSourceBannerRootView: UIView {
     }()
 
     private func initialize() {
-        opaqueBackdropView.backgroundColor = .systemBackground
+        fogObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.opaqueBackdropView.backgroundColor = LCPopupFog.white
+        }
+        opaqueBackdropView.backgroundColor = LCPopupFog.white
+        for label in [nameLabel, statusLabel, subtitleLabel, versionLabel] {
+            label.layer.shadowColor = UIColor.white.cgColor
+            label.layer.shadowOpacity = 0.85
+            label.layer.shadowRadius = 2
+            label.layer.shadowOffset = .zero
+        }
         opaqueBackdropView.layer.cornerRadius = 22
         opaqueBackdropView.layer.masksToBounds = true
         opaqueBackdropView.isUserInteractionEnabled = false
@@ -643,7 +659,7 @@ final class LCSourceBannerRootView: UIView {
 
         opaqueBackgroundColor = configuration.dynamicColors
             ? configuration.primaryColor
-            : (UIColor(named: "AppBannerBG") ?? .secondarySystemBackground)
+            : (UIColor(named: "AppBannerBG") ?? LCPopupFog.white)
         visualBackgroundView.backgroundColor = configuration.dynamicColors
             ? configuration.primaryColor.withAlphaComponent(0.5)
             : opaqueBackgroundColor
