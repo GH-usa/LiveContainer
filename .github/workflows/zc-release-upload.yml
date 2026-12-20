@@ -7,6 +7,10 @@ on:
         description: Branch holding release assets under assets/
         required: true
         default: zc-2039-assets
+      skip_rolling:
+        description: Only publish versioned releases, leave rolling zc/zc-ss untouched
+        required: false
+        default: "false"
 
 jobs:
   upload:
@@ -44,6 +48,8 @@ jobs:
           VERSION=$(jq -r '.apps[0].version' assets/zc/apps.json)
           echo "version $VERSION"
           publish "zc-$VERSION" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
-          publish "zc" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
           publish "zc-ss-$VERSION" "zContainer+SideStore $VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
-          publish "zc-ss" "zContainer+SideStore $VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+          if [ "${{ inputs.skip_rolling }}" != "true" ]; then
+            publish "zc" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
+            publish "zc-ss" "zContainer+SideStore $VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+          fi
