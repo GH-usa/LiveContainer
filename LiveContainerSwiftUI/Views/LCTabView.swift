@@ -115,10 +115,10 @@ struct LCTabView: View {
         tabShadow.shadowOffset = .zero
 
         let item = UITabBarItemAppearance()
-        item.normal.iconColor = .white
-        item.normal.titleTextAttributes = [.foregroundColor: UIColor.white, .shadow: tabShadow]
+        item.normal.iconColor = .label
+        item.normal.titleTextAttributes = [.foregroundColor: UIColor.label]
         item.selected.iconColor = .systemBlue
-        item.selected.titleTextAttributes = [.foregroundColor: UIColor.systemBlue, .shadow: tabShadow]
+        item.selected.titleTextAttributes = [.foregroundColor: UIColor.systemBlue]
 
         let tab = UITabBarAppearance()
         tab.configureWithTransparentBackground()
@@ -130,6 +130,7 @@ struct LCTabView: View {
         tab.compactInlineLayoutAppearance = item
         UITabBar.appearance().standardAppearance = tab
         UITabBar.appearance().scrollEdgeAppearance = tab
+        UITabBar.appearance().isHidden = true
 
         let seg = UISegmentedControl.appearance()
         seg.backgroundColor = .clear
@@ -169,6 +170,15 @@ struct LCTabView: View {
                     Label("lc.tabView.settings".loc, systemImage: "gearshape.fill")
                 }
                 .tag(LCTabIdentifier.settings)
+        }
+        .modifier(LCHideTabBar())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            LCGlassTabBar(
+                selection: $sharedModel.selectedTab,
+                showSources: DataManager.shared.model.multiLCStatus != 2,
+                showTweaks: DataManager.shared.model.multiLCStatus != 2,
+                sourceBadge: sourceUpdateBadgeCount
+            )
         }
         .downloadCapsule(helper: downloadHelper, sharedModel: sharedModel)
         .environmentObject(downloadHelper)
