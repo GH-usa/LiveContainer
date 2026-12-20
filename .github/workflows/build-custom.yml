@@ -36,6 +36,11 @@ jobs:
           ls /tmp/LC.xcarchive/Products/Applications
           mkdir -p Payload
           cp -R /tmp/LC.xcarchive/Products/Applications/LiveContainer.app Payload/
+          PLIST=Payload/LiveContainer.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Delete :ALTAppGroups' "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :ALTAppGroups array' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Add :ALTAppGroups:0 string group.com.SideStore.SideStore' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Print :ALTAppGroups:0' "$PLIST"
           zip -qry LiveContainer-custom.ipa Payload
           ls -lh LiveContainer-custom.ipa
       - uses: actions/upload-artifact@v4
