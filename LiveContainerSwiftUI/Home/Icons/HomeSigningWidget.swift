@@ -72,7 +72,13 @@ struct HomeWidgetCell: View {
             isActive: model.isEditing && isOnScreen && !reduceMotion && !isLifted
                 && !model.isSearching && !model.isFolderShown
                 && !WallpaperCoverageMonitor.shared.isCovered,
-            seed: jiggleSeed
+            seed: jiggleSeed,
+            // An icon's angle on a tile many icons wide
+            // swings its corners many times farther
+            // and reads as shivering (2.0.0.55): scale
+            // the tilt so the corner travel stays an
+            // icon's.
+            tiltScale: min(1, Double(metrics.iconSize) / Double(max(frame.width, frame.height, 1)))
         )
         .opacity(isLifted ? 0 : 1)
         .animation(nil, value: isLifted)

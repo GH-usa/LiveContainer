@@ -18,6 +18,12 @@ struct HomeJiggle: ViewModifier {
     let seed: Int
     /// The point it tilts around: its icon's center.
     var anchor = UnitPoint.center
+    /// Scales the tilt (2.0.0.55): a widget many
+    /// icons wide tilting by an icon's angle moves
+    /// its corners many times farther and reads as
+    /// shivering, so wide views pass a fraction that
+    /// keeps their corner travel an icon's.
+    var tiltScale: Double = 1
 
     func body(content: Content) -> some View {
         // The swings take about a second each way, so
@@ -32,7 +38,7 @@ struct HomeJiggle: ViewModifier {
             // step while it jiggles, nor anything else in the icon.
             content.animation(isActive ? nil : HomeDesign.jiggleSettle) { icon in
                 icon
-                    .rotationEffect(.radians(motion.tilt), anchor: anchor)
+                    .rotationEffect(.radians(motion.tilt * tiltScale), anchor: anchor)
                     .offset(x: motion.x, y: motion.y)
             }
         }
@@ -89,7 +95,7 @@ struct HomeJiggleMotion: Equatable {
 extension View {
     /// Makes the view jiggle like a Home Screen icon in edit mode while
     /// `isActive` is true, tilting around `anchor`.
-    func homeJiggle(isActive: Bool, seed: Int, anchor: UnitPoint = .center) -> some View {
-        modifier(HomeJiggle(isActive: isActive, seed: seed, anchor: anchor))
+    func homeJiggle(isActive: Bool, seed: Int, anchor: UnitPoint = .center, tiltScale: Double = 1) -> some View {
+        modifier(HomeJiggle(isActive: isActive, seed: seed, anchor: anchor, tiltScale: tiltScale))
     }
 }
