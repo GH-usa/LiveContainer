@@ -132,6 +132,8 @@ struct LCBackgroundSettingsView: View {
             } header: {
                 Text("背景图")
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
 
             Section {
                 Toggle("启用自定义背景", isOn: $manager.enabled)
@@ -167,7 +169,10 @@ struct LCBackgroundSettingsView: View {
             } footer: {
                 Text("背景应用于所有页面；淡化、模糊和变暗可按喜好调节。")
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
+        .lcTextHalo()
         .lcWallpaperBackground()
         .navigationTitle("自定义背景")
         .navigationBarTitleDisplayMode(.inline)
@@ -271,5 +276,18 @@ private struct LCWallpaperReadability: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension View {
+    func lcTextHalo() -> some View {
+        self.shadow(
+            color: Color(UIColor { trait in
+                trait.userInterfaceStyle == .dark
+                    ? UIColor.black.withAlphaComponent(0.65)
+                    : UIColor.white.withAlphaComponent(0.8)
+            }),
+            radius: 1.6, x: 0, y: 0
+        )
     }
 }

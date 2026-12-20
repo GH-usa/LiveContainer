@@ -130,6 +130,8 @@ struct LCSettingsView: View {
                     } footer: {
                         Text("lc.settings.jitLessDesc".loc).foregroundStyle(.primary)
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
                 // Background & Multitasking (Ann 2026-11-27):
                 // Multiple LiveContainers, Multitask and
@@ -176,6 +178,8 @@ struct LCSettingsView: View {
                 } header: {
                     Text("lc.settings.backgroundMultitask".loc)
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
                 // Source Management (Ann 2026-11-27): the
                 // manage-sources entry that used to sit
@@ -204,6 +208,8 @@ struct LCSettingsView: View {
                     } header: {
                         Text("lc.settings.sourceManagement".loc)
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
 
                 Section {
@@ -236,6 +242,8 @@ struct LCSettingsView: View {
                 } footer: {
                     Text("lc.settings.JitDesc".loc).foregroundStyle(.primary)
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 
                 Section{
                     Toggle(isOn: $dynamicColors) {
@@ -278,6 +286,8 @@ struct LCSettingsView: View {
                 } header: {
                     Text("lc.settings.interface".loc)
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
                 Section {
                     Toggle(isOn: $silentSwitchApp) {
@@ -303,6 +313,8 @@ struct LCSettingsView: View {
                         Text("lc.settings.dontSignDesc".loc)
                     }
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
                 if sharedModel.isHiddenAppUnlocked {
                     Section {
@@ -312,6 +324,8 @@ struct LCSettingsView: View {
                     } footer: {
                         Text("lc.settings.strictHidingDesc".loc)
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
 
                 Section {
@@ -336,6 +350,8 @@ struct LCSettingsView: View {
                         Text("lc.settings.selected32BitEmulator".loc)
                     }
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 
                 Section {
                     HStack {
@@ -361,10 +377,13 @@ struct LCSettingsView: View {
                 } footer: {
                     Text("lc.settings.warning".loc)
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v7")
+                    Text(LCUtils.getVersionInfo() + " · UI v8")
                         .foregroundStyle(.primary)
+                        .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {
                             sharedModel.developerMode = true
                         }
@@ -372,6 +391,8 @@ struct LCSettingsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .background(Color.clear)
                     .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 
                 if sharedModel.developerMode {
                     Section {
@@ -429,10 +450,14 @@ struct LCSettingsView: View {
                     } footer: {
                         Text("lc.settings.injectLCItselfDesc".loc)
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
             }
+            .lcTextHalo()
             .lcWallpaperBackground()
-            .navigationBarTitle("lc.tabView.settings".loc)
+            .navigationBarTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     LCSideStoreEntryButton()

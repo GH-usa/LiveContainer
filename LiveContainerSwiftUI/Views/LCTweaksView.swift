@@ -250,7 +250,10 @@ struct LCTweakFolderView : View {
                         .font(.system(size: 12))
                 }
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
+        .lcTextHalo()
         .lcWallpaperBackground()
         .onAppear {
             refreshSignedStates()

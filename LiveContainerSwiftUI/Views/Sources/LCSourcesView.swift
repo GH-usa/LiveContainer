@@ -544,7 +544,21 @@ struct LCSourcesView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(Capsule().fill(isSelected ? Color.accentColor : Color(uiColor: UIColor.secondarySystemBackground)))
+            .shadow(
+                color: Color(UIColor { trait in
+                    trait.userInterfaceStyle == .dark
+                        ? UIColor.black.withAlphaComponent(0.65)
+                        : UIColor.white.withAlphaComponent(0.8)
+                }),
+                radius: 1.2, x: 0, y: 0
+            )
+            .background(
+                Capsule()
+                    .fill(isSelected ? Color.accentColor : Color.clear)
+                    .overlay(
+                        Capsule().stroke(isSelected ? Color.clear : Color.primary.opacity(0.3), lineWidth: 1)
+                    )
+            )
             .foregroundColor(isSelected ? .white : .primary)
         }
         .buttonStyle(.plain)

@@ -115,8 +115,8 @@ struct LCTabView: View {
         tabShadow.shadowOffset = .zero
 
         let item = UITabBarItemAppearance()
-        item.normal.iconColor = .secondaryLabel
-        item.normal.titleTextAttributes = [.foregroundColor: UIColor.secondaryLabel, .shadow: tabShadow]
+        item.normal.iconColor = .white
+        item.normal.titleTextAttributes = [.foregroundColor: UIColor.white, .shadow: tabShadow]
         item.selected.iconColor = .systemBlue
         item.selected.titleTextAttributes = [.foregroundColor: UIColor.systemBlue, .shadow: tabShadow]
 
@@ -130,6 +130,12 @@ struct LCTabView: View {
         tab.compactInlineLayoutAppearance = item
         UITabBar.appearance().standardAppearance = tab
         UITabBar.appearance().scrollEdgeAppearance = tab
+
+        let seg = UISegmentedControl.appearance()
+        seg.backgroundColor = .clear
+        seg.selectedSegmentTintColor = .systemBlue
+        seg.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
+        seg.setTitleTextAttributes([.foregroundColor: UIColor.label], for: .normal)
 
         UITableView.appearance().backgroundColor = .clear
         UICollectionView.appearance().backgroundColor = .clear
