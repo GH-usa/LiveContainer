@@ -400,7 +400,7 @@ final class HomeScreenModel {
                             return nil
                         }
                     }
-                case .settings, .sidestore:
+                case .settings, .sidestore, .widget:
                     break
                 }
             }
