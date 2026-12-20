@@ -387,7 +387,7 @@ final class LCSourceBannerViewController: UIViewController, UIContextMenuInterac
         // background, same as the app-list card, so
         // the install capsule stays visible
         // (Ann 2026-12-12).
-        let cardColor = (bannerView.opaqueBackdropView.backgroundColor ?? LCPopupFog.white)
+        let cardColor = LCPopupFog.white
             .lcCompositedOverSystemBackground(traitCollection: traitCollection)
         parameters.backgroundColor = cardColor
         parameters.visiblePath = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: bannerView.bounds.width + 10, height: bannerView.bounds.height), cornerRadius: 22)
