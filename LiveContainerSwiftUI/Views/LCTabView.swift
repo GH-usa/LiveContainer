@@ -82,6 +82,8 @@ struct LCTabView: View {
     // show up in the other until a relaunch.
     @StateObject var sourcesViewModel = AltStoreSourcesViewModel()
 
+    @ObservedObject private var backgroundManager = LCBackgroundManager.shared
+
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
 
 
@@ -128,6 +130,9 @@ struct LCTabView: View {
         tab.compactInlineLayoutAppearance = item
         UITabBar.appearance().standardAppearance = tab
         UITabBar.appearance().scrollEdgeAppearance = tab
+
+        UITableView.appearance().backgroundColor = .clear
+        UICollectionView.appearance().backgroundColor = .clear
     }
 
     var body: some View {
@@ -226,6 +231,12 @@ struct LCTabView: View {
             dispatchURL(url: url)
         }
         .lcTransparentTabBar()
+        .background {
+            if backgroundManager.enabled, backgroundManager.image != nil {
+                LCBackgroundView()
+                    .ignoresSafeArea()
+            }
+        }
     }
     
     func dispatchURL(url: URL) {
