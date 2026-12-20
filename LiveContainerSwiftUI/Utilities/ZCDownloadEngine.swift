@@ -453,6 +453,16 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         defer { lock.unlock() }
         // Resume: an unfinished job for this pair wins.
         for job in jobs.values where job.record.url == url.absoluteString && job.record.destination == destination.path {
+            // A finished job whose file is still there
+            // needs no folder (2.0.0.53): its folder
+            // was removed at finish, and recreating
+            // empty chunk files would resurrect it.
+            job.lock.lock()
+            let done = job.finished
+            job.lock.unlock()
+            if done, FileManager.default.fileExists(atPath: destination.path) {
+                return job
+            }
             // The folder may have been deleted while
             // this Job lived in memory (host delete /
             // cache clear): recreate it and let the
@@ -511,12 +521,37 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
     /// Merges jobs whose chunks all landed (background
     /// completions from a previous process) and drops
     /// stale finished records whose file is gone.
+    /// Expiry (2.0.0.53): a finished job's folder is
+    /// removed here — the merged file is the result,
+    /// the record only ever saved a re-probe — and
+    /// an unfinished job untouched for a week, or a
+    /// folder with no readable record a day old,
+    /// goes too, so ZCEngine stops collecting a hash
+    /// folder per download forever.
     private func reconcile() {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(atPath: engineRoot.path) else { return }
+        var removed = 0
         for entry in entries {
             let dir = engineRoot.appending(path: entry, directoryHint: .isDirectory)
-            guard let record = loadRecord(in: dir) else { continue }
+            let modified = (try? fm.attributesOfItem(atPath: dir.path))?[.modificationDate] as? Date
+            guard let record = loadRecord(in: dir) else {
+                if let modified, Date().timeIntervalSince(modified) > 86_400 {
+                    try? fm.removeItem(at: dir)
+                    removed += 1
+                }
+                continue
+            }
+            if record.finished {
+                try? fm.removeItem(at: dir)
+                removed += 1
+                continue
+            }
+            if let modified, Date().timeIntervalSince(modified) > 7 * 86_400 {
+                try? fm.removeItem(at: dir)
+                removed += 1
+                continue
+            }
             lock.lock()
             let known = jobs[record.id]
             lock.unlock()
@@ -537,6 +572,9 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             if job.isComplete, !job.finished {
                 finishJob(job)
             }
+        }
+        if removed > 0 {
+            LCUtils.zcLog("[ZC] download engine expiry removed \(removed) stale job folders")
         }
     }
 
@@ -1062,11 +1100,14 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             reportProgress(job, force: true)
             LCUtils.zcLog("[ZC] download engine finished url=\(job.record.url) bytes=\(job.total)")
             continuations.forEach { $0.resume() }
-            // Keep the record briefly so a repeated request
-            // returns at once; chunk files go now.
-            for index in 0..<job.chunkCount {
-                try? FileManager.default.removeItem(at: job.chunkFile(index))
-            }
+            // The folder goes with the chunks
+            // (2.0.0.53): the in-memory job stays
+            // finished so a repeated request this
+            // process returns at once, and the merged
+            // file is the durable result. Keeping the
+            // record on disk only piled up hash
+            // folders in ZCEngine.
+            try? FileManager.default.removeItem(at: job.directory)
             return true
         } catch {
             job.lock.lock()
