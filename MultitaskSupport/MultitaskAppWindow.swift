@@ -189,7 +189,7 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
                 // guest lays out above the keys the
                 // window view draws there.
                 if ZCDroidCoreManager.isCoreGuestBundleID(vc.bundleId),
-                   AndroidNavBarSetting.isEnabled {
+                   AndroidNavBarSetting.isEnabled, !AndroidNavBarSetting.isAppHidden {
                     defaultInsets.bottom += AndroidNavBarMetrics.keysHeight
                 }
                 settings.peripheryInsets = defaultInsets
@@ -251,6 +251,10 @@ struct MultitaskAppWindow: View {
     @State private var sceneControllerBox = WeakSceneControllerBox()
     @State private var lastNavBackAt = 0.0
     @AppStorage("zc.zcdroid.navBar.enabled", store: LCUtils.appGroupUserDefault) var navBarEnabled = true
+    /// The app hid its navigation bar (2.0.0.55):
+    /// the keys go away and the bottom inset with
+    /// them, as in the virtual window.
+    @AppStorage("zc.zcdroid.navBar.appHidden", store: LCUtils.appGroupUserDefault) var navBarAppHidden = false
     @EnvironmentObject var sceneDelegate: SceneDelegate
     @Environment(\.openWindow) var openWindow
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
@@ -301,7 +305,7 @@ struct MultitaskAppWindow: View {
                 // the strip through the periphery inset
                 // the coordinator sets.
                 .overlay(alignment: .bottom) {
-                    if ZCDroidCoreManager.isCoreGuestBundleID(appInfo.bundleId), navBarEnabled {
+                    if ZCDroidCoreManager.isCoreGuestBundleID(appInfo.bundleId), navBarEnabled, !navBarAppHidden {
                         NativeAndroidNavBar(
                             onBack: navBackPressed,
                             onHome: navHomePressed,
@@ -310,6 +314,9 @@ struct MultitaskAppWindow: View {
                     }
                 }
                 .onChange(of: navBarEnabled) {
+                    refreshNavBarInset()
+                }
+                .onChange(of: navBarAppHidden) {
                     refreshNavBarInset()
                 }
                 
@@ -466,7 +473,7 @@ struct MultitaskAppWindow: View {
             guard let settings else { return }
             var insets = vc.view.window?.safeAreaInsets ?? .zero
             if ZCDroidCoreManager.isCoreGuestBundleID(vc.bundleId),
-               AndroidNavBarSetting.isEnabled {
+               AndroidNavBarSetting.isEnabled, !AndroidNavBarSetting.isAppHidden {
                 insets.bottom += AndroidNavBarMetrics.keysHeight
             }
             settings.peripheryInsets = insets

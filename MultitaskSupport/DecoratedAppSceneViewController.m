@@ -1905,7 +1905,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     if ([self isZCDroidCoreGuest] &&
         UIInterfaceOrientationIsPortrait(UIApp.statusBarOrientation)) {
         UIEdgeInsets periphery = settings.peripheryInsets;
-        periphery.top = MAX(24.0, safeAreaInsets.top);
+        // The app hid its status bar (2.0.0.55): no
+        // top inset at all, so the content spreads
+        // under the island instead of below it.
+        periphery.top = [NSUserDefaults.lcSharedDefaults boolForKey:@"zc.zcdroid.navBar.appStatusHidden"]
+            ? 0 : MAX(24.0, safeAreaInsets.top);
         settings.peripheryInsets = periphery;
         safeAreaInsets.top = 0;
     }
@@ -1990,6 +1994,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         return 0;
     }
     if ([NSUserDefaults.lcSharedDefaults boolForKey:@"zc.zcdroid.navBar.collapsed"]) {
+        return 0;
+    }
+    // The app hid its navigation bar (2.0.0.55):
+    // the host bar is gone, so nothing is reserved
+    // and the content spreads to the bottom edge.
+    if ([NSUserDefaults.lcSharedDefaults boolForKey:@"zc.zcdroid.navBar.appHidden"]) {
         return 0;
     }
     // AndroidNavBarMetrics.keysHeight + bottomPadding.
@@ -2106,7 +2116,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         // 2.0.0.35 sent put titles under the Dynamic
         // Island).
         if (UIInterfaceOrientationIsPortrait(UIApp.statusBarOrientation)) {
-            top = MAX(0, MAX(24.0, self.view.safeAreaInsets.top) - self.view.safeAreaInsets.top);
+            // Status bar hidden by the app (2.0.0.55):
+            // cancel the view's own top room too, so
+            // the guest's total top inset is zero.
+            top = [NSUserDefaults.lcSharedDefaults boolForKey:@"zc.zcdroid.navBar.appStatusHidden"]
+                ? -self.view.safeAreaInsets.top
+                : MAX(0, MAX(24.0, self.view.safeAreaInsets.top) - self.view.safeAreaInsets.top);
         }
     }
     self.appSceneVC.additionalSafeAreaInsets = UIEdgeInsetsMake(top, 0, bottom, 0);

@@ -65,6 +65,18 @@ enum AndroidNavBarSetting {
     /// zero. The window code reads the same key for the
     /// inset, so the two never disagree.
     static let collapsedKey = "zc.zcdroid.navBar.collapsed"
+    /// The running app hid its system bars (core
+    /// 1.0.34 reports it in bar-colors.json): the
+    /// host's bar goes away entirely and the guest's
+    /// bottom inset is zero, so fullscreen content
+    /// spreads to the bottom edge (2.0.0.55). The
+    /// window code reads the same keys for the
+    /// insets, so chrome and insets never disagree.
+    static let appHiddenKey = "zc.zcdroid.navBar.appHidden"
+    /// The running app hid its status bar: the top
+    /// backing goes away and the guest's top inset
+    /// is zero (2.0.0.55).
+    static let appStatusHiddenKey = "zc.zcdroid.navBar.appStatusHidden"
 
     static var isEnabled: Bool {
         (LCUtils.appGroupUserDefault.object(forKey: key) as? Bool) ?? true
@@ -76,6 +88,19 @@ enum AndroidNavBarSetting {
 
     static func setCollapsed(_ collapsed: Bool) {
         LCUtils.appGroupUserDefault.set(collapsed, forKey: collapsedKey)
+    }
+
+    static var isAppHidden: Bool {
+        LCUtils.appGroupUserDefault.bool(forKey: appHiddenKey)
+    }
+
+    static var isAppStatusHidden: Bool {
+        LCUtils.appGroupUserDefault.bool(forKey: appStatusHiddenKey)
+    }
+
+    static func setAppHidden(nav: Bool, status: Bool) {
+        LCUtils.appGroupUserDefault.set(nav, forKey: appHiddenKey)
+        LCUtils.appGroupUserDefault.set(status, forKey: appStatusHiddenKey)
     }
 }
 
@@ -205,6 +230,12 @@ final class AndroidNavBarController {
     /// The fold state the bar was last laid out in, so a
     /// toggle re-lays the bar even when its frame holds.
     private var lastCollapsed = false
+    /// The app's bar-visibility state as last
+    /// applied (2.0.0.55): nav/status hidden by the
+    /// app itself, from the core's bar-colors file.
+    private var lastAppHidesNav = false
+    private var lastAppHidesStatus = false
+    private var lastLayoutAppHidesNav = false
     private var lastBackDispatch: TimeInterval = 0
     private var lastHomeDispatch: TimeInterval = 0
     private var lastRecentsDispatch: TimeInterval = 0
@@ -306,21 +337,38 @@ final class AndroidNavBarController {
             target.refreshSceneInsets()
         }
         showWindow()
-        let statusFrame = statusBackingFrame(for: target)
         refreshLaunchPackage()
         refreshCoreColors()
+        // The app hid its system bars (core 1.0.34):
+        // the host chrome follows — the nav bar goes
+        // away entirely (no expand key over fullscreen
+        // content), the status backing too, and the
+        // guest's insets go to zero so content spreads
+        // edge to edge (2.0.0.55). The app shows its
+        // bars again on its own tap, as on Android.
+        let appHidesNav = coreColors?.navigationBarVisible == false
+        let appHidesStatus = coreColors?.statusBarVisible == false
+        if appHidesNav != lastAppHidesNav || appHidesStatus != lastAppHidesStatus {
+            lastAppHidesNav = appHidesNav
+            lastAppHidesStatus = appHidesStatus
+            AndroidNavBarSetting.setAppHidden(nav: appHidesNav, status: appHidesStatus)
+            LCUtils.zcLog("[ZC] android bars app-hidden nav=\(appHidesNav) status=\(appHidesStatus)")
+            target.refreshSceneInsets()
+        }
+        let statusFrame = appHidesStatus ? CGRect.null : statusBackingFrame(for: target)
         sampleEdgeColorsIfNeeded(from: target, barFrame: frame, statusFrame: statusFrame)
         updateStableSamples()
         var changed = false
-        if frame != lastBarFrame || statusFrame != lastStatusFrame || collapsed != lastCollapsed {
+        if frame != lastBarFrame || statusFrame != lastStatusFrame || collapsed != lastCollapsed || appHidesNav != lastLayoutAppHidesNav {
             changed = true
             lastBarFrame = frame
             lastStatusFrame = statusFrame
             lastCollapsed = collapsed
+            lastLayoutAppHidesNav = appHidesNav
             barController?.layoutBar(frame: frame, cornerRadius: barCornerRadius(for: target, frame: frame),
                                      statusFrame: statusFrame,
                                      statusCornerRadius: statusBackingCornerRadius(for: target, frame: statusFrame),
-                                     collapsed: collapsed)
+                                     collapsed: collapsed, navHidden: appHidesNav)
             window?.resizeCornerExclusion = resizeExclusion(for: target, barFrame: frame)
         }
         let signatureBefore = resolvedSignature
@@ -344,6 +392,16 @@ final class AndroidNavBarController {
     }
 
     private func hideBar() {
+        // No app on stage: the app-hidden state goes
+        // with it, and the window that wore it hears
+        // its insets back (2.0.0.55).
+        if lastAppHidesNav || lastAppHidesStatus {
+            lastAppHidesNav = false
+            lastAppHidesStatus = false
+            lastLayoutAppHidesNav = false
+            AndroidNavBarSetting.setAppHidden(nav: false, status: false)
+            targetWindow?.refreshSceneInsets()
+        }
         if window?.isHidden == false {
             window?.isHidden = true
         }
@@ -1167,7 +1225,7 @@ final class AndroidNavBarViewController: UIViewController {
     }
 
     func layoutBar(frame: CGRect, cornerRadius: CGFloat, statusFrame: CGRect,
-                   statusCornerRadius: CGFloat, collapsed: Bool) {
+                   statusCornerRadius: CGFloat, collapsed: Bool, navHidden: Bool = false) {
         bar.frame = frame
         bar.bottomCornerRadius = cornerRadius
         bar.setNeedsLayout()
@@ -1185,6 +1243,16 @@ final class AndroidNavBarViewController: UIViewController {
         bottomBacking.layer.cornerRadius = cornerRadius
         bottomBacking.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         bottomBacking.layer.masksToBounds = cornerRadius > 0
+        // The app hid its navigation bar (2.0.0.55):
+        // no bar, no expand key, no backing — the
+        // content owns the whole bottom edge until
+        // the app shows its bars again.
+        if navHidden {
+            bar.isHidden = true
+            expandKey.isHidden = true
+            bottomBacking.isHidden = true
+            return
+        }
         setCollapsed(collapsed, animated: collapsed != isCollapsed && !bar.frame.isEmpty)
     }
 
