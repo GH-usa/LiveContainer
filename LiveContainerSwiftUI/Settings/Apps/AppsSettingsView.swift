@@ -37,13 +37,44 @@ struct AppsSettingsView: View {
             // installed copy directly, batch installs
             // included.
             Section {
-                Picker(selection: $installMode) {
-                    Text("zc.settings.appInstall.default".loc).tag(AppInstallMode.default)
-                    Text("zc.settings.appInstall.silent".loc).tag(AppInstallMode.silent)
+                // A menu row drawn out in full (2.0.0.53):
+                // the menu-style Picker's label row did
+                // not read as a setting on device, so the
+                // row names itself, shows the current
+                // mode and the chevrons, and the menu
+                // checks the mode in force.
+                Menu {
+                    Button {
+                        installMode = .default
+                    } label: {
+                        if installMode == .default {
+                            Label("zc.settings.appInstall.default".loc, systemImage: "checkmark")
+                        } else {
+                            Text("zc.settings.appInstall.default".loc)
+                        }
+                    }
+                    Button {
+                        installMode = .silent
+                    } label: {
+                        if installMode == .silent {
+                            Label("zc.settings.appInstall.silent".loc, systemImage: "checkmark")
+                        } else {
+                            Text("zc.settings.appInstall.silent".loc)
+                        }
+                    }
                 } label: {
-                    Label("zc.settings.appInstall.title".loc, systemImage: "arrow.down.app")
+                    HStack {
+                        Label("zc.settings.appInstall.title".loc, systemImage: "arrow.down.app")
+                        Spacer()
+                        Text(installMode == .silent
+                            ? "zc.settings.appInstall.silent".loc
+                            : "zc.settings.appInstall.default".loc)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .pickerStyle(.menu)
                 .onChange(of: installMode) {
                     AppInstallMode.current = installMode
                 }

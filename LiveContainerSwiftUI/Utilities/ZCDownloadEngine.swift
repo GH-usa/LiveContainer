@@ -109,6 +109,11 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         /// Bytes safely on disk per chunk index.
         var chunkBytes: [Int64]
         var finished: Bool
+        /// The server ignored ranges (2.0.0.53): the
+        /// whole file is chunk 0, whose range is the
+        /// file itself, not one 4 MB slice. Optional
+        /// so records written before it still decode.
+        var singleStream: Bool? = nil
     }
 
     private final class Job: @unchecked Sendable {
@@ -117,6 +122,13 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         let lock = NSLock()
         var chunkBytes: [Int64]
         var total: Int64
+        /// Range-ignoring server (2.0.0.53): chunk 0
+        /// holds the whole file and its range is the
+        /// file's, so byte accounting, the disk
+        /// reconcile and the merge all treat it as
+        /// one piece instead of trimming it to the
+        /// first 4 MB slice.
+        var singleStream = false
         var finalURL: URL?
         var finished = false
         var cancelled = false
@@ -147,6 +159,14 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             self.directory = directory
             self.chunkBytes = record.chunkBytes
             self.total = record.total
+            // A record from before the flag existed
+            // whose one chunk already holds more than
+            // a slice was a range-ignoring download;
+            // heal it instead of trimming its tail.
+            self.singleStream = record.singleStream
+                ?? (record.chunkBytes.count == 1
+                    && record.total > record.chunkSize
+                    && (record.chunkBytes.first ?? 0) > record.chunkSize)
             self.finalURL = record.finalURL.flatMap(URL.init(string:))
             self.finished = record.finished
         }
@@ -155,6 +175,15 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         var chunkCount: Int { chunkBytes.count }
 
         func chunkRange(_ index: Int) -> (start: Int64, end: Int64) {
+            // A range-ignoring download is one chunk
+            // spanning the file (2.0.0.53); slicing it
+            // at 4 MB made the disk reconcile trim
+            // every loopback-served package past 4 MB
+            // to a headless prefix the installer then
+            // rejected as not an IPA or APK.
+            if singleStream, index == 0, total > 0 {
+                return (0, total - 1)
+            }
             let start = Int64(index) * record.chunkSize
             return (start, min(start + record.chunkSize, total) - 1)
         }
@@ -473,6 +502,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         record.finalURL = job.finalURL?.absoluteString
         record.chunkBytes = job.chunkBytes
         record.finished = job.finished
+        record.singleStream = job.singleStream
         job.lock.unlock()
         guard let data = try? JSONEncoder().encode(record) else { return }
         try? data.write(to: job.directory.appending(path: "job.json", directoryHint: .notDirectory), options: .atomic)
@@ -570,6 +600,23 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
                     if redownloadRounds > 3 { throw ZCDownloadError.chunkMissing(0) }
                     continue
                 }
+                if job.singleStream {
+                    // A resumed range-ignoring download
+                    // finishes as one stream again
+                    // (2.0.0.53); chunk workers would
+                    // ask for ranges the server refuses.
+                    guard let url = job.finalURL ?? URL(string: job.record.url) else {
+                        throw ZCDownloadError.badResponse
+                    }
+                    try await streamRemainder(job: job, url: url)
+                    if job.isComplete {
+                        if finishJob(job) { return }
+                        redownloadRounds += 1
+                        if redownloadRounds > 3 { throw ZCDownloadError.chunkMissing(0) }
+                        continue
+                    }
+                    throw ZCDownloadError.stalledOut
+                }
                 try await runWorkers(job)
                 if job.isComplete {
                     if finishJob(job) { return }
@@ -627,8 +674,13 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         if status == 200 {
             // Server ignores ranges: the probe stream is
             // the whole file, already written as chunk 0
-            // of a one-chunk job.
+            // of a one-chunk job. The job is marked
+            // single-stream (2.0.0.53) so chunk 0's
+            // range spans the file; without the mark
+            // the 4 MB slice accounting trimmed the
+            // tail off at merge time.
             job.lock.lock()
+            job.singleStream = true
             job.total = total >= 0 ? total : firstChunk
             job.chunkBytes = [firstChunk]
             job.lock.unlock()
@@ -1053,7 +1105,10 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
                 throw ZCDownloadError.chunkMissing(index)
             }
             let data = try Data(contentsOf: file)
-            try out.write(contentsOf: data)
+            // Only the chunk's own bytes merge
+            // (2.0.0.53): a file longer than its
+            // range is a stale tail, never payload.
+            try out.write(contentsOf: data.prefix(Int(range.end - range.start + 1)))
         }
         try out.close()
         if fm.fileExists(atPath: job.destination.path) {
@@ -1119,7 +1174,11 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             job.lock.lock()
             let hasContinuation = !job.continuations.isEmpty
             job.lock.unlock()
-            guard hasContinuation, job.total > 0 else { continue }
+            // A range-ignoring job can't ride the
+            // background session's ranged tasks
+            // (2.0.0.53); it resumes as one stream
+            // when the app returns.
+            guard hasContinuation, job.total > 0, !job.singleStream else { continue }
             persist(job)
             var handed = 0
             for index in 0..<job.chunkCount {
