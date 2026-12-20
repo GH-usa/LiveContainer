@@ -99,9 +99,15 @@ struct LCTabView: View {
 
         let nav = UINavigationBarAppearance()
         nav.configureWithTransparentBackground()
-        nav.backgroundColor = .clear
-        nav.backgroundEffect = nil
-        nav.shadowColor = .clear
+        if LCGlass.enabled {
+            nav.backgroundEffect = UIBlurEffect(style: LCGlass.blurStyle(LCGlass.blurPercent))
+            nav.backgroundColor = LCGlass.tintColor
+            nav.shadowColor = LCGlass.borderColor
+        } else {
+            nav.backgroundColor = .clear
+            nav.backgroundEffect = nil
+            nav.shadowColor = .clear
+        }
         nav.titleTextAttributes = [.foregroundColor: UIColor.label, .shadow: titleShadow]
         nav.largeTitleTextAttributes = [.foregroundColor: UIColor.label, .shadow: titleShadow]
         UINavigationBar.appearance().standardAppearance = nav
@@ -179,6 +185,9 @@ struct LCTabView: View {
                 showTweaks: DataManager.shared.model.multiLCStatus != 2,
                 sourceBadge: sourceUpdateBadgeCount
             )
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            LCGlass.refreshBars()
         }
         .downloadCapsule(helper: downloadHelper, sharedModel: sharedModel)
         .environmentObject(downloadHelper)

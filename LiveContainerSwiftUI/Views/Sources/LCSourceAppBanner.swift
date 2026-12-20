@@ -429,6 +429,7 @@ final class LCSourceBannerViewController: UIViewController, UIContextMenuInterac
 final class LCSourceBannerRootView: UIView {
     let visualBackgroundView = UIView()
     private let opaqueBackdropView = UIView()
+    private let glassBackdropView = UIVisualEffectView(effect: nil)
     let iconImageView = UIImageView()
     let copyButton = UIButton(type: .system)
     let installControl = LCSourceInstallControl()
@@ -522,11 +523,35 @@ final class LCSourceBannerRootView: UIView {
         return formatter
     }()
 
+
+    private func applyGlassBackdrop() {
+        if LCGlass.enabled {
+            glassBackdropView.effect = UIBlurEffect(style: LCGlass.blurStyle(LCGlass.blurPercent))
+            glassBackdropView.isHidden = false
+            opaqueBackdropView.backgroundColor = UIColor.white.withAlphaComponent(LCGlass.tintPercent / 100.0)
+        } else {
+            glassBackdropView.effect = nil
+            glassBackdropView.isHidden = true
+            opaqueBackdropView.backgroundColor = LCPopupFog.white
+        }
+    }
+
     private func initialize() {
         fogObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.opaqueBackdropView.backgroundColor = LCPopupFog.white
+            self?.applyGlassBackdrop()
         }
-        opaqueBackdropView.backgroundColor = LCPopupFog.white
+        glassBackdropView.isUserInteractionEnabled = false
+        glassBackdropView.translatesAutoresizingMaskIntoConstraints = false
+        glassBackdropView.layer.cornerRadius = 22
+        glassBackdropView.layer.masksToBounds = true
+        opaqueBackdropView.addSubview(glassBackdropView)
+        NSLayoutConstraint.activate([
+            glassBackdropView.leadingAnchor.constraint(equalTo: opaqueBackdropView.leadingAnchor),
+            glassBackdropView.trailingAnchor.constraint(equalTo: opaqueBackdropView.trailingAnchor),
+            glassBackdropView.topAnchor.constraint(equalTo: opaqueBackdropView.topAnchor),
+            glassBackdropView.bottomAnchor.constraint(equalTo: opaqueBackdropView.bottomAnchor)
+        ])
+        applyGlassBackdrop()
         for label in [nameLabel, statusLabel, subtitleLabel, versionLabel] {
             label.layer.shadowColor = UIColor.white.cgColor
             label.layer.shadowOpacity = 0.85

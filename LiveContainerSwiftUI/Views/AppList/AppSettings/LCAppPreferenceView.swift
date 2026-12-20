@@ -229,7 +229,7 @@ struct PSGroup: View {
         } footer: {
             Text(delegate.localize(footerText))
         }
-            .listRowBackground(Color.clear)
+            .listRowBackground(LCGlassRowBackground())
             .listRowSeparator(.hidden)
     }
     

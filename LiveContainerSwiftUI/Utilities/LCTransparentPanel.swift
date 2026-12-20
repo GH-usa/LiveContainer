@@ -113,7 +113,14 @@ struct LCJITEnablerPanel: View {
             }
         }
         .frame(width: 300)
-        .background(Color.white.opacity(min(max(fogPercent, 0), 80) / 100.0))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(
+            ZStack {
+                if LCGlass.enabled {
+                    LCGlassBackground(cornerRadius: 16, showBorder: true)
+                } else {
+                    Color.white.opacity(min(max(fogPercent, 0), 80) / 100.0)
+                }
+            }
+        )
     }
 }

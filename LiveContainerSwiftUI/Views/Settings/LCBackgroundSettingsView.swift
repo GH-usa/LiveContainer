@@ -145,7 +145,7 @@ struct LCBackgroundSettingsView: View {
             } header: {
                 Text("背景图")
             }
-            .listRowBackground(Color.clear)
+            .listRowBackground(LCGlassRowBackground())
             .listRowSeparator(.hidden)
 
             Section {
@@ -182,7 +182,7 @@ struct LCBackgroundSettingsView: View {
             } footer: {
                 Text("背景应用于所有页面；淡化、模糊和变暗可按喜好调节。")
             }
-            .listRowBackground(Color.clear)
+            .listRowBackground(LCGlassRowBackground())
             .listRowSeparator(.hidden)
         }
         .lcTextHalo()

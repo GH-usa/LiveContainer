@@ -60,6 +60,10 @@ struct LCSettingsView: View {
     @AppStorage("LCDeviceUDID", store: LCUtils.appGroupUserDefault) var deviceUDID: String = ""
     @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) var JITEnabler: JITEnablerType = .SideJITServer
     @AppStorage("LCPopupFogPercent", store: LCUtils.appGroupUserDefault) var popupFogPercent: Double = 15
+    @AppStorage("LCGlassEnabled", store: LCUtils.appGroupUserDefault) var glassEnabled = true
+    @AppStorage("LCGlassBlurPercent", store: LCUtils.appGroupUserDefault) var glassBlurPercent: Double = 55
+    @AppStorage("LCGlassTintPercent", store: LCUtils.appGroupUserDefault) var glassTintPercent: Double = 18
+    @AppStorage("LCGlassBorderPercent", store: LCUtils.appGroupUserDefault) var glassBorderPercent: Double = 45
     
     @State var store : Store = .Unknown
     
@@ -131,7 +135,7 @@ struct LCSettingsView: View {
                     } footer: {
                         Text("lc.settings.jitLessDesc".loc).foregroundStyle(.primary)
                     }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 }
                 // Background & Multitasking (Ann 2026-11-27):
@@ -179,7 +183,7 @@ struct LCSettingsView: View {
                 } header: {
                     Text("lc.settings.backgroundMultitask".loc)
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
                 // Source Management (Ann 2026-11-27): the
@@ -209,7 +213,7 @@ struct LCSettingsView: View {
                     } header: {
                         Text("lc.settings.sourceManagement".loc)
                     }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 }
 
@@ -254,7 +258,7 @@ struct LCSettingsView: View {
                 } footer: {
                     Text("lc.settings.JitDesc".loc).foregroundStyle(.primary)
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
                 
                 Section{
@@ -308,10 +312,55 @@ struct LCSettingsView: View {
                         }
                         Slider(value: $popupFogPercent, in: 0...80, step: 1)
                     }
+
+                    Toggle(isOn: $glassEnabled) {
+                        Text("玻璃效果")
+                            .foregroundStyle(.primary)
+                            .lcTextHalo()
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("玻璃模糊")
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                            Spacer()
+                            Text("\(Int(glassBlurPercent))%")
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                        }
+                        Slider(value: $glassBlurPercent, in: 0...100, step: 1)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("玻璃白雾")
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                            Spacer()
+                            Text("\(Int(glassTintPercent))%")
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                        }
+                        Slider(value: $glassTintPercent, in: 0...80, step: 1)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("玻璃描边")
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                            Spacer()
+                            Text("\(Int(glassBorderPercent))%")
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                        }
+                        Slider(value: $glassBorderPercent, in: 0...100, step: 1)
+                    }
                 } header: {
                     Text("lc.settings.interface".loc)
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
                 Section {
@@ -338,7 +387,7 @@ struct LCSettingsView: View {
                         Text("lc.settings.dontSignDesc".loc).foregroundStyle(.primary).lcTextHalo()
                     }
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
                 if sharedModel.isHiddenAppUnlocked {
@@ -349,7 +398,7 @@ struct LCSettingsView: View {
                     } footer: {
                         Text("lc.settings.strictHidingDesc".loc).foregroundStyle(.primary).lcTextHalo()
                     }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 }
 
@@ -375,7 +424,7 @@ struct LCSettingsView: View {
                         Text("lc.settings.selected32BitEmulator".loc)
                     }
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
                 
                 Section {
@@ -402,11 +451,11 @@ struct LCSettingsView: View {
                 } footer: {
                     Text("lc.settings.warning".loc).foregroundStyle(.primary).lcTextHalo()
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v23")
+                    Text(LCUtils.getVersionInfo() + " · UI v24")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {
@@ -416,7 +465,7 @@ struct LCSettingsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .background(Color.clear)
                     .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 
                 if sharedModel.developerMode {
@@ -475,7 +524,7 @@ struct LCSettingsView: View {
                     } footer: {
                         Text("lc.settings.injectLCItselfDesc".loc).foregroundStyle(.primary).lcTextHalo()
                     }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 }
             }
@@ -887,7 +936,7 @@ struct LCAppIconPickerView: View {
                     }
                 }
             }
-            .listRowBackground(Color.clear)
+            .listRowBackground(LCGlassRowBackground())
             .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground(frosted: false)

@@ -134,7 +134,7 @@ struct LCStorageSummarySection: View {
             }
             .padding(.vertical, 2)
         }
-            .listRowBackground(Color.clear)
+            .listRowBackground(LCGlassRowBackground())
             .listRowSeparator(.hidden)
     }
 
@@ -234,7 +234,7 @@ struct LCInstalledAppsSection: View {
         Section("lc.storage.installedApps".loc) {
             content
         }
-            .listRowBackground(Color.clear)
+            .listRowBackground(LCGlassRowBackground())
             .listRowSeparator(.hidden)
     }
 
@@ -359,7 +359,7 @@ private struct LCAppStorageDetailView: View {
                 }
 
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             if !appItem.containerDetails.isEmpty {
@@ -368,7 +368,7 @@ private struct LCAppStorageDetailView: View {
                         appContainerRow(container)
                     }
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
         }

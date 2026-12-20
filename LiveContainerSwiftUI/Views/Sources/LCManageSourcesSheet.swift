@@ -89,7 +89,7 @@ struct ManageSourcesSheet: View {
                 } header: {
                     Text("\("lc.sources.manage.current".loc) (\(viewModel.sources.count))")
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 
                 Section {
@@ -125,7 +125,7 @@ struct ManageSourcesSheet: View {
                 } header: {
                     Text("lc.sources.manage.manual".loc)
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
             .lcWallpaperBackground(frosted: false)

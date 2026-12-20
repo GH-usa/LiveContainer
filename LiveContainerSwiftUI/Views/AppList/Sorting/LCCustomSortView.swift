@@ -79,7 +79,7 @@ struct LCCustomSortView: View {
                             localHiddenApps.move(fromOffsets: source, toOffset: destination)
                         }
                     }
-                        .listRowBackground(Color.clear)
+                        .listRowBackground(LCGlassRowBackground())
                         .listRowSeparator(.hidden)
                 }
                 
@@ -94,7 +94,7 @@ struct LCCustomSortView: View {
                         .font(.caption)
                         .foregroundStyle(.primary).lcTextHalo()
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
             .lcWallpaperBackground(frosted: false)

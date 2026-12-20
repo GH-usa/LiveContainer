@@ -69,7 +69,7 @@ struct LCEntitlementView : View {
 
                     }
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
                 
@@ -82,7 +82,7 @@ struct LCEntitlementView : View {
                     Text(entitlementContent)
                         .font(.system(.subheadline, design: .monospaced))
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             }
             .lcTextHalo()
@@ -245,7 +245,7 @@ struct LCJITLessDiagnoseView : View {
                         }
                     }
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
                     
                 Section() {
@@ -305,7 +305,7 @@ struct LCJITLessDiagnoseView : View {
                     }
                     
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
                                 
                 Section {
@@ -325,7 +325,7 @@ struct LCJITLessDiagnoseView : View {
                             .rainbow()
                     }
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             }

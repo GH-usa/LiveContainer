@@ -88,7 +88,7 @@ struct LCDataManagementView : View {
                 }
 
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             Section {
@@ -103,7 +103,7 @@ struct LCDataManagementView : View {
                     }
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             Section {
@@ -128,7 +128,7 @@ struct LCDataManagementView : View {
                     }
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground()

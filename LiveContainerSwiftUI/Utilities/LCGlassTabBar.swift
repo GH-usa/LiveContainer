@@ -1,34 +1,5 @@
 import SwiftUI
 
-struct LCGlassVisualEffect: UIViewRepresentable {
-    var style: UIBlurEffect.Style = .systemUltraThinMaterialLight
-
-    func makeUIView(context: Context) -> UIVisualEffectView {
-        let v = UIVisualEffectView(effect: UIBlurEffect(style: style))
-        v.isUserInteractionEnabled = false
-        return v
-    }
-
-    func updateUIView(_ v: UIVisualEffectView, context: Context) {
-        v.effect = UIBlurEffect(style: style)
-    }
-}
-
-/// Frosted capsule background matching the reference app's floating tab bar.
-struct LCGlassCapsuleBackground: View {
-    var body: some View {
-        ZStack {
-            LCGlassVisualEffect()
-            Capsule().fill(Color.white.opacity(0.10))
-        }
-        .clipShape(Capsule())
-        .overlay(
-            Capsule().strokeBorder(Color.white.opacity(0.55), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 5)
-    }
-}
-
 struct LCHideTabBar: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -59,7 +30,7 @@ struct LCGlassTabBar: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(LCGlassCapsuleBackground())
+        .background(LCGlassBackground(shape: .capsule).shadow(color: .black.opacity(0.14), radius: 14, x: 0, y: 6))
         .padding(.bottom, 2)
     }
 

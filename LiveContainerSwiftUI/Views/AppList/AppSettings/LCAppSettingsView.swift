@@ -107,7 +107,7 @@ struct LCAppSettingsView: View {
             } header: {
                 Text("lc.common.data".loc)
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             Section {
@@ -143,7 +143,7 @@ struct LCAppSettingsView: View {
             } header: {
                 Text("lc.common.container".loc)
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             
@@ -221,7 +221,7 @@ struct LCAppSettingsView: View {
                         Text("lc.appSettings.launchWithJitDesc".loc).foregroundStyle(.primary).lcTextHalo()
                     }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             Section {
@@ -247,7 +247,7 @@ struct LCAppSettingsView: View {
                         .transition(.opacity.combined(with: .slide))
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             if #available(iOS 16.0, *) {
@@ -260,7 +260,7 @@ struct LCAppSettingsView: View {
                         Text("lc.appBanner.multitask".loc)
                     }
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
             
@@ -310,7 +310,7 @@ struct LCAppSettingsView: View {
                     
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             Section {
@@ -333,7 +333,7 @@ struct LCAppSettingsView: View {
             } footer: {
                 Text("lc.appSettings.useLCBundleIdDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             if SharedModel.isPhone {
@@ -346,7 +346,7 @@ struct LCAppSettingsView: View {
                         Text("lc.apppSettings.orientationLock".loc)
                     }
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
             
@@ -368,7 +368,7 @@ struct LCAppSettingsView: View {
             } footer: {
                 Text("lc.appSettings.hideLiveContainerDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             if #available(iOS 16.0, *) {
@@ -379,7 +379,7 @@ struct LCAppSettingsView: View {
                 } footer: {
                     Text("lc.appSettings.classicModeDesc".loc).foregroundStyle(.primary).lcTextHalo()
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
 
@@ -391,7 +391,7 @@ struct LCAppSettingsView: View {
                 } footer: {
                     Text("lc.appSettings.statusBarFixDesc".loc).foregroundStyle(.primary).lcTextHalo()
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
             
@@ -402,7 +402,7 @@ struct LCAppSettingsView: View {
             } footer: {
                 Text("lc.appSettings.fspoofSDKVersionDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             
@@ -413,7 +413,7 @@ struct LCAppSettingsView: View {
             } footer: {
                 Text("lc.appSettings.fixFilePickerDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             Section {
@@ -424,7 +424,7 @@ struct LCAppSettingsView: View {
             } footer: {
                 Text("lc.appSettings.forceSignDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             Section {
@@ -443,7 +443,7 @@ struct LCAppSettingsView: View {
             } header: {
                 Text("lc.common.statistics")
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
         }

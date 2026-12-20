@@ -101,7 +101,7 @@ struct LCMultitaskSettingView: View {
 
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             
             Section {
@@ -223,7 +223,7 @@ struct LCMultitaskSettingView: View {
                     Text("lc.settings.shakeToHideHandle".loc)
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             // The tutorial entries (Ann 2026-11-27): the
@@ -248,7 +248,7 @@ struct LCMultitaskSettingView: View {
                     Text("lc.multitask.quickSwitchGuide.title".loc)
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground()

@@ -250,7 +250,7 @@ struct LCTweakFolderView : View {
                         .font(.system(size: 12))
                 }
             }
-            .listRowBackground(Color.clear)
+            .listRowBackground(LCGlassRowBackground())
             .listRowSeparator(.hidden)
         }
         .lcTextHalo()

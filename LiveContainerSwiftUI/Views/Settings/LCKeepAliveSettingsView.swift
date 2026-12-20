@@ -49,7 +49,7 @@ struct LCKeepAliveSettingsView: View {
             } footer: {
                 Text("lc.keepAlive.watchdogDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             Section {
@@ -66,7 +66,7 @@ struct LCKeepAliveSettingsView: View {
             } footer: {
                 Text("lc.keepAlive.desc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             Section {
@@ -82,7 +82,7 @@ struct LCKeepAliveSettingsView: View {
                     Text("lc.keepAlive.logView".loc)
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground()

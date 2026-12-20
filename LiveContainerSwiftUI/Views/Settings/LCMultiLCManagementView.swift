@@ -92,7 +92,7 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate, LCAppMode
             } header: {
                 Text("lc.settings.multiLCInstall".loc)
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             Section {
@@ -108,7 +108,7 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate, LCAppMode
             } footer: {
                 Text("lc.settings.multiLCLaunchPriorityDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
             Section {
                 Toggle(isOn: $useGameCategory) {
@@ -126,7 +126,7 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate, LCAppMode
                 // carries its own description).
                 Text("lc.settings.multiLCDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
         }
         .environment(\.editMode, .constant(.active))

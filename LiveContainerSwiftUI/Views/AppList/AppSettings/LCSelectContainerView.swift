@@ -29,7 +29,7 @@ struct LCSelectContainerView : View{
                             .font(.footnote)
                             .foregroundStyle(.primary)
                     }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 }
                 if unusedContainers.count == 0 {

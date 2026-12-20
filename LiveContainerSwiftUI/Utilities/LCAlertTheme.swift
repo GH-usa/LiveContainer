@@ -40,9 +40,13 @@ enum LCAlertTheme {
         var found = false
         for sub in root.subviews {
             if let effectView = sub as? UIVisualEffectView {
-                effectView.effect = nil
-                effectView.backgroundColor = .clear
-                effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(fogAlpha)
+                if LCGlass.enabled {
+                    effectView.effect = UIBlurEffect(style: LCGlass.blurStyle(LCGlass.blurPercent))
+                    effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(LCGlass.tintPercent / 100.0)
+                } else {
+                    effectView.effect = nil
+                    effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(fogAlpha)
+                }
                 found = true
             }
             let name = String(describing: type(of: sub))

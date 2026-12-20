@@ -158,7 +158,7 @@ struct LCSourceAppDetailView: View {
                 }
                 .padding(.vertical, 4)
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             if let descriptionText {
@@ -168,7 +168,7 @@ struct LCSourceAppDetailView: View {
                 } header: {
                     Text("lc.sources.detail.description".loc)
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
 
@@ -203,7 +203,7 @@ struct LCSourceAppDetailView: View {
                 } header: {
                     Text("lc.sources.detail.releaseNotes".loc)
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
 
@@ -215,7 +215,7 @@ struct LCSourceAppDetailView: View {
             } header: {
                 Text("lc.sources.detail.bundleId".loc)
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             if !app.screenshots.isEmpty {
@@ -234,7 +234,7 @@ struct LCSourceAppDetailView: View {
                 } header: {
                     Text("lc.sources.detail.screenshots".loc)
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
 
@@ -285,7 +285,7 @@ struct LCSourceAppDetailView: View {
                 } header: {
                     Text("lc.sources.detail.versions".loc)
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
         }
@@ -385,7 +385,7 @@ struct LCSourceAppVersionDetailView: View {
                 }
                 .padding(.vertical, 4)
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             Section {
@@ -406,7 +406,7 @@ struct LCSourceAppVersionDetailView: View {
                     }
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
 
             if let notes = version.localizedDescription, !notes.isEmpty {
@@ -416,7 +416,7 @@ struct LCSourceAppVersionDetailView: View {
                 } header: {
                     Text("lc.sources.detail.releaseNotes".loc)
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
 
@@ -446,7 +446,7 @@ struct LCSourceAppVersionDetailView: View {
                         .modifier(ListRowSeparatorLeadingFix())
                 }
             }
-                .listRowBackground(Color.clear)
+                .listRowBackground(LCGlassRowBackground())
                 .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground(frosted: false, fog: true)

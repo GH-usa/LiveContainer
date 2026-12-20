@@ -93,7 +93,7 @@ struct LCContainerView : View {
                 } footer: {
                     Text("lc.container.defaultContainerDesc".loc).foregroundStyle(.primary).lcTextHalo()
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 
                 Section {
@@ -115,7 +115,7 @@ struct LCContainerView : View {
                         }
                     }
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
 
                 Section {
@@ -158,7 +158,7 @@ struct LCContainerView : View {
                         
                     }
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             } else {
                 Section {
@@ -169,7 +169,7 @@ struct LCContainerView : View {
                     }
 
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
                 
                 Section {
@@ -179,7 +179,7 @@ struct LCContainerView : View {
                         Text("lc.container.removeContainer".loc)
                     }
                 }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(LCGlassRowBackground())
                     .listRowSeparator(.hidden)
             }
         }
