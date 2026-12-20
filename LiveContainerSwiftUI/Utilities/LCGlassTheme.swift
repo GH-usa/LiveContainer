@@ -110,3 +110,9 @@ struct LCGlassBackground: View {
 }
 
 enum LCGlassShape { case rounded, capsule }
+
+struct LCGlassRowBackground: View {
+    var body: some View {
+        LCGlassBackground(cornerRadius: 0, showBorder: false)
+    }
+}
