@@ -71,7 +71,12 @@ class AppInfoProvider {
 
 // MARK: - App Model for Dock
 @objc class DockAppModel: NSObject, ObservableObject, Identifiable {
-    let id = UUID()
+    /// Stable per container (2.0.0.39): a relaunched
+    /// window taking its entry over keeps the same
+    /// identity, so its icon updates in place instead of
+    /// leaving and re-entering with the insertion
+    /// animation — the bounce on every app open.
+    var id: String { appUUID }
     @objc let appName: String
     @objc let appUUID: String
     let appInfo: LCAppInfo?
@@ -702,6 +707,9 @@ class AppInfoProvider {
         refreshShakeMonitor()
         noteDockInteraction()
         guard isDockEnabled() else { return }
+        for app in apps {
+            preloadIcon(for: app.appInfo)
+        }
         guard let hostingController = hostingController else { return }
 
         guard let keyWindow = self.keyWindow else { return }
@@ -954,9 +962,23 @@ class AppInfoProvider {
         }
     }
 
+    /// Warms an app's dock icon ahead of its view
+    /// (2.0.0.39): the draw runs as the window opens, so
+    /// the icon is cached by the time the dock lays it
+    /// out and lands in the first frame instead of
+    /// popping in after the layout settled.
+    private func preloadIcon(for appInfo: LCAppInfo?) {
+        guard let appInfo else { return }
+        let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
+        if appInfo.cachedHomeScreenIconIsDarkIcon(isDark) == nil {
+            appInfo.drawHomeScreenIconIsDarkIcon(isDark) {}
+        }
+    }
+
     @objc public func addRunningAppWithInfo(_ appInfo: LCAppInfo?, appUUID: String, view: UIView?) {
         guard isDockEnabled() else { return }
 
+        preloadIcon(for: appInfo)
         let appName = appInfo?.displayName() ?? "Unknown App"
         let appModel = DockAppModel(appName: appName, appUUID: appUUID, appInfo: appInfo, view: view)
         lastUsedAt[appUUID] = Date().timeIntervalSince1970
@@ -982,9 +1004,12 @@ class AppInfoProvider {
             if self.apps.count == 1 {
                 self.showDock()
             } else if self.isVisible {
-                // The frame grows at once, away from the edge the dock keeps
-                // to, and the icon comes into the room it makes.
-                self.updateDockFrame(animated: false)
+                // The frame grows with the content, away
+                // from the edge the dock keeps to
+                // (2.0.0.39): an instant frame under
+                // spring-animated content left the new
+                // icon displaced until the layout settled.
+                self.updateDockFrame(animated: true)
             }
         }
     }
@@ -1401,7 +1426,11 @@ public struct MultitaskDockSwiftView: View {
         VStack(spacing: MultitaskDockManager.Constants.dockContentSpacing) {
             ForEach(dockManager.apps) { app in
                 AppIconView(app: app)
-                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+                    // Opacity only (2.0.0.39): the scale
+                    // insertion grew the icon inside a
+                    // re-flowing stack and read as a bounce
+                    // on every app open.
+                    .transition(.opacity)
             }
             DockAddAppButton()
             DockHomeButton()
@@ -1770,6 +1799,33 @@ struct AppIconView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
 
+    /// The icon is seeded synchronously (2.0.0.39): a
+    /// cached icon — or the running APK's staged one —
+    /// is in the first frame, not swapped in after an
+    /// async load. The dock warms the cache as windows
+    /// open, so the seed is the common case and the
+    /// loading state is the exception.
+    init(app: DockAppModel) {
+        self.app = app
+        let seeded = Self.seededIcon(for: app)
+        _appIcon = State(initialValue: seeded?.icon)
+        _apkName = State(initialValue: seeded?.name)
+        _isLoading = State(initialValue: seeded == nil)
+    }
+
+    private static func seededIcon(for app: DockAppModel) -> (icon: UIImage, name: String?)? {
+        guard let appInfo = app.appInfo else { return nil }
+        if appInfo.bundleIdentifier() == "com.jonny.zcdroid" {
+            return runningAPKIcon()
+        }
+        let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
+        if let icon = appInfo.cachedHomeScreenIconIsDarkIcon(isDark)
+            ?? appInfo.cachedHomeScreenIconIsDarkIcon(!isDark) {
+            return (icon, nil)
+        }
+        return nil
+    }
+
     private var iconSize: CGFloat {
         return dockManager.adaptiveIconSize
     }
@@ -1815,6 +1871,13 @@ struct AppIconView: View {
             loadAppIcon()
         }
         .onChange(of: darkModeIcon) {
+            loadAppIcon()
+        }
+        // A relaunched window takes the entry over with a
+        // new model under the same identity (2.0.0.39):
+        // reload, so an APK switch swaps the icon to the
+        // APK now running.
+        .onChange(of: app) {
             loadAppIcon()
         }
         .onPressGesture(
@@ -1883,7 +1946,7 @@ struct AppIconView: View {
             // and name, as it shows an IPA guest's own
             // (2.0.0.29), not the core's generic mark.
             if appInfo.bundleIdentifier() == "com.jonny.zcdroid",
-               let running = runningAPKIcon() {
+               let running = Self.runningAPKIcon() {
                 appIcon = running.icon
                 apkName = running.name
                 isLoading = false
@@ -1900,7 +1963,7 @@ struct AppIconView: View {
             DispatchQueue.main.async {
                 if let found {
                     if found.bundleIdentifier() == "com.jonny.zcdroid",
-                       let running = runningAPKIcon() {
+                       let running = Self.runningAPKIcon() {
                         appIcon = running.icon
                         apkName = running.name
                         isLoading = false
@@ -1917,9 +1980,13 @@ struct AppIconView: View {
     /// The running APK's desktop icon and name, from the
     /// launch contract the host staged for the core: the
     /// icon.png beside base.apk is the same normalized
-    /// icon the desktop shows (2.0.0.29).
-    private func runningAPKIcon() -> (icon: UIImage, name: String?)? {
-        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+    /// icon the desktop shows (2.0.0.29). The contract
+    /// lives in the core guest's Documents, resolved
+    /// through the manager (2.0.0.39: this read the
+    /// host's own Documents until now, found nothing,
+    /// and the dock showed the core's generic mark).
+    private static func runningAPKIcon() -> (icon: UIImage, name: String?)? {
+        guard let documents = ZCDroidCoreManager.shared.guestDocumentsURL() else {
             return nil
         }
         let launchURL = documents.appendingPathComponent("ZCModules/ZCDroid/launch.json")

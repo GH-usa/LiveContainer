@@ -329,6 +329,21 @@ final class ZCDroidCoreManager: ObservableObject {
             .appending(path: "ZCModules/ZCDroid/bar-colors.json", directoryHint: .notDirectory)
     }
 
+    /// The core guest's Documents, where the launch
+    /// contract (launch.json, the staged APKs and their
+    /// icons) lives (2.0.0.39). Host surfaces that read
+    /// the contract — the dock's running-APK icon —
+    /// resolve it here; reading the host's own Documents
+    /// finds nothing and the dock fell back to the
+    /// core's generic mark.
+    func guestDocumentsURL() -> URL? {
+        guard let sharedModel, let guest = Self.realCoreApp(in: sharedModel),
+              let container = APKRuntimeSupport.container(of: guest) else {
+            return nil
+        }
+        return container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+    }
+
     /// Parses the core's bar-colors file. Colors arrive
     /// as "#AARRGGBB"; a missing or malformed file reads
     /// as no colors, never as a guess.
