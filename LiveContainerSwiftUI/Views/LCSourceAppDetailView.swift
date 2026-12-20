@@ -303,7 +303,7 @@ struct LCSourceAppDetailView: View {
                 .zIndex(1)
             }
         }
-        .lcWallpaperBackground(frosted: false)
+        .lcWallpaperBackground(frosted: false, fog: true)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: activeToast?.id)
         // 顶部导航栏不显示 App 名字（Ann 2026-11-26）：名字在头部卡片里有
     }
@@ -449,7 +449,7 @@ struct LCSourceAppVersionDetailView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
-        .lcWallpaperBackground(frosted: false)
+        .lcWallpaperBackground(frosted: false, fog: true)
         .navigationTitle(versionTitle)
         .navigationBarTitleDisplayMode(.inline)
     }

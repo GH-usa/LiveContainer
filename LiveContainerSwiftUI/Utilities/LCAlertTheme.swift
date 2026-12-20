@@ -32,9 +32,7 @@ enum LCAlertTheme {
     }
 
     static var fogAlpha: CGFloat {
-        let stored = LCUtils.appGroupUserDefault.object(forKey: "LCPopupFogPercent") as? Double ?? 15
-        let clamped = min(max(stored, 0), 60)
-        return CGFloat(clamped / 100.0)
+        LCPopupFog.alpha
     }
 
     @discardableResult

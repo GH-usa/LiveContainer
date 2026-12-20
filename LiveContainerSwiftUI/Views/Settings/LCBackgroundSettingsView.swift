@@ -245,13 +245,14 @@ struct LCPhotoPicker: UIViewControllerRepresentable {
 }
 
 extension View {
-    func lcWallpaperBackground(frosted: Bool = true) -> some View {
-        self.modifier(LCWallpaperBackgroundModifier(frosted: frosted))
+    func lcWallpaperBackground(frosted: Bool = true, fog: Bool = false) -> some View {
+        self.modifier(LCWallpaperBackgroundModifier(frosted: frosted, fog: fog))
     }
 }
 
 private struct LCWallpaperBackgroundModifier: ViewModifier {
     let frosted: Bool
+    var fog: Bool = false
     @ObservedObject private var manager = LCBackgroundManager.shared
     @Environment(\.colorScheme) private var colorScheme
 
@@ -262,15 +263,28 @@ private struct LCWallpaperBackgroundModifier: ViewModifier {
                 content
                     .scrollContentBackground(.hidden)
                     .modifier(LCWallpaperReadability(enabled: frosted, colorScheme: colorScheme))
-                    .background(LCBackgroundView())
+                    .background(LCBackgroundLayer(fog: fog))
                     .toolbarBackground(.hidden, for: .navigationBar)
             } else {
                 content
                     .modifier(LCWallpaperReadability(enabled: frosted, colorScheme: colorScheme))
-                    .background(LCBackgroundView())
+                    .background(LCBackgroundLayer(fog: fog))
             }
         } else {
             content
+        }
+    }
+}
+
+private struct LCBackgroundLayer: View {
+    let fog: Bool
+
+    var body: some View {
+        ZStack {
+            LCBackgroundView()
+            if fog {
+                LCFogLayer()
+            }
         }
     }
 }

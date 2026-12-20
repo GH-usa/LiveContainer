@@ -113,7 +113,7 @@ struct LCJITEnablerPanel: View {
             }
         }
         .frame(width: 300)
-        .background(Color.white.opacity(min(max(fogPercent, 0), 60) / 100.0))
+        .background(Color.white.opacity(min(max(fogPercent, 0), 80) / 100.0))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

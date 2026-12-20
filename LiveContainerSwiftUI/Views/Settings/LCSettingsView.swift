@@ -306,7 +306,7 @@ struct LCSettingsView: View {
                                 .foregroundStyle(.primary)
                                 .lcTextHalo()
                         }
-                        Slider(value: $popupFogPercent, in: 0...40, step: 1)
+                        Slider(value: $popupFogPercent, in: 0...80, step: 1)
                     }
                 } header: {
                     Text("lc.settings.interface".loc)
@@ -406,7 +406,7 @@ struct LCSettingsView: View {
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v17")
+                    Text(LCUtils.getVersionInfo() + " · UI v18")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {

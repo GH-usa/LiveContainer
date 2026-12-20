@@ -660,7 +660,7 @@ final class LCSourceBannerRootView: UIView {
         opaqueBackgroundColor = configuration.dynamicColors
             ? configuration.primaryColor
             : (UIColor(named: "AppBannerBG") ?? LCPopupFog.white)
-        visualBackgroundView.backgroundColor = configuration.dynamicColors
+        visualBackgroundView.backgroundColor = .clear
             ? configuration.primaryColor.withAlphaComponent(0.5)
             : opaqueBackgroundColor
 
