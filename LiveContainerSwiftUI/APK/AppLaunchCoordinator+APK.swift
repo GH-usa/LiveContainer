@@ -175,6 +175,53 @@ extension AppLaunchCoordinator {
         return .added(newAppModel)
     }
 
+    /// Re-reads every installed APK's label with
+    /// the Chinese config preferred (2.0.0.50) and
+    /// renames the desktop icon where the stored
+    /// name was the default config's — the fix for
+    /// Chinese apps installed under their English
+    /// names reaches them without a reinstall.
+    /// Runs off the launch path; only apps whose
+    /// label actually changes are touched.
+    func rescanAPKLabels() async {
+        let apps = (sharedModel.apps + sharedModel.hiddenApps).filter { $0.uiIsAPKApp }
+        for app in apps {
+            guard let apkURL = app.appInfo.apkFileURL,
+                  let bundlePath = app.appInfo.bundlePath() else {
+                continue
+            }
+            let label = await Task.detached(priority: .utility) {
+                readAPKLabel(at: apkURL)
+            }.value
+            guard let label, label != app.displayName else {
+                continue
+            }
+            let folder = URL(filePath: bundlePath)
+            let infoURL = folder.appending(path: "Info.plist", directoryHint: .notDirectory)
+            guard var info = (try? Data(contentsOf: infoURL)).flatMap({
+                try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any]
+            }) else {
+                continue
+            }
+            info["CFBundleName"] = label
+            info["CFBundleDisplayName"] = label
+            guard let data = try? PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0),
+                  (try? data.write(to: infoURL, options: .atomic)) != nil else {
+                continue
+            }
+            guard let newInfo = LCAppInfo(bundlePath: bundlePath) else {
+                continue
+            }
+            let newModel = LCAppModel(appInfo: newInfo, delegate: self)
+            if app.uiIsHidden {
+                Self.replaceAPK(app, with: newModel, in: &sharedModel.hiddenApps)
+            } else {
+                Self.replaceAPK(app, with: newModel, in: &sharedModel.apps)
+            }
+            LCUtils.zcLog("[ZC] APK label rescanned \(app.bundleIdentifier) -> \(label)")
+        }
+    }
+
     /// Puts `newApp` where `oldApp` is in `apps` in one change,
     /// as the IPA replace does.
     private static func replaceAPK(_ oldApp: LCAppModel, with newApp: LCAppModel, in apps: inout [LCAppModel]) {

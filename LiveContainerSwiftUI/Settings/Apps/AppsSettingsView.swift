@@ -12,10 +12,16 @@ import SwiftUI
 /// passcode, as on iOS.
 struct AppsSettingsView: View {
     @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(AppLaunchCoordinator.self) private var coordinator
 
     @State private var searchText = ""
     @State private var isShowingHiddenApps = false
     @State private var errorMessage: String?
+
+    /// The app a swipe asked to delete, awaiting its
+    /// confirmation (2.0.0.50: settings list swipe actions
+    /// restored).
+    @State private var pendingRemoval: LCAppModel?
 
     var body: some View {
         let sections = AppsLetterSection.sections(of: sharedModel.apps, matching: searchText)
@@ -73,6 +79,15 @@ struct AppsSettingsView: View {
                         } label: {
                             SettingsAppRow(app: app)
                         }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if !app.uiIsShared {
+                                Button(role: .destructive) {
+                                    pendingRemoval = app
+                                } label: {
+                                    Label("lc.common.delete".loc, systemImage: "trash")
+                                }
+                            }
+                        }
                     }
                 }
                 .modifier(AppsSectionIndexLabel(label: section.title))
@@ -107,6 +122,33 @@ struct AppsSettingsView: View {
             Button("lc.common.ok".loc) { }
         } message: { message in
             Text(message)
+        }
+        .confirmationDialog(
+            "zc.home.deleteTitle %@".localizeWithFormat(pendingRemoval?.displayName ?? ""),
+            isPresented: Binding<Bool>.isPresented(for: $pendingRemoval),
+            presenting: pendingRemoval
+        ) { app in
+            if app.uiContainers.isEmpty {
+                Button("zc.home.deleteApp".loc, role: .destructive) {
+                    remove(app, deletingData: true)
+                }
+            } else {
+                Button("zc.home.deleteAppAndData".loc, role: .destructive) {
+                    remove(app, deletingData: true)
+                }
+                Button("zc.home.deleteAppKeepData".loc, role: .destructive) {
+                    remove(app, deletingData: false)
+                }
+            }
+            Button("lc.common.cancel".loc, role: .cancel) { }
+        }
+    }
+
+    /// Deletes an app from its swipe action, the same way
+    /// the Home Screen's removal does.
+    private func remove(_ app: LCAppModel, deletingData: Bool) {
+        Task {
+            await coordinator.uninstall(app, deletingData: deletingData)
         }
     }
 

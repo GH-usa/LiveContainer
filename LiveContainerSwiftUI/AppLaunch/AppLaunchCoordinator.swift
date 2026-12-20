@@ -208,11 +208,56 @@ final class AppLaunchCoordinator {
 
     /// Stops the install under way: the download at once, or the unpack
     /// and signing at the next point where stopping loses nothing.
+    /// During a batch install it stops the batch too: the
+    /// files still queued don't start (2.0.0.50).
     func cancelInstall() {
+        if batchInstallTotal > 0 {
+            batchStopRequested = true
+        }
         if downloadHelper.isDownloading {
             downloadHelper.cancel()
         } else {
             installCancelRequested = true
+        }
+    }
+
+    /// How many files the batch install under way holds,
+    /// and how many it has finished (2.0.0.50). Zero
+    /// total means no batch.
+    private(set) var batchInstallTotal = 0
+    private(set) var batchInstallDone = 0
+    @ObservationIgnored private var batchStopRequested = false
+
+    /// Installs picked files one after another (2.0.0.50):
+    /// each finishes — or fails — before the next
+    /// starts, a failure never stops the queue, and
+    /// the failures are reported together at the end
+    /// instead of interrupting with an alert per file.
+    /// Replace and update questions still ask per app,
+    /// as they do for a single install.
+    func installBatch(_ urls: [URL]) async {
+        batchStopRequested = false
+        batchInstallTotal = urls.count
+        batchInstallDone = 0
+        var failures: [String] = []
+        for url in urls {
+            if batchStopRequested {
+                break
+            }
+            await startInstallApp(url)
+            batchInstallDone += 1
+            if let message = errorMessage {
+                failures.append("\(url.lastPathComponent)：\(message)")
+                errorMessage = nil
+            }
+            LCUtils.zcLog("[ZC] batch install \(batchInstallDone)/\(batchInstallTotal) \(url.lastPathComponent)")
+        }
+        let stopped = batchStopRequested
+        batchInstallTotal = 0
+        batchInstallDone = 0
+        batchStopRequested = false
+        if !failures.isEmpty {
+            errorMessage = "批量安装\(stopped ? "已停止" : "完成")，\(failures.count) 个失败：\n" + failures.joined(separator: "\n")
         }
     }
     /// How far unpacking and signing the current IPA has come, from 0 to 1.
@@ -270,6 +315,8 @@ final class AppLaunchCoordinator {
             Task { await launchAppWithBundleId(bundleId: bundleName, container: containerFolderName, urlStr: url, forceJIT: forceJIT) }
         case .openURL(let target):
             Task { await openWebView(urlString: target) }
+        case .organizeDesktop:
+            DesktopOrganizeChannel.shared.organizeFromLink()
         }
     }
 
@@ -638,7 +685,7 @@ final class AppLaunchCoordinator {
             installingTargetKey = installTargetKey(bundleIdentifier: peeked, replacesFolder: nil)
         }
         installingIcon = identity.icon
-        installingName = identity.name
+        installingName = batchInstallTotal > 1 ? "\(identity.name)（\(batchInstallDone + 1)/\(batchInstallTotal)）" : identity.name
         let unpackStartedAt = Date()
         guard await Self.unpack(url.path, into: unpackFolder.path, progress: decompressProgress) == 0 else {
             LCUtils.zcLog("[ZC] install failed: unpack \(url.lastPathComponent)")
@@ -684,7 +731,7 @@ final class AppLaunchCoordinator {
         // The unpacked bundle also refreshes the peeked
         // name and icon (2.0.0.49), in case the peek
         // came up short.
-        installingName = newAppInfo.displayName()
+        installingName = batchInstallTotal > 1 ? "\(newAppInfo.displayName() ?? "")（\(batchInstallDone + 1)/\(batchInstallTotal)）" : newAppInfo.displayName()
         if installingIcon == nil {
             installingIcon = newAppInfo.iconIsDarkIcon(false) ?? newAppInfo.iconIsDarkIcon(true)
         }

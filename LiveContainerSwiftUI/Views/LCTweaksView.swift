@@ -145,6 +145,13 @@ struct LCTweakFolderView : View {
                             .fixedSize()
                         }
                     }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            deleteTweakItem(tweakItem: tweakItem)
+                        } label: {
+                            Label("lc.common.delete".loc, systemImage: "trash")
+                        }
+                    }
                     .contextMenu {
                         Button {
                             Task { await renameTweakItem(tweakItem: tweakItem)}

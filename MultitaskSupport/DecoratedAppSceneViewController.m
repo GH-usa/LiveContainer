@@ -731,61 +731,85 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     }];
 }
 
-- (void)closeWindow {
-    _isAppTerminationRequested = true;
-    if([_appSceneVC isAppRunning]) {
-        [_appSceneVC terminate];
-    } else {
-        [self appSceneVCAppDidExit:self.appSceneVC];
+/// Where this window's desktop icon sits, in the
+/// superview's coordinates, for the C open/close
+/// (2.0.0.50): the window grows out of this frame and
+/// shrinks back into it. Falls back to a small frame
+/// at the bottom center, over the dock's ground,
+/// when the icon isn't on the page showing.
+- (CGRect)zcIconFrame {
+    CGRect frame = [MultitaskDockManager iconFrameForContainer:self.dataUUID ?: @""];
+    UIView *superview = self.view.superview;
+    if (!CGRectIsEmpty(frame) && superview) {
+        return [superview convertRect:frame fromView:nil];
     }
+    CGSize size = superview ? superview.bounds.size : self.view.window.bounds.size;
+    return CGRectMake(size.width / 2 - 32, size.height - 120, 64, 64);
+}
+
+- (void)closeWindow {
+    if (_isAppTerminationRequested) return;
+    _isAppTerminationRequested = true;
+    // The C close (2.0.0.50): the window shrinks back
+    // into its desktop icon, fading as it lands, and
+    // the guest ends once it has landed.
+    UIView *flyer = [self pictureOfWindow];
+    if (!flyer) {
+        if ([_appSceneVC isAppRunning]) {
+            [_appSceneVC terminate];
+        } else {
+            [self appSceneVCAppDidExit:self.appSceneVC];
+        }
+        return;
+    }
+    CGRect target = [self zcIconFrame];
+    self.view.hidden = YES;
+    [self.view.superview addSubview:flyer];
+    [UIView animateKeyframesWithDuration:0.28 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
+            flyer.frame = target;
+            flyer.subviews.firstObject.clipsToBounds = YES;
+            flyer.subviews.firstObject.layer.cornerRadius = target.size.width * 0.2237;
+        }];
+        [UIView addKeyframeWithRelativeStartTime:0.55 relativeDuration:0.45 animations:^{
+            flyer.alpha = 0;
+        }];
+    } completion:^(BOOL finished) {
+        [flyer removeFromSuperview];
+        if ([self->_appSceneVC isAppRunning]) {
+            [self->_appSceneVC terminate];
+        } else {
+            [self appSceneVCAppDidExit:self.appSceneVC];
+        }
+    }];
 }
 
 - (void)minimizeWindow {
     if (self.view.hidden) return;
-    // A picture of the window goes into the dock in its place, and the
-    // window itself hides at once, untouched: nothing that moves or resizes
-    // the window meanwhile can throw the animation off, and the app isn't
-    // scaled on the way.
+    // The C close (2.0.0.50): a picture of the window
+    // shrinks back into its desktop icon, fading as
+    // it lands; the window itself goes into the dock
+    // at once, so its scene leaves the foreground
+    // without waiting for the picture.
+    UIView *flyer = [self pictureOfWindow];
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
-    UIView *hostView = self.view.superview;
-    UIView *flyer = hostView ? [self pictureOfWindow] : nil;
-    if (flyer) {
-        // Over the other windows, under the dock it goes into.
-        [hostView addSubview:flyer];
-    }
     [self hideInDock];
     if (!flyer) return;
-    self.dockFlyer = flyer;
-
-    void (^landed)(BOOL) = ^(BOOL finished) {
-        [flyer removeFromSuperview];
-    };
-    CGRect icon = [MultitaskDockManager.shared iconFrameForAppUUID:self.dataUUID in:hostView];
-    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-    if (CGRectIsNull(icon) || reduceMotion) {
-        // With no dock showing, or with Reduce Motion on, it fades away
-        // where it is.
-        [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+    CGRect target = [self zcIconFrame];
+    [self.view.superview addSubview:flyer];
+    [UIView animateKeyframesWithDuration:0.28 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
+            flyer.frame = target;
+            flyer.subviews.firstObject.clipsToBounds = YES;
+            flyer.subviews.firstObject.layer.cornerRadius = target.size.width * 0.2237;
+        }];
+        [UIView addKeyframeWithRelativeStartTime:0.55 relativeDuration:0.45 animations:^{
             flyer.alpha = 0;
-            if (!reduceMotion) {
-                flyer.transform = CGAffineTransformMakeScale(0.85, 0.85);
-            }
-        } completion:landed];
-        return;
-    }
-    // Into its app's icon, as a Mac window goes into the Dock: it shrinks
-    // as it sets off, follows into the icon, and fades there.
-    CGFloat scale = [self scaleIntoRect:icon];
-    [UIView animateWithDuration:LCDockAnimationDuration delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-        flyer.center = CGPointMake(CGRectGetMidX(icon), CGRectGetMidY(icon));
-    } completion:landed];
-    [UIView animateWithDuration:LCDockAnimationDuration delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
-        flyer.transform = CGAffineTransformMakeScale(scale, scale);
-    } completion:nil];
-    [UIView animateWithDuration:LCDockAnimationDuration * LCDockFadeShare delay:LCDockAnimationDuration * (1 - LCDockFadeShare) options:UIViewAnimationOptionCurveEaseIn animations:^{
-        flyer.alpha = 0;
-    } completion:nil];
+        }];
+    } completion:^(BOOL finished) {
+        [flyer removeFromSuperview];
+    }];
 }
 
 /// A picture of the window where it is, with its corners and shadow, to go
@@ -838,46 +862,27 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
         settings.foreground = YES;
     }];
-    // A window brought back before its picture reached the dock comes
-    // straight back out.
     [self.dockFlyer removeFromSuperview];
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
-    UIView *hostView = self.view.superview;
-    CGRect icon = hostView ? [MultitaskDockManager.shared iconFrameForAppUUID:self.dataUUID in:hostView] : CGRectNull;
-    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-    UIViewAnimationOptions options = UIViewAnimationOptionAllowUserInteraction;
-    if (CGRectIsNull(icon) || reduceMotion) {
-        // With no dock showing, or with Reduce Motion on, it fades in where
-        // it is.
-        self.view.alpha = 0;
-        if (!reduceMotion) {
-            self.view.transform = CGAffineTransformMakeScale(0.85, 0.85);
-        }
-        self.view.hidden = NO;
-        [UIView animateWithDuration:0.25 delay:0 options:options | UIViewAnimationOptionCurveEaseOut animations:^{
-            self.view.alpha = 1;
-            self.view.transform = CGAffineTransformIdentity;
-        } completion:nil];
-        return;
-    }
-    // Out of its app's icon, the way it went in: it leaves the icon small
-    // and grows as it gets back to where it was. Its size stays as it is, so
-    // the app isn't resized on the way.
-    CGPoint center = self.view.center;
-    self.view.center = CGPointMake(CGRectGetMidX(icon), CGRectGetMidY(icon));
-    CGFloat scale = [self scaleIntoRect:icon];
-    self.view.transform = CGAffineTransformMakeScale(scale, scale);
-    self.view.alpha = 0;
+    // The C open (2.0.0.50): the window grows out of
+    // its desktop icon to where it was, its content
+    // fading in over the second half.
+    CGRect targetFrame = self.view.frame;
+    CGRect iconFrame = [self zcIconFrame];
+    CGFloat targetRadius = self.view.layer.cornerRadius;
+    self.view.frame = iconFrame;
+    self.view.layer.cornerRadius = iconFrame.size.width * 0.2237;
+    self.view.alpha = 0.35;
     self.view.hidden = NO;
-    [UIView animateWithDuration:LCDockAnimationDuration delay:0 options:options | UIViewAnimationOptionCurveEaseInOut animations:^{
-        self.view.center = center;
-    } completion:nil];
-    [UIView animateWithDuration:LCDockAnimationDuration delay:0 options:options | UIViewAnimationOptionCurveEaseIn animations:^{
-        self.view.transform = CGAffineTransformIdentity;
-    } completion:nil];
-    [UIView animateWithDuration:LCDockAnimationDuration * LCDockFadeShare delay:0 options:options | UIViewAnimationOptionCurveEaseOut animations:^{
-        self.view.alpha = 1;
+    [UIView animateKeyframesWithDuration:0.3 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
+            self.view.frame = targetFrame;
+            self.view.layer.cornerRadius = targetRadius;
+        }];
+        [UIView addKeyframeWithRelativeStartTime:0.5 relativeDuration:0.5 animations:^{
+            self.view.alpha = 1;
+        }];
     } completion:nil];
 }
 
@@ -888,18 +893,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)minimizeWindowPiP {
-    [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-        self.view.alpha = 0;
-    } completion:^(BOOL finished) {
-        self.view.hidden = YES;
-    }];
+    // No closing animation (2.0.0.50).
+    self.view.hidden = YES;
 }
 
 - (void)unminimizeWindowPiP {
-    [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-        self.view.hidden = NO;
-        self.view.alpha = 1;
-    } completion:nil];
+    // No opening animation (2.0.0.50).
+    self.view.alpha = 1;
+    self.view.hidden = NO;
 }
 
 - (void)maximizeWindow {
@@ -922,17 +923,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         // The title bar comes back as the window shrinks, not after.
         self.isMaximized = NO;
         [self updateVerticalConstraints];
-        [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-            self.view.frame = newFrame;
-            [self applyWindowStyleMaximized:NO];
-            self.resizeHandle.alpha = 1;
-            
-            [self.appSceneVC updateSettingsWithBlock:updateSettingsBlock];
-            
-            [self.view layoutIfNeeded];
-        } completion:^(BOOL finished) {
-            [self updateMaximizeControl];
-        }];
+        // No scaling animation (2.0.0.50): the frame
+        // and settings land at once.
+        self.view.frame = newFrame;
+        [self applyWindowStyleMaximized:NO];
+        self.resizeHandle.alpha = 1;
+        [self.appSceneVC updateSettingsWithBlock:updateSettingsBlock];
+        [self.view layoutIfNeeded];
+        [self updateMaximizeControl];
     } else {
         updateSettingsBlock = ^(UIMutableApplicationSceneSettings *settings) {
             [self updateMaximizedFrameWithSettings:settings];
@@ -951,19 +949,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         } else {
             [self updateOriginalFrame];
         }
-        [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-            self.isMaximized = YES;
-            [self updateVerticalConstraints];
-            
-            [self applyWindowStyleMaximized:YES];
-            self.resizeHandle.alpha = 0;
-            
-            [self.appSceneVC updateSettingsWithBlock:updateSettingsBlock];
-            
-            [self.view layoutIfNeeded];
-        } completion:^(BOOL finished) {
-            [self updateMaximizeControl];
-        }];
+        // No scaling animation (2.0.0.50).
+        self.isMaximized = YES;
+        [self updateVerticalConstraints];
+        [self applyWindowStyleMaximized:YES];
+        self.resizeHandle.alpha = 0;
+        [self.appSceneVC updateSettingsWithBlock:updateSettingsBlock];
+        [self.view layoutIfNeeded];
+        [self updateMaximizeControl];
     }
 }
 
@@ -2001,6 +1994,16 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     }
     // AndroidNavBarMetrics.keysHeight + bottomPadding.
     CGFloat reserved = 42.0;
+    // A maximized window's bottom is the screen's by
+    // definition (2.0.0.50): reserve the whole 52pt
+    // bar there without depending on the window
+    // geometry test, which can run before the view
+    // joins its window and under-report 42 — the
+    // core then lays Android content under the bar's
+    // padding strip.
+    if (self.isMaximized) {
+        return reserved + 10.0;
+    }
     UIWindow *window = self.view.window;
     if (window) {
         CGRect windowFrame = [self.view convertRect:self.view.bounds toView:nil];

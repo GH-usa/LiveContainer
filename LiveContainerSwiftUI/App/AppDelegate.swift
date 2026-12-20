@@ -27,7 +27,11 @@ import SwiftUI
             // attempt cap (2.0.0.21); then the warm-up
             // helper loads a module the appex accepts.
             await LCUtils.ensureLiveProcessModulesSigned()
-            ZCJITModule.warmUpIfNeeded()
+            // DDI files only (2.0.0.50): the tunnel
+            // warm-up waits for its first use, so a
+            // cold start that opens no Android app
+            // never raises the Local Network prompt.
+            ZCJITModule.prefetchDDI()
         }
 
         // allow new scene pop up as a new fullscreen window
@@ -69,12 +73,17 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         self.window = (scene as? UIWindowScene)?.keyWindow
-        // The opening cover goes on the window before
-        // the first frame (2.0.0.45), so the launch
-        // screen hands straight into the animation.
-        if let windowScene = scene as? UIWindowScene {
-            MainActor.assumeIsolated { ZCLaunchCover.shared.sceneWillConnect(windowScene) }
-        }
+        // Native launch (2.0.0.50): the launch
+        // storyboard keeps its icon, so iOS plays
+        // its own launch zoom; there is no in-app
+        // animation layer. The window wears the
+        // storyboard's field colour, so the desktop's
+        // first frame replaces the launch screen
+        // without a colour cut.
+        self.window?.backgroundColor = UIColor(named: "ZCLaunchBackground")
+            ?? (self.window?.traitCollection.userInterfaceStyle == .dark
+                ? .black
+                : UIColor(red: 0.902, green: 0.294, blue: 0.682, alpha: 1))
         // Turning an iPad all the way round leaves the window's size as it
         // was, so its geometry tells which way it now shows.
         geometryObservation = (scene as? UIWindowScene)?.observe(\.effectiveGeometry, options: [.initial, .new]) { [weak self] scene, _ in
@@ -88,15 +97,12 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
-        MainActor.assumeIsolated { ZCLaunchCover.shared.sceneDidBecomeActive() }
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {
-        MainActor.assumeIsolated { ZCLaunchCover.shared.sceneWillEnterForeground() }
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
-        MainActor.assumeIsolated { ZCLaunchCover.shared.sceneDidEnterBackground() }
     }
 
 }

@@ -202,6 +202,34 @@ class AppInfoProvider {
     @objc public static var hasWindows: Bool {
         isCreated && !shared.hostView.subviews.isEmpty
     }
+
+    /// Whether a guest window is actually on stage — a
+    /// window view in the host view, shown and opaque.
+    /// Minimized windows stay in the host view hidden, so
+    /// they don't count (2.0.0.50: the dock's edge swipes
+    /// yield to a visible guest's own edge gestures, as
+    /// SideStore's swipe-back pop).
+    @objc public static var hasVisibleGuestWindow: Bool {
+        guard isCreated else { return false }
+        return shared.hostView.subviews.contains { view in
+            !view.isHidden && view.alpha > 0.01 && view._viewDelegate() is DecoratedAppSceneViewController
+        }
+    }
+
+    /// Where a guest's desktop icon sits, in window
+    /// coordinates, for the C open/close: windows grow
+    /// out of this frame and shrink back into it
+    /// (2.0.0.50). The Home Screen model registers the
+    /// provider; the container's folder name keys it,
+    /// with "builtinSideStore" for SideStore.
+    public static var iconFrameProvider: ((String) -> CGRect?)?
+
+    /// The icon frame for a guest's container, or
+    /// `.zero` when no provider knows it.
+    @objc public static func iconFrame(forContainer container: String) -> CGRect {
+        iconFrameProvider?(container) ?? .zero
+    }
+
     private let hostView = VirtualWindowsHostView()
     internal var hostingController: UIHostingController<AnyView>?
 
@@ -1338,18 +1366,34 @@ class AppInfoProvider {
         }
         
         if isDockHidden && !isShakeHidden {
+            // The dock's edge swipes must not steal a guest
+            // window's own edge gestures (2.0.0.50): with
+            // touches left uncancelled, SideStore's native
+            // swipe-back pop still receives its pan while a
+            // window is up, and handleEdgeSwipe only recalls
+            // the dock when no guest window is on stage.
             let leftEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
             leftEdgeGesture.edges = .left
+            leftEdgeGesture.cancelsTouchesInView = false
             keyWindow.addGestureRecognizer(leftEdgeGesture)
-            
+
             let rightEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
             rightEdgeGesture.edges = .right
+            rightEdgeGesture.cancelsTouchesInView = false
             keyWindow.addGestureRecognizer(rightEdgeGesture)
         }
     }
     
     @objc private func handleEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
         guard isDockHidden, gesture.state == .began || gesture.state == .changed else {
+            return
+        }
+        // While a guest window is on stage the edge belongs
+        // to the guest (2.0.0.50): SideStore's native
+        // swipe-back pop gets its pan, and the dock stays
+        // put. The dock's own edge recall works on the
+        // desktop, where no window is up.
+        guard !MultitaskDockManager.hasVisibleGuestWindow else {
             return
         }
         

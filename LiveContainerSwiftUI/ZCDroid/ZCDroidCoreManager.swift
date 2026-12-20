@@ -37,9 +37,13 @@ struct ZCDroidCoreRelease: Decodable {
     let sha256: String
     let date: String?
     let minimumZCVersion: String?
+    /// The release's update notes (2.0.0.50), shown
+    /// in the auto-update notice. Optional: a
+    /// manifest without notes still installs.
+    let notes: String?
 
     enum CodingKeys: String, CodingKey {
-        case version, build, downloadURL, size, sha256, date, minimumZCVersion
+        case version, build, downloadURL, size, sha256, date, minimumZCVersion, notes
     }
 
     /// `build` decodes from a string or a number
@@ -62,6 +66,7 @@ struct ZCDroidCoreRelease: Decodable {
         sha256 = try container.decode(String.self, forKey: .sha256)
         date = try container.decodeIfPresent(String.self, forKey: .date)
         minimumZCVersion = try container.decodeIfPresent(String.self, forKey: .minimumZCVersion)
+        notes = try container.decodeIfPresent(String.self, forKey: .notes)
     }
 }
 
@@ -756,6 +761,17 @@ final class ZCDroidCoreManager: ObservableObject {
         if lastCheckOutcome != .failed {
             refreshCheckOutcomeFromKnownRelease()
         }
+        // One font-size store (2.0.0.50): a value the
+        // core's settings page wrote back is adopted
+        // here, so the host picker shows it.
+        if let core = Self.realCoreApp(in: sharedModel),
+           let container = APKRuntimeSupport.container(of: core) {
+            let zcdroidDir = container.containerURL
+                .appending(path: "Documents", directoryHint: .isDirectory)
+                .appending(path: "ZCModules", directoryHint: .isDirectory)
+                .appending(path: "ZCDroid", directoryHint: .isDirectory)
+            APKRuntimeSupport.adoptCoreFontScale(in: zcdroidDir)
+        }
         syncLogsToHostLogs()
     }
 
@@ -927,6 +943,59 @@ final class ZCDroidCoreManager: ObservableObject {
         ensureStubSeeded()
         pendingLaunchApp = app
         downloadTask = Task { await performDownloadAndInstall() }
+    }
+
+    /// How an automatic core update ended (2.0.0.50).
+    enum AutoUpdateOutcome: Equatable {
+        case updated(version: String, notes: String?)
+        case upToDate
+        case deferredCoreRunning
+        case busy
+        case notInstalled
+        case failed
+    }
+
+    /// The newest release's notes, for the update
+    /// notice (2.0.0.50).
+    var latestNotes: String? {
+        latestRelease?.notes
+    }
+
+    /// The cold-start automatic update (2.0.0.50):
+    /// checks the channel and, when a newer core
+    /// this host can install waits, downloads and
+    /// installs it without being asked — the same
+    /// silent pipeline the settings update uses, no
+    /// Face ID, as core updates have always run.
+    /// Only an installed core updates itself: the
+    /// first install still comes from enabling
+    /// ZCDroid or tapping an APK. A core guest on
+    /// stage defers the update — swapping the core
+    /// under a running Android app would kill it —
+    /// and the caller retries once the guest is
+    /// gone.
+    func autoUpdateAndWait() async -> AutoUpdateOutcome {
+        guard coreInstalled else {
+            return .notInstalled
+        }
+        guard !isBusy else {
+            return .busy
+        }
+        await checkUpdate()
+        guard updateAvailable, let release = latestRelease else {
+            return lastCheckOutcome == .failed ? .failed : .upToDate
+        }
+        if runningCorePID() != nil {
+            LCUtils.zcLog("[ZC] zcdroid auto-update deferred: core guest running")
+            return .deferredCoreRunning
+        }
+        let before = coreVersion
+        pendingLaunchApp = nil
+        await performDownloadAndInstall()
+        if phase == .idle, let installed = coreVersion, installed != before {
+            return .updated(version: installed, notes: release.notes)
+        }
+        return .failed
     }
 
     /// Stops a download in progress. An install already

@@ -112,6 +112,30 @@ static NSString *ZCJITSigningTeam(NSString *path) {
     return result;
 }
 
+// The declaration version a payload sidecar names,
+// or nil when unreadable.
+static NSString *ZCJITSidecarVersion(NSString *sidecarPath) {
+    NSData *data = [NSData dataWithContentsOfFile:sidecarPath];
+    if (!data.length) return nil;
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![obj isKindOfClass:NSDictionary.class]) return nil;
+    NSString *version = obj[@"version"];
+    return [version isKindOfClass:NSString.class] ? version : nil;
+}
+
+// Dotted version comparison: -1, 0 or 1.
+static NSInteger ZCJITCompareVersions(NSString *a, NSString *b) {
+    NSArray<NSString *> *pa = [a componentsSeparatedByString:@"."];
+    NSArray<NSString *> *pb = [b componentsSeparatedByString:@"."];
+    NSUInteger count = MAX(pa.count, pb.count);
+    for (NSUInteger i = 0; i < count; i++) {
+        NSInteger x = i < pa.count ? pa[i].integerValue : 0;
+        NSInteger y = i < pb.count ? pb[i].integerValue : 0;
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
 // Which payload binary the helper loads. The bundled copy
 // wins whenever it exists (2.0.0.22): the LiveProcess appex
 // sandbox refuses to mmap code out of Documents no matter
@@ -124,11 +148,37 @@ static NSString *ZCJITSigningTeam(NSString *path) {
 // serves only when the bundled one is missing; ZCJIT
 // updates ride zContainer releases, so the bundled copy is
 // never the stale one.
+//
+// The payload has its own online channel now
+// (2.0.0.50), so the Documents copy can be the newer
+// one: when its declaration version is past the
+// bundled copy's, it goes first. The appex already
+// falls back to the bundled payload when a Documents
+// dlopen is refused, so preferring the newer copy
+// can never strand an attach — worst case the
+// bundled payload runs, as before, and the log says
+// which one loaded.
 static NSString *ZCJITResolvedPayloadPath(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *bundledBinary = [ZCJITBundledModulePath() stringByAppendingPathComponent:@"ZCJIT"];
     NSString *documentsBinary = [ZCJITModulePath() stringByAppendingPathComponent:@"ZCJIT"];
     NSString *hostTeam = LCSharedUtils.teamIdentifier ?: @"?";
+    if ([fm fileExistsAtPath:bundledBinary] && [fm fileExistsAtPath:documentsBinary]) {
+        NSString *bundledSidecar = [[ZCJITBundledModulePath() stringByDeletingLastPathComponent]
+            .stringByDeletingLastPathComponent
+            stringByAppendingPathComponent:@"ZCJIT.framework.module.json"];
+        NSString *documentsSidecar = [[ZCJITModulePath() stringByDeletingLastPathComponent]
+            stringByAppendingPathComponent:@"ZCJIT.framework.module.json"];
+        NSString *bundledVersion = ZCJITSidecarVersion(bundledSidecar);
+        NSString *documentsVersion = ZCJITSidecarVersion(documentsSidecar);
+        if (bundledVersion && documentsVersion &&
+            ZCJITCompareVersions(documentsVersion, bundledVersion) > 0) {
+            ZCJITLog(@"payload chosen=documents-updated version=%@ bundled=%@ path=%@ team=%@ hostTeam=%@",
+                     documentsVersion, bundledVersion, documentsBinary,
+                     ZCJITSigningTeam(documentsBinary), hostTeam);
+            return documentsBinary;
+        }
+    }
     if ([fm fileExistsAtPath:bundledBinary]) {
         ZCJITLog(@"payload chosen=bundled path=%@ team=%@ hostTeam=%@ documentsTeam=%@",
                  bundledBinary, ZCJITSigningTeam(bundledBinary), hostTeam,

@@ -37,14 +37,19 @@ struct HomeScreenPresentation: ViewModifier {
     /// corners rounding out of the icon's squircle, and the frame
     /// around it while it shrinks back — show the screen's own
     /// grouped-list color, the same color the screen's background
-    /// is (2.0.0.35). Settings itself no longer zooms (2.0.0.37),
-    /// so nothing scales over the desktop while it opens or
-    /// closes and no snapshot edge is left to read as a frame.
+    /// is (2.0.0.35). Settings opens and closes the C way
+    /// (2.0.0.50): its tile expands out of the desktop icon
+    /// inside the cover, so the cover's ground is clear and
+    /// the desktop shows around the growing tile.
     private func coveredScreen(_ screen: HomePresentedScreen) -> some View {
         HomePresentedScreenView(screen: screen)
             .presentationBackground {
-                Color(uiColor: .systemGroupedBackground)
-                    .ignoresSafeArea()
+                if case .settings = screen {
+                    Color.clear
+                } else {
+                    Color(uiColor: .systemGroupedBackground)
+                        .ignoresSafeArea()
+                }
             }
     }
 

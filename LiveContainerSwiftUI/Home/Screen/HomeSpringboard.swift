@@ -112,10 +112,6 @@ struct HomeSpringboard: View {
 
             HomeLiftedIcon(metrics: metrics)
 
-            if let zoom = model.launchZoom {
-                HomeLaunchZoomView(zoom: zoom, metrics: metrics)
-                    .id(zoom.id)
-            }
         }
         .frame(width: metrics.size.width, height: metrics.size.height)
         .coordinateSpace(.named(HomeDesign.coordinateSpace))

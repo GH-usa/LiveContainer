@@ -21,7 +21,7 @@ extension HomeScreenModel {
         if #available(iOS 16.0, *), MultitaskDockManager.shared.hasVisibleWindows {
             MultitaskDockManager.shared.minimizeAllWindows()
             if presentedScreen != nil {
-                presentedScreen = nil
+                dismissPresentedScreen()
                 if isSearching {
                     closeSearch()
                 }
@@ -29,7 +29,7 @@ extension HomeScreenModel {
             return
         }
         if presentedScreen != nil {
-            presentedScreen = nil
+            dismissPresentedScreen()
             if isSearching {
                 closeSearch()
             }

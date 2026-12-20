@@ -33,16 +33,9 @@ struct AppRootView: View {
             }
 
         }
-        // The opening cover (2.0.0.45) is a UIKit view
-        // on the window, installed at scene connect.
-        // It lifts the moment the desktop is on
-        // screen (2.0.0.47): this signal goes out at
-        // once, and icon preparation warms up behind
-        // the desktop at utility priority — it never
-        // holds the cover, and never blocks the
-        // zoom-through's frames.
+        // Icon preparation warms up behind the
+        // desktop at utility priority on appear.
         .onAppear {
-            NotificationCenter.default.post(name: ZCLaunchCover.rootReadyNotification, object: nil)
             Task(priority: .utility) { @MainActor in
                 await home.prepareLaunchIcons()
             }
@@ -67,6 +60,11 @@ struct AppRootView: View {
         .task {
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
             AndroidNavBarController.shared.start(model: home, onboarding: onboarding)
+            // The desktop organizer's channel (2.0.0.50):
+            // the standalone organizer app asks through
+            // the Zeus group or a link, and the host
+            // tidies the desktop here.
+            DesktopOrganizeChannel.shared.start(model: home)
             // Module data consolidates under ZCModules/
             // (2.0.0.25) before anything reads the old
             // locations: StikJIT, the table, module settings
@@ -129,13 +127,21 @@ struct AppRootView: View {
                 .deliverImmediately)
             ModuleUpdateCenter.shared.refreshKnown()
             // The desktop prompt knows the same updates from
-            // the first frame, then checks both sources —
-            // a few seconds in (2.0.0.49), so its network
-            // work doesn't share the opening's frames.
+            // the first frame. A few seconds in (2.0.0.49
+            // stagger), the automatic round runs first —
+            // 汉化词表, StikJIT 载荷 and the ZCDroid
+            // core check, download and install themselves
+            // (2.0.0.50) — then the desktop refresh reads
+            // what is still pending and checks zContainer
+            // itself.
             DesktopUpdateCenter.shared.refreshKnown()
             Task {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
+                await AutoUpdateCenter.shared.run()
                 await DesktopUpdateCenter.shared.refresh()
+                // Installed APKs take their Chinese
+                // names without a reinstall (2.0.0.50).
+                await home.coordinator.rescanAPKLabels()
             }
             // DeviceInfo.json stays current for guests that
             // unlock sources by UDID (2.0.0.9).
@@ -153,6 +159,16 @@ struct AppRootView: View {
                 // SideStore may have re-paired while covered;
                 // DeviceInfo.json follows without a restart.
                 ZeusGroup.refreshDeviceInfo()
+                // Coming back to the front counts as
+                // opening zContainer for the automatic
+                // updates (2.0.0.50): a stale round, or a
+                // core update deferred by a running
+                // guest, runs again.
+                AutoUpdateCenter.shared.runIfStale()
+                // An organizer request left while the
+                // organizer held the screen runs now
+                // (2.0.0.50).
+                DesktopOrganizeChannel.shared.start(model: home)
             }
         }
         // Where the Home button goes, on the Home Screen and every screen

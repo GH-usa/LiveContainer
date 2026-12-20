@@ -40,6 +40,12 @@ enum AppLink: Equatable {
     /// item holds the URL in Base64.
     case openURL(String)
 
+    /// Tidies the desktop — iOS apps by name first,
+    /// Android apps by name after, the dock untouched
+    /// — from `zcontainer://organize-desktop`, the
+    /// standalone organizer app's link (2.0.0.50).
+    case organizeDesktop
+
     /// Reads the link from a URL zContainer was opened with. Returns nil for
     /// links that aren't app links, for app links that ask for nothing, such
     /// as `livecontainer-launch?bundle-name=ui`, which only brings up
@@ -94,6 +100,8 @@ enum AppLink: Equatable {
                 queryItems.contains { $0.name == name && ($0.value == "1" || $0.value?.lowercased() == "true") }
             }
             self = .install(address, silent: flag("silent"), terminateRunning: flag("terminateRunning"))
+        case "organize-desktop":
+            self = .organizeDesktop
         default:
             return nil
         }

@@ -122,7 +122,7 @@ struct JITSettingsView: View {
                     Text("StikJIT")
                     .settingsSectionHeader()
                 } footer: {
-                    Text("StikJIT 是可移除的内置模块（StikJIT 2.0.1）。需要 iOS 17.4+、开发者模式、LocalDevVPN 回环与配对文件；首次使用会下载约 17MB 的 DDI 并缓存。禁用或删除模块后此处可恢复。")
+                    Text("StikJIT 是可移除的内置模块（StikJIT 2.0.1）。需要 iOS 17.4+、开发者模式、LocalDevVPN 回环与配对文件；首次使用会下载约 17MB 的 DDI 并缓存。禁用或删除模块后此处可恢复。载荷在打开 zContainer 时自动检查并更新，更新后下次附着生效。")
                 }
 
                 // Built-in JIT's attach state (2.0.0.46,
@@ -181,6 +181,10 @@ struct JITSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             refreshStatus()
+            // Opening JIT settings is a point of use
+            // (2.0.0.50): warm the tunnel here rather
+            // than at cold start.
+            ZCJITModule.warmUpForUse()
         }
         .fileImporter(isPresented: $importingPairing, allowedContentTypes: [.data, .propertyList]) { result in
             switch result {
@@ -289,35 +293,32 @@ struct JITSettingsView: View {
         declaration = ZCJITModule.declaration
         statusTick += 1
         Task {
-            await ModuleUpdateCenter.shared.checkAll()
-            if let declaration = ZCJITModule.declaration {
-                updateVersion = ModuleUpdateCenter.shared.updateVersion(for: declaration)
-            }
+            // The payload's own channel (2.0.0.50):
+            // opening this page checks it, and the
+            // cold-start round usually updated already.
+            await ZCJITUpdateCenter.shared.check()
+            updateVersion = ZCJITUpdateCenter.shared.available?.version
         }
     }
 
-    /// The feed update, run the way the module list's
-    /// capsule ran it: host-side download, verify, sign,
-    /// replace in the payload's ZCModules home.
+    /// The payload update (2.0.0.50): the channel's
+    /// zip, verified and swapped into the payload's
+    /// ZCModules home by ZCJITUpdateCenter — the
+    /// same install the cold-start round runs.
     private func performUpdate() async {
-        guard let declaration = ZCJITModule.declaration else {
-            return
-        }
-        let store = ModuleSettingsStore(declaration: declaration, itemURL: ZCJITModule.moduleURL)
-        store.load()
         updating = true
-        await store.performUpdate()
+        let updated = await ZCJITUpdateCenter.shared.update()
         updating = false
         refreshStatus()
-        let status = store.statusMessage ?? ""
-        if status.contains("已更新到") {
+        if updated {
+            let version = ZCJITUpdateCenter.shared.installedVersion ?? ""
             if MultitaskManager.isMultitasking() {
-                restartPrompt = store.localVersion
+                restartPrompt = version
             } else {
-                updateOutcome = "StikJIT 已更新到 \(store.localVersion)，下次进入应用生效。"
+                updateOutcome = "StikJIT 已更新到 \(version)，下次附着生效。"
             }
         } else {
-            updateOutcome = status.isEmpty ? "更新失败" : status
+            updateOutcome = ZCJITUpdateCenter.shared.statusText ?? "更新失败"
         }
     }
 }

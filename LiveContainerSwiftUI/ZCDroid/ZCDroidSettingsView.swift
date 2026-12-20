@@ -206,6 +206,10 @@ struct ZCDroidSettingsView: View {
         .onAppear {
             manager.refreshState()
             autoUpdateCoreIfNeeded()
+            // ZCDroid settings is a point of use for
+            // JIT (2.0.0.50): warm the tunnel here
+            // rather than at cold start.
+            ZCJITModule.warmUpForUse()
         }
         .alert("zc.zcdroid.downloadPromptTitle".loc, isPresented: $isConfirmingDownload) {
             Button("zc.zcdroid.downloadCore".loc) {

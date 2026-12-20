@@ -56,6 +56,24 @@ func isAPKFile(at url: URL) -> Bool {
     return zip.hasEntry("AndroidManifest.xml") && !zip.hasEntryPrefix("Payload/")
 }
 
+/// Reads only the label of the APK at `url`
+/// (2.0.0.50), Chinese config preferred: the
+/// installed-APK rescan renames desktop icons
+/// without paying for icon rendering.
+func readAPKLabel(at url: URL) -> String? {
+    guard let zip = APKZip(url: url),
+          let manifestData = zip.data(forEntry: "AndroidManifest.xml"),
+          let manifest = try? APKManifest(data: manifestData) else {
+        return nil
+    }
+    let arsc = zip.data(forEntry: "resources.arsc").flatMap { APKResources(data: $0) }
+    var label = manifest.label
+    if case .reference(let id)? = manifest.labelValue, let arsc {
+        label = arsc.string(forResource: id) ?? label
+    }
+    return label.isEmpty ? nil : label
+}
+
 /// Reads the metadata of the APK at `url`, icon included.
 func readAPKMetadata(at url: URL) throws -> APKMetadata {
     guard let zip = APKZip(url: url) else {
@@ -462,9 +480,37 @@ final class APKResources {
 
     private struct Config {
         var density: Int
+        /// The config's locale (2.0.0.50): language
+        /// and country are the ResTable_config's
+        /// two-byte codes, script its four-byte
+        /// localeScript — empty when the config
+        /// names none (the default config).
+        var language: String
+        var country: String
+        var script: String
         var packageOffset: Int
         var entriesStart: Int
         var entryOffsets: [UInt32]
+
+        /// How well this config's locale serves a
+        /// Chinese desktop name (2.0.0.50):
+        /// Simplified Chinese first, then any
+        /// Chinese, then the default config, then
+        /// the rest. An APK's label used to come
+        /// from whichever config was densest, so
+        /// Chinese apps showed their English names.
+        var chineseRank: Int {
+            if language == "zh" {
+                if script == "Hans" || country == "CN" {
+                    return 4
+                }
+                return 3
+            }
+            if language.isEmpty {
+                return 2
+            }
+            return 1
+        }
     }
 
     private let data: Data
@@ -517,11 +563,25 @@ final class APKResources {
                 let entryCount = Int(data.u32(at: p + 12))
                 let entriesStart = Int(data.u32(at: p + 16))
                 let configSize = Int(data.u32(at: p + 20))
-                // ResTable_config: density is the u16 at +14.
+                // ResTable_config: density is the u16 at +14,
+                // language/country the two-byte codes at
+                // +8/+10, localeScript the four bytes at
+                // +36 (2.0.0.50).
                 let density = configSize >= 16 ? Int(data.u16(at: p + 20 + 14)) : 0
+                func code(at offset: Int, length: Int) -> String {
+                    guard configSize >= offset + length else { return "" }
+                    let bytes = (0..<length).map { data[p + 20 + offset + $0] }.filter { $0 != 0 }
+                    return String(bytes: bytes, encoding: .ascii) ?? ""
+                }
                 let offsets = (0..<entryCount).map { data.u32(at: p + headerSize + 4 * $0) }
                 package.types[typeID, default: []].append(
-                    Config(density: density, packageOffset: p, entriesStart: entriesStart, entryOffsets: offsets)
+                    Config(
+                        density: density,
+                        language: code(at: 8, length: 2),
+                        country: code(at: 10, length: 2),
+                        script: code(at: 36, length: 4),
+                        packageOffset: p, entriesStart: entriesStart, entryOffsets: offsets
+                    )
                 )
             }
             p += chunkSize
@@ -557,6 +617,52 @@ final class APKResources {
         return (package, best.0, best.1)
     }
 
+    /// The entry a resource id names in the config
+    /// whose locale best serves a Chinese name
+    /// (2.0.0.50), for string reads: the label an
+    /// APK shows on the desktop is its Chinese one
+    /// when it carries one.
+    private func localeEntry(forResource id: UInt32) -> (package: Package, config: Config, entryOffset: Int)? {
+        let packageID = (id >> 24) & 0xff
+        let typeID = UInt8((id >> 16) & 0xff)
+        let entryID = Int(id & 0xffff)
+        guard let package = packages.first(where: { $0.id == packageID }) else {
+            return nil
+        }
+        var best: (Config, Int)?
+        for config in package.types[typeID] ?? [] {
+            guard entryID < config.entryOffsets.count else {
+                continue
+            }
+            let entryOffset = config.entryOffsets[entryID]
+            guard entryOffset != 0xffffffff else {
+                continue
+            }
+            if best == nil || config.chineseRank > best!.0.chineseRank {
+                best = (config, Int(entryOffset))
+            }
+        }
+        guard let best else {
+            return nil
+        }
+        return (package, best.0, best.1)
+    }
+
+    /// The plain (non-bag) value a resource id holds
+    /// in its best-locale config (2.0.0.50).
+    private func localeValue(forResource id: UInt32) -> APKValue? {
+        guard let (_, config, entryOffset) = localeEntry(forResource: id) else {
+            return nil
+        }
+        let e = config.packageOffset + config.entriesStart + entryOffset
+        let entrySize = Int(data.u16(at: e))
+        let flags = data.u16(at: e + 2)
+        guard flags & 0x0001 == 0 else {
+            return nil
+        }
+        return apkValue(in: data, at: e + entrySize, pool: pool)
+    }
+
     /// The plain (non-bag) value a resource id holds.
     func value(forResource id: UInt32) -> APKValue? {
         guard let (_, config, entryOffset) = entry(forResource: id) else {
@@ -583,6 +689,24 @@ final class APKResources {
     }
 
     func string(forResource id: UInt32) -> String? {
+        // Strings resolve in the best-locale config
+        // (2.0.0.50), references followed the same
+        // way, so an APK's Chinese label wins over
+        // its default one.
+        var current = id
+        for _ in 0..<5 {
+            guard let value = localeValue(forResource: current) else {
+                break
+            }
+            switch value {
+            case .string(let string):
+                return string
+            case .reference(let next):
+                current = next
+            default:
+                return nil
+            }
+        }
         if case .string(let value)? = resolvedValue(forResource: id) {
             return value
         }

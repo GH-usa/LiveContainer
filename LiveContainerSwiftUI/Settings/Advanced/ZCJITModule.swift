@@ -99,15 +99,35 @@ enum ZCJITModule {
         FileManager.default.fileExists(atPath: disabledURL.path)
     }
 
-    /// Warms the built-in JIT path at launch when it is the
-    /// chosen enabler: DDI downloaded and mounted, pairing
-    /// validated, so the first attach doesn't pay for it.
-    /// StikDebug starts its tunnel on appear the same way.
-    /// Throttled to once per ten minutes (2.0.0.21 power
-    /// audit): the DDI stays mounted across relaunches, so
-    /// re-validating on every launch only repeats network
-    /// discovery work.
-    static func warmUpIfNeeded() {
+    /// Launch-time preparation that cannot prompt
+    /// (2.0.0.50): the DDI set downloads over HTTPS
+    /// and nothing here touches the local network.
+    /// The tunnel warm-up used to run here too, and
+    /// the payload's first local connection raised
+    /// the system's Local Network prompt on cold
+    /// starts that never opened an Android app —
+    /// a permission asked before its use. The
+    /// tunnel now warms at the point of use
+    /// (warmUpForUse).
+    static func prefetchDDI() {
+        guard JITEnablerType.current == .BuiltIn, isAvailable else {
+            return
+        }
+        Task {
+            await ensureDDIDownloaded()
+        }
+    }
+
+    /// Warms the built-in JIT path at the point of
+    /// use (2.0.0.50): DDI downloaded and mounted,
+    /// pairing validated, so the first attach
+    /// doesn't pay for it. StikDebug starts its
+    /// tunnel on appear the same way. Throttled to
+    /// once per ten minutes (2.0.0.21 power audit):
+    /// the DDI stays mounted across relaunches, so
+    /// re-validating on every launch only repeats
+    /// network discovery work.
+    static func warmUpForUse() {
         guard JITEnablerType.current == .BuiltIn, isAvailable else {
             return
         }
@@ -456,6 +476,9 @@ enum ZCJITModule {
     /// ends with the reason instead of the guest's outer
     /// timeout.
     static func attach(pid: Int, scriptBase64: String?, progress: @escaping (String) -> Void) async -> String? {
+        // The point of use (2.0.0.50): the tunnel
+        // warms here, not at cold start.
+        warmUpForUse()
         let status = ZCJITStatus.shared
         LCUtils.appGroupUserDefault.removeObject(forKey: Self.attachFailedKey)
         status.note(.attaching(pid: pid))

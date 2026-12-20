@@ -293,6 +293,9 @@ enum APKRuntimeSupport {
         let zcdroidDir = documents
             .appending(path: "ZCModules", directoryHint: .isDirectory)
             .appending(path: "ZCDroid", directoryHint: .isDirectory)
+        // One font-size store (2.0.0.50): adopt a
+        // core-written value before staging ours.
+        adoptCoreFontScale(in: zcdroidDir)
         let launch: [String: Any] = [
             "package": coreSettingsPackage,
             // Core 1.0.29's contract (2.0.0.48): the
@@ -309,6 +312,7 @@ enum APKRuntimeSupport {
                 to: zcdroidDir.appending(path: "launch.json", directoryHint: .notDirectory),
                 options: .atomic
             )
+            noteStagedFontScale(effectiveFontScale())
             NotificationCenter.default.post(
                 name: Notification.Name("ZCDroidLaunchPackageDidChange"), object: nil,
                 userInfo: ["package": coreSettingsPackage]
@@ -341,6 +345,9 @@ enum APKRuntimeSupport {
         let appDir = zcdroidDir
             .appending(path: "Apps", directoryHint: .isDirectory)
             .appending(path: package, directoryHint: .isDirectory)
+        // One font-size store (2.0.0.50): adopt a
+        // core-written value before staging ours.
+        adoptCoreFontScale(in: zcdroidDir)
         let dataDir = appDir.appending(path: "data", directoryHint: .isDirectory)
         let destination = appDir.appending(path: "base.apk", directoryHint: .notDirectory)
         // Pre-.25 staging sat in ZCDroidApps/<package>; move
@@ -429,6 +436,7 @@ enum APKRuntimeSupport {
                 to: zcdroidDir.appending(path: "launch.json", directoryHint: .notDirectory),
                 options: .atomic
             )
+            noteStagedFontScale(Self.effectiveFontScale())
             // The switch's instant (2.0.0.47): the nav
             // bar drops the previous app's immersive
             // colors now, before the core switches,
@@ -447,6 +455,12 @@ enum APKRuntimeSupport {
     /// The fontScale launch.json carries (2.0.0.47): the
     /// ZCDroid settings option — a manual step wins; the
     /// default, "system", follows iOS Dynamic Type.
+    /// launch.json is the one shared store (2.0.0.50):
+    /// the core's settings page writes its font size
+    /// back into the same file, and staging adopts a
+    /// value the host didn't write, so the two entries
+    /// can never disagree — the host picker then shows
+    /// the core's choice.
     static func effectiveFontScale() -> Double {
         let option = LCUtils.appGroupUserDefault.string(forKey: "ZCDroidFontScaleOption") ?? "system"
         switch option {
@@ -471,6 +485,52 @@ enum APKRuntimeSupport {
             default: return 1.0
             }
         }
+    }
+
+    /// The fontScale the host last staged, so a
+    /// different value found in launch.json is known
+    /// to be the core's write-back (2.0.0.50).
+    private static let lastStagedFontScaleKey = "ZCDroidLastStagedFontScale"
+
+    /// Adopts a core-written fontScale from the
+    /// launch.json in `zcdroidDir` (2.0.0.50): when
+    /// the file's value differs from what the host
+    /// last staged, the core's settings page wrote
+    /// it, and the host option takes the nearest
+    /// step — one store, two entries, no fight.
+    static func adoptCoreFontScale(in zcdroidDir: URL) {        let url = zcdroidDir.appending(path: "launch.json", directoryHint: .notDirectory)
+        guard let data = try? Data(contentsOf: url),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let scale = (json["fontScale"] as? NSNumber)?.doubleValue else {
+            return
+        }
+        let defaults = LCUtils.appGroupUserDefault
+        guard defaults.object(forKey: lastStagedFontScaleKey) != nil else {
+            // Nothing staged yet this install: the
+            // file's value is the core's, adopt it.
+            adoptFontScale(scale)
+            return
+        }
+        let lastStaged = defaults.double(forKey: lastStagedFontScaleKey)
+        if abs(scale - lastStaged) > 0.01 {
+            adoptFontScale(scale)
+        }
+    }
+
+    private static func adoptFontScale(_ scale: Double) {
+        let steps: [(String, Double)] = [
+            ("small", 0.85), ("standard", 1.0), ("large", 1.15), ("xlarge", 1.3),
+        ]
+        let nearest = steps.min { abs($0.1 - scale) < abs($1.1 - scale) } ?? ("standard", 1.0)
+        LCUtils.appGroupUserDefault.set(nearest.0, forKey: "ZCDroidFontScaleOption")
+        LCUtils.zcLog("[ZC] zcdroid fontScale adopted from core: \(scale) -> \(nearest.0)")
+    }
+
+    /// Records the fontScale staging is about to
+    /// write (2.0.0.50), so the next adoption check
+    /// can tell the host's value from the core's.
+    static func noteStagedFontScale(_ scale: Double) {
+        LCUtils.appGroupUserDefault.set(scale, forKey: lastStagedFontScaleKey)
     }
 
     /// A file's size and modification time, the pair the

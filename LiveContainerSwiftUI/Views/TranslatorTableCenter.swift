@@ -34,6 +34,10 @@ final class TranslatorTableCenter {
         var date: String
         var count: Int
         var url: String
+        /// The table's update notes (2.0.0.50), shown
+        /// in the auto-update notice when the channel
+        /// carries them.
+        var notes: String?
     }
 
     /// The table version last written by zContainer, when known.
@@ -194,6 +198,31 @@ final class TranslatorTableCenter {
         }
     }
 
+    /// How an automatic table update ended (2.0.0.50).
+    enum AutoUpdateOutcome: Equatable {
+        case updated(version: String, notes: String?)
+        case upToDate
+        case failed
+    }
+
+    /// The cold-start automatic update (2.0.0.50):
+    /// checks the channel and writes a newer table
+    /// without being asked. The write is the manual
+    /// update's own — sha256 verified, previous
+    /// table backed up — and it takes effect on the
+    /// next SideStore launch, as always.
+    func autoUpdateIfAvailable() async -> AutoUpdateOutcome {
+        await check()
+        guard let channel = available else {
+            return statusText == nil ? .upToDate : .failed
+        }
+        await update()
+        if installedVersion == channel.version, available == nil {
+            return .updated(version: channel.version, notes: channel.notes)
+        }
+        return .failed
+    }
+
     /// The installed table's sha256: the live file when it
     /// exists (hand-placed tables count), else the recorded one.
     private func installedSHA256() -> String? {
@@ -282,7 +311,7 @@ struct TranslatorSettingsView: View {
                 }
                 .disabled(center.isChecking || center.isUpdating)
             } footer: {
-                Text("SideStore 汉化词表由 zContainer 维护更新，写入 SideStore 后下次打开生效。")
+                Text("SideStore 汉化词表由 zContainer 维护更新：打开 zContainer 时自动检查并更新，写入 SideStore 后下次打开生效。")
             }
             if let statusText = center.statusText {
                 Section {

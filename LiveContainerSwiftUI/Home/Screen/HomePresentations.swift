@@ -77,7 +77,7 @@ struct HomePresentations: ViewModifier {
             .betterFileImporter(
                 isPresented: $model.isChoosingIPA,
                 types: [.ipa, .tipa, .apk],
-                multiple: false,
+                multiple: true,
                 callback: model.installPickedFiles,
                 onDismiss: model.filePickerDidClose
             )

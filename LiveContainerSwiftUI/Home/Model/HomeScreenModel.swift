@@ -116,7 +116,30 @@ final class HomeScreenModel {
     var searchText = ""
 
     /// The screen open over the Home Screen, such as Settings.
+    /// The SideStore launch zoom in flight (2.0.0.50:
+    /// guest launches no longer zoom; SideStore keeps
+    /// its launch animation).
+    var launchZoom: HomeLaunchZoom?
+
+    @ObservationIgnored var launchZoomContinuation: CheckedContinuation<Void, Never>?
+    /// Whether the launch zoom has filled the screen and handed the
+    /// launch over: from then the zoom is the cover the process
+    /// switch happens behind, and nothing takes it down but the
+    /// switch itself or the watchdog (2.0.0.8: the scene resigning
+    /// active for the switch took the cover down first, flashing
+    /// the desktop and then SpringBoard).
+    @ObservationIgnored var launchZoomHandedOff = false
+
     var presentedScreen: HomePresentedScreen?
+
+    /// Where the Settings icon sits on the desktop, for
+    /// the C open/close: Settings expands out of this
+    /// frame and shrinks back into it (2.0.0.50).
+    var settingsIconFrame: CGRect?
+    /// Set when Settings is asked to close: the
+    /// presented view shrinks into the icon, then calls
+    /// `finishSettingsShrink()`.
+    var settingsShrinkRequested = false
     /// Whether a screen covers the Home Screen completely, from the moment it
     /// opens until it has closed. The status bar then follows that screen's
     /// appearance instead of the Home Screen's dark one.
@@ -165,8 +188,6 @@ final class HomeScreenModel {
     /// menu, for AppShortcutPresenter to put there.
     var shortcutRequest: AppShortcutRequest?
 
-    /// The app zooming open from its icon, just before zContainer turns into it.
-    var launchZoom: HomeLaunchZoom?
     /// On iPhone, whether the split screen's first half holds an app and the
     /// second waits for one, which the Home Screen then offers there.
     var isPickingSplitApp = false
@@ -185,15 +206,6 @@ final class HomeScreenModel {
     /// What an app picked from those offers does: open on its own, or go
     /// into a half of the split screen.
     var multitaskAddMode: MultitaskAddMode = .plain
-    @ObservationIgnored var launchZoomContinuation: CheckedContinuation<Void, Never>?
-    /// Whether the launch zoom has filled the screen and handed the
-    /// launch over: from then the zoom is the cover the process
-    /// switch happens behind, and nothing takes it down but the
-    /// switch itself or the watchdog (2.0.0.8: the scene resigning
-    /// active for the switch took the cover down first, flashing
-    /// the desktop and then SpringBoard).
-    @ObservationIgnored var launchZoomHandedOff = false
-
     /// Whether the desktop has presented its first
     /// frame. Layout syncs before it land without
     /// animation, so the first frame is the saved
@@ -249,6 +261,24 @@ final class HomeScreenModel {
         loadDockRecents()
         prerenderReturnPageIcons(returnPage: returnPage)
         ZCDroidCoreManager.shared.configure(coordinator: coordinator)
+        // Windows grow out of their desktop icon and
+        // shrink back into it (the C open/close,
+        // 2.0.0.50): the window layer asks here where
+        // a guest's icon sits.
+        MultitaskDockManager.iconFrameProvider = { [weak self] container in
+            guard let self else {
+                return nil
+            }
+            if container == "builtinSideStore" {
+                return self.iconFrame(of: .sidestore)
+            }
+            guard let app = self.apps.values.first(where: { app in
+                app.uiContainers.contains { $0.folderName == container }
+            }), let key = app.homeKey else {
+                return nil
+            }
+            return self.iconFrame(of: .app(key))
+        }
         ZCDroidCoreManager.shared.onLaunchRequested = { [weak self] app in
             self?.zcdroidInstallApp = nil
             self?.launch(app)
@@ -567,7 +597,7 @@ final class HomeScreenModel {
     /// Ends edit mode, closes search and closes the screen open over the Home
     /// Screen, so it shows what a link just started, such as an install.
     func showHomeScreen() {
-        presentedScreen = nil
+        dismissPresentedScreen()
         if isSearching {
             closeSearch()
         }

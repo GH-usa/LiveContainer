@@ -21,6 +21,12 @@ struct SettingsPageMargins: ViewModifier {
     @State private var width = 0.0
 
     func body(content: Content) -> some View {
+        // Every spaced page paints its own opaque
+        // grouped background (2.0.0.50), so a push
+        // never shows the outgoing page's text
+        // through the incoming page's gaps.
+        let content = content
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         if #available(iOS 17.0, *), isOnPad || SharedModel.isPhone {
             let margins = UIKitListMargins.margins(width: width)
             content

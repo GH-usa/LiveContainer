@@ -47,8 +47,10 @@ extension HomeScreenModel {
         }
     }
 
-    /// 打开内置 SideStore：与客体应用同样的缩放打开，进程切换进
-    /// SideStore。启动没发生时缩放卡收回，桌面回来。
+    /// 打开内置 SideStore：保留启动缩放动画（Jonny
+    /// 2.0.0.50 定版：客体动画全删，SS 启动动画留），
+    /// 进程切换进 SideStore。启动没发生时缩放卡收回，
+    /// 桌面回来。
     func launchSideStore(from item: HomeItem, startingAt startFrame: CGRect? = nil) {
         guard ZCSideStoreSupport.isAvailable else {
             return
@@ -64,34 +66,34 @@ extension HomeScreenModel {
                 // covers it: the swap's covers show this
                 // snapshot (2.0.0.10).
                 DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
+                self.noteOpened(item)
                 await self.playLaunchZoom(HomeLaunchZoom(item: item, app: sideStoreApp, iconFrame: frame))
                 LCUtils.zcLog("[ZC] SideStore launch zoom done t=\(Date.now.timeIntervalSince1970)")
-                self.noteOpened(item)
             }
             // The zoom stays up after the await (2.0.0.10):
             // clearing it here uncovered the bare desktop for
             // the beat between the launch returning and the
             // process dying. The zoom's own watchdog takes it
-            // down if the switch never happens, as for every
-            // other app.
+            // down if the switch never happens.
         }
     }
 
-    /// Launches an app through the coordinator. Just before zContainer turns
-    /// into the app, the app zooms open from `startFrame`, or else from its
-    /// icon, or from the middle of the screen when its icon isn't showing.
-    /// The page showing is saved then, as zContainer quits on the way into
-    /// the app and comes back to it. The iPad dock's recent apps note it
-    /// once the zoom covers them, as iPadOS's change behind the app, or once
-    /// it has opened without the zoom, with JIT or in a window.
+    /// Launches an app through the coordinator. Just before
+    /// the launch goes ahead, the app's icon expands in
+    /// place from `startFrame`, or else from its icon, or
+    /// from the middle of the screen when its icon isn't
+    /// showing, its first frame fading in over the second
+    /// half (the C launch, 2.0.0.50). The page showing is
+    /// saved then, as zContainer quits on the way into the
+    /// app and comes back to it.
     func launch(_ app: LCAppModel, from item: HomeItem? = nil, startingAt startFrame: CGRect? = nil) {
         if app.uiIsAPKApp, APKRuntimeSupport.runtimeApp(for: app, in: sharedModel) == nil {
             apkAppMissingRuntime = app
             return
         }
+        let returnPage = page ?? 0
         let zoomItem = item ?? .app(app.homeKey ?? "")
         let frame = startFrame ?? item.flatMap(iconFrame(of:)) ?? centeredIconFrame()
-        let returnPage = page ?? 0
         let opened = app.homeKey.map(HomeItem.app)
         // A shortcut opens its app outside zContainer, which
         // animates the switch itself: no zoom, and the page
@@ -114,10 +116,14 @@ extension HomeScreenModel {
             let didOpen = await coordinator.open(app) {
                 HomeLayoutStorage.saveReturnPage(returnPage)
                 DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
-                await self.playLaunchZoom(HomeLaunchZoom(item: zoomItem, app: app, iconFrame: frame))
                 if let opened {
                     self.noteOpened(opened)
                 }
+                // The C launch (2.0.0.50): the icon expands
+                // in place to the full screen, the app's
+                // first frame fading in over the second
+                // half, just before the launch goes ahead.
+                await self.playLaunchZoom(HomeLaunchZoom(item: zoomItem, app: app, iconFrame: frame))
             }
             if didOpen, let opened {
                 noteOpened(opened)
@@ -155,7 +161,7 @@ extension HomeScreenModel {
     /// pushed (2.0.0.24).
     func openZCDroidSettings() {
         pendingZCDroidSettings = true
-        presentedScreen = nil
+        dismissPresentedScreen()
     }
 
     /// Plays the launch zoom and returns when it has filled the screen. The
@@ -252,12 +258,53 @@ extension HomeScreenModel {
 
     /// Opens a screen over the Home Screen. From iOS 18 it zooms out of its
     /// icon and covers the screen, and so it does on iPad on iOS 17, so the
-    /// status bar follows it from then on.
+    /// status bar follows it from then on. Settings opens and
+    /// closes the C way (2.0.0.50): the cover itself appears
+    /// with no animation, and inside it the Settings tile
+    /// expands from its desktop icon to the full screen —
+    /// Settings fading in over the second half — and shrinks
+    /// back into the icon on the way out.
     func present(_ screen: HomePresentedScreen) {
         if HomeScreenPresentation.coversHomeScreen {
             isCoveredByScreen = true
         }
-        presentedScreen = screen
+        if case .settings = screen {
+            settingsIconFrame = iconFrame(of: .settings) ?? centeredIconFrame()
+            settingsShrinkRequested = false
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                presentedScreen = screen
+            }
+        } else {
+            presentedScreen = screen
+        }
+    }
+
+    /// Closes the screen over the Home Screen. Settings
+    /// shrinks back into its desktop icon first (the C
+    /// close, 2.0.0.50): the presented view animates the
+    /// shrink and calls `finishSettingsShrink()` to take
+    /// the cover down. An app's settings keep their zoom.
+    func dismissPresentedScreen() {
+        if case .settings = presentedScreen {
+            if !settingsShrinkRequested {
+                settingsShrinkRequested = true
+            }
+        } else {
+            presentedScreen = nil
+        }
+    }
+
+    /// Takes the Settings cover down once its shrink into
+    /// the icon has finished.
+    func finishSettingsShrink() {
+        settingsShrinkRequested = false
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            presentedScreen = nil
+        }
     }
 
     /// Hands the status bar back to the Home Screen once the screen over it
@@ -417,12 +464,16 @@ extension HomeScreenModel {
     }
 
     /// Installs the IPA picked in Files.
+    /// Installs the picked files (2.0.0.50): several
+    /// at once queue up and install one after
+    /// another, each finishing before the next
+    /// starts.
     func installPickedFiles(_ urls: [URL]) {
-        guard let url = urls.first else {
+        guard !urls.isEmpty else {
             return
         }
         Task {
-            await coordinator.startInstallApp(url)
+            await coordinator.installBatch(urls)
         }
     }
 
