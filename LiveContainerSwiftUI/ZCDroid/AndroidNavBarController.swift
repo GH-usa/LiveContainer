@@ -160,7 +160,7 @@ final class AndroidNavBarController {
     private var sampledBottomColor: UIColor?
     private var lastColorSample: TimeInterval = 0
     private var lastColorLog = ""
-    /// Power audit (2.0.0.41): the display link used to
+    /// Power audit (2.0.0.42): the display link used to
     /// run the whole bar pipeline at full refresh rate
     /// forever — a subview scan, a file stat, two hex
     /// formats and a full recolor of the bar on every
@@ -300,7 +300,11 @@ final class AndroidNavBarController {
             window?.isHidden = false
         }
         if changed {
-            stableTicks = 0
+            // Motion detected at the throttled rate
+            // restores full rate at once, so a drag
+            // that starts from a settled bar still
+            // tracks per frame (2.0.0.42).
+            wakeDisplayLink()
         } else {
             throttleDisplayLinkIfSettled()
         }
@@ -368,7 +372,7 @@ final class AndroidNavBarController {
     private func refreshCoreColors() {
         // The core rewrites the file at most twice a
         // second; statting it every display tick was
-        // 120 syscalls a second for nothing (2.0.0.41).
+        // 120 syscalls a second for nothing (2.0.0.42).
         let now = CACurrentMediaTime()
         guard now - lastCoreColorsStat >= 0.25 else { return }
         lastCoreColorsStat = now
@@ -386,7 +390,7 @@ final class AndroidNavBarController {
     /// translucent declared color blends over the edge
     /// color under it.
     private func resolvedColors() -> (top: UIColor?, bottom: UIColor?, glyphDark: Bool?) {
-        // Cached until an input moves (2.0.0.41): the
+        // Cached until an input moves (2.0.0.42): the
         // resolution, the hex formatting and the log
         // line used to run on every display tick.
         let signature = "\(coreColorsModified?.timeIntervalSince1970 ?? -1)"
@@ -1000,7 +1004,7 @@ final class AndroidNavBarViewController: UIViewController {
     /// dark, so the two strips never clash. The expand
     /// key wears the bar's bottom color too.
     /// The last colors actually worn, so an unchanged
-    /// re-apply costs no layer writes (2.0.0.41: this
+    /// re-apply costs no layer writes (2.0.0.42: this
     /// ran every display tick and kept the render
     /// server committing at full refresh rate).
     private var appliedTop: UIColor?

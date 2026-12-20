@@ -20,20 +20,6 @@
 #include "Utils.hpp"
 #include "zsigner.h"
 
-// copy, remove and rename back the file to prevent crash due to kernel signature cache
-// see https://developer.apple.com/documentation/security/updating-mac-software
-void refreshFile(NSString* path) {
-    if(![NSFileManager.defaultManager fileExistsAtPath:path]) {
-        return;
-    }
-    NSString* newPath = [NSString stringWithFormat:@"%@.tmp", path];
-    NSError* error;
-    [NSFileManager.defaultManager copyItemAtPath:path toPath:newPath error:&error];
-    [NSFileManager.defaultManager removeItemAtPath:path error:&error];
-    [NSFileManager.defaultManager moveItemAtPath:newPath toPath:path error:&error];
-}
-
-
 extern "C" {
 
 int checkCert(NSData *key,
@@ -185,6 +171,56 @@ int checkCert(NSData *key,
     return 1;
 }
 
+// Removes the side files a signing run can leave next to a temp
+// copy: the per-arch realloc outputs and the rebuilt fat file.
+static void removeSignSideFiles(NSString* tempPath) {
+    NSFileManager* fm = NSFileManager.defaultManager;
+    [fm removeItemAtPath:[tempPath stringByAppendingString:@".fato"] error:nil];
+    NSString* dir = tempPath.stringByDeletingLastPathComponent;
+    NSString* prefix = [tempPath.lastPathComponent stringByAppendingString:@".archo."];
+    for (NSString* name in [fm contentsOfDirectoryAtPath:dir error:nil] ?: @[]) {
+        if ([name hasPrefix:prefix]) {
+            [fm removeItemAtPath:[dir stringByAppendingPathComponent:name] error:nil];
+        }
+    }
+}
+
+// Signs one Mach-O through a temp copy beside it and renames the
+// signed copy over the original, so a process death mid-sign
+// leaves the original file untouched instead of half-written.
+// The rename also gives the file a fresh inode, which refreshes
+// the kernel signature cache the way refreshFile did.
+static NSString* signOneMachO(ZSignAsset* pSignAsset, NSString* machoPath, const string& strBundleId, NSUInteger index) {
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* tempPath = [machoPath stringByAppendingFormat:@".zc-signing-%d-%lu", (int)getpid(), (unsigned long)index];
+    [fm removeItemAtPath:tempPath error:nil];
+    NSError* error = nil;
+    if (![fm copyItemAtPath:machoPath toPath:tempPath error:&error]) {
+        return [NSString stringWithFormat:@"Failed to copy %@ for signing: %@", machoPath, error.localizedDescription];
+    }
+
+    NSString* errorMsg = nil;
+    ZMachO* macho = new ZMachO();
+    if (!macho->Init(tempPath.UTF8String)) {
+        ZLog::ErrorV(">>> Invalid mach-o file! %s\n", machoPath.UTF8String);
+        errorMsg = [NSString stringWithFormat:@"Invalid mach-o file! %@", machoPath];
+    } else if (!macho->Sign(pSignAsset, true, strBundleId, "", "", "")) {
+        errorMsg = [NSString stringWithFormat:@"Failed to Sign %@", machoPath];
+    }
+    delete macho;
+    removeSignSideFiles(tempPath);
+
+    if (errorMsg) {
+        [fm removeItemAtPath:tempPath error:nil];
+        return errorMsg;
+    }
+    if (rename(tempPath.UTF8String, machoPath.UTF8String) != 0) {
+        [fm removeItemAtPath:tempPath error:nil];
+        return [NSString stringWithFormat:@"Failed to replace %@ after signing: %s", machoPath, strerror(errno)];
+    }
+    return nil;
+}
+
 @implementation ZSigner
 + (NSProgress*)signMachOPathArr:(NSArray<NSString*>*)machoPathArr bundleId:(NSString *)bundleId cert:(NSData *)key
                             pass:(NSString *)pass completionHandler:(void(^)(BOOL success, NSError *error))completionHandler {
@@ -209,36 +245,44 @@ int checkCert(NSData *key,
         }
 
         NSMutableArray<NSString *>* errorList = [NSMutableArray new];
-        // serialQueue serializes errorList writes and progress updates from concurrent tasks
+        // Signing mmaps each file read-write and faults every page
+        // in to hash it, so signing a large bundle's files all at
+        // once spikes the footprint until iOS kills the host
+        // (2.0.0.42: a large app's install died mid-sign and left
+        // a half-signed bundle). At most two files sign at once,
+        // and a file over 96 MB takes both slots, so it signs
+        // alone. Each file's pages go back when its ZMachO dies
+        // at the end of its turn.
+        dispatch_semaphore_t slots = dispatch_semaphore_create(2);
         dispatch_queue_t serialQueue = dispatch_queue_create("com.zsign.signqueue", DISPATCH_QUEUE_SERIAL);
         dispatch_group_t group = dispatch_group_create();
         dispatch_queue_t concurrentQueue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
+        NSFileManager* fm = NSFileManager.defaultManager;
 
+        NSUInteger index = 0;
         for (NSString* machoPath in machoPathArr) {
+            NSUInteger fileIndex = index++;
             dispatch_group_async(group, concurrentQueue, ^{
-                ZMachO* macho = new ZMachO();
-                NSString* errorMsg = nil;
-                refreshFile(machoPath);
-                if (!macho->Init(machoPath.UTF8String)) {
-                    ZLog::ErrorV(">>> Invalid mach-o file! %s\n", machoPath.UTF8String);
-                    errorMsg = [NSString stringWithFormat:@"Invalid mach-o file! %@", machoPath];
-                } else {
-                    bool bRet = macho->Sign(pSignAsset, true, strBundleId, "", "", "");
-                    if (!bRet) {
-                        errorMsg = [NSString stringWithFormat:@"Failed to Sign %@", machoPath];
-                    } else {
-                        refreshFile(machoPath);
+                @autoreleasepool {
+                    uint64_t fileSize = [[fm attributesOfItemAtPath:machoPath error:nil][NSFileSize] unsignedLongLongValue];
+                    bool takesBothSlots = fileSize > 96ull * 1024 * 1024;
+                    dispatch_semaphore_wait(slots, DISPATCH_TIME_FOREVER);
+                    if (takesBothSlots) {
+                        dispatch_semaphore_wait(slots, DISPATCH_TIME_FOREVER);
                     }
-                }
-                delete macho;
+                    NSString* errorMsg = signOneMachO(pSignAsset, machoPath, strBundleId, fileIndex);
+                    if (takesBothSlots) {
+                        dispatch_semaphore_signal(slots);
+                    }
+                    dispatch_semaphore_signal(slots);
 
-                // Serialize errorList mutation and progress counter increment
-                dispatch_sync(serialQueue, ^{
-                    if (errorMsg) {
-                        [errorList addObject:errorMsg];
-                    }
-                    progress.completedUnitCount++;
-                });
+                    dispatch_sync(serialQueue, ^{
+                        if (errorMsg) {
+                            [errorList addObject:errorMsg];
+                        }
+                        progress.completedUnitCount++;
+                    });
+                }
             });
         }
 

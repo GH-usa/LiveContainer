@@ -110,6 +110,17 @@ API_AVAILABLE(ios(16.0))
 /// screen the second half takes the new app. Says whether an app shows to go
 /// beside; with none, the new app fills the screen.
 - (BOOL)prepareToAddPhoneSplitAppInView:(UIView *)hostView NS_SWIFT_NAME(prepareToAddPhoneSplitApp(in:));
+/// The window in `slot` of the split screen, or nil.
+- (DecoratedAppSceneViewController *)phoneSplitWindowInSlot:(LCWindowSnapSlot)slot;
+/// Whether a request for a half is still waiting for its window.
+@property(nonatomic, readonly) BOOL hasPendingPhoneSplitRequest;
+/// Puts `window` into `slot` now, with `partner` in the first half
+/// when the window goes into the second: the pairing a split-screen
+/// pick chose, made good when the window didn't take its half on
+/// the way in (a slow launch outlived the request, or the window
+/// came forward without claiming it). A partner that is the window
+/// itself, as one guest window serving both apps, can't pair.
+- (void)placePhoneSplitWindow:(DecoratedAppSceneViewController *)window slot:(LCWindowSnapSlot)slot partner:(DecoratedAppSceneViewController *)partner;
 
 #pragma mark iPad split screen from the dock
 

@@ -565,7 +565,10 @@ final class AppLaunchCoordinator {
         try fm.createDirectory(at: unpackFolder, withIntermediateDirectories: true)
         defer { Task.detached(priority: .utility) { try? FileManager().removeItem(at: unpackFolder) } }
 
+        let ipaBytes = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
+        LCUtils.zcLog("[ZC] install start file=\(url.lastPathComponent) sizeMB=\(String(format: "%.1f", Double(ipaBytes?.uint64Value ?? 0) / 1048576))")
         guard await Self.unpack(url.path, into: unpackFolder.path, progress: decompressProgress) == 0 else {
+            LCUtils.zcLog("[ZC] install failed: unpack \(url.lastPathComponent)")
             throw "lc.appList.urlFileIsNotIpaError".loc
         }
         if installCancelRequested {
@@ -689,23 +692,36 @@ final class AppLaunchCoordinator {
         // works while the new app signs, so what changes on it then follows the
         // new app below.
         var settingsAtSwap: NSDictionary?
+        let signSuccess: Bool
+        let signError: String?
+        // The app signs where it waits — the unpack folder for a new
+        // app, the staged folder beside the old copy for a
+        // replacement — and only takes its place on the Home Screen
+        // once signing has finished, one way or the other. A death
+        // mid-sign therefore leaves nothing half-signed behind: the
+        // unpack folder goes with tmp, the staged folder is swept
+        // at launch, and a replaced app keeps its working copy
+        // (2.0.0.42).
         if let appToReplace {
             settingsAtSwap = NSDictionary(dictionary: appToReplace.appInfo.info())
-            finalNewApp = try await replaceBundle(of: appToReplace, withAppAt: appFolderPath)
+            let stagedApp = try await stageReplacement(of: appToReplace, withAppAt: appFolderPath)
+            (signSuccess, signError) = await Self.patchAndSign(stagedApp, progress: overallProgress)
+            finalNewApp = try await swapStagedReplacement(stagedApp, replacing: appToReplace)
         } else {
+            newAppInfo.relativeBundlePath = choice.nameOfFolderToInstall
+            if LCUtils.appGroupUserDefault.bool(forKey: "LCDontSignApp") {
+                newAppInfo.dontSign = true
+            }
+            (signSuccess, signError) = await Self.patchAndSign(newAppInfo, progress: overallProgress)
             let outputFolder = LCPath.bundlePath.appending(path: choice.nameOfFolderToInstall, directoryHint: .isDirectory)
             try fm.moveItem(at: appFolderPath, to: outputFolder)
             guard let installedApp = LCAppInfo(bundlePath: outputFolder.path) else {
                 throw "lc.appList.appInfoInitError".loc
             }
             installedApp.relativeBundlePath = choice.nameOfFolderToInstall
-            if LCUtils.appGroupUserDefault.bool(forKey: "LCDontSignApp") {
-                installedApp.dontSign = true
-            }
             finalNewApp = installedApp
         }
-
-        let (signSuccess, signError) = await Self.patchAndSign(finalNewApp, progress: overallProgress)
+        LCUtils.zcLog("[ZC] install \(signSuccess ? "signed" : "sign failed") bundle=\(bundleIdentifier)\(signError.map { " error=\($0)" } ?? "")")
         if let appToReplace, let settingsAtSwap {
             Self.carryChanges(from: appToReplace.appInfo, since: settingsAtSwap, to: finalNewApp)
         }

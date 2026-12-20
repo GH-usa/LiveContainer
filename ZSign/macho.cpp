@@ -64,15 +64,29 @@ bool ZMachO::OpenFile(const char* szPath)
 
 	m_sSize = 0;
 	m_pBase = (uint8_t*)ZFile::MapFile(szPath, 0, 0, &m_sSize, false);
-	if (NULL != m_pBase) {
+	if (NULL != m_pBase && m_sSize >= sizeof(uint32_t)) {
 		uint32_t magic = *((uint32_t*)m_pBase);
 		if (FAT_CIGAM == magic || FAT_MAGIC == magic) {
+			if (m_sSize < sizeof(fat_header)) {
+				ZLog::ErrorV(">>> Invalid fat mach-o file (truncated header)!\n");
+				return false;
+			}
 			fat_header* pFatHeader = (fat_header*)m_pBase;
 			int nFatArch = (FAT_MAGIC == magic) ? pFatHeader->nfat_arch : LE(pFatHeader->nfat_arch);
 			for (int i = 0; i < nFatArch; i++) {
-				fat_arch* pFatArch = (fat_arch*)(m_pBase + sizeof(fat_header) + sizeof(fat_arch) * i);
-				uint8_t* pArchBase = m_pBase + ((FAT_MAGIC == magic) ? pFatArch->offset : LE(pFatArch->offset));
+				uint8_t* pFatArchBase = m_pBase + sizeof(fat_header) + sizeof(fat_arch) * i;
+				if (pFatArchBase + sizeof(fat_arch) > m_pBase + m_sSize) {
+					ZLog::ErrorV(">>> Invalid fat mach-o file (arch table past end)!\n");
+					return false;
+				}
+				fat_arch* pFatArch = (fat_arch*)pFatArchBase;
+				uint32_t uOffset = (FAT_MAGIC == magic) ? pFatArch->offset : LE(pFatArch->offset);
 				uint32_t uArchLength = (FAT_MAGIC == magic) ? pFatArch->size : LE(pFatArch->size);
+				if ((uint64_t)uOffset + uArchLength > m_sSize) {
+					ZLog::ErrorV(">>> Invalid fat mach-o file (arch past end)!\n");
+					return false;
+				}
+				uint8_t* pArchBase = m_pBase + uOffset;
 				if (!NewArchO(pArchBase, uArchLength)) {
 					ZLog::ErrorV(">>> Invalid arch file in fat mach-o file!\n");
 					return false;

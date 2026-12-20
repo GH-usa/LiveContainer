@@ -20,6 +20,7 @@ extension HomeScreenModel {
     /// Opens an app in the split screen's first half, or brings it there if
     /// it's running. The second half then offers the apps to open beside it.
     func openInSplitScreen(_ app: LCAppModel) {
+        splitPartnerDataUUID = nil
         openForSplitScreen(app, into: .first)
     }
 
@@ -44,6 +45,10 @@ extension HomeScreenModel {
     private func beginPhoneSplitScreenFromDock() {
         let manager: LCWindowSnapManager = LCWindowSnapManager.shared
         if manager.prepareToAddPhoneSplitApp(in: MultitaskDockManager.shared.windowHostingView) {
+            // Room made beside the app that shows: it is the partner
+            // the pick pairs with, in the first half.
+            splitPartnerDataUUID = manager.firstPhoneSplitDataUUID
+            LCUtils.zcLog("[ZC] split: dock long press, partner \(splitPartnerDataUUID ?? "none") awaiting=\(manager.isAwaitingSecondPhoneSplitApp)")
             // Room made: the second half offers its apps itself.
             guard !manager.isAwaitingSecondPhoneSplitApp else {
                 return
@@ -52,9 +57,13 @@ extension HomeScreenModel {
         } else if let frontmost = frontmostWindow() {
             // A floating small window showing: the split screen starts
             // on it, and its second half offers its apps itself.
+            splitPartnerDataUUID = frontmost.dataUUID
+            LCUtils.zcLog("[ZC] split: dock long press, small-window partner \(frontmost.dataUUID)")
             manager.startPhoneSplit(withWindow: frontmost)
             return
         } else {
+            splitPartnerDataUUID = nil
+            LCUtils.zcLog("[ZC] split: dock long press, no app showing, pick fills first half")
             multitaskAddMode = .splitFirst
         }
         isAddingMultitaskApp = true
@@ -134,6 +143,7 @@ extension HomeScreenModel {
 
     /// Stops waiting for a second app: the first fills the screen again.
     func cancelSplitScreenPicker() {
+        splitPartnerDataUUID = nil
         LCWindowSnapManager.shared.cancelPhoneSplit()
     }
 
@@ -156,16 +166,81 @@ extension HomeScreenModel {
     /// Asks for the app's window to go into a half, and opens the app in a
     /// window whatever its setting, or brings it forward if it's running.
     /// A request no window took, as when Face ID was cancelled, is dropped.
+    /// The pick pairs with the app that was showing when the split was
+    /// asked for: the current foreground app takes one half and the
+    /// picked app the other, made good explicitly once the picked app
+    /// is open if its window didn't take its half on the way in.
     func openForSplitScreen(_ app: LCAppModel, into slot: LCWindowSnapSlot) {
         let manager: LCWindowSnapManager = LCWindowSnapManager.shared
         manager.requestPhoneSplitSlot(slot)
         isOpeningSplitApp = true
+        let partnerUUID = slot == .second ? (splitPartnerDataUUID ?? manager.firstPhoneSplitDataUUID) : nil
+        LCUtils.zcLog("[ZC] split: pick \(app.displayName) into \(slot == .first ? "first" : "second") half, partner \(partnerUUID ?? "none")")
         Task {
             let didOpen = await coordinator.open(app, multitask: true)
             isOpeningSplitApp = false
             if !didOpen {
                 manager.cancelPhoneSplitRequest()
+                LCUtils.zcLog("[ZC] split: pick \(app.displayName) did not open, request cancelled")
+                return
             }
+            await ensureSplitPlacement(of: app, into: slot, partnerUUID: partnerUUID)
         }
+    }
+
+    /// Puts the picked app's window in its half beside its partner if
+    /// it isn't there already. The window usually claims its half on
+    /// the way in; a slow launch can outlive the request, and a
+    /// window can come forward without claiming it, either of which
+    /// used to leave the picked app open on its own with no split.
+    private func ensureSplitPlacement(of app: LCAppModel, into slot: LCWindowSnapSlot, partnerUUID: String?) async {
+        let manager: LCWindowSnapManager = LCWindowSnapManager.shared
+        guard let folderName = app.uiSelectedContainer?.folderName else {
+            return
+        }
+        // An APK app's window is its runtime guest's, under the
+        // runtime app's container, not the APK's own.
+        var windowUUIDs = [folderName]
+        if app.uiIsAPKApp,
+           let runtimeUUID = APKRuntimeSupport.runtimeApp(for: app, in: sharedModel)?.uiSelectedContainer?.folderName,
+           runtimeUUID != folderName {
+            windowUUIDs.append(runtimeUUID)
+        }
+        // The window may still be on its way in; give it a few seconds.
+        for _ in 0..<25 {
+            if let pickedWindow = windowUUIDs.lazy.compactMap({ self.window(forDataUUID: $0) }).first {
+                if manager.phoneSplitWindow(in: slot) === pickedWindow {
+                    LCUtils.zcLog("[ZC] split: \(app.displayName) took its half on the way in")
+                    return
+                }
+                let partner = partnerUUID.flatMap { self.window(forDataUUID: $0) }
+                if slot == .second, partner == nil || partner === pickedWindow {
+                    // No partner to pair with: the app that showed is
+                    // gone, or one guest window serves both apps, as
+                    // two APKs in the ZCDroid guest do.
+                    manager.cancelPhoneSplitRequest()
+                    LCUtils.zcLog("[ZC] split: \(app.displayName) has no partner to pair with, left as it opened")
+                    return
+                }
+                LCUtils.zcLog("[ZC] split: \(app.displayName) opened outside its half (requestPending=\(manager.hasPendingPhoneSplitRequest)), placing it beside \(partner?.dataUUID ?? "none")")
+                manager.placePhoneSplitWindow(pickedWindow, slot: slot, partner: partner)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        manager.cancelPhoneSplitRequest()
+        LCUtils.zcLog("[ZC] split: \(app.displayName)'s window never appeared, request cancelled")
+    }
+
+    /// The window of the app in the container, if it has one up.
+    private func window(forDataUUID dataUUID: String) -> DecoratedAppSceneViewController? {
+        for view in MultitaskDockManager.shared.windowHostingView.subviews.reversed() {
+            guard let window = view._viewDelegate() as? DecoratedAppSceneViewController,
+                  window.dataUUID == dataUUID else {
+                continue
+            }
+            return window
+        }
+        return nil
     }
 }

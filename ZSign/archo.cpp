@@ -43,21 +43,41 @@ bool ZArchO::Init(uint8_t* pBase, uint32_t uLength)
 	m_uHeaderSize = m_b64Bit ? sizeof(mach_header_64) : sizeof(mach_header);
 
 	uint8_t* pLoadCommand = m_pBase + m_uHeaderSize;
+	uint8_t* pEnd = m_pBase + m_uLength;
 	for (uint32_t i = 0; i < BO(m_pHeader->ncmds); i++) {
+		// A malformed command walk must fail, not read past the
+		// file: the load commands have to stay inside it, each
+		// at least a load_command long.
+		if (pLoadCommand + sizeof(load_command) > pEnd) {
+			return false;
+		}
 		load_command* plc = (load_command*)pLoadCommand;
+		if (BO(plc->cmdsize) < sizeof(load_command) || pLoadCommand + BO(plc->cmdsize) > pEnd) {
+			return false;
+		}
 		switch (BO(plc->cmd)) {
 		case LC_SEGMENT:
 		{
+			if (pLoadCommand + sizeof(segment_command) > pEnd) {
+				return false;
+			}
 			segment_command* seglc = (segment_command*)pLoadCommand;
 			if (0 == strcmp("__TEXT", seglc->segname)) {
 				m_uExecSegLimit = seglc->vmsize;
 				for (uint32_t j = 0; j < BO(seglc->nsects); j++) {
-					section* sect = (section*)((pLoadCommand + sizeof(segment_command)) + sizeof(section) * j);
+					uint8_t* pSect = (pLoadCommand + sizeof(segment_command)) + sizeof(section) * j;
+					if (pSect + sizeof(section) > pEnd) {
+						return false;
+					}
+					section* sect = (section*)pSect;
 					if (0 == strcmp("__text", sect->sectname)) {
 						if (BO(sect->offset) > (BO(m_pHeader->sizeofcmds) + m_uHeaderSize)) {
 							m_uLoadCommandsFreeSpace = BO(sect->offset) - BO(m_pHeader->sizeofcmds) - m_uHeaderSize;
 						}
 					} else if (0 == strcmp("__info_plist", sect->sectname)) {
+						if ((uint64_t)BO(sect->offset) + BO(sect->size) > m_uLength) {
+							return false;
+						}
 						m_strInfoPlist.append((const char*)m_pBase + BO(sect->offset), BO(sect->size));
 					}
 				}
@@ -68,16 +88,26 @@ bool ZArchO::Init(uint8_t* pBase, uint32_t uLength)
 		break;
 		case LC_SEGMENT_64:
 		{
+			if (pLoadCommand + sizeof(segment_command_64) > pEnd) {
+				return false;
+			}
 			segment_command_64* seglc = (segment_command_64*)pLoadCommand;
 			if (0 == strcmp("__TEXT", seglc->segname)) {
 				m_uExecSegLimit = seglc->vmsize;
 				for (uint32_t j = 0; j < BO(seglc->nsects); j++) {
-					section_64* sect = (section_64*)((pLoadCommand + sizeof(segment_command_64)) + sizeof(section_64) * j);
+					uint8_t* pSect = (pLoadCommand + sizeof(segment_command_64)) + sizeof(section_64) * j;
+					if (pSect + sizeof(section_64) > pEnd) {
+						return false;
+					}
+					section_64* sect = (section_64*)pSect;
 					if (0 == strcmp("__text", sect->sectname)) {
 						if (BO(sect->offset) > (BO(m_pHeader->sizeofcmds) + m_uHeaderSize)) {
 							m_uLoadCommandsFreeSpace = BO(sect->offset) - BO(m_pHeader->sizeofcmds) - m_uHeaderSize;
 						}
 					} else if (0 == strcmp("__info_plist", sect->sectname)) {
+						if (BO(sect->offset) + BO(sect->size) > m_uLength) {
+							return false;
+						}
 						m_strInfoPlist.append((const char*)m_pBase + BO(sect->offset), BO((uint32_t)sect->size));
 					}
 				}
@@ -97,7 +127,13 @@ bool ZArchO::Init(uint8_t* pBase, uint32_t uLength)
 		break;
 		case LC_CODE_SIGNATURE:
 		{
+			if (pLoadCommand + sizeof(codesignature_command) > pEnd) {
+				return false;
+			}
 			codesignature_command* pcslc = (codesignature_command*)pLoadCommand;
+			if (BO(pcslc->dataoff) > m_uLength) {
+				return false;
+			}
 			m_pCodeSignSegment = pLoadCommand;
 			m_uCodeLength = BO(pcslc->dataoff);
 			m_pSignBase = m_pBase + m_uCodeLength;

@@ -7,6 +7,44 @@
 #import "LCUtils.h"
 #import "../../LiveContainer/LCSharedUtils.h"
 
+// Documents/Logs/ZCSS.log writer (LiveContainer/LCBootstrap.m).
+extern void ZCSSLog(NSString *message);
+
+// Whether every Mach-O in the bundle that has an arm64 slice
+// passes the kernel signature check. A bundle whose signing
+// stopped halfway can have a valid main executable and broken
+// frameworks, so the main executable alone proves nothing.
+static bool LCVerifyBundleSignatures(NSString* appPath, NSString** failedPathOut) {
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSDirectoryEnumerator* enumerator = [fm enumeratorAtURL:[NSURL fileURLWithPath:appPath]
+                                 includingPropertiesForKeys:@[NSURLIsRegularFileKey] options:0 errorHandler:nil];
+    for (NSURL* fileURL in enumerator) {
+        NSNumber* isRegularFile = nil;
+        if (![fileURL getResourceValue:&isRegularFile forKey:NSURLIsRegularFileKey error:nil] || !isRegularFile.boolValue) {
+            continue;
+        }
+        if ([fileURL.lastPathComponent containsString:@".zc-signing-"]) {
+            continue;
+        }
+        __block bool hasArm64Slice = false;
+        LCParseMachO(fileURL.path.UTF8String, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t size) {
+            if (header->cputype == CPU_TYPE_ARM64) {
+                hasArm64Slice = true;
+            }
+        });
+        if (!hasArm64Slice) {
+            continue;
+        }
+        if (!checkCodeSignature(fileURL.path.UTF8String)) {
+            if (failedPathOut) {
+                *failedPathOut = fileURL.path;
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
 
 @implementation LCAppInfo
 
@@ -424,20 +462,45 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
     return nil;
 }
 
+- (bool)signVerified {
+    return [_info[@"ZCSignVerified"] boolValue];
+}
+- (void)setSignVerified:(bool)signVerified {
+    _info[@"ZCSignVerified"] = @(signVerified);
+    [self save];
+}
+
 - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSString* errorInfo))completetionHandler progressHandler:(void(^)(NSProgress* progress))progressHandler forceSign:(BOOL)forceSign {
-    [NSUserDefaults.standardUserDefaults setObject:@(YES) forKey:@"SigningInProgress"];
+    // Every exit goes through finish, which clears the marker
+    // and calls the completion once. The marker names the app
+    // being signed, so a launch that finds it can re-sign that
+    // app instead of reporting zContainer itself as damaged.
+    __block bool finished = false;
+    void (^finish)(bool, NSString*) = ^(bool success, NSString* errorInfo) {
+        if (finished) {
+            return;
+        }
+        finished = true;
+        NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+        [defaults removeObjectForKey:@"SigningInProgress"];
+        [defaults removeObjectForKey:@"SigningInProgressBundle"];
+        [defaults removeObjectForKey:@"SigningInProgressAt"];
+        completetionHandler(success, errorInfo);
+    };
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setObject:@(YES) forKey:@"SigningInProgress"];
+    [defaults setObject:(self.relativeBundlePath ?: self.bundlePath.lastPathComponent ?: @"") forKey:@"SigningInProgressBundle"];
+    [defaults setObject:[NSDate date] forKey:@"SigningInProgressAt"];
     NSString *appPath = self.bundlePath;
     if (!appPath.length) {
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-        completetionHandler(NO, @"Info.plist not found");
+        finish(NO, @"Info.plist not found");
         return;
     }
 
     NSMutableDictionary *info = _info;
     NSMutableDictionary *infoPlist = _infoPlist;
     if (!info) {
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-        completetionHandler(NO, @"Info.plist not found");
+        finish(NO, @"Info.plist not found");
         return;
     }
     NSFileManager* fm = NSFileManager.defaultManager;
@@ -456,8 +519,7 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
             // only delete the executable once its copy exists
             if (![fm copyItemAtPath:execPath toPath:backupPath error:&err]) {
                 [fm removeItemAtPath:backupPath error:nil];
-                [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-                completetionHandler(NO, err.localizedDescription);
+                finish(NO, err.localizedDescription);
                 return;
             }
             [fm removeItemAtPath:execPath error:nil];
@@ -489,8 +551,7 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
             error = @"The app you tried to install is encrypted. Please provide decrypted app.";
         }
         if (error) {
-            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-            completetionHandler(NO, error);
+            finish(NO, error);
             return;
         }
         self.is32bit = is32bit;
@@ -502,59 +563,81 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
             self.spoofSDKVersion = YES;
         }
         info[@"LCPatchRevision"] = @(currentPatchRev);
+        // The patch rewrote the executable: nothing in the
+        // bundle counts as verified until the sign below passes.
+        info[@"ZCSignVerified"] = @NO;
         forceSign = true;
-        
+
         [self save];
     }
 
     if (!LCSharedUtils.certificatePassword || self.is32bit || self.dontSign) {
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-        completetionHandler(YES, nil);
+        finish(YES, nil);
         return;
     }
 
-    // check if iOS think this app's signature is valid, if so, we can skip any further signature check
+    // Skip signing only when the whole bundle is known good:
+    // either an earlier sign verified every Mach-O, or this
+    // launch verifies them now. A valid main executable alone
+    // used to skip signing even when a stopped sign had left
+    // broken frameworks behind (2.0.0.42).
     NSString* executablePath = [appPath stringByAppendingPathComponent:infoPlist[@"CFBundleExecutable"]];
     if(!forceSign) {
-        bool signatureValid = checkCodeSignature(executablePath.UTF8String);
-        
-        if(signatureValid) {
-            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-            completetionHandler(YES, nil);
+        if (self.signVerified && checkCodeSignature(executablePath.UTF8String)) {
+            finish(YES, nil);
             return;
         }
+        NSString* failedPath = nil;
+        if (LCVerifyBundleSignatures(appPath, &failedPath)) {
+            self.signVerified = YES;
+            finish(YES, nil);
+            return;
+        }
+        ZCSSLog([NSString stringWithFormat:@"[ZC] sign: bundle %@ failed verification at %@, re-signing", appPath.lastPathComponent, failedPath.lastPathComponent ?: @"?"]);
     }
-    
+
     if (!LCUtils.certificateData) {
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-        completetionHandler(NO, @"lc.signer.noCertificateFoundErr");
+        finish(NO, @"lc.signer.noCertificateFoundErr");
         return;
     }
-    
+
     // Sign app if JIT-less is set up
         NSURL *appPathURL = [NSURL fileURLWithPath:appPath];
             void (^signCompletionHandler)(BOOL success, NSError *error)  = ^(BOOL success, NSError *_Nullable error) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
                     if(!success) {
-                        completetionHandler(NO, error.localizedDescription);
+                        finish(NO, error.localizedDescription);
                     } else {
-                        bool signatureValid = checkCodeSignature(executablePath.UTF8String);
-                        if(signatureValid) {
-                            completetionHandler(YES, [error localizedDescription]);
+                        NSString* failedPath = nil;
+                        if (LCVerifyBundleSignatures(appPath, &failedPath)) {
+                            self.signVerified = YES;
+                            finish(YES, [error localizedDescription]);
                         } else {
-                            completetionHandler(NO, @"lc.signer.latestCertificateInvalidErr");
+                            ZCSSLog([NSString stringWithFormat:@"[ZC] sign: bundle %@ signed but %@ failed verification", appPath.lastPathComponent, failedPath.lastPathComponent ?: @"?"]);
+                            finish(NO, @"lc.signer.latestCertificateInvalidErr");
                         }
                     }
-                    
                 });
             };
-            
+
             __block NSProgress *progress = [LCUtils signAppBundleWithZSign:appPathURL completionHandler:signCompletionHandler];
 
             if (progress) {
                 progressHandler(progress);
             }
+
+            // A signer that never calls back must not hold the
+            // marker (or the install) forever. Signing a large
+            // bundle takes minutes; fifteen is far past any real
+            // run. A late callback after the timeout is dropped
+            // by finish's once-guard, and the next launch's
+            // verification settles the bundle either way.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(900 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (!finished) {
+                    ZCSSLog([NSString stringWithFormat:@"[ZC] sign: bundle %@ timed out after 900s", appPath.lastPathComponent]);
+                    finish(NO, @"Signing timed out");
+                }
+            });
 }
 
 - (bool)isJITNeeded {

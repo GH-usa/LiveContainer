@@ -100,7 +100,11 @@ extension AppLaunchCoordinator {
         var settingsAtSwap: NSDictionary?
         if let appToReplace {
             settingsAtSwap = NSDictionary(dictionary: appToReplace.appInfo.info())
-            finalNewApp = try await replaceBundle(of: appToReplace, withAppAt: staging)
+            // No signing step for an APK app: stage and swap
+            // straight away (2.0.0.42 split the two for IPA
+            // installs, which sign in between).
+            let stagedApp = try await stageReplacement(of: appToReplace, withAppAt: staging)
+            finalNewApp = try await swapStagedReplacement(stagedApp, replacing: appToReplace)
         } else {
             let outputFolder = LCPath.bundlePath.appending(path: choice.nameOfFolderToInstall, directoryHint: .isDirectory)
             try fm.moveItem(at: staging, to: outputFolder)

@@ -162,15 +162,14 @@ extension AppLaunchCoordinator {
         )
     }
 
-    /// Puts the unpacked app at `source` in the place of `target`, keeping its
-    /// data and settings. The new app moves in beside the old one, takes the
-    /// old app's settings there and saves them, and only then do the two
-    /// folders swap places (`AppBundleSwap`), so whenever zContainer stops,
-    /// the folder holds one whole app with the link to its data. The app
-    /// left over, the old one or the new one when it can't go in, is deleted
-    /// off the main actor.
-    /// - Returns: The new app, at the old app's path, still to be signed.
-    func replaceBundle(of target: LCAppModel, withAppAt source: URL) async throws -> LCAppInfo {
+    /// Moves the unpacked app at `source` beside `target`, where it takes
+    /// the old app's settings and saves them. It signs there, before
+    /// `swapStagedReplacement` puts it in place: whenever zContainer
+    /// stops, the folder holds one whole app — the old one until the
+    /// swap, the new signed one after — and a sign that never finishes
+    /// leaves the old app untouched (2.0.0.42).
+    /// - Returns: The new app, staged beside the old one, to be signed.
+    func stageReplacement(of target: LCAppModel, withAppAt source: URL) async throws -> LCAppInfo {
         let fileManager = FileManager.default
         let folderName: String = target.appInfo.relativeBundlePath
         let applications = target.uiIsShared ? LCPath.lcGroupBundlePath : LCPath.bundlePath
@@ -180,12 +179,25 @@ extension AppLaunchCoordinator {
         // One left by an install that stopped halfway.
         try? fileManager.removeItem(at: staged)
         try fileManager.moveItem(at: source, to: staged)
+        guard let stagedApp = LCAppInfo(bundlePath: staged.path) else {
+            await AppBundleSwap.remove(staged)
+            throw "lc.appList.appInfoInitError".loc
+        }
+        stagedApp.relativeBundlePath = folderName
+        stagedApp.isShared = target.appInfo.isShared
+        Self.carrySettings(from: target, to: stagedApp)
+        return stagedApp
+    }
+
+    /// Swaps the staged, signed replacement into `target`'s place.
+    /// - Returns: The new app, at the old app's path.
+    func swapStagedReplacement(_ stagedApp: LCAppInfo, replacing target: LCAppModel) async throws -> LCAppInfo {
+        let folderName: String = target.appInfo.relativeBundlePath
+        let applications = target.uiIsShared ? LCPath.lcGroupBundlePath : LCPath.bundlePath
+        let destination = applications.appending(path: folderName, directoryHint: .isDirectory)
+        let staged = AppBundleSwap.stagedURL(for: destination)
+
         do {
-            guard let stagedApp = LCAppInfo(bundlePath: staged.path) else {
-                throw "lc.appList.appInfoInitError".loc
-            }
-            stagedApp.relativeBundlePath = folderName
-            Self.carrySettings(from: target, to: stagedApp)
             // From the swap on, the old app's settings file is gone and its
             // path holds the new app's, so the old app mustn't write it.
             target.appInfo.autoSaveDisabled = true

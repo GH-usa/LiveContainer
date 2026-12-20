@@ -8,20 +8,56 @@ import SwiftUI
 /// The checks `start(in:)` runs when the main window opens. Each one reports
 /// what it finds through `launchProblem` or `crashReport`.
 extension HomeRouter {
-    /// Shows the error the last app launch left, or that zContainer stopped
-    /// while signing an app, then forgets it.
+    /// Shows the error the last app launch left, then forgets it. A
+    /// signing marker left behind means zContainer stopped mid-sign:
+    /// the app it names is re-signed in the background, and only a
+    /// failed re-sign is reported, naming the app — the marker alone
+    /// never claims zContainer itself is damaged (2.0.0.42).
     func checkLastLaunchError() {
-        var errorStr = UserDefaults.standard.string(forKey: "error")
-        if errorStr == nil && UserDefaults.standard.bool(forKey: "SigningInProgress") {
-            errorStr = "lc.signer.crashDuringSignErr".loc
-            UserDefaults.standard.removeObject(forKey: "SigningInProgress")
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "SigningInProgress") {
+            let bundle = defaults.string(forKey: "SigningInProgressBundle")
+            defaults.removeObject(forKey: "SigningInProgress")
+            defaults.removeObject(forKey: "SigningInProgressBundle")
+            defaults.removeObject(forKey: "SigningInProgressAt")
+            recoverInterruptedSigning(bundle: bundle)
         }
-        guard let errorStr else {
+        guard let errorStr = defaults.string(forKey: "error") else {
             return
         }
-        UserDefaults.standard.removeObject(forKey: "error")
+        defaults.removeObject(forKey: "error")
         crashReport = errorStr
         isShowingCrashReport = true
+    }
+
+    /// Re-signs the app an interrupted signing marker names. An app
+    /// that isn't installed never finished installing — its staging
+    /// folder was swept at launch — so there is nothing to repair
+    /// and nothing to report.
+    private func recoverInterruptedSigning(bundle: String?) {
+        guard let bundle, !bundle.isEmpty else {
+            // A marker from before it named its app.
+            crashReport = "lc.signer.crashDuringSignErr".loc
+            isShowingCrashReport = true
+            return
+        }
+        let apps = sharedModel.apps + sharedModel.hiddenApps
+        guard let app = apps.first(where: { $0.appInfo.relativeBundlePath == bundle }) else {
+            LCUtils.zcLog("[ZC] sign recovery: \(bundle) not installed, interrupted install swept")
+            return
+        }
+        let name = app.displayName
+        LCUtils.zcLog("[ZC] sign recovery: re-signing \(name) after interrupted signing")
+        Task {
+            do {
+                try await app.forceResign()
+                LCUtils.zcLog("[ZC] sign recovery: \(name) re-signed")
+            } catch {
+                LCUtils.zcLog("[ZC] sign recovery: \(name) re-sign failed: \(error.localizedDescription)")
+                crashReport = "上次签名「\(name)」时 zContainer 被系统终止，自动重新签名也失败了：\(error.localizedDescription)\n\n可以长按「\(name)」图标重新签名，或删除后重新安装。"
+                isShowingCrashReport = true
+            }
+        }
     }
 
     /// Remembers the team zContainer is signed by. A secondary zContainer has

@@ -13,6 +13,9 @@
 #import "../../LiveContainer/LCMachOUtils.h"
 #import "LiveContainerSwiftUI-Swift.h"
 
+// Documents/Logs/ZCSS.log writer (LiveContainer/LCBootstrap.m).
+extern void ZCSSLog(NSString *message);
+
 // make SFSafariView happy and open data: URLs
 @implementation NSURL(hack)
 - (BOOL)safari_isHTTPFamilyURL {
@@ -152,20 +155,46 @@ static void LCFixMachOCodeSignatureSize(NSURL *file) {
         return nil;
     }
 
+    Class signerClass = NSClassFromString(@"ZSigner");
+    if (!signerClass) {
+        // Messaging a nil class would never call the completion
+        // and leave the SigningInProgress marker set forever.
+        ZCSSLog(@"[ZC] sign: ZSigner class missing, failing the sign");
+        completionHandler(NO, [NSError errorWithDomain:@"Failed to Sign" code:-2 userInfo:@{
+            NSLocalizedDescriptionKey: @"Signer unavailable"
+        }]);
+        return nil;
+    }
+
     // ZSign 在包内逐个签 Mach-O，签名前先把包里每个 Mach-O 的
     // LC_CODE_SIGNATURE 尺寸修正一遍（非 Mach-O 文件会被解析器跳过）。
-    NSDirectoryEnumerator *enumerator = [NSFileManager.defaultManager enumeratorAtURL:path includingPropertiesForKeys:@[NSURLIsRegularFileKey] options:0 errorHandler:nil];
+    // 上次签名被杀留下的 .zc-signing-* 临时副本一并清掉。
+    NSUInteger fileCount = 0;
+    uint64_t totalBytes = 0;
+    NSDirectoryEnumerator *enumerator = [NSFileManager.defaultManager enumeratorAtURL:path includingPropertiesForKeys:@[NSURLIsRegularFileKey, NSURLFileSizeKey] options:0 errorHandler:nil];
     for (NSURL *fileURL in enumerator) {
         NSNumber *isRegularFile = nil;
         if ([fileURL getResourceValue:&isRegularFile forKey:NSURLIsRegularFileKey error:nil] && isRegularFile.boolValue) {
+            if ([fileURL.lastPathComponent containsString:@".zc-signing-"]) {
+                [NSFileManager.defaultManager removeItemAtURL:fileURL error:nil];
+                continue;
+            }
+            NSNumber *fileSize = nil;
+            [fileURL getResourceValue:&fileSize forKey:NSURLFileSizeKey error:nil];
+            fileCount++;
+            totalBytes += fileSize.unsignedLongLongValue;
             LCFixMachOCodeSignatureSize(fileURL);
         }
     }
 
-    NSLog(@"[LC] starting signing...");
-    
-    NSProgress* ans = [NSClassFromString(@"ZSigner") signWithAppPath:[path path] bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
-    
+    ZCSSLog([NSString stringWithFormat:@"[ZC] sign start bundle=%@ files=%lu totalMB=%.1f", path.lastPathComponent, (unsigned long)fileCount, totalBytes / 1048576.0]);
+
+    void (^loggedCompletion)(BOOL, NSError *) = ^(BOOL success, NSError *signError) {
+        ZCSSLog([NSString stringWithFormat:@"[ZC] sign %@ bundle=%@%@", success ? @"done" : @"failed", path.lastPathComponent, signError ? [NSString stringWithFormat:@" error=%@", signError.localizedDescription] : @""]);
+        completionHandler(success, signError);
+    };
+    NSProgress* ans = [signerClass signWithAppPath:[path path] bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData pass:LCSharedUtils.certificatePassword completionHandler:loggedCompletion];
+
     return ans;
 }
 
@@ -176,13 +205,20 @@ static void LCFixMachOCodeSignatureSize(NSURL *file) {
         completionHandler(NO, error);
         return nil;
     }
+    Class signerClass = NSClassFromString(@"ZSigner");
+    if (!signerClass) {
+        completionHandler(NO, [NSError errorWithDomain:@"Failed to Sign" code:-2 userInfo:@{
+            NSLocalizedDescriptionKey: @"Signer unavailable"
+        }]);
+        return nil;
+    }
     NSMutableArray *paths = [NSMutableArray arrayWithCapacity:[urls count]];
     for (NSURL *url in urls) {
         LCFixMachOCodeSignatureSize(url);
         [paths addObject:url.path];
     }
-    
-    return [NSClassFromString(@"ZSigner") signMachOPathArr:paths bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData
+
+    return [signerClass signMachOPathArr:paths bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData
                                                       pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
 }
 

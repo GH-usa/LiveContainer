@@ -42,7 +42,10 @@ static const CGFloat LCPhoneSplitDismissShare = 0.1;
 /// How dim the app about to leave gets while the divider is past that.
 static const CGFloat LCPhoneSplitDismissAlpha = 0.45;
 /// How long a request for a half waits for its app's window to open.
-static const NSTimeInterval LCPhoneSplitRequestLifetime = 30.0;
+/// Long enough for a slow launch (a big app's signing check, an APK
+/// staged into its runtime guest); a pick whose window still misses
+/// its half is placed beside its partner explicitly afterwards.
+static const NSTimeInterval LCPhoneSplitRequestLifetime = 120.0;
 
 @interface LCWindowSnapManager () <LCSplitDividerViewDelegate>
 @end
@@ -488,6 +491,34 @@ static const NSTimeInterval LCPhoneSplitRequestLifetime = 30.0;
 
 - (BOOL)isAwaitingSecondPhoneSplitApp {
     return _awaitingSecond;
+}
+
+- (DecoratedAppSceneViewController *)phoneSplitWindowInSlot:(LCWindowSnapSlot)slot {
+    return [self windowInSlot:slot];
+}
+
+- (BOOL)hasPendingPhoneSplitRequest {
+    return _pendingSlot != LCWindowSnapSlotNone;
+}
+
+- (void)placePhoneSplitWindow:(DecoratedAppSceneViewController *)window slot:(LCWindowSnapSlot)slot partner:(DecoratedAppSceneViewController *)partner {
+    if (!LCWindowSnapManager.usesPhoneLayout || !window.view.superview || slot == LCWindowSnapSlotNone) {
+        return;
+    }
+    [self cancelPhoneSplitRequest];
+    if (slot == LCWindowSnapSlotSecond) {
+        if (!partner || partner == window || !partner.view.superview) {
+            return;
+        }
+        if (_first != partner) {
+            [self snapPhoneWindow:partner toSlot:LCWindowSnapSlotFirst];
+        }
+        if (_second != window) {
+            [self snapPhoneWindow:window toSlot:LCWindowSnapSlotSecond];
+        }
+    } else if (_first != window) {
+        [self snapPhoneWindow:window toSlot:LCWindowSnapSlotFirst];
+    }
 }
 
 - (NSString *)firstPhoneSplitDataUUID {

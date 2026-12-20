@@ -173,6 +173,11 @@ final class HomeScreenModel {
     /// The container of the app in the split screen's first half, which the
     /// apps offered for the second leave out.
     var splitFirstDataUUID: String?
+    /// The container of the app a split-screen pick pairs with: the app
+    /// that was showing when the dock's plus was long pressed, kept so
+    /// the pick lands beside it even if its half is briefly lost while
+    /// the picked app opens.
+    var splitPartnerDataUUID: String?
     /// Whether an app picked for the split screen is on its way.
     var isOpeningSplitApp = false
     /// Whether the apps the multitask dock's plus offers show.

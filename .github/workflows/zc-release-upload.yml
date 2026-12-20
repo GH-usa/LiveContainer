@@ -25,10 +25,6 @@ jobs:
           ls -la assets/zc assets/zcss
           publish() {
             tag="$1"; title="$2"; ipa="$3"; json="$4"
-            # All Jonny sources share one source icon (Jonny 2026-12-20);
-            # normalize the top-level iconURL on every publish. The app
-            # entry iconURL (ZC's own icon) is untouched.
-            jq '.iconURL = "https://raw.githubusercontent.com/Jonny-Zhou/Source/main/icons/jonny-source-v3.png"' "$json" > /tmp/source-icon.json && mv /tmp/source-icon.json "$json"
             jq -r '.apps[0].versions[0].localizedDescription // .apps[0].localizedDescription // empty' "$json" > /tmp/notes.md
             if ! head -c 20 /tmp/notes.md | grep -q "更新时间"; then
               echo "::error::release notes missing or malformed in $json"

@@ -46,6 +46,11 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
 @property NSArray<NSDictionary*>* containerInfo;
 @property bool autoSaveDisabled;
 @property bool dontSign;
+// The whole bundle's signatures were verified after signing.
+// Absent means unverified: the next launch checks every Mach-O
+// and re-signs if any fails, instead of trusting the main
+// executable alone.
+@property bool signVerified;
 @property bool spoofSDKVersion;
 @property (nonatomic, strong) NSString* jitLaunchScriptJs;
 @property (nonatomic, strong) NSString* selected32BitEmulator;
