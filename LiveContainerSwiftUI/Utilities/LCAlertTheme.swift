@@ -25,6 +25,7 @@ enum LCAlertTheme {
             return
         }
         alert.overrideUserInterfaceStyle = .light
+        alert.view.backgroundColor = .clear
         if style(alert.view) {
             objc_setAssociatedObject(alert, &appliedKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
@@ -35,9 +36,20 @@ enum LCAlertTheme {
         var found = false
         for sub in root.subviews {
             if let effectView = sub as? UIVisualEffectView {
-                effectView.effect = UIBlurEffect(style: .systemUltraThinMaterialLight)
-                effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(0.22)
+                effectView.effect = nil
+                effectView.backgroundColor = .clear
+                effectView.contentView.backgroundColor = .clear
                 found = true
+            }
+            let name = String(describing: type(of: sub))
+            if name.contains("AlertController") {
+                sub.backgroundColor = .clear
+            }
+            if let label = sub as? UILabel {
+                label.layer.shadowColor = UIColor.white.cgColor
+                label.layer.shadowOpacity = 0.9
+                label.layer.shadowRadius = 2.0
+                label.layer.shadowOffset = .zero
             }
             if style(sub) {
                 found = true
