@@ -32,66 +32,16 @@
 import Foundation
 
 enum ContainerBIDMigration {
-    /// Runs the migration behind the first frame
-    /// (2.0.0.53): one app at a time on a background
-    /// queue, inside a per-launch time budget, so a
-    /// slow folder or keychain can never freeze the
-    /// launch again. Apps that run out of budget —
-    /// or are running — keep their UUID folders and
-    /// are retried next launch. Each migrated app's
-    /// model is refreshed on the main actor so the
-    /// desktop and settings read the new names.
-    static func runInBackground(models: [LCAppModel]) {
-        let work = models.filter { !($0.appInfo is BuiltInSideStoreAppInfo) && !$0.uiIsAPKApp && !$0.uiIsShortcutApp }
-        guard !work.isEmpty else {
-            return
-        }
-        Task.detached(priority: .utility) {
-            // Let the desktop settle first.
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            let deadline = Date().addingTimeInterval(45)
-            var done = 0
-            for model in work {
-                if Date() > deadline {
-                    log("budget spent after \(done)/\(work.count) apps; the rest retry next launch")
-                    return
-                }
-                let running = await MainActor.run { model.isAppRunning }
-                if running {
-                    continue
-                }
-                let changed = migrate(model.appInfo, deadline: deadline)
-                done += 1
-                if changed {
-                    await MainActor.run {
-                        guard !model.isAppRunning else {
-                            return
-                        }
-                        let selectedFolder = model.uiSelectedContainer?.folderName
-                        model.uiContainers = model.appInfo.containers
-                        model.uiDefaultDataFolder = model.appInfo.dataUUID
-                        model.uiSelectedContainer = model.uiContainers.first { $0.folderName == model.uiDefaultDataFolder }
-                            ?? model.uiContainers.first { $0.folderName == selectedFolder }
-                            ?? model.uiContainers.first
-                    }
-                }
-            }
-            log("background pass finished (\(done)/\(work.count) apps checked)")
-        }
-    }
-
-    /// Migrates one app's containers, stopping when
-    /// the deadline passes; whatever is left keeps
-    /// its UUID name for the next launch. Returns
-    /// whether any mapping changed.
-    @discardableResult
-    static func migrate(_ appInfo: LCAppInfo, deadline: Date = .distantFuture) -> Bool {
+    /// Migrates one app's containers. Runs at launch,
+    /// before the app's model is made, so nothing
+    /// holds the old folder names yet.
+    static func migrate(_ appInfo: LCAppInfo) {
         guard !(appInfo is BuiltInSideStoreAppInfo) else {
-            return false
+            return
         }
         let bundleIdentifier = appInfo.bundleIdentifier() ?? ""
         guard !bundleIdentifier.isEmpty, bundleIdentifier != "Unknown" else {
-            return false
+            return
         }
         // Materialize the container list the way the
         // getter does (the old dataUUID upgrade), then
@@ -99,54 +49,18 @@ enum ContainerBIDMigration {
         // object creates folders as a side effect.
         _ = appInfo.containers
         guard var dicts = appInfo.containerInfo as? [[String: Any]], !dicts.isEmpty else {
-            return false
+            return
         }
         let isShared = appInfo.isShared
         let dataFolder = isShared ? LCPath.lcGroupDataPath : LCPath.dataPath
         var reserved: Set<String> = []
         var changed = false
 
-        // Persist after every container, not just at
-        // the end: if the process dies mid-app, the
-        // mappings already saved match the folders
-        // already renamed (2.0.0.53).
-        func persist() {
-            appInfo.containerInfo = dicts
-            appInfo.save()
-        }
-
         for index in dicts.indices {
-            if Date() > deadline {
-                log("\(bundleIdentifier): deadline reached, remaining containers retry next launch")
-                break
-            }
             let folderName = dicts[index]["folderName"] as? String ?? ""
             let shownName = dicts[index]["name"] as? String ?? folderName
             guard ContainerNaming.isUUIDName(folderName) else {
                 reserved.insert(folderName)
-                continue
-            }
-            let shownDisplay = ContainerNaming.isDefaultName(shownName, folderName: folderName) ? nil : shownName
-            // Repair a half-finished earlier pass
-            // (2.0.0.53): a bundle-ID folder already on
-            // disk whose plist names this app, with no
-            // mapping pointing at it, is this
-            // container's data — adopt it instead of
-            // orphaning it behind a fresh empty
-            // folder. A stray file at that path that
-            // parses as this app's container plist is
-            // a misplaced LCContainerInfo.plist: it
-            // becomes the folder's plist.
-            if let adopted = adoptExistingFolder(bundleIdentifier: bundleIdentifier, dataFolder: dataFolder, mapped: Set(dicts.compactMap { $0["folderName"] as? String }).union(reserved)) {
-                reserved.insert(adopted)
-                dicts[index]["folderName"] = adopted
-                dicts[index]["name"] = shownDisplay ?? adopted
-                if appInfo.dataUUID == folderName {
-                    appInfo.dataUUID = adopted
-                }
-                changed = true
-                persist()
-                log("\(bundleIdentifier) container \(folderName): adopted existing folder \(adopted) from an earlier pass")
                 continue
             }
             let target = ContainerNaming.uniqueFolderName(
@@ -181,7 +95,6 @@ enum ContainerBIDMigration {
                     appInfo.dataUUID = target
                 }
                 changed = true
-                persist()
                 log("\(bundleIdentifier) container \(folderName): no folder on disk, mapping renamed to \(target)")
                 continue
             }
@@ -256,63 +169,13 @@ enum ContainerBIDMigration {
                 appInfo.dataUUID = target
             }
             changed = true
-            persist()
             log("\(bundleIdentifier) container \(folderName) -> \(target): migrated and verified (\(after?.count ?? 0) top-level entries)")
         }
 
         if changed {
-            persist()
+            appInfo.containerInfo = dicts
+            appInfo.save()
         }
-        return changed
-    }
-
-    /// A bundle-ID folder from an earlier, interrupted
-    /// pass that no mapping points at yet, proven by
-    /// its plist naming this app (2.0.0.53). A stray
-    /// regular file at that path whose bytes parse
-    /// as this app's container plist is repaired in
-    /// place: the folder is made and the file becomes
-    /// its LCContainerInfo.plist. Anything else at
-    /// the path is left alone and logged.
-    private static func adoptExistingFolder(bundleIdentifier: String, dataFolder: URL, mapped: Set<String>) -> String? {
-        let fileManager = FileManager.default
-        let base = ContainerNaming.stem(for: bundleIdentifier)
-        for suffix in 1...8 {
-            let candidate = suffix == 1 ? base : "\(base)\(suffix)"
-            if mapped.contains(candidate) {
-                continue
-            }
-            let url = dataFolder.appending(path: candidate)
-            var isDirectory: ObjCBool = false
-            guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
-                continue
-            }
-            if isDirectory.boolValue {
-                let plist = NSDictionary(contentsOf: url.appending(path: "LCContainerInfo.plist")) as? [String: Any]
-                if (plist?["appIdentifier"] as? String) == bundleIdentifier {
-                    return candidate
-                }
-                continue
-            }
-            // A file where the folder belongs.
-            let plist = NSDictionary(contentsOf: url) as? [String: Any]
-            guard (plist?["appIdentifier"] as? String) == bundleIdentifier else {
-                log("\(bundleIdentifier): stray file at \(candidate) is not a container plist, left in place")
-                continue
-            }
-            do {
-                let staging = dataFolder.appending(path: "\(candidate).plist-staging")
-                try fileManager.moveItem(at: url, to: staging)
-                try fileManager.createDirectory(at: url, withIntermediateDirectories: false)
-                try fileManager.moveItem(at: staging, to: url.appending(path: "LCContainerInfo.plist"))
-                log("\(bundleIdentifier): repaired misplaced container plist at \(candidate) into its folder")
-                return candidate
-            } catch {
-                log("\(bundleIdentifier): repairing misplaced plist at \(candidate) failed (\(error.localizedDescription))")
-                return nil
-            }
-        }
-        return nil
     }
 
     /// The names directly inside a folder, sorted, or

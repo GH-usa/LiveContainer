@@ -14,6 +14,30 @@
 import UIKit
 
 enum APKIconRenderer {
+    /// An APK raster decoded to plain RGBA pixels. Palette PNGs
+    /// (color type 3, the pngquant output many APK icons are)
+    /// come back from UIImage(data:) as indexed images whose
+    /// transparent palette entries carry garbage RGB; drawing
+    /// them drops the alpha and the garbage shows as a solid
+    /// ground (2.0.0.56: Pinduoduo's transparent entry is a
+    /// muted green, so its icon rendered green). Decoding
+    /// through ImageIO's thumbnail path expands the palette
+    /// and honors tRNS, so transparency survives.
+    static func decodedImage(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return UIImage(data: data)
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1024,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        return UIImage(cgImage: image)
+    }
+
     /// The icon for a resource id as PNG data, or nil when nothing
     /// readable stands behind it. The adaptive icon wins when the
     /// APK ships one (2.0.0.35): its layers composite to the art
@@ -39,7 +63,7 @@ enum APKIconRenderer {
             guard case .string(let path) = value,
                   isRasterPath(path),
                   let data = zip.data(forEntry: path),
-                  let image = UIImage(data: data) else {
+                  let image = decodedImage(data) else {
                 continue
             }
             rasterImage = image
@@ -63,7 +87,7 @@ enum APKIconRenderer {
         // The icon may itself be a plain drawable reference chain.
         if case .string(let path)? = resources.resolvedValue(forResource: resourceID),
            let data = zip.data(forEntry: path),
-           let image = UIImage(data: data) {
+           let image = decodedImage(data) {
             return normalizedPNG(image, adaptive: false)
         }
         return nil
@@ -519,13 +543,13 @@ enum APKIconRenderer {
                   let data = zip.data(forEntry: path) else {
                 return
             }
-            if isRasterPath(path), let image = UIImage(data: data) {
+            if isRasterPath(path), let image = decodedImage(data) {
                 image.draw(in: rect)
             } else if path.hasSuffix(".xml") {
                 drawDrawableXML(data, resources: resources, zip: zip, in: rect, context: context)
             }
         case .string(let path):
-            if let data = zip.data(forEntry: path), let image = UIImage(data: data) {
+            if let data = zip.data(forEntry: path), let image = decodedImage(data) {
                 image.draw(in: rect)
             }
         default:
@@ -659,7 +683,7 @@ enum APKIconRenderer {
 /// and its cached icons dropped so the desktop redraws it.
 enum APKIconMigration {
     static let markerName = "icon-normalize-version.txt"
-    static let currentVersion = "4"
+    static let currentVersion = "5"
 
     private static var didRun = false
 
@@ -775,8 +799,13 @@ enum APKVectorRenderer {
             return
         }
         context.saveGState()
-        context.translateBy(x: rect.minX, y: rect.minY)
-        context.scaleBy(x: rect.width / viewportWidth, y: rect.height / viewportHeight)
+        // The renderer context is UIKit-flipped (Y down on
+        // screen, path coordinates Y down in the drawable), so
+        // the viewport maps with a negative Y scale anchored
+        // at the rect's bottom; a plain positive scale drew
+        // every vector glyph upside down (2.0.0.56).
+        context.translateBy(x: rect.minX, y: rect.maxY)
+        context.scaleBy(x: rect.width / viewportWidth, y: -rect.height / viewportHeight)
         for child in root.children {
             drawNode(child, resources: resources, context: context)
         }
@@ -795,7 +824,10 @@ enum APKVectorRenderer {
             let scaleY = dimension(node.attributes["scaleY"]) ?? 1
             let rotation = dimension(node.attributes["rotation"]) ?? 0
             context.translateBy(x: pivotX + translateX, y: pivotY + translateY)
-            context.rotate(by: rotation * .pi / 180)
+            // Negated: the viewport's Y flip turns CG's
+            // rotation sense around, and Android group
+            // rotation is clockwise in drawable space.
+            context.rotate(by: -rotation * .pi / 180)
             context.scaleBy(x: scaleX, y: scaleY)
             context.translateBy(x: -pivotX, y: -pivotY)
             for child in node.children {
