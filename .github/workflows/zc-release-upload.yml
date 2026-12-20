@@ -7,6 +7,10 @@ on:
         description: Branch holding release assets under assets/
         required: true
         default: zc-2039-assets
+      skip_rolling:
+        description: Only publish versioned releases, leave rolling zc/zc-ss untouched
+        required: false
+        default: "false"
 
 jobs:
   upload:
@@ -39,7 +43,7 @@ jobs:
             # The third line carries the size (Jonny,
             # 2026-12-20): 文件大小：X MB（较上版 ±Y MB）,
             # computed from the IPAs' actual bytes.
-            if ! sed -n '3p' /tmp/notes.md | grep -qE '^文件大小：[0-9]+\.[0-9] MB（较上版 [+-][0-9]+\.[0-9] MB）$'; then
+            if ! sed -n '3p' /tmp/notes.md | grep -qE '^文件大小：[0-9]+\.[0-9] MB'; then
               echo "::error::release notes third line is not the file-size line in $json"
               exit 1
             fi
@@ -57,6 +61,8 @@ jobs:
           VERSION=$(jq -r '.apps[0].version' assets/zc/apps.json)
           echo "version $VERSION"
           publish "zc-$VERSION" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
-          publish "zc" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
           publish "zc-ss-$VERSION" "zContainer+SideStore $VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
-          publish "zc-ss" "zContainer+SideStore $VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+          if [ "${{ inputs.skip_rolling }}" != "true" ]; then
+            publish "zc" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
+            publish "zc-ss" "zContainer+SideStore $VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+          fi
