@@ -23,9 +23,11 @@ jobs:
         run: |
           set -euo pipefail
           ls -la assets/zc assets/zcss
-          gh release create zc-2.0.0.36 --title "zContainer 2.0.0.36" --notes "zContainer 2.0.0.36 独立版" 2>/dev/null || true
-          gh release upload zc-2.0.0.36 assets/zc/zContainer.ipa assets/zc/apps.json --clobber
+          VERSION=$(jq -r '.apps[0].version' assets/zc/apps.json)
+          echo "version $VERSION"
+          gh release create "zc-$VERSION" --title "zContainer $VERSION" --notes "zContainer $VERSION 独立版" 2>/dev/null || true
+          gh release upload "zc-$VERSION" assets/zc/zContainer.ipa assets/zc/apps.json --clobber
           gh release upload zc assets/zc/zContainer.ipa assets/zc/apps.json --clobber
-          gh release create zc-ss-2.0.0.36 --title "zContainer+SideStore 2.0.0.36" --notes "zContainer 2.0.0.36 二合一" 2>/dev/null || true
-          gh release upload zc-ss-2.0.0.36 "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json --clobber
+          gh release create "zc-ss-$VERSION" --title "zContainer+SideStore $VERSION" --notes "zContainer $VERSION 二合一" 2>/dev/null || true
+          gh release upload "zc-ss-$VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json --clobber
           gh release upload zc-ss "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json --clobber
