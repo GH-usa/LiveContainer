@@ -1167,6 +1167,17 @@ class AppInfoProvider {
     /// reads stale. Returns whether anything was dropped.
     @discardableResult
     @objc public func pruneDeadWindows() -> Bool {
+        // Touch the published list only when a dead
+        // entry really goes (2.0.0.53): removeAll on
+        // the @Published array fires objectWillChange
+        // even when nothing matches, and the floating
+        // button's dock observer answers every change
+        // by validating — which prunes again. That
+        // loop spun the main thread from launch and
+        // froze the desktop in 2.0.0.52.
+        guard apps.contains(where: { $0.view == nil }) else {
+            return false
+        }
         let before = apps.count
         apps.removeAll { $0.view == nil }
         if apps.count != before {

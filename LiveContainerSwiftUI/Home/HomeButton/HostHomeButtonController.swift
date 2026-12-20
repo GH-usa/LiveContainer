@@ -82,7 +82,15 @@ final class HostHomeButtonController {
     /// is re-decided, and a button window that is missing,
     /// sceneless, or detached from its controller is thrown
     /// away and made again.
+    /// Set while a validation runs, so a dock change
+    /// the validation itself causes can't re-enter
+    /// it (2.0.0.53).
+    private var isValidating = false
+
     func validateAndRestore() {
+        guard !isValidating else { return }
+        isValidating = true
+        defer { isValidating = false }
         if #available(iOS 16.0, *) {
             MultitaskDockManager.shared.pruneDeadWindows()
         }
