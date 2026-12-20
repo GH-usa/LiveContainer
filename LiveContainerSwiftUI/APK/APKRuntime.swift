@@ -687,7 +687,7 @@ enum APKRuntimeSupport {
         if let first = app.uiContainers.first {
             return first
         }
-        let folderName = UUID().uuidString
+        let folderName = ContainerNaming.uniqueFolderName(bundleIdentifier: app.bundleIdentifier, isShared: app.uiIsShared)
         let container = LCContainer(folderName: folderName, name: folderName, isShared: app.uiIsShared)
         container.makeLCContainerInfoPlist(
             appIdentifier: app.bundleIdentifier,
@@ -836,6 +836,8 @@ extension AppLaunchCoordinator {
     /// Face ID when the app is locked, and checked the runtime
     /// is installed.
     func openAPKApp(_ app: LCAppModel, willLaunch: (@MainActor () async -> Void)?) async -> Bool {
+        // Opening clears the new-app dot (2.0.0.52).
+        UnopenedApps.shared.clear(app)
         let runtime = APKRuntimeSupport.resolvedRuntime(for: app, in: sharedModel)
         guard let runtimeApp = APKRuntimeSupport.runtimeApp(for: app, in: sharedModel) else {
             errorMessage = "zc.zcdroid.coreMissing".loc

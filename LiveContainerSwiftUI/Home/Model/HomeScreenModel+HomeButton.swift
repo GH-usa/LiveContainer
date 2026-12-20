@@ -26,6 +26,7 @@ extension HomeScreenModel {
                     closeSearch()
                 }
             }
+            validateFloatingButton()
             return
         }
         if presentedScreen != nil {
@@ -41,6 +42,18 @@ extension HomeScreenModel {
             endEditing()
         } else if (page ?? 0) != 0 {
             showPage(0)
+        }
+        validateFloatingButton()
+    }
+
+    /// Landing on the desktop checks the floating button is
+    /// really there and rebuilds it when a guest's freeze or
+    /// exit took it (2.0.0.52): once now, and once after the
+    /// windows settle.
+    private func validateFloatingButton() {
+        HostHomeButtonController.shared.validateAndRestore()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            HostHomeButtonController.shared.validateAndRestore()
         }
     }
 

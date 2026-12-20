@@ -72,13 +72,46 @@ final class HostHomeButtonController {
         }
     }
 
+    /// Checks the button is really there and rebuilds it when
+    /// it isn't (2.0.0.52): after a guest froze, a JIT attach
+    /// failed, or a window exited through a raced close, the
+    /// button could stay gone — a stale dock entry still
+    /// claimed a guest window was up, or the button's window
+    /// lost its scene in the churn. Returning to the desktop
+    /// runs this: dead dock entries are pruned, the surface
+    /// is re-decided, and a button window that is missing,
+    /// sceneless, or detached from its controller is thrown
+    /// away and made again.
+    func validateAndRestore() {
+        if #available(iOS 16.0, *) {
+            MultitaskDockManager.shared.pruneDeadWindows()
+        }
+        refreshSurface()
+        guard let model, surfaceShowsButton(model: model) else { return }
+        let healthy = window != nil
+            && window?.windowScene != nil
+            && window?.isHidden == false
+            && buttonController?.view.window === window
+        if !healthy {
+            LCUtils.zcLog("[ZC] recovery: floating button window unhealthy, rebuilding")
+            window?.isHidden = true
+            window = nil
+            buttonController = nil
+            showWindow()
+            buttonController?.showButton()
+        }
+    }
+
     private func surfaceShowsButton(model: HomeScreenModel) -> Bool {
         if onboarding?.isPresented == true {
             return false
         }
         // A guest window on stage draws its own button in its own
-        // process; the host's would double it.
-        if #available(iOS 16.0, *), MultitaskDockManager.shared.hasVisibleWindows {
+        // process; the host's would double it. Only a running
+        // guest counts (2.0.0.52): a frozen guest's window left
+        // on stage draws no button, and standing down for it
+        // lost the button for good.
+        if #available(iOS 16.0, *), MultitaskDockManager.shared.hasVisibleRunningWindows {
             return false
         }
         if model.isSearching || model.isPickingSplitApp {
@@ -149,10 +182,12 @@ final class HostHomeButtonController {
             .sink { [weak self] _ in
                 // objectWillChange fires before the change lands,
                 // and minimize animates; re-decide now and once
-                // the windows have settled.
-                self?.refreshSurface()
+                // the windows have settled. Validation also
+                // rebuilds a button window the churn broke
+                // (2.0.0.52).
+                self?.validateAndRestore()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                    self?.refreshSurface()
+                    self?.validateAndRestore()
                 }
             }
     }
@@ -170,7 +205,7 @@ final class HostHomeButtonController {
         sceneObservers.append(center.addObserver(
             forName: UIScene.didActivateNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refreshSurface() }
+            Task { @MainActor in self?.validateAndRestore() }
         })
     }
 

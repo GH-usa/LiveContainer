@@ -164,6 +164,7 @@ extension AppLaunchCoordinator {
             }
             isOldAppReplaced = true
             LCUtils.zcLog("[ZC] APK updated \(bundleIdentifier) \(metadata.versionName)")
+            UnopenedApps.shared.mark(newAppModel)
             return .replaced(newAppModel)
         }
         Self.makeAPKContainer(for: newAppModel)
@@ -178,6 +179,7 @@ extension AppLaunchCoordinator {
                 userInfo: ["homeKey": key]
             )
         }
+        UnopenedApps.shared.mark(newAppModel)
         return .added(newAppModel)
     }
 
@@ -241,7 +243,7 @@ extension AppLaunchCoordinator {
     /// Makes an APK app's data container at install, so its
     /// settings and removal work before it's ever opened.
     private static func makeAPKContainer(for app: LCAppModel) {
-        let folderName = UUID().uuidString
+        let folderName = ContainerNaming.uniqueFolderName(bundleIdentifier: app.bundleIdentifier, isShared: app.uiIsShared)
         let container = LCContainer(folderName: folderName, name: folderName, isShared: app.uiIsShared)
         container.makeLCContainerInfoPlist(
             appIdentifier: app.bundleIdentifier,

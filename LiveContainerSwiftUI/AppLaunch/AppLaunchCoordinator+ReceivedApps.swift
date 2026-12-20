@@ -27,20 +27,9 @@ extension AppLaunchCoordinator {
     ///   why.
     /// - Throws: Why an IPA of zContainer's own couldn't be installed.
     func installReceivedIPA(at file: URL, isOwnCopy: Bool, policy: AppInstallPolicy = .ask) async throws -> AppInstallOutcome {
-        await waitForInstallTurn()
-        isInstalling = true
-        installingTargetKey = nil
-        installingIcon = nil
-        installingName = nil
-        installingHasInstalledCopy = false
-        relaunchAfterInstall = false
-        relaunchFolderAfterInstall = nil
+        let generation = await claimInstallTurn()
         defer {
-            isInstalling = false
-            installingTargetKey = nil
-            installingIcon = nil
-            installingName = nil
-            installingHasInstalledCopy = false
+            endInstallTurn(generation)
         }
         if case let .fromZeus(bundleIdentifier, replacesFolder, _, _) = policy {
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: replacesFolder)

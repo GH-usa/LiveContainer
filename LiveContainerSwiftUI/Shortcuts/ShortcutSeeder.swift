@@ -193,7 +193,7 @@ enum ShortcutSeeder {
             return
         }
         appInfo.relativeBundlePath = folder.lastPathComponent
-        let folderName = UUID().uuidString
+        let folderName = ContainerNaming.uniqueFolderName(bundleIdentifier: definition.bundleID, isShared: false)
         let container = LCContainer(folderName: folderName, name: folderName, isShared: false)
         container.makeLCContainerInfoPlist(
             appIdentifier: definition.bundleID,

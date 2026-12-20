@@ -59,7 +59,21 @@ struct HomeAppIcon: View {
                 .accessibilityHidden(true)
 
             if showsLabel {
-                HomeIconLabel(title: app.displayName)
+                // A just-installed or just-updated app
+                // wears iOS's dot beside its name
+                // (2.0.0.52): blue for an iOS app,
+                // Android's green for an APK, gone
+                // after the app opens once.
+                if UnopenedApps.shared.isUnopened(app) {
+                    HStack(spacing: 3) {
+                        Circle()
+                            .fill(app.uiIsAPKApp ? Color(red: 0x3D / 255, green: 0xDC / 255, blue: 0x84 / 255) : Color.blue)
+                            .frame(width: 6, height: 6)
+                        HomeIconLabel(title: app.displayName)
+                    }
+                } else {
+                    HomeIconLabel(title: app.displayName)
+                }
             }
         }
     }

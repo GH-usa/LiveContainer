@@ -7,11 +7,11 @@ import Foundation
 
 extension LCAppModel {
     /// Makes a new, empty container for this app and selects it, so the next
-    /// launch uses it, as Open in New Container does. The container is named
-    /// "Container 2", "Container 3" and so on, gets a keychain group no other
-    /// container of the app uses, and becomes the default when the app had
-    /// none. Throws when the folder can't be made or every keychain group is
-    /// taken.
+    /// launch uses it, as Open in New Container does. The container takes
+    /// the app's bundle ID name with the next free suffix ("com.example.app-2"
+    /// and so on, 2.0.0.52), gets a keychain group no other container of the
+    /// app uses, and becomes the default when the app had none. Throws when
+    /// the folder can't be made or every keychain group is taken.
     @MainActor
     @discardableResult
     func makeNewContainer(sharedModel: SharedModel) throws -> LCContainer {
@@ -24,7 +24,7 @@ extension LCAppModel {
             throw "lc.container.notEnoughKeychainGroup".loc
         }
 
-        let folderName = UUID().uuidString
+        let folderName = ContainerNaming.uniqueFolderName(bundleIdentifier: bundleIdentifier, isShared: uiIsShared)
         let dataFolder = uiIsShared ? LCPath.lcGroupDataPath : LCPath.dataPath
         try FileManager.default.createDirectory(at: dataFolder.appending(path: folderName), withIntermediateDirectories: true)
         // Only private data folders are listed, and a shared app's is in the
@@ -33,8 +33,7 @@ extension LCAppModel {
             sharedModel.appDataFolderNames.append(folderName)
         }
 
-        let name = "zc.home.containerName %lld".localizeWithFormat(uiContainers.count + 1)
-        let container = LCContainer(folderName: folderName, name: name, isShared: uiIsShared)
+        let container = LCContainer(folderName: folderName, name: folderName, isShared: uiIsShared)
         uiContainers.append(container)
         if uiDefaultDataFolder == nil {
             uiDefaultDataFolder = folderName

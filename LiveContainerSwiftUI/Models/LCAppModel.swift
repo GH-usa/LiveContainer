@@ -239,6 +239,8 @@ class LCAppModel: ObservableObject, Hashable {
         if isAppRunning {
             return
         }
+        // Opening clears the new-app dot (2.0.0.52).
+        await UnopenedApps.shared.clear(self)
         if uiIsAPKApp {
             // An APK app opens through its Android runtime,
             // never as a guest; the coordinator routes it.
@@ -252,7 +254,9 @@ class LCAppModel: ObservableObject, Hashable {
         
         await MainActor.run {
             if uiContainers.isEmpty {
-                let newName = NSUUID().uuidString
+                // The first container takes the app's
+                // bundle ID name (2.0.0.52).
+                let newName = ContainerNaming.uniqueFolderName(bundleIdentifier: appInfo.bundleIdentifier(), isShared: uiIsShared)
                 let newContainer = LCContainer(folderName: newName, name: newName, isShared: uiIsShared)
                 uiContainers.append(newContainer)
                 if uiSelectedContainer == nil {

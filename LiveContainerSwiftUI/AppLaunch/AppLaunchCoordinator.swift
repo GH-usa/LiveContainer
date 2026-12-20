@@ -65,6 +65,17 @@ final class AppLaunchCoordinator {
     /// link from the built-in browser or an `open-url` link, says zContainer
     /// is busy.
     var isInstalling = false
+    /// Which claim of the install turn is current
+    /// (2.0.0.52): a claim force-released as stuck
+    /// bumps this, so its late ending can't clear the
+    /// next install's claim.
+    var installGeneration = 0
+    /// When the running install last visibly did
+    /// something, for the stuck-claim recovery.
+    var installActivityAt = Date.distantPast
+    /// Where the running install's download lands, so
+    /// the recovery can watch it grow.
+    var installDownloadURL: URL?
     /// Set when the person taps the installing icon to stop the install
     /// while it unpacks; the install stops at its next safe point.
     var installCancelRequested = false
@@ -304,13 +315,18 @@ final class AppLaunchCoordinator {
     func handle(_ link: AppLink) {
         switch link {
         case let .install(address, silent, terminateRunning):
-            // Claimed now, not in the Task, so a link that arrives in the same
-            // turn finds isInstalling set and waits in onboarding's queue.
-            guard let url = claimInstall(urlStr: address) else {
-                return
-            }
+            // The request queues for its turn (2.0.0.52):
+            // a link that arrives mid-install waits
+            // instead of failing busy.
             let policy: AppInstallPolicy = silent ? .silentUpdate(terminateRunning: terminateRunning) : .ask
-            Task { await install(claimed: url, policy: policy) }
+            Task {
+                let generation = await claimInstallTurn()
+                guard let url = validateInstallURL(urlStr: address) else {
+                    endInstallTurn(generation)
+                    return
+                }
+                await install(claimed: url, generation: generation, policy: policy)
+            }
         case let .launch(bundleName, containerFolderName, url, forceJIT):
             Task { await launchAppWithBundleId(bundleId: bundleName, container: containerFolderName, urlStr: url, forceJIT: forceJIT) }
         case .openURL(let target):
@@ -336,21 +352,9 @@ final class AppLaunchCoordinator {
     /// then deletes the copy the file importer made of it, however the install
     /// ended.
     func startInstallApp(_ fileUrl: URL) async {
-        await waitForInstallTurn()
-        isInstalling = true
-        installCancelRequested = false
-        installingTargetKey = nil
-        installingIcon = nil
-        installingName = nil
-        installingHasInstalledCopy = false
-        relaunchAfterInstall = false
-        relaunchFolderAfterInstall = nil
+        let generation = await claimInstallTurn()
         defer {
-            isInstalling = false
-            installingTargetKey = nil
-            installingIcon = nil
-            installingName = nil
-        installingHasInstalledCopy = false
+            endInstallTurn(generation)
         }
         do {
             try await installIpaFile(fileUrl)
@@ -366,9 +370,15 @@ final class AppLaunchCoordinator {
     /// reads the manifest, then installs its software package. Both have to be
     /// web addresses.
     func installFromPlist(urlStr: String) async {
-        if isInstalling {
-            errorMessage = "zc.install.busy".loc
-            return
+        // Queues for its turn (2.0.0.52) instead of
+        // failing busy; the manifest is read under
+        // the claim, and the package installs in it.
+        let generation = await claimInstallTurn()
+        var claimed = true
+        defer {
+            if claimed {
+                endInstallTurn(generation)
+            }
         }
         if sharedModel.multiLCStatus == 2 {
             errorMessage = "lc.appList.manageInPrimaryTip".loc
@@ -412,7 +422,8 @@ final class AppLaunchCoordinator {
             // icon from the download on, not only after
             // the unpack.
             let manifestBundleIdentifier = (items.first?["metadata"] as? [String: Any])?["bundle-identifier"] as? String
-            await installFromUrl(urlStr: ipaUrlStr, expectedBundleIdentifier: manifestBundleIdentifier)
+            claimed = false
+            await install(claimed: ipaURL, generation: generation, expectedBundleIdentifier: manifestBundleIdentifier)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -422,22 +433,20 @@ final class AppLaunchCoordinator {
     /// URL, such as an IPA opened with zContainer or shared to it. Any other
     /// scheme is turned away.
     func installFromUrl(urlStr: String, expectedBundleIdentifier: String? = nil) async {
-        guard let installUrl = claimInstall(urlStr: urlStr) else {
+        let generation = await claimInstallTurn()
+        guard let installUrl = validateInstallURL(urlStr: urlStr) else {
+            endInstallTurn(generation)
             return
         }
-        await install(claimed: installUrl, expectedBundleIdentifier: expectedBundleIdentifier)
+        await install(claimed: installUrl, generation: generation, expectedBundleIdentifier: expectedBundleIdentifier)
     }
 
-    /// Marks an install from `urlStr` as running and returns its URL, or says
-    /// why it can't start (busy, a secondary zContainer, or an address that is
-    /// neither a file URL nor a web address) and returns nil. It never
-    /// suspends, so nothing can start an install between the check and the
-    /// claim.
-    private func claimInstall(urlStr: String) -> URL? {
-        if isInstalling {
-            errorMessage = "zc.install.busy".loc
-            return nil
-        }
+    /// Says why an install from `urlStr` can't start (a secondary
+    /// zContainer, or an address that is neither a file URL nor a
+    /// web address) and returns nil, or returns its URL. The turn
+    /// is claimed by `claimInstallTurn()` before this runs, so
+    /// nothing starts between the check and the install.
+    private func validateInstallURL(urlStr: String) -> URL? {
         if sharedModel.multiLCStatus == 2 {
             errorMessage = "lc.appList.manageInPrimaryTip".loc
             return nil
@@ -446,27 +455,16 @@ final class AppLaunchCoordinator {
             errorMessage = "lc.appList.urlInvalidError".loc
             return nil
         }
-        isInstalling = true
-        installCancelRequested = false
-        installingTargetKey = nil
-        installingIcon = nil
-        installingName = nil
-        installingHasInstalledCopy = false
-        relaunchAfterInstall = false
-        relaunchFolderAfterInstall = nil
         return installUrl
     }
 
-    /// Installs from a URL `claimInstall(urlStr:)` claimed, and ends the
-    /// claim however the install ends.
-    private func install(claimed installUrl: URL, policy: AppInstallPolicy = .ask, expectedBundleIdentifier: String? = nil) async {
+    /// Installs from a URL under the claim `generation` made, and
+    /// ends the claim however the install ends.
+    private func install(claimed installUrl: URL, generation: Int, policy: AppInstallPolicy = .ask, expectedBundleIdentifier: String? = nil) async {
         defer {
-            isInstalling = false
-            installingTargetKey = nil
-            installingIcon = nil
-            installingName = nil
-        installingHasInstalledCopy = false
+            endInstallTurn(generation)
         }
+        noteInstallActivity()
         // A Zeus install names its app before the download, so
         // the progress pie can sit on the installed icon from
         // the start (2.0.0.9). A manifest names its app the
@@ -491,7 +489,10 @@ final class AppLaunchCoordinator {
         do {
             try fileManager.createDirectory(at: downloadFolder, withIntermediateDirectories: true)
             let destinationURL = downloadFolder.appending(path: "App.ipa", directoryHint: .notDirectory)
+            installDownloadURL = destinationURL
+            noteInstallActivity()
             try await downloadHelper.download(url: installUrl, to: destinationURL)
+            noteInstallActivity()
             if downloadHelper.cancelled {
                 return
             }
@@ -636,6 +637,7 @@ final class AppLaunchCoordinator {
     ///   an `AppInstallError`.
     @discardableResult
     func installIpaFile(_ url: URL, policy: AppInstallPolicy = .ask) async throws -> AppInstallOutcome {
+        noteInstallActivity()
         if isAPKFile(at: url) {
             return try await installApkFile(url, policy: policy)
         }
@@ -899,6 +901,9 @@ final class AppLaunchCoordinator {
                 // a self-update must not strand its app closed.
                 relaunchAfterInstallSettles(folder: folder)
             }
+            // An updated app wears the dot until it
+            // opens again (2.0.0.52).
+            UnopenedApps.shared.mark(newAppModel)
             return .replaced(newAppModel)
         }
 
@@ -924,6 +929,7 @@ final class AppLaunchCoordinator {
                 userInfo: ["homeKey": key]
             )
         }
+        UnopenedApps.shared.mark(newAppModel)
         return .added(newAppModel)
     }
 
@@ -975,15 +981,21 @@ final class AppLaunchCoordinator {
     /// Shows the replace question with these choices and waits for the answer,
     /// which is nil when the person kept what was installed.
     func askWhichToReplace(_ options: [AppReplaceOption]) async -> AppReplaceOption? {
+        noteInstallActivity()
         installOptions = options
-        return await installReplacePrompt.ask()
+        let answer = await installReplacePrompt.ask()
+        noteInstallActivity()
+        return answer
     }
 
     /// Asks whether to replace an installed app, and returns true only when
     /// the person went ahead.
     func confirm(_ confirmation: AppUpdateConfirmation) async -> Bool {
+        noteInstallActivity()
         updateConfirmation = confirmation
-        return await updatePrompt.ask() ?? false
+        let answer = await updatePrompt.ask() ?? false
+        noteInstallActivity()
+        return answer
     }
 
     /// The folder a new app goes into: one named after its bundle ID, or a
@@ -1516,6 +1528,13 @@ extension AppLaunchCoordinator: LCAppModelDelegate {
                 // and the retry reopens cleanly.
                 LCUtils.zcLog("[ZC] JITBuiltin launch attach failed app=\(appName) pid=\(pid): \(failure)")
                 jitAttachFailure = JITAttachFailure(app: app, reason: failure)
+                // The guest window is closing behind the
+                // prompt; make sure the floating button
+                // survives the churn (2.0.0.52).
+                HostHomeButtonController.shared.validateAndRestore()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    HostHomeButtonController.shared.validateAndRestore()
+                }
             }
             return
         }

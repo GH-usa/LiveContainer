@@ -512,7 +512,10 @@ struct LCAppSettingsView: View {
     }
 
     func createFolder() async {
-        let newName = NSUUID().uuidString
+        // The folder takes the app's bundle ID name
+        // (2.0.0.52); the name asked for is the
+        // container's shown name, prefilled with it.
+        let newName = ContainerNaming.uniqueFolderName(bundleIdentifier: appInfo.bundleIdentifier(), isShared: model.uiIsShared)
         guard let displayName = await renameFolderInput.open(initVal: newName), displayName != "" else {
             return
         }

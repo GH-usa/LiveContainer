@@ -44,6 +44,11 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                 let newApp = LCAppInfo(bundlePath: "\(LCPath.bundlePath.path)/\(appDir)")!
                 newApp.relativeBundlePath = appDir
                 newApp.isShared = false
+                // UUID container folders take their
+                // app's bundle ID name (2.0.0.52),
+                // checked per container, before the
+                // model reads them.
+                ContainerBIDMigration.migrate(newApp)
                 let model = LCAppModel(appInfo: newApp)
                 if newApp.isHidden {
                     tempHiddenApps.append(model)
@@ -71,6 +76,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     let newApp = LCAppInfo(bundlePath: "\(LCPath.lcGroupBundlePath.path)/\(appDir)")!
                     newApp.relativeBundlePath = appDir
                     newApp.isShared = true
+                    ContainerBIDMigration.migrate(newApp)
                     let model = LCAppModel(appInfo: newApp)
                     if newApp.isHidden {
                         tempHiddenApps.append(model)

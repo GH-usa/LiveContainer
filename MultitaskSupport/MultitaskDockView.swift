@@ -1146,6 +1146,40 @@ class AppInfoProvider {
         }
     }
 
+    /// Whether any window on stage holds a guest that is still
+    /// running (2.0.0.52). A window whose guest froze and died
+    /// stays on stage with its terminated label, but the dead
+    /// guest draws no floating button of its own — surfaces
+    /// that stand down for a guest's button (the host's
+    /// floating button) must count only running guests, or
+    /// the button never comes back after a freeze.
+    @objc public var hasVisibleRunningWindows: Bool {
+        apps.contains { app in
+            guard let view = app.view, !view.isHidden, view.alpha > 0.1 else { return false }
+            guard let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController else { return true }
+            return decoratedVC.appSceneVC.isAppRunning
+        }
+    }
+
+    /// Drops dock entries whose window view is gone (2.0.0.52):
+    /// a freeze or a raced close can leave an entry pointing
+    /// at nothing, and every "is a window up" answer after it
+    /// reads stale. Returns whether anything was dropped.
+    @discardableResult
+    @objc public func pruneDeadWindows() -> Bool {
+        let before = apps.count
+        apps.removeAll { $0.view == nil }
+        if apps.count != before {
+            LCUtils.zcLog("[ZC] recovery: pruned \(before - apps.count) dead window entries")
+            refreshShakeMonitor()
+            if apps.isEmpty {
+                hideDock()
+            }
+            return true
+        }
+        return false
+    }
+
     @objc public func minimizeAllWindows(except: DecoratedAppSceneViewController? = nil) {
         DispatchQueue.main.async {
             self.apps.forEach { app in

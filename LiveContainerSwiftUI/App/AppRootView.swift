@@ -193,7 +193,10 @@ struct AppRootView: View {
     /// re-reads it: the floating Home button and the
     /// Android navigation bar.
     private func refreshSurfaces() {
-        HostHomeButtonController.shared.refreshSurface()
+        // Validation, not just a re-decision (2.0.0.52):
+        // surface changes are where a lost floating
+        // button gets rebuilt.
+        HostHomeButtonController.shared.validateAndRestore()
         AndroidNavBarController.shared.refreshSurface()
     }
 
