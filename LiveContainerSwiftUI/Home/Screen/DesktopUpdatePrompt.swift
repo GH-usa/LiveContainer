@@ -330,15 +330,47 @@ struct DesktopUpdateBanner: View {
     }
 }
 
-/// The zContainer update sheet: what is new, and the two ways
-/// into the install — open the source in Classic, or copy
-/// its address for any source-capable installer.
+/// The store the update sheet opens the source in
+/// (2.0.0.40): Classic first and the first-run default,
+/// then SideStore and BariStore. The store picked last
+/// is remembered as the default for the next sheet.
+private enum ZCUpdateStore: String, CaseIterable {
+    case classic
+    case sideStore
+    case bariStore
+
+    var name: String {
+        switch self {
+        case .classic: "Classic"
+        case .sideStore: "SideStore"
+        case .bariStore: "BariStore"
+        }
+    }
+
+    private static let key = "ZCUpdateStore"
+
+    static var saved: ZCUpdateStore {
+        get {
+            ZCUpdateStore(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .classic
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: key)
+        }
+    }
+}
+
+/// The zContainer update sheet: what is new, and the ways
+/// into the install — open the source in the store picked
+/// below the main button, or copy its address for any
+/// source-capable installer.
 struct ZCUpdateSheet: View {
     let update: DesktopUpdateCenter.ZCUpdate
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var notesExpanded = false
     @State private var notesTruncated = false
+    @State private var store = ZCUpdateStore.saved
+    @State private var unavailableMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -374,6 +406,17 @@ struct ZCUpdateSheet: View {
                         dismiss()
                     }
                 }
+            }
+            .alert(
+                "打不开所选商店",
+                isPresented: Binding(
+                    get: { unavailableMessage != nil },
+                    set: { if !$0 { unavailableMessage = nil } }
+                )
+            ) {
+                Button("好") { }
+            } message: {
+                Text(unavailableMessage ?? "")
             }
         }
         .presentationDetents([.medium, .large])
@@ -452,17 +495,29 @@ struct ZCUpdateSheet: View {
     }
 
     /// The install actions, pinned under the notes so they
-    /// stay on screen however long the changelog runs.
+    /// stay on screen however long the changelog runs. The
+    /// main button opens the source in the default store;
+    /// the picker under it switches stores, and the store
+    /// picked becomes the default (2.0.0.40).
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
-                openInClassic()
+                open(in: store)
             } label: {
-                Label("在 Classic 中打开更新源", systemImage: "arrow.up.forward.app")
+                Label("在 \(store.name) 中打开更新源", systemImage: "arrow.up.forward.app")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            Picker("更新商店", selection: $store) {
+                ForEach(ZCUpdateStore.allCases, id: \.self) { store in
+                    Text(store.name).tag(store)
+                }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: store) { _, newValue in
+                ZCUpdateStore.saved = newValue
+            }
             Button {
                 UIPasteboard.general.string = update.sourceURL.absoluteString
                 copied = true
@@ -472,7 +527,7 @@ struct ZCUpdateSheet: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
-            Text("更新通过 Classic 或软件源覆盖安装，应用和数据都会保留。")
+            Text("更新通过所选商店覆盖安装，应用和数据都会保留。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -484,6 +539,17 @@ struct ZCUpdateSheet: View {
 
     private var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
+
+    private func open(in store: ZCUpdateStore) {
+        switch store {
+        case .classic:
+            openInClassic()
+        case .sideStore:
+            openInSideStore()
+        case .bariStore:
+            openInBariStore()
+        }
     }
 
     private func openInClassic() {
@@ -504,6 +570,72 @@ struct ZCUpdateSheet: View {
                 UIApplication.shared.open(jump)
             }
         }
+    }
+
+    private func openInSideStore() {
+        // sidestore://source?url= is SideStore's documented
+        // source link. The combined build's SideStore is
+        // the built-in guest, which no system open can
+        // reach, so the link goes through zContainer's own
+        // launch link and the guest opens with the
+        // coordinator as its delegate, as a sidestore://
+        // link from outside would. The standalone build
+        // opens the link for a SideStore installed beside
+        // it.
+        var components = URLComponents()
+        components.scheme = "sidestore"
+        components.host = "source"
+        components.queryItems = [URLQueryItem(name: "url", value: update.sourceURL.absoluteString)]
+        guard let link = components.url else {
+            return
+        }
+        if ZCSideStoreSupport.isAvailable {
+            var launch = URLComponents()
+            launch.scheme = "zcontainer"
+            launch.host = "livecontainer-launch"
+            launch.queryItems = [
+                URLQueryItem(name: "bundle-name", value: "builtinSideStore"),
+                URLQueryItem(name: "open-url", value: Data(link.absoluteString.utf8).base64EncodedString()),
+            ]
+            guard let url = launch.url else {
+                return
+            }
+            dismiss()
+            UIApplication.shared.open(url)
+        } else {
+            UIApplication.shared.open(link, options: [:]) { opened in
+                if !opened {
+                    storeUnavailable("这台设备上没有 SideStore，更新源地址已复制，可在商店里手动添加。")
+                }
+            }
+        }
+    }
+
+    private func openInBariStore() {
+        // BariStore runs inside a-Shell; its developer
+        // links open a source with
+        // ashell://baristore open source <url>, the source
+        // address percent-encoded whole.
+        let encoded = update.sourceURL.absoluteString.addingPercentEncoding(
+            withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        ) ?? update.sourceURL.absoluteString
+        guard let url = URL(string: "ashell://baristore%20open%20source%20\(encoded)") else {
+            return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in
+            if !opened {
+                storeUnavailable("这台设备上没有 a-Shell（BariStore 在 a-Shell 中运行），更新源地址已复制，可手动添加。")
+            }
+        }
+    }
+
+    /// The picked store isn't on this device: the source
+    /// address goes to the pasteboard for a manual add,
+    /// and the sheet says why nothing opened.
+    private func storeUnavailable(_ message: String) {
+        UIPasteboard.general.string = update.sourceURL.absoluteString
+        copied = true
+        unavailableMessage = message
     }
 }
 

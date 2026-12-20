@@ -52,6 +52,11 @@ struct GeneralSettingsView: View {
                             ModuleUpdateBadge(count: DesktopUpdateCenter.shared.pendingUpdateCount)
                         }
                     }
+                    // The whole row checks, like the
+                    // navigation rows around it (2.0.0.40):
+                    // without the shape only the title's
+                    // glyphs took the tap.
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .disabled(isCheckingUpdate)
