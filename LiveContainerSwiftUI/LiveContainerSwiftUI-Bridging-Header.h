@@ -11,6 +11,7 @@
 #include "../LiveContainer/LCSharedUtils.h"
 #include "../LiveContainer/LCZeusCertificate.h"
 #include "../LiveContainer/ZCJITSpawner.h"
+#include "../LiveContainer/ZCFontEngine.h"
 #include "Utilities/LCUtils.h"
 #include "Utilities/unarchive.h"
 #include "../MultitaskSupport/AppSceneViewController.h"

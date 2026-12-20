@@ -1,0 +1,24 @@
+#import <Foundation/Foundation.h>
+
+// ZC font replacement engine (2.0.0.53).
+//
+// One engine, two scopes:
+//  - Guest: per-app font chosen in the app's settings (guestAppInfo keys
+//    ZCFontName / ZCFontFile). Installed from the constructor below when a
+//    guest is running.
+//  - Host: zContainer's own interface font (shared defaults keys
+//    ZCFontHostName / ZCFontHostFile). Installed when the host UI runs.
+//
+// Safety contract (crash review 2026-12-21): only system font families are
+// replaced; every failure falls back to the original font; a guest that
+// dies before its scene activates gets the font skipped on the next launch
+// until its font setting changes. SideStore and the ZCDroid core guest are
+// never touched.
+
+// Validates a font file for import: registers it in this process, reads
+// its family name, and reports whether it carries CJK glyphs. Returns NO
+// (and an error) when the file cannot be registered as a font.
+BOOL ZCFontValidateFile(NSString *path, NSString **outFamily, BOOL *outHasCJK, NSError **error);
+
+// The app-group folder imported font files live in.
+NSString *ZCFontLibraryPath(void);

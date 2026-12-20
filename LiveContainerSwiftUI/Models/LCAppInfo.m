@@ -14,17 +14,10 @@ extern void ZCSSLog(NSString *message);
 // passes the kernel signature check. A bundle whose signing
 // stopped halfway can have a valid main executable and broken
 // frameworks, so the main executable alone proves nothing.
-//
-// The checks run across cores (2.0.0.47): each file's verdict
-// is its own, and a large bundle's tail used to be this one
-// serial pass re-reading every binary after ZSign had just
-// hashed them all. `progress`, when given, counts the files
-// checked, so the install pie moves through the tail.
-static bool LCVerifyBundleSignatures(NSString* appPath, NSString** failedPathOut, NSProgress* progress) {
+static bool LCVerifyBundleSignatures(NSString* appPath, NSString** failedPathOut) {
     NSFileManager* fm = NSFileManager.defaultManager;
     NSDirectoryEnumerator* enumerator = [fm enumeratorAtURL:[NSURL fileURLWithPath:appPath]
                                  includingPropertiesForKeys:@[NSURLIsRegularFileKey] options:0 errorHandler:nil];
-    NSMutableArray<NSString*>* candidates = [NSMutableArray array];
     for (NSURL* fileURL in enumerator) {
         NSNumber* isRegularFile = nil;
         if (![fileURL getResourceValue:&isRegularFile forKey:NSURLIsRegularFileKey error:nil] || !isRegularFile.boolValue) {
@@ -39,38 +32,17 @@ static bool LCVerifyBundleSignatures(NSString* appPath, NSString** failedPathOut
                 hasArm64Slice = true;
             }
         });
-        if (hasArm64Slice) {
-            [candidates addObject:fileURL.path];
+        if (!hasArm64Slice) {
+            continue;
+        }
+        if (!checkCodeSignature(fileURL.path.UTF8String)) {
+            if (failedPathOut) {
+                *failedPathOut = fileURL.path;
+            }
+            return false;
         }
     }
-    if (progress) {
-        progress.totalUnitCount = (int64_t)candidates.count;
-    }
-    __block bool failed = false;
-    __block NSString* failedPath = nil;
-    NSObject* lock = [NSObject new];
-    dispatch_apply(candidates.count, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t index) {
-        @synchronized (lock) {
-            if (failed) {
-                return;
-            }
-        }
-        NSString* path = candidates[index];
-        bool ok = checkCodeSignature(path.UTF8String);
-        @synchronized (lock) {
-            if (!ok && !failed) {
-                failed = true;
-                failedPath = path;
-            }
-            if (progress) {
-                progress.completedUnitCount += 1;
-            }
-        }
-    });
-    if (failed && failedPathOut) {
-        *failedPathOut = failedPath;
-    }
-    return !failed;
+    return true;
 }
 
 
@@ -629,7 +601,7 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
             return;
         }
         NSString* failedPath = nil;
-        if (LCVerifyBundleSignatures(appPath, &failedPath, nil)) {
+        if (LCVerifyBundleSignatures(appPath, &failedPath)) {
             self.signVerified = YES;
             finish(YES, nil);
             return;
@@ -645,31 +617,19 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
     // Sign app if JIT-less is set up
         NSURL *appPathURL = [NSURL fileURLWithPath:appPath];
             void (^signCompletionHandler)(BOOL success, NSError *error)  = ^(BOOL success, NSError *_Nullable error) {
-                if(!success) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if(!success) {
                         finish(NO, error.localizedDescription);
-                    });
-                    return;
-                }
-                // The check after signing runs off the main
-                // queue and reports its own progress
-                // (2.0.0.47): it used to run on the main
-                // queue, freezing the install pie for the
-                // whole tail.
-                NSProgress* verifyProgress = [NSProgress discreteProgressWithTotalUnitCount:0];
-                progressHandler(verifyProgress);
-                dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                    NSString* failedPath = nil;
-                    bool verified = LCVerifyBundleSignatures(appPath, &failedPath, verifyProgress);
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        if (verified) {
+                    } else {
+                        NSString* failedPath = nil;
+                        if (LCVerifyBundleSignatures(appPath, &failedPath)) {
                             self.signVerified = YES;
                             finish(YES, [error localizedDescription]);
                         } else {
                             ZCSSLog([NSString stringWithFormat:@"[ZC] sign: bundle %@ signed but %@ failed verification", appPath.lastPathComponent, failedPath.lastPathComponent ?: @"?"]);
                             finish(NO, @"lc.signer.latestCertificateInvalidErr");
                         }
-                    });
+                    }
                 });
             };
 
@@ -900,6 +860,24 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
 }
 - (void)setOrientationLock:(LCOrientationLock)orientationLock {
     _info[@"LCOrientationLock"] = [NSNumber numberWithInt:(int) orientationLock];
+    [self save];
+}
+
+- (NSString*)zcFontName {
+    NSString* name = _info[@"ZCFontName"];
+    return [name isKindOfClass:NSString.class] ? name : @"";
+}
+- (void)setZcFontName:(NSString*)zcFontName {
+    _info[@"ZCFontName"] = zcFontName ?: @"";
+    [self save];
+}
+
+- (NSString*)zcFontFile {
+    NSString* file = _info[@"ZCFontFile"];
+    return [file isKindOfClass:NSString.class] ? file : @"";
+}
+- (void)setZcFontFile:(NSString*)zcFontFile {
+    _info[@"ZCFontFile"] = zcFontFile ?: @"";
     [self save];
 }
 

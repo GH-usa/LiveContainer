@@ -348,6 +348,22 @@ struct LCAppSettingsView: View {
                 Text("lc.appSettings.useLCBundleIdDesc".loc)
             }
             
+            Section {
+                Picker(selection: $model.uiZCFont) {
+                    Text("zc.font.default".loc).tag("")
+                    ForEach(ZCFontLibrary.builtInChoices) { choice in
+                        Text(ZCFontLibrary.displayName(for: choice)).tag(choice.value)
+                    }
+                    ForEach(ZCFontLibrary.importedChoices) { choice in
+                        Text(choice.family).tag(choice.value)
+                    }
+                } label: {
+                    Text("zc.font.app".loc)
+                }
+            } footer: {
+                Text("zc.font.appFooter".loc)
+            }
+
             if SharedModel.isPhone {
                 Section {
                     Picker(selection: $model.uiOrientationLock) {
@@ -512,10 +528,7 @@ struct LCAppSettingsView: View {
     }
 
     func createFolder() async {
-        // The folder takes the app's bundle ID name
-        // (2.0.0.52); the name asked for is the
-        // container's shown name, prefilled with it.
-        let newName = ContainerNaming.uniqueFolderName(bundleIdentifier: appInfo.bundleIdentifier(), isShared: model.uiIsShared)
+        let newName = NSUUID().uuidString
         guard let displayName = await renameFolderInput.open(initVal: newName), displayName != "" else {
             return
         }
