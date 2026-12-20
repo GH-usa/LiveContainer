@@ -160,6 +160,21 @@ final class AndroidNavBarController {
     private var sampledBottomColor: UIColor?
     private var lastColorSample: TimeInterval = 0
     private var lastColorLog = ""
+    /// Power audit (2.0.0.41): the display link used to
+    /// run the whole bar pipeline at full refresh rate
+    /// forever — a subview scan, a file stat, two hex
+    /// formats and a full recolor of the bar on every
+    /// tick, on the desktop too. The link now drops to
+    /// a few hertz once nothing has changed for a
+    /// stretch, the colors file is statted at most four
+    /// times a second (the core writes it at most
+    /// twice), and resolved colors are cached until an
+    /// input actually changes.
+    private var lastCoreColorsStat: TimeInterval = 0
+    private var resolvedSignature: String?
+    private var resolvedCache: (top: UIColor?, bottom: UIColor?, glyphDark: Bool?)?
+    private var stableTicks = 0
+    private var linkThrottled = false
     private var lastStatusFrame: CGRect = .null
     /// The fold state the bar was last laid out in, so a
     /// toggle re-lays the bar even when its frame holds.
@@ -187,8 +202,32 @@ final class AndroidNavBarController {
     /// the switch's current state. Safe to call on every
     /// state change; the display link covers the rest.
     func refreshSurface() {
+        wakeDisplayLink()
         refreshCoreInsets()
         updateBar()
+    }
+
+    /// Back to full refresh rate: a state change may
+    /// move windows, and the bar tracks motion per
+    /// frame until things settle again.
+    private func wakeDisplayLink() {
+        stableTicks = 0
+        guard linkThrottled, let displayLink else { return }
+        linkThrottled = false
+        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+    }
+
+    /// Drops the link to a few hertz once the bar's
+    /// world has held still (or stayed absent) for a
+    /// stretch of ticks. Events and refreshSurface
+    /// wake it again; at 8Hz a newly opened core
+    /// window still gets its bar within a frame or
+    /// two of settling.
+    private func throttleDisplayLinkIfSettled() {
+        stableTicks += 1
+        guard stableTicks >= 30, !linkThrottled, let displayLink else { return }
+        linkThrottled = true
+        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 4, maximum: 8, preferred: 8)
     }
 
     // MARK: - The bar's place
@@ -211,11 +250,13 @@ final class AndroidNavBarController {
         guard #available(iOS 16.0, *), let target = resolveTarget() else {
             noteVerdict("hidden: \(hideReason())")
             hideBar()
+            throttleDisplayLinkIfSettled()
             return
         }
         guard let frame = barFrame(for: target) else {
             noteVerdict("hidden: no frame")
             hideBar()
+            throttleDisplayLinkIfSettled()
             return
         }
         let collapsed = AndroidNavBarSetting.isCollapsed
@@ -227,13 +268,19 @@ final class AndroidNavBarController {
             sampledTopColor = nil
             sampledBottomColor = nil
             lastColorSample = 0
+            lastCoreColorsStat = 0
+            resolvedSignature = nil
+            resolvedCache = nil
+            stableTicks = 0
             target.refreshSceneInsets()
         }
         showWindow()
         let statusFrame = statusBackingFrame(for: target)
         refreshCoreColors()
         sampleEdgeColorsIfNeeded(from: target, barFrame: frame, statusFrame: statusFrame)
+        var changed = false
         if frame != lastBarFrame || statusFrame != lastStatusFrame || collapsed != lastCollapsed {
+            changed = true
             lastBarFrame = frame
             lastStatusFrame = statusFrame
             lastCollapsed = collapsed
@@ -243,13 +290,26 @@ final class AndroidNavBarController {
                                      collapsed: collapsed)
             window?.resizeCornerExclusion = resizeExclusion(for: target, barFrame: frame)
         }
+        let signatureBefore = resolvedSignature
         let resolved = resolvedColors()
-        barController?.applyColors(top: resolved.top, bottom: resolved.bottom, glyphDark: resolved.glyphDark)
-        window?.isHidden = false
+        if resolvedSignature != signatureBefore {
+            changed = true
+            barController?.applyColors(top: resolved.top, bottom: resolved.bottom, glyphDark: resolved.glyphDark)
+        }
+        if window?.isHidden == true {
+            window?.isHidden = false
+        }
+        if changed {
+            stableTicks = 0
+        } else {
+            throttleDisplayLinkIfSettled()
+        }
     }
 
     private func hideBar() {
-        window?.isHidden = true
+        if window?.isHidden == false {
+            window?.isHidden = true
+        }
         lastBarFrame = .null
         lastStatusFrame = .null
         targetWindow = nil
@@ -306,6 +366,12 @@ final class AndroidNavBarController {
     /// old to report) leaves the fallback sampling in
     /// charge.
     private func refreshCoreColors() {
+        // The core rewrites the file at most twice a
+        // second; statting it every display tick was
+        // 120 syscalls a second for nothing (2.0.0.41).
+        let now = CACurrentMediaTime()
+        guard now - lastCoreColorsStat >= 0.25 else { return }
+        lastCoreColorsStat = now
         guard let url = ZCDroidCoreManager.shared.barColorsFileURL() else { return }
         let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         guard modified != coreColorsModified else { return }
@@ -320,6 +386,16 @@ final class AndroidNavBarController {
     /// translucent declared color blends over the edge
     /// color under it.
     private func resolvedColors() -> (top: UIColor?, bottom: UIColor?, glyphDark: Bool?) {
+        // Cached until an input moves (2.0.0.41): the
+        // resolution, the hex formatting and the log
+        // line used to run on every display tick.
+        let signature = "\(coreColorsModified?.timeIntervalSince1970 ?? -1)"
+            + "|\(Self.hex(sampledTopColor))|\(Self.hex(sampledBottomColor))"
+            + "|\(coreColors == nil ? 0 : 1)"
+        if signature == resolvedSignature, let resolvedCache {
+            return resolvedCache
+        }
+        resolvedSignature = signature
         func resolve(declared: UIColor?, declaredSet: Bool, sampled: UIColor?, fallback: UIColor?) -> UIColor? {
             let edge = sampled ?? fallback
             guard declaredSet, let declared else { return edge }
@@ -349,6 +425,7 @@ final class AndroidNavBarController {
             lastColorLog = line
             LCUtils.zcLog(line)
         }
+        resolvedCache = (top, bottom, glyphDark)
         return (top, bottom, glyphDark)
     }
 
@@ -922,7 +999,24 @@ final class AndroidNavBarViewController: UIViewController {
     /// With no color yet both take the same fallback
     /// dark, so the two strips never clash. The expand
     /// key wears the bar's bottom color too.
+    /// The last colors actually worn, so an unchanged
+    /// re-apply costs no layer writes (2.0.0.41: this
+    /// ran every display tick and kept the render
+    /// server committing at full refresh rate).
+    private var appliedTop: UIColor?
+    private var appliedBottom: UIColor?
+    private var appliedGlyphDark: Bool?
+    private var hasAppliedColors = false
+
     func applyColors(top: UIColor?, bottom: UIColor?, glyphDark: Bool?) {
+        if hasAppliedColors,
+           appliedTop == top, appliedBottom == bottom, appliedGlyphDark == glyphDark {
+            return
+        }
+        hasAppliedColors = true
+        appliedTop = top
+        appliedBottom = bottom
+        appliedGlyphDark = glyphDark
         let fallback = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
         statusBacking.backgroundColor = top ?? fallback
         bar.applyColor(bottom ?? fallback, sampled: bottom != nil, glyphDark: glyphDark)
