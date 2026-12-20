@@ -26,6 +26,10 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
         }
         CFRelease(taskSelf);
 #endif
+        // Xcode ad-hoc signing leaves the placeholder team id; ignore it so we fall back to the keychain seed
+        if([ans isEqualToString:@"AAAAA11111"]) {
+            ans = nil;
+        }
         if(!ans) {
             // the above seems not to work if the device is jailbroken by Palera1n, so we use the public api one as backup
             // https://stackoverflow.com/a/11841898
@@ -102,6 +106,20 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
             return;
         }
         NSArray* appGroups = (__bridge NSArray *)value;
+        // validate the entitlement groups against real containers (the team suffix is often missing in bundled entitlements)
+        NSString *team = [self teamIdentifier];
+        for (NSString *group in appGroups) {
+            NSMutableArray *variants = [NSMutableArray arrayWithObject:group];
+            if (team.length && ![team isEqualToString:@"Unknown"]) {
+                [variants addObject:[group stringByAppendingFormat:@".%@", team]];
+            }
+            for (NSString *variant in variants) {
+                if ([NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:variant]) {
+                    appGroupID = variant;
+                    return;
+                }
+            }
+        }
         if(appGroups.count > 0) {
             appGroupID = [appGroups firstObject];
         }
