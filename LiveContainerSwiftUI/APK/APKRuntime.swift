@@ -719,7 +719,8 @@ extension AppLaunchCoordinator {
         let dock = MultitaskDockManager.shared
         let dockHas = dock.hasWindow(container: container)
         let nativeHas = MultitaskWindowManager.hasWindowRemains(dataUUID: container)
-        guard dockHas || nativeHas else { return }
+        let registered = MultitaskManager.isUsing(container: container)
+        guard dockHas || nativeHas || registered else { return }
         // The record was already moved to the new app;
         // the guest still running is the previous one
         // whenever its window is up and this open is not
@@ -739,20 +740,33 @@ extension AppLaunchCoordinator {
     /// half-dead guest is what crashed.
     private func stopCoreGuest(container: String) async {
         let dock = MultitaskDockManager.shared
-        await MainActor.run {
-            dock.forceCloseWindow(container: container)
-            MultitaskWindowManager.closeAppWindow(dataUUID: container)
-        }
-        for _ in 0..<40 {
-            let stillThere = await MainActor.run {
-                dock.hasWindow(container: container)
+        // Wait for every trace, the self-update
+        // relaunch's discipline (2.0.0.51): the dock
+        // entry, the window session's remains, and
+        // the container registration. A launch that
+        // races any of them reconnects the dying
+        // guest's scene and hands the JIT attach a
+        // dead pid (E96) — the settings open hit
+        // exactly that. Session destruction is the
+        // slow trace, so give it ten seconds and
+        // keep asking while anything remains.
+        func remains() async -> Bool {
+            await MainActor.run {
+                MultitaskManager.isUsing(container: container)
+                    || dock.hasWindow(container: container)
                     || MultitaskWindowManager.hasWindowRemains(dataUUID: container)
             }
-            if !stillThere { break }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        for _ in 0..<200 {
+            await MainActor.run {
+                dock.forceCloseWindow(container: container)
+                MultitaskWindowManager.closeAppWindow(dataUUID: container)
+            }
+            if !(await remains()) { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
-        LCUtils.zcLog("[ZC] APK switch: core guest stopped")
+        LCUtils.zcLog("[ZC] APK switch: core guest stopped remains=\(await remains())")
     }
 
     /// Opens the core's Android settings page
@@ -774,7 +788,8 @@ extension AppLaunchCoordinator {
            let container = runtimeApp.uiSelectedContainer?.folderName
                 ?? runtimeApp.uiContainers.first?.folderName {
             let dock = MultitaskDockManager.shared
-            if dock.hasWindow(container: container)
+            if MultitaskManager.isUsing(container: container)
+                || dock.hasWindow(container: container)
                 || MultitaskWindowManager.hasWindowRemains(dataUUID: container) {
                 LCUtils.zcLog("[ZC] core settings: stopping core guest")
                 await stopCoreGuest(container: container)
@@ -794,10 +809,19 @@ extension AppLaunchCoordinator {
         // hidden guest) and refused the open.
         LCUtils.zcLog("[ZC] core settings open direct mode=settings")
         do {
+            // No JIT for the settings page (2.0.0.51):
+            // it is plain SwiftUI over the core's own
+            // files — no engine, no executable memory.
+            // Forcing JIT put it on the attach chain,
+            // where a guest still settling from the
+            // stop above died under the attach (E96)
+            // and the failure closed the window, so
+            // the page never opened. A plain window
+            // launch has no attach to fail.
             try await runtimeApp.runApp(
                 multitask: nil,
                 urlStr: nil,
-                forceJIT: JITEnablerType.current == .BuiltIn ? true : nil,
+                forceJIT: false,
                 willLaunch: nil
             )
             return true
