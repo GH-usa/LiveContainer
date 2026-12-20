@@ -13,6 +13,7 @@ import SwiftUI
 
 struct ZCDroidSettingsView: View {
     @ObservedObject private var manager = ZCDroidCoreManager.shared
+    @ObservedObject private var jitStatus = ZCJITStatus.shared
     /// The Android navigation bar over APK windows
     /// (2.0.0.30), on unless turned off.
     @AppStorage(AndroidNavBarSetting.key, store: LCUtils.appGroupUserDefault) private var navBarEnabled = true
@@ -49,6 +50,34 @@ struct ZCDroidSettingsView: View {
                 LabeledContent("zc.zcdroid.selfCheck".loc, value: selfCheckValue)
             }
 
+            // Built-in JIT's state (2.0.0.46): an APK
+            // opening black used to leave no sign
+            // whether JIT was attaching or dead. The
+            // state, the last failure's reason, and a
+            // reattach for a running core guest live
+            // here.
+            Section {
+                LabeledContent("zc.zcdroid.jitStatus".loc, value: jitStatusText)
+                if case .failed(let reason, _) = jitStatus.state {
+                    Text(reason)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else if let line = jitStatus.lastProgressLine, isJITBusy {
+                    Text(line)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Button("zc.zcdroid.jitReattach".loc) {
+                    reattachJIT()
+                }
+                .disabled(isJITBusy || manager.runningCorePID() == nil || isJITAttachedToCore)
+            } header: {
+                Text("zc.zcdroid.jitSection".loc)
+            } footer: {
+                Text("zc.zcdroid.jitFooter".loc)
+            }
+
             Section {
                 Button {
                     Task { await manager.checkUpdate() }
@@ -75,6 +104,9 @@ struct ZCDroidSettingsView: View {
                         case .updateAvailable:
                             Image(systemName: "arrow.up.circle.fill")
                                 .foregroundStyle(Color.accentColor)
+                        case .requiresNewerZC:
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Color.orange)
                         case .failed:
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(Color.red)
@@ -94,7 +126,13 @@ struct ZCDroidSettingsView: View {
                     Button(manager.coreInstalled ? "zc.zcdroid.updateCore".loc : "zc.zcdroid.installCore".loc) {
                         manager.downloadAndInstall()
                     }
-                    .disabled(manager.coreInstalled && !manager.updateAvailable && manager.latestVersion != nil)
+                    // No installable update: already
+                    // current, or the newest core needs
+                    // a newer zContainer first
+                    // (2.0.0.46) — the outcome line
+                    // above says which.
+                    .disabled((manager.coreInstalled && !manager.updateAvailable && manager.latestVersion != nil)
+                        || isRequiresNewerZC)
                 }
 
                 if manager.coreInstalled {
@@ -125,7 +163,14 @@ struct ZCDroidSettingsView: View {
                     Text(error)
                 } else if case .failed(let message) = manager.phase {
                     Text(message)
-                } else if manager.latestVersion != nil && !manager.updateAvailable && manager.coreInstalled {
+                } else if manager.coreInstalled, case .upToDate = manager.lastCheckOutcome {
+                    // Only a check that actually found
+                    // the core current says so
+                    // (2.0.0.46): "no installable
+                    // update" also covers a newest
+                    // core this host is too old for,
+                    // and calling that up to date
+                    // would be wrong.
                     Text("zc.zcdroid.upToDate".loc)
                 }
             }
@@ -226,9 +271,62 @@ struct ZCDroidSettingsView: View {
             return String(format: "zc.zcdroid.upToDateVersion".loc, version)
         case .updateAvailable(let version):
             return String(format: "zc.zcdroid.newVersionAvailable".loc, version)
+        case .requiresNewerZC(let version, let minimumZC):
+            return String(format: "zc.zcdroid.requiresNewerZC".loc, version, minimumZC)
         case .failed:
             return "zc.zcdroid.checkFailed".loc
         }
+    }
+
+    // MARK: - Built-in JIT state (2.0.0.46)
+
+    private var isJITBusy: Bool {
+        switch jitStatus.state {
+        case .downloadingDDI, .attaching:
+            return true
+        case .idle, .attached, .failed:
+            return false
+        }
+    }
+
+    private var isJITAttachedToCore: Bool {
+        guard case .attached(let pid, _) = jitStatus.state else { return false }
+        return manager.runningCorePID() == pid
+    }
+
+    private var jitStatusText: String {
+        switch jitStatus.state {
+        case .idle:
+            return "zc.zcdroid.jitIdle".loc
+        case .downloadingDDI:
+            return "zc.zcdroid.jitDownloadingDDI".loc
+        case .attaching(let pid):
+            return String(format: "zc.zcdroid.jitAttaching".loc, pid)
+        case .attached(let pid, let at):
+            let time = at.formatted(date: .omitted, time: .shortened)
+            return String(format: "zc.zcdroid.jitAttached".loc, pid, time)
+        case .failed:
+            return "zc.zcdroid.jitFailed".loc
+        }
+    }
+
+    /// Reattaches built-in JIT to the running core
+    /// guest (2.0.0.46): the recovery for a core
+    /// window stuck black on a failed attach.
+    private func reattachJIT() {
+        guard let pid = manager.runningCorePID() else { return }
+        Task {
+            _ = await ZCJITModule.attach(pid: pid, scriptBase64: nil) { _ in }
+        }
+    }
+
+    /// Whether the newest core waits on a newer
+    /// zContainer (2.0.0.46).
+    private var isRequiresNewerZC: Bool {
+        if case .requiresNewerZC = manager.lastCheckOutcome {
+            return true
+        }
+        return false
     }
 
     private func recheck() {

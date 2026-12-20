@@ -32,7 +32,12 @@ private:
 	size_t			m_sSize;
 	string			m_strFile;
 	uint8_t*		m_pBase;
-	bool			m_bCSRealloced;
+	// Realloc attempts so far (2.0.0.46): a realloc
+	// that still leaves the blob homeless retries
+	// with the recorded need instead of failing the
+	// sign outright; the bound keeps a pathological
+	// binary from looping.
+	int				m_nCSReallocAttempts;
 	vector<ZArchO*> m_arrArchOes;
 };
 

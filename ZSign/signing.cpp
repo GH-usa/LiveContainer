@@ -626,19 +626,33 @@ bool ZSign::SlotBuildCMSSignature(ZSignAsset* pSignAsset,
 	return true;
 }
 
-uint32_t ZSign::GetCodeSignatureLength(uint8_t* pCSBase)
+uint32_t ZSign::GetCodeSignatureLength(uint8_t* pCSBase, uint32_t uAvailableLength)
 {
+	if (NULL == pCSBase || uAvailableLength < sizeof(CS_SuperBlob)) {
+		return 0;
+	}
 	CS_SuperBlob* psb = (CS_SuperBlob*)pCSBase;
-	if (NULL != psb && CSMAGIC_EMBEDDED_SIGNATURE == LE(psb->magic)) {
-		return LE(psb->length);
+	if (CSMAGIC_EMBEDDED_SIGNATURE == LE(psb->magic)) {
+		uint32_t uLength = LE(psb->length);
+		return (uLength <= uAvailableLength) ? uLength : uAvailableLength;
 	}
 	return 0;
 }
 
-bool ZSign::ParseCodeSignature(uint8_t* pCSBase)
+bool ZSign::ParseCodeSignature(uint8_t* pCSBase, uint32_t uAvailableLength)
 {
+	if (NULL == pCSBase || uAvailableLength < sizeof(CS_SuperBlob)) {
+		return false;
+	}
 	CS_SuperBlob* psb = (CS_SuperBlob*)pCSBase;
-	if (NULL == psb || CSMAGIC_EMBEDDED_SIGNATURE != LE(psb->magic)) {
+	if (CSMAGIC_EMBEDDED_SIGNATURE != LE(psb->magic)) {
+		return false;
+	}
+	uint32_t uSuperBlobLength = LE(psb->length);
+	if (uSuperBlobLength < sizeof(CS_SuperBlob) || uSuperBlobLength > uAvailableLength) {
+		return false;
+	}
+	if (sizeof(CS_SuperBlob) + (uint64_t)LE(psb->count) * sizeof(CS_BlobIndex) > uSuperBlobLength) {
 		return false;
 	}
 
@@ -649,6 +663,9 @@ bool ZSign::ParseCodeSignature(uint8_t* pCSBase)
 
 	CS_BlobIndex* pbi = (CS_BlobIndex*)(pCSBase + sizeof(CS_SuperBlob));
 	for (uint32_t i = 0; i < LE(psb->count); i++, pbi++) {
+		if (LE(pbi->offset) < sizeof(CS_SuperBlob) || LE(pbi->offset) + 8 > uSuperBlobLength) {
+			return false;
+		}
 		uint8_t* pSlotBase = pCSBase + LE(pbi->offset);
 		switch (LE(pbi->type)) {
 		case CSSLOT_CODEDIRECTORY:
@@ -694,12 +711,17 @@ bool ZSign::SlotGetCodeSlotsData(uint8_t* pSlotBase, uint8_t*& pCodeSlots, uint3
 		return false;
 	}
 	CS_CodeDirectory cdHeader = *((CS_CodeDirectory*)pSlotBase);
+	uint64_t uSlotsEnd = (uint64_t)LE(cdHeader.hashOffset) + (uint64_t)LE(cdHeader.nCodeSlots) * cdHeader.hashSize;
+	if (uSlotsEnd > uSlotLength) {
+		return false;
+	}
 	pCodeSlots = pSlotBase + LE(cdHeader.hashOffset);
 	uCodeSlotsLength = LE(cdHeader.nCodeSlots) * cdHeader.hashSize;
 	return true;
 }
 
 bool ZSign::GetCodeSignatureExistsCodeSlotsData(uint8_t* pCSBase,
+	uint32_t uAvailableLength,
 	uint8_t*& pCodeSlots1Data,
 	uint32_t& uCodeSlots1DataLength,
 	uint8_t*& pCodeSlots256Data,
@@ -709,28 +731,50 @@ bool ZSign::GetCodeSignatureExistsCodeSlotsData(uint8_t* pCSBase,
 	pCodeSlots256Data = NULL;
 	uCodeSlots1DataLength = 0;
 	uCodeSlots256DataLength = 0;
+	if (NULL == pCSBase || uAvailableLength < sizeof(CS_SuperBlob)) {
+		return false;
+	}
 	CS_SuperBlob* psb = (CS_SuperBlob*)pCSBase;
-	if (NULL == psb || CSMAGIC_EMBEDDED_SIGNATURE != LE(psb->magic)) {
+	if (CSMAGIC_EMBEDDED_SIGNATURE != LE(psb->magic)) {
+		return false;
+	}
+	uint32_t uSuperBlobLength = LE(psb->length);
+	if (uSuperBlobLength < sizeof(CS_SuperBlob) || uSuperBlobLength > uAvailableLength) {
+		return false;
+	}
+	if (sizeof(CS_SuperBlob) + (uint64_t)LE(psb->count) * sizeof(CS_BlobIndex) > uSuperBlobLength) {
 		return false;
 	}
 
+	// Every offset and length is checked against
+	// the superblob before it is followed
+	// (2.0.0.46): the old walk trusted count,
+	// offsets and CodeDirectory fields outright,
+	// so a truncated existing signature read past
+	// the mapped file inside the signing process.
+	// Any violation fails the reuse and the hashes
+	// are recomputed instead.
 	CS_BlobIndex* pbi = (CS_BlobIndex*)(pCSBase + sizeof(CS_SuperBlob));
 	for (uint32_t i = 0; i < LE(psb->count); i++, pbi++) {
-		uint8_t* pSlotBase = pCSBase + LE(pbi->offset);
+		uint32_t uOffset = LE(pbi->offset);
+		if (uOffset < sizeof(CS_SuperBlob) || uOffset + sizeof(CS_CodeDirectory) > uSuperBlobLength) {
+			continue;
+		}
+		uint8_t* pSlotBase = pCSBase + uOffset;
 		switch (LE(pbi->type)) {
 		case CSSLOT_CODEDIRECTORY:
-		{
-			CS_CodeDirectory cdHeader = *((CS_CodeDirectory*)pSlotBase);
-			if (LE(cdHeader.length) > 8) {
-				pCodeSlots1Data = pSlotBase + LE(cdHeader.hashOffset);
-				uCodeSlots1DataLength = LE(cdHeader.nCodeSlots) * cdHeader.hashSize;
-			}
-		}
-		break;
 		case CSSLOT_ALTERNATE_CODEDIRECTORIES:
 		{
 			CS_CodeDirectory cdHeader = *((CS_CodeDirectory*)pSlotBase);
-			if (LE(cdHeader.length) > 8) {
+			uint32_t uCDLength = LE(cdHeader.length);
+			uint64_t uSlotsEnd = (uint64_t)LE(cdHeader.hashOffset) + (uint64_t)LE(cdHeader.nCodeSlots) * cdHeader.hashSize;
+			if (uCDLength <= 8 || uOffset + uCDLength > uSuperBlobLength || uSlotsEnd > uCDLength) {
+				continue;
+			}
+			if (CSSLOT_CODEDIRECTORY == LE(pbi->type)) {
+				pCodeSlots1Data = pSlotBase + LE(cdHeader.hashOffset);
+				uCodeSlots1DataLength = LE(cdHeader.nCodeSlots) * cdHeader.hashSize;
+			} else {
 				pCodeSlots256Data = pSlotBase + LE(cdHeader.hashOffset);
 				uCodeSlots256DataLength = LE(cdHeader.nCodeSlots) * cdHeader.hashSize;
 			}

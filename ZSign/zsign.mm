@@ -171,6 +171,19 @@ int checkCert(NSData *key,
     return 1;
 }
 
+// The process-wide signing slots (2.0.0.46): every signing
+// entry point shares the same two, so concurrent sign calls
+// cannot multiply the mmap footprint past what one call
+// allows.
+static dispatch_semaphore_t zcSignSlots(void) {
+    static dispatch_semaphore_t slots;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        slots = dispatch_semaphore_create(2);
+    });
+    return slots;
+}
+
 // Removes the side files a signing run can leave next to a temp
 // copy: the per-arch realloc outputs and the rebuilt fat file.
 static void removeSignSideFiles(NSString* tempPath) {
@@ -252,8 +265,11 @@ static NSString* signOneMachO(ZSignAsset* pSignAsset, NSString* machoPath, const
         // a half-signed bundle). At most two files sign at once,
         // and a file over 96 MB takes both slots, so it signs
         // alone. Each file's pages go back when its ZMachO dies
-        // at the end of its turn.
-        dispatch_semaphore_t slots = dispatch_semaphore_create(2);
+        // at the end of its turn. The slots are process-wide
+        // (2.0.0.46): they used to be created per call, so an
+        // install and a force-resign running together each took
+        // two slots and the footprint spiked exactly as before.
+        dispatch_semaphore_t slots = zcSignSlots();
         dispatch_queue_t serialQueue = dispatch_queue_create("com.zsign.signqueue", DISPATCH_QUEUE_SERIAL);
         dispatch_group_t group = dispatch_group_create();
         dispatch_queue_t concurrentQueue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
@@ -330,13 +346,21 @@ static NSString* signOneMachO(ZSignAsset* pSignAsset, NSString* machoPath, const
 
 + (BOOL)adhocSignMachOAtPath:(NSString *)path bundleId:(NSString*)bundleId entitlementData:(NSData *)entitlementData {
     ZLog::ClearLogs();
-    
+
+    // Adhoc signing takes a shared slot too
+    // (2.0.0.46), so it cannot stack its mmap on
+    // top of a bundle sign already holding both.
+    dispatch_semaphore_t slots = zcSignSlots();
+    dispatch_semaphore_wait(slots, DISPATCH_TIME_FOREVER);
+
     ZSignAsset zSignAsset;
     zSignAsset.InitAdhoc([entitlementData bytes], (int)[entitlementData length]);
-    
+
     ZMachO* macho = new ZMachO();
     if (!macho->Init(path.UTF8String)) {
         ZLog::ErrorV(">>> Invalid mach-o file! %s\n", path.UTF8String);
+        delete macho;
+        dispatch_semaphore_signal(slots);
         return false;
     }
 
@@ -345,6 +369,8 @@ static NSString* signOneMachO(ZSignAsset* pSignAsset, NSString* machoPath, const
     string strCodeResourcesData;
     string strBundleId(bundleId.UTF8String);
     bool bRet = macho->Sign(&zSignAsset, true, strBundleId, strInfoSHA1, strInfoSHA256, strCodeResourcesData);
+    delete macho;
+    dispatch_semaphore_signal(slots);
     return bRet;
 }
 

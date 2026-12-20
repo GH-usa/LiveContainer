@@ -10,7 +10,7 @@ ZMachO::ZMachO()
 {
 	m_pBase = NULL;
 	m_sSize = 0;
-	m_bCSRealloced = false;
+	m_nCSReallocAttempts = 0;
 }
 
 ZMachO::~ZMachO()
@@ -155,8 +155,8 @@ bool ZMachO::Sign(ZSignAsset* pSignAsset, bool bForce, string strBundleId, strin
 		}
 
 		if (!archo->Sign(pSignAsset, bForce, strBundleId, strInfoSHA1, strInfoSHA256, strCodeResourcesData)) {
-			if (!archo->m_bEnoughSpace && !m_bCSRealloced) {
-				m_bCSRealloced = true;
+			if (!archo->m_bEnoughSpace && m_nCSReallocAttempts < 3) {
+				m_nCSReallocAttempts++;
 				if (ReallocCodeSignSpace()) {
 					return Sign(pSignAsset, bForce, strBundleId, strInfoSHA1, strInfoSHA256, strCodeResourcesData);
 				}

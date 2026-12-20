@@ -32762,6 +32762,294 @@
           }
         }
       }
+    },
+    "zc.zcdroid.requiresNewerZC": {
+      "comment": "ZCDroid settings: update check outcome, newest core needs a newer zContainer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New version %@ needs zContainer %@ or newer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有新版本 %@，需先更新 ZC 到 %@ 或更高"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有新版本 %@，需先更新 ZC 到 %@ 或更高"
+          }
+        }
+      }
+    },
+    "zc.jit.failureTitle": {
+      "comment": "JIT attach failure alert title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT failed to attach"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "StikJIT 附着失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "StikJIT 附着失败"
+          }
+        }
+      }
+    },
+    "zc.jit.retryOpen": {
+      "comment": "JIT attach failure alert: retry opening the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试打开"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitSection": {
+      "comment": "ZCDroid settings: built-in JIT section header.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in JIT (StikJIT)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置 JIT（StikJIT）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置 JIT（StikJIT）"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitStatus": {
+      "comment": "ZCDroid settings: built-in JIT state row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT 状态"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT 状态"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitIdle": {
+      "comment": "ZCDroid settings: JIT not attached yet.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not attached"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未附着"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未附着"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitDownloadingDDI": {
+      "comment": "ZCDroid settings: JIT downloading its disk image.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading DDI…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载 DDI…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载 DDI…"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitAttaching": {
+      "comment": "ZCDroid settings: JIT attaching to a pid.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attaching (pid %d)…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附着中（进程 %d）…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附着中（进程 %d）…"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitAttached": {
+      "comment": "ZCDroid settings: JIT attached to a pid at a time.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attached (pid %d, %@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已附着（进程 %d，%@）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已附着（进程 %d，%@）"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitFailed": {
+      "comment": "ZCDroid settings: JIT attach failed.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attach failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附着失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附着失败"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitReattach": {
+      "comment": "ZCDroid settings: reattach JIT to the running core.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reattach JIT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新附着 JIT"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新附着 JIT"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.jitFooter": {
+      "comment": "ZCDroid settings: built-in JIT footer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK apps need JIT to run. If an APK opens to a black screen, check the status here and reattach; a dead loopback/VPN tunnel is the usual cause on cellular data."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安卓应用靠 JIT 运行。打开安卓应用黑屏时先看这里的状态，可重新附着；移动数据下回环/VPN 隧道未通是常见原因。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安卓应用靠 JIT 运行。打开安卓应用黑屏时先看这里的状态，可重新附着；移动数据下回环/VPN 隧道未通是常见原因。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

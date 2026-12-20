@@ -29,6 +29,34 @@ final class AppLaunchCoordinator {
     /// The error to show, as the person reads it, or nil when there is none.
     var errorMessage: String?
 
+    /// A built-in JIT attach that failed (2.0.0.46): the
+    /// guest it was for and the reason, shown with a
+    /// retry instead of a bare error — a black window
+    /// with no way forward was the old outcome.
+    struct JITAttachFailure {
+        let app: LCAppModel
+        let reason: String
+    }
+    var jitAttachFailure: JITAttachFailure?
+
+    /// Retries the failed JIT launch: an APK's core
+    /// guest reopens through its APK (the open stops
+    /// the old guest first), any other guest relaunches
+    /// with JIT as it was opened.
+    func retryJITAttachFailure() {
+        guard let failure = jitAttachFailure else { return }
+        jitAttachFailure = nil
+        let app = failure.app
+        Task {
+            if ZCDroidCoreManager.isCoreGuestBundleID(app.bundleIdentifier),
+               let apk = ZCDroidCoreManager.shared.lastOpenedAPKApp(in: sharedModel) {
+                _ = await openAPKApp(apk, willLaunch: nil)
+            } else {
+                _ = await open(app, forceJIT: true, multitask: true)
+            }
+        }
+    }
+
     /// Whether an IPA is being installed: downloaded, unpacked, moved in and
     /// signed. Installs run one at a time. Install links that arrive meanwhile
     /// wait in onboarding's queue (HomeRouter), the queue's installs and IPAs
@@ -1296,7 +1324,8 @@ extension AppLaunchCoordinator: LCAppModelDelegate {
     /// Asks the JIT enabler to attach to an app already running in a
     /// multitasking window, by its process ID: Zeus, or StikDebug or StosDebug,
     /// either installed on the iPhone or inside zContainer as a shared app.
-    func jitLaunch(withPID pid: Int, withScript script: String?, appName: String) async {
+    func jitLaunch(withPID pid: Int, withScript script: String?, app: LCAppModel) async {
+        let appName = app.appInfo.displayName()
         let jitEnabler = JITEnablerType.current
         if jitEnabler == .Zeus {
             if !(await LCUtils.askZeusForJIT(withScript: script, pid: pid)) {
@@ -1312,7 +1341,13 @@ extension AppLaunchCoordinator: LCAppModelDelegate {
                 }
             }
             if let failure {
-                errorMessage = failure
+                // The failure is its own prompt with a
+                // retry (2.0.0.46), not a bare error:
+                // the guest has already been told to
+                // stop waiting, so its window closes
+                // and the retry reopens cleanly.
+                LCUtils.zcLog("[ZC] JITBuiltin launch attach failed app=\(appName) pid=\(pid): \(failure)")
+                jitAttachFailure = JITAttachFailure(app: app, reason: failure)
             }
             return
         }

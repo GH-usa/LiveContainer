@@ -468,11 +468,12 @@ def copy_prebuilt_assets_car(app):
     shutil.copyfile(car, os.path.join(app, 'Assets.car'))
     note('Assets.car: prebuilt icon catalog (dark and tinted variants)')
     # No launch storyboard (2.0.0.45): Info.plist's UILaunchScreen
-    # names the ZCLaunchBackground color and ZCLaunchIcon image in
-    # this catalog, so SpringBoard shows the icon color and icon
-    # from the tap — the old storyboard's background was black,
-    # which read as a black flash on every cold start and 变身
-    # restart.
+    # names the ZCLaunchSolid image — one solid icon-colour field
+    # at partial alpha over the system's light/dark backdrop, no
+    # icon graphic (2.0.0.46: the launch icon plus the cover's
+    # icon read as two icons stacked, and the cover's zoom left
+    # a ghost over the Home Screen; the icon now appears once,
+    # in the cover, whose first frame matches this field).
 
 
 def compile_asset_catalog(app, catalog, icon_name):

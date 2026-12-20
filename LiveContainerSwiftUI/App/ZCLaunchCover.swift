@@ -17,12 +17,19 @@ import UIKit
 /// connect before the first frame (2.0.0.43's SwiftUI
 /// overlay raced the window's first presentation: the
 /// desktop showed first and the animation flashed late).
-/// The launch screen (UILaunchScreen) shows the same
-/// colour and icon from the tap, so tap, launch screen,
-/// cover and Home Screen read as one motion with no
-/// black frame between them. On a return from the
-/// background the cover replays over the ready Home
-/// Screen.
+/// The icon appears exactly once (2.0.0.46): the launch
+/// screen is a solid icon-colour field with no icon
+/// graphic — the icon colour at partial alpha over the
+/// system's light or dark backdrop — and the cover's
+/// first frame is that same field, computed the same
+/// way, easing to the full tint as the icon settles in.
+/// 2.0.0.45 showed the icon on the launch screen and
+/// again on the cover, and the zoom left a
+/// half-transparent ghost over the Home Screen; now the
+/// zoom fades the icon out before the cover lifts. The
+/// opening plays on cold start only (2.0.0.46): a
+/// return from the background goes straight to the
+/// Home Screen, with no replay.
 @MainActor
 final class ZCLaunchCover {
     static let shared = ZCLaunchCover()
@@ -76,14 +83,12 @@ final class ZCLaunchCover {
     }
 
     func sceneWillEnterForeground() {
-        // A warm return replays the opening over the
-        // ready Home Screen. The cold start's own
-        // foreground entry is not a return: the first
-        // cover is still up and the root is not ready
-        // yet.
-        guard didFinishFirstLaunch else { return }
-        rootReady = true
-        installCover()
+        // No cover on a warm return (2.0.0.46): the
+        // opening plays on cold start only. Replaying
+        // it after a spell in the background read as
+        // a crash and restart; the Home Screen is
+        // already there and the system snapshot
+        // carries the return.
     }
 
     func sceneDidEnterBackground() {
@@ -94,12 +99,18 @@ final class ZCLaunchCover {
 
     private func installCover() {
         guard let window, coverView == nil else { return }
-        let tint = Self.tintColor(for: scene)
-        window.backgroundColor = tint
+        // The cover only ever hands over from the
+        // launch screen (2.0.0.46), so its first
+        // frame is the launch field itself — the icon
+        // colour at partial alpha over the appearance
+        // backdrop — and the exit eases it to the
+        // full tint.
+        let startColor = Self.launchFieldColor(for: scene)
+        window.backgroundColor = startColor
 
         let cover = UIView(frame: window.bounds)
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        cover.backgroundColor = tint
+        cover.backgroundColor = startColor
         cover.isUserInteractionEnabled = false
 
         // The shadow rides a wrapper: a layer that
@@ -123,9 +134,12 @@ final class ZCLaunchCover {
         icon.layer.cornerCurve = .continuous
         icon.clipsToBounds = true
         iconShadow.addSubview(icon)
-        if UIAccessibility.isReduceMotionEnabled {
-            iconShadow.alpha = 0
-        } else {
+        // The icon starts invisible (2.0.0.46): it
+        // fades in as it settles, so its one
+        // appearance is the cover's, never a second
+        // icon under the launch screen's field.
+        iconShadow.alpha = 0
+        if !UIAccessibility.isReduceMotionEnabled {
             iconShadow.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
         }
         cover.addSubview(iconShadow)
@@ -178,8 +192,10 @@ final class ZCLaunchCover {
         DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.coverView === coverView else { return }
+                let tint = Self.tintColor(for: self.scene)
                 if UIAccessibility.isReduceMotionEnabled {
                     UIView.animate(withDuration: 0.3, animations: {
+                        coverView.backgroundColor = tint
                         iconView.alpha = 1
                     }) { _ in
                         UIView.animate(withDuration: 0.3, delay: 0.15, animations: {
@@ -188,19 +204,39 @@ final class ZCLaunchCover {
                     }
                     return
                 }
+                // The field eases to the full tint while
+                // the icon settles in (2.0.0.46): one
+                // continuous motion from the launch
+                // screen's colour to the opening's, the
+                // icon fading in as it grows to rest.
                 UIView.animate(
                     withDuration: 0.45, delay: 0,
                     usingSpringWithDamping: 0.82, initialSpringVelocity: 0.4,
                     options: [.allowUserInteraction]
                 ) {
+                    coverView.backgroundColor = tint
                     iconView.transform = .identity
+                    iconView.alpha = 1
                 } completion: { _ in
-                    UIView.animate(
+                    // The zoom-through (2.0.0.46): the
+                    // icon grows toward the viewer and
+                    // is gone before the cover lifts,
+                    // so no half-transparent icon ever
+                    // hangs over the Home Screen — the
+                    // ghost the old single fade left.
+                    UIView.animateKeyframes(
                         withDuration: 0.38, delay: 0.12,
-                        options: [.curveEaseInOut, .allowUserInteraction]
+                        options: [.allowUserInteraction]
                     ) {
-                        iconView.transform = CGAffineTransform(scaleX: 1.2, y: 1.2)
-                        coverView.alpha = 0
+                        UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
+                            iconView.transform = CGAffineTransform(scaleX: 1.5, y: 1.5)
+                        }
+                        UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.55) {
+                            iconView.alpha = 0
+                        }
+                        UIView.addKeyframe(withRelativeStartTime: 0.45, relativeDuration: 0.55) {
+                            coverView.alpha = 0
+                        }
                     } completion: { _ in
                         self.removeCover()
                     }
@@ -228,6 +264,30 @@ final class ZCLaunchCover {
             return style == .dark
         }
         return scene?.traitCollection.userInterfaceStyle == .dark
+    }
+
+    /// The launch screen's field, recomputed
+    /// (2.0.0.46): ZCLaunchSolid.png is the default
+    /// icon's average colour at 64/255 alpha, drawn
+    /// by the system over a white backdrop in a
+    /// light appearance and a black one in a dark
+    /// appearance. The cover's first frame wears
+    /// the same blend, so the handover has no step;
+    /// the exit eases it to the full tint. The
+    /// constants are the PNG's — regenerate both
+    /// together if the default icon changes.
+    private static func launchFieldColor(for scene: UIWindowScene?) -> UIColor {
+        let alpha: CGFloat = 64.0 / 255.0
+        let r: CGFloat = 207.0 / 255.0
+        let g: CGFloat = 86.0 / 255.0
+        let b: CGFloat = 163.0 / 255.0
+        let backdrop: CGFloat = isDark(for: scene) ? 0 : 1
+        return UIColor(
+            red: r * alpha + backdrop * (1 - alpha),
+            green: g * alpha + backdrop * (1 - alpha),
+            blue: b * alpha + backdrop * (1 - alpha),
+            alpha: 1
+        )
     }
 
     /// The icon's colour eased toward the appearance:

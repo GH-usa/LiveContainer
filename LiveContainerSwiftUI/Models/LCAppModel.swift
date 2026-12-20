@@ -13,7 +13,7 @@ protocol LCAppModelDelegate: AnyObject {
     func changeAppVisibility(app : LCAppModel)
     func jitLaunch(appName: String, classicMode: UInt) async
     func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async
-    func jitLaunch(withPID pid: Int, withScript script: String?, appName: String) async
+    func jitLaunch(withPID pid: Int, withScript script: String?, app: LCAppModel) async
     func showRunWhenMultitaskAlert() async -> Bool?
 }
 
@@ -436,9 +436,9 @@ class LCAppModel: ObservableObject, Hashable {
                         }
                         Task {
                             if let scriptData = self.jitLaunchScriptJs, !scriptData.isEmpty {
-                                await self.delegate?.jitLaunch(withPID: pidNumber.intValue, withScript: scriptData, appName: self.appInfo.displayName())
+                                await self.delegate?.jitLaunch(withPID: pidNumber.intValue, withScript: scriptData, app: self)
                             } else {
-                                await self.delegate?.jitLaunch(withPID: pidNumber.intValue, withScript: nil, appName: self.appInfo.displayName())
+                                await self.delegate?.jitLaunch(withPID: pidNumber.intValue, withScript: nil, app: self)
                             }
                             continuation.resume()
                         }

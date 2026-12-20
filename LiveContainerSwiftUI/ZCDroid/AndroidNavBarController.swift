@@ -1062,6 +1062,16 @@ final class AndroidNavBarViewController: UIViewController {
     /// app's top color so the status area reads as part
     /// of the app (2.0.0.35). Never takes touches.
     private let statusBacking = UIView()
+    /// The strip under the folded bar (2.0.0.46): with
+    /// the bar collapsed, the guest's bottom room is
+    /// its own to paint and the region under the
+    /// expand key used to show the host's black
+    /// instead of the app's color. This backing wears
+    /// the bar's bottom color over exactly the bar's
+    /// frame, so the folded bottom reads as the app's
+    /// navigation area, capsule included. Never takes
+    /// touches.
+    private let bottomBacking = UIView()
     /// The expand key standing in for the folded bar
     /// (2.0.0.39): a small capsule at the bottom edge
     /// wearing the bar's bottom color.
@@ -1090,7 +1100,10 @@ final class AndroidNavBarViewController: UIViewController {
         expandKey.isHidden = true
         statusBacking.isUserInteractionEnabled = false
         statusBacking.isHidden = true
+        bottomBacking.isUserInteractionEnabled = false
+        bottomBacking.isHidden = true
         view.addSubview(statusBacking)
+        view.addSubview(bottomBacking)
         view.addSubview(bar)
         view.addSubview(expandKey)
     }
@@ -1110,6 +1123,10 @@ final class AndroidNavBarViewController: UIViewController {
         statusBacking.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         statusBacking.layer.masksToBounds = statusCornerRadius > 0
         statusBacking.isHidden = statusFrame.isNull || statusFrame.isEmpty
+        bottomBacking.frame = frame
+        bottomBacking.layer.cornerRadius = cornerRadius
+        bottomBacking.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        bottomBacking.layer.masksToBounds = cornerRadius > 0
         setCollapsed(collapsed, animated: collapsed != isCollapsed && !bar.frame.isEmpty)
     }
 
@@ -1121,16 +1138,19 @@ final class AndroidNavBarViewController: UIViewController {
         isCollapsed = collapsed
         if collapsed {
             expandKey.isHidden = false
+            bottomBacking.isHidden = false
         } else {
             bar.isHidden = false
         }
         let apply = {
             self.bar.alpha = collapsed ? 0 : 1
             self.expandKey.alpha = collapsed ? 1 : 0
+            self.bottomBacking.alpha = collapsed ? 1 : 0
         }
         let finish = {
             self.bar.isHidden = collapsed
             self.expandKey.isHidden = !collapsed
+            self.bottomBacking.isHidden = !collapsed
         }
         if animated && changed {
             UIView.animate(withDuration: 0.2, delay: 0,
@@ -1146,7 +1166,8 @@ final class AndroidNavBarViewController: UIViewController {
     /// its bottom color, the status strip its top color.
     /// With no color yet both take the same fallback
     /// dark, so the two strips never clash. The expand
-    /// key wears the bar's bottom color too.
+    /// key and the folded bottom backing wear the
+    /// bar's bottom color too (2.0.0.46).
     /// The last colors actually worn, so an unchanged
     /// re-apply costs no layer writes (2.0.0.42: this
     /// ran every display tick and kept the render
@@ -1181,6 +1202,7 @@ final class AndroidNavBarViewController: UIViewController {
         // banding at the seam with the app's content.
         Self.setBackgroundColorAnimated(statusBacking, top ?? Self.unreadColor)
         bar.applyColor(bottom ?? Self.unreadColor, sampled: bottom != nil, glyphDark: glyphDark)
+        Self.setBackgroundColorAnimated(bottomBacking, bottom ?? Self.unreadColor)
         Self.setBackgroundColorAnimated(expandKey, bottom ?? Self.unreadColor)
         expandKey.setGlyphColor(bar.glyphColor)
     }

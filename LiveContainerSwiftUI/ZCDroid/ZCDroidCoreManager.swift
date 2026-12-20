@@ -157,10 +157,18 @@ final class ZCDroidCoreManager: ObservableObject {
     /// settings can say plainly whether the core is
     /// current, a new one waits, or the check failed —
     /// a spinner that stops with no word after it
-    /// reads as a check that never ran.
+    /// reads as a check that never ran. A newest core
+    /// this host is too old for is its own outcome
+    /// (2.0.0.46): it used to read as an ordinary
+    /// update, and the download then failed on the
+    /// minimum-version guard — the check now says
+    /// the update needs a newer zContainer first,
+    /// and `updateAvailable` only ever means an
+    /// update this host can actually install.
     enum UpdateCheckOutcome: Equatable {
         case upToDate(version: String)
         case updateAvailable(version: String)
+        case requiresNewerZC(version: String, minimumZC: String)
         case failed
     }
     @Published private(set) var lastCheckOutcome: UpdateCheckOutcome?
@@ -245,6 +253,38 @@ final class ZCDroidCoreManager: ObservableObject {
             return nil
         }
         return guest
+    }
+
+    /// The APK most recently opened through the core
+    /// (2.0.0.46), for the JIT failure prompt's retry:
+    /// the core guest's own relaunch would reopen
+    /// whatever launch.json still names, so the retry
+    /// goes through the APK's open instead.
+    func lastOpenedAPKApp(in sharedModel: SharedModel) -> LCAppModel? {
+        guard let bundleID = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.lastAPKBundleID") else {
+            return nil
+        }
+        return (sharedModel.apps + sharedModel.hiddenApps).first {
+            $0.uiIsAPKApp && $0.bundleIdentifier == bundleID
+        }
+    }
+
+    /// The running core guest's pid, read from its
+    /// window (2.0.0.46), for the settings page's
+    /// reattach button. Nil when no core window is on
+    /// stage.
+    func runningCorePID() -> Int? {
+        guard #available(iOS 16.0, *) else { return nil }
+        let hostView = MultitaskDockManager.shared.windowHostingView
+        for subview in hostView.subviews.reversed() {
+            guard let decorated = subview._viewDelegate() as? DecoratedAppSceneViewController,
+                  Self.isCoreGuestBundleID(decorated.appSceneVC.bundleId),
+                  decorated.appSceneVC.pid > 0 else {
+                continue
+            }
+            return Int(decorated.appSceneVC.pid)
+        }
+        return nil
     }
 
     /// Re-reads the installed core's version from its bundle.
@@ -557,7 +597,19 @@ final class ZCDroidCoreManager: ObservableObject {
             coreInstalled = false
             coreVersion = nil
         }
-        updateAvailable = latestVersion.map { Self.compareVersions($0, coreVersion ?? "0") > 0 } ?? false
+        // An update counts only when this host can
+        // install it (2.0.0.46): a newest core whose
+        // minimum zContainer is past this build is
+        // reported by the check outcome, never
+        // offered as an installable update — the
+        // settings auto-update keys off this flag,
+        // so an incompatible core can't loop a
+        // failing download on every page entry.
+        let compatible = latestRelease?.minimumZCVersion.map {
+            Self.compareVersions(Self.hostVersion, $0) >= 0
+        } ?? true
+        updateAvailable = compatible
+            && (latestVersion.map { Self.compareVersions($0, coreVersion ?? "0") > 0 } ?? false)
         syncLogsToHostLogs()
     }
 
@@ -638,10 +690,21 @@ final class ZCDroidCoreManager: ObservableObject {
             latestRelease = release
             latestVersion = release.version
             refreshState()
-            lastCheckOutcome = updateAvailable
-                ? .updateAvailable(version: release.version)
-                : .upToDate(version: release.version)
-            LCUtils.zcLog("[ZC] zcdroid update check latest=\(release.version) installed=\(coreVersion ?? "none")")
+            // The outcome names the real state
+            // (2.0.0.46): newer but incompatible is
+            // its own verdict, and "current" reports
+            // the installed version when it is the
+            // newer of the two.
+            let newer = Self.compareVersions(release.version, coreVersion ?? "0") > 0
+            if newer, let minimum = release.minimumZCVersion,
+               Self.compareVersions(Self.hostVersion, minimum) < 0 {
+                lastCheckOutcome = .requiresNewerZC(version: release.version, minimumZC: minimum)
+            } else if newer {
+                lastCheckOutcome = .updateAvailable(version: release.version)
+            } else {
+                lastCheckOutcome = .upToDate(version: coreVersion ?? release.version)
+            }
+            LCUtils.zcLog("[ZC] zcdroid update check latest=\(release.version) installed=\(coreVersion ?? "none") outcome=\(String(describing: lastCheckOutcome))")
             return release
         } catch {
             updateCheckError = "zc.zcdroid.manifestFailed".loc

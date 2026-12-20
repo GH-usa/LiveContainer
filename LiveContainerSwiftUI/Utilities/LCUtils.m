@@ -128,17 +128,35 @@ extern void ZCSSLog(NSString *message);
 
 // #1794：个别 Mach-O 的 LC_CODE_SIGNATURE 没指到文件尾，签名器会
 // 拒绝或写出坏签名。签名前把 datasize 修正到切片末尾。
+// The walk is bounded and the arithmetic overflow-safe
+// (2.0.0.46): injected binaries with malformed commands
+// or a signature offset past the slice end used to walk
+// or underflow straight out of the mapping.
 static void LCFixMachOCodeSignatureSize(NSURL *file) {
     LCParseMachO(file.fileSystemRepresentation, NO, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t sliceSize) {
+        const uint8_t *commandsEnd = (const uint8_t *)header + sizeof(struct mach_header_64) + header->sizeofcmds;
+        const uint8_t *sliceEnd = (const uint8_t *)header + sliceSize;
+        if (commandsEnd > sliceEnd) {
+            commandsEnd = sliceEnd;
+        }
         struct load_command *command = (struct load_command *)((uint8_t*)header + sizeof(struct mach_header_64));
-        for(int i = 0; i < header->ncmds; i++) {
-            if (command->cmd == LC_CODE_SIGNATURE) {
+        for(int i = 0; i < header->ncmds && command; i++) {
+            if ((const uint8_t *)command + sizeof(struct load_command) > commandsEnd ||
+                command->cmdsize < sizeof(struct load_command) ||
+                (const uint8_t *)command + command->cmdsize > commandsEnd) {
+                break;
+            }
+            if (command->cmd == LC_CODE_SIGNATURE && command->cmdsize >= sizeof(struct linkedit_data_command)) {
                 struct linkedit_data_command* csCmd = (struct linkedit_data_command* )command;
-                if(csCmd->dataoff + csCmd->datasize < sliceSize - 7 || csCmd->dataoff + csCmd->datasize > sliceSize) {
-                    csCmd->datasize = (uint32_t)sliceSize - csCmd->dataoff;
+                if (csCmd->dataoff < sliceSize) {
+                    uint64_t signatureEnd = (uint64_t)csCmd->dataoff + csCmd->datasize;
+                    if(signatureEnd + 7 < sliceSize || signatureEnd > sliceSize) {
+                        csCmd->datasize = (uint32_t)sliceSize - csCmd->dataoff;
+                    }
                 }
             }
-            command = (struct load_command *)((void *)command + command->cmdsize);
+            struct load_command *next = (struct load_command *)((uint8_t *)command + command->cmdsize);
+            command = (const uint8_t *)next + sizeof(struct load_command) <= commandsEnd ? next : NULL;
         }
     });
 }

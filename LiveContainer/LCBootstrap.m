@@ -1215,13 +1215,28 @@ static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *s
     if (isLiveProcess) {
         // Window guest: the host attaches by PID as soon as the
         // PID is known; wait for CS_DEBUGGED here so the guest
-        // main starts debugged. The first attach may download
-        // the DDI, so the bound is generous.
+        // main starts debugged. The host writes a failure
+        // marker the moment its attach fails (2.0.0.46), so
+        // this wait ends with the host's reason instead of
+        // sitting black until the outer bound: a dead tunnel
+        // used to hold the window (and the launch queue
+        // behind it) for the full four minutes.
         ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin window guest waiting for host attach pid=%d", getpid()]);
+        NSString *hostFailure = nil;
         for (int i = 0; i < 2400 && !rawJITDebugged(); i++) {
+            NSDictionary *marker = [NSUserDefaults.lcSharedDefaults dictionaryForKey:@"ZCBuiltInJITAttachFailed"];
+            if ([marker[@"pid"] intValue] == getpid()) {
+                hostFailure = [marker[@"reason"] isKindOfClass:NSString.class] ? marker[@"reason"] : nil;
+                [NSUserDefaults.lcSharedDefaults removeObjectForKey:@"ZCBuiltInJITAttachFailed"];
+                break;
+            }
             usleep(100 * 1000);
         }
         if (!rawJITDebugged()) {
+            if (hostFailure.length) {
+                ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin window guest attach failed fast pid=%d: %@", getpid(), hostFailure]);
+                return [NSString stringWithFormat:@"StikJIT 附着失败：%@", hostFailure];
+            }
             return @"StikJIT 未能附着到客体进程。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。详情见 ZCSS.log 的 [ZC] JITBuiltin 行。";
         }
         ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin window guest debugged pid=%d", getpid()]);

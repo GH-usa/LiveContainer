@@ -582,39 +582,58 @@ static void ZCJITSweepStaleResults(NSString *zcjitDir) {
     }];
 
     // Wait for the attach (interactive) or the helper's result,
-    // forwarding its progress lines meanwhile. The first attach
-    // may download the DDI (~17MB), so the bound is generous.
+    // forwarding its progress lines meanwhile. The bound is
+    // 90s with a 35s stall limit (2.0.0.46): the old 240s
+    // bound matched the guest's own wait, so a dead tunnel
+    // (no Wi-Fi, loopback down) left a black window and a
+    // blocked launch queue for four minutes. The host
+    // pre-downloads the DDI through its engine before
+    // attaching, so a healthy attach answers in seconds;
+    // a helper that stops reporting progress is stuck, and
+    // failing fast lets the guest exit and the person retry.
     NSString *progressPath = [resultPath stringByAppendingString:@".progress"];
     NSUInteger progressOffset = 0;
-    CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + 240;
+    CFAbsoluteTime startTime = CFAbsoluteTimeGetCurrent();
+    CFAbsoluteTime deadline = startTime + 90;
+    CFAbsoluteTime lastProgressTime = startTime;
+    NSString *lastProgressLine = nil;
+    BOOL stalled = NO;
     while (!finished && CFAbsoluteTimeGetCurrent() < deadline) {
         if (onMainThread) {
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.5, false);
         } else {
             dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)));
         }
-        if (progress) {
-            NSData *data = [NSData dataWithContentsOfFile:progressPath];
-            if (data.length > progressOffset) {
-                NSData *chunk = [data subdataWithRange:NSMakeRange(progressOffset, data.length - progressOffset)];
-                progressOffset = data.length;
-                NSString *text = [[NSString alloc] initWithData:chunk encoding:NSUTF8StringEncoding];
-                for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
-                    if (line.length) {
+        NSData *data = [NSData dataWithContentsOfFile:progressPath];
+        if (data.length > progressOffset) {
+            NSData *chunk = [data subdataWithRange:NSMakeRange(progressOffset, data.length - progressOffset)];
+            progressOffset = data.length;
+            lastProgressTime = CFAbsoluteTimeGetCurrent();
+            NSString *text = [[NSString alloc] initWithData:chunk encoding:NSUTF8StringEncoding];
+            for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+                if (line.length) {
+                    lastProgressLine = line;
+                    if (progress) {
                         progress(line);
                     }
                 }
             }
         }
+        if (!finished && CFAbsoluteTimeGetCurrent() - lastProgressTime > 35) {
+            stalled = YES;
+            break;
+        }
     }
     attachObserver = nil;
 
     if (!finished) {
-        ZCJITLog(@"attach timeout pid=%d", pid);
+        ZCJITLog(@"attach %@ pid=%d lastProgress=%@", stalled ? @"stalled" : @"timeout", pid, lastProgressLine ?: @"(none)");
         // A late helper write recreates its file; the next
         // attach's sweep bounds it.
         ZCJITCleanupResultFiles(resultPath);
-        return @"StikJIT 附着超时。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。";
+        return stalled
+            ? @"StikJIT 附着无响应（隧道或本地网络可能未通）。请确认回环/VPN 已连接、开发者模式已开启后重试，或切回 StikDebug。"
+            : @"StikJIT 附着超时。请确认 LocalDevVPN 已连接、开发者模式已开启，或切回 StikDebug。";
     }
     if (completedResult) {
         if ([completedResult[@"success"] boolValue]) {

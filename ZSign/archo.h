@@ -48,6 +48,12 @@ public:
 	bool			m_b64Bit;
 	bool			m_bBigEndian;
 	bool			m_bEnoughSpace;
+	// The signature blob size the last Sign attempt
+	// needed (2.0.0.46): ReallocCodeSignSpace sizes
+	// the new space from the real need instead of a
+	// fixed slack the CMS chain and a large
+	// entitlements set can outgrow.
+	uint32_t		m_uNeededCodeSignSpace;
 	uint8_t*		m_pCodeSignSegment;
 	uint8_t*		m_pLinkEditSegment;
 	uint32_t		m_uLoadCommandsFreeSpace;

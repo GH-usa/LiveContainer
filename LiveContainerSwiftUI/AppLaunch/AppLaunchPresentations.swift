@@ -34,6 +34,18 @@ struct AppLaunchPresentations: ViewModifier {
             } message: { message in
                 Text(message)
             }
+            .alert(
+                "zc.jit.failureTitle".loc,
+                isPresented: Binding<Bool>.isPresented(for: $coordinator.jitAttachFailure),
+                presenting: coordinator.jitAttachFailure
+            ) { _ in
+                Button("zc.jit.retryOpen".loc) {
+                    coordinator.retryJITAttachFailure()
+                }
+                Button("lc.common.ok".loc, role: .cancel) { }
+            } message: { failure in
+                Text(failure.reason)
+            }
             .alert("lc.appList.installation".loc, isPresented: $installReplacePrompt.isPresented) {
                 ForEach(coordinator.installOptions) { option in
                     Button(option.isReplace ? option.nameOfFolderToInstall : "lc.appList.installAsNew".loc,

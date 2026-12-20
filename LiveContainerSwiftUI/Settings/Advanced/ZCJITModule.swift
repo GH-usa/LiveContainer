@@ -16,6 +16,41 @@
 
 import Foundation
 
+/// The built-in JIT's live state (2.0.0.46), for the
+/// ZCDroid settings page: an APK opening to a black
+/// window gave no sign whether JIT was attaching,
+/// attached, or dead. Attach and warm-up report here
+/// as they go.
+@MainActor
+final class ZCJITStatus: ObservableObject {
+    static let shared = ZCJITStatus()
+
+    enum State: Equatable {
+        case idle
+        case downloadingDDI(String)
+        case attaching(pid: Int)
+        case attached(pid: Int, at: Date)
+        case failed(reason: String, at: Date)
+    }
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var lastProgressLine: String?
+
+    private init() {}
+
+    /// Callable from any queue: the attach reports
+    /// from download and spawner callbacks, and the
+    /// hop keeps the published state on the main
+    /// actor in report order.
+    nonisolated func note(_ state: State) {
+        Task { @MainActor in self.state = state }
+    }
+
+    nonisolated func noteProgress(_ line: String) {
+        Task { @MainActor in self.lastProgressLine = line }
+    }
+}
+
 enum ZCJITModule {
     static let seededKey = "ZCJITModuleSeeded"
 
@@ -415,23 +450,52 @@ enum ZCJITModule {
 
     /// Attaches built-in JIT to a running guest PID. Progress
     /// lines go to the caller's log; returns nil on success or
-    /// the failure reason to show.
+    /// the failure reason to show. The outcome lands in
+    /// ZCJITStatus and, on failure, in the marker the
+    /// waiting guest polls (2.0.0.46), so a black window
+    /// ends with the reason instead of the guest's outer
+    /// timeout.
     static func attach(pid: Int, scriptBase64: String?, progress: @escaping (String) -> Void) async -> String? {
+        let status = ZCJITStatus.shared
+        LCUtils.appGroupUserDefault.removeObject(forKey: Self.attachFailedKey)
+        status.note(.attaching(pid: pid))
         // Point-of-use signing before the payload loads
         // (2.0.0.21); the spawner's bundled fallback covers
         // the no-certificate case.
         await LCUtils.ensureLiveProcessModulesSigned()
-        await ensureDDIDownloaded(progress: progress)
+        await ensureDDIDownloaded { line in
+            status.note(.downloadingDDI(line))
+            progress(line)
+        }
+        status.note(.attaching(pid: pid))
         let script = (scriptBase64?.isEmpty == false) ? scriptBase64 : nil
         let force = forceScript
         let interactive = script != nil || force
-        return await withCheckedContinuation { continuation in
+        let error = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let error = ZCJITSpawner.attach(toPID: pid_t(pid), scriptBase64: script, forceScript: force, interactive: interactive) { line in
+                    status.noteProgress(line)
                     progress(line)
                 }
                 continuation.resume(returning: error)
             }
         }
+        if let error {
+            status.note(.failed(reason: error, at: Date()))
+            LCUtils.appGroupUserDefault.set(
+                ["pid": pid, "reason": error, "time": Date().timeIntervalSince1970],
+                forKey: Self.attachFailedKey
+            )
+            LCUtils.zcLog("[ZC] JITBuiltin attach failed pid=\(pid): \(error)")
+        } else {
+            status.note(.attached(pid: pid, at: Date()))
+            LCUtils.zcLog("[ZC] JITBuiltin attach ok pid=\(pid)")
+        }
+        return error
     }
+
+    /// The failure marker the waiting window guest polls
+    /// (2.0.0.46): pid + reason, written by attach the
+    /// moment it fails.
+    static let attachFailedKey = "ZCBuiltInJITAttachFailed"
 }

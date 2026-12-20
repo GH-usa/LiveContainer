@@ -17,6 +17,7 @@ ZArchO::ZArchO()
 	m_b64Bit = false;
 	m_bBigEndian = false;
 	m_bEnoughSpace = true;
+	m_uNeededCodeSignSpace = 0;
 	m_pCodeSignSegment = NULL;
 	m_pLinkEditSegment = NULL;
 	m_uLoadCommandsFreeSpace = 0;
@@ -137,7 +138,7 @@ bool ZArchO::Init(uint8_t* pBase, uint32_t uLength)
 			m_pCodeSignSegment = pLoadCommand;
 			m_uCodeLength = BO(pcslc->dataoff);
 			m_pSignBase = m_pBase + m_uCodeLength;
-			m_uSignLength = ZSign::GetCodeSignatureLength(m_pSignBase);
+			m_uSignLength = ZSign::GetCodeSignatureLength(m_pSignBase, m_uLength - m_uCodeLength);
 		}
 		break;
 		}
@@ -342,7 +343,7 @@ void ZArchO::PrintInfo()
 	if (NULL == m_pSignBase || m_uSignLength <= 0) {
 		ZLog::Warn(">>> Can't find CodeSignature segment!\n");
 	} else {
-		ZSign::ParseCodeSignature(m_pSignBase);
+		ZSign::ParseCodeSignature(m_pSignBase, m_uLength - m_uCodeLength);
 	}
 
 	ZLog::Print("------------------------------------------------------------------\n");
@@ -397,8 +398,8 @@ bool ZArchO::BuildCodeSignature(ZSignAsset* pSignAsset,
 	uint8_t* pCodeSlots256Data = NULL;
 	uint32_t uCodeSlots1DataLength = 0;
 	uint32_t uCodeSlots256DataLength = 0;
-	if (!bForce) {
-		ZSign::GetCodeSignatureExistsCodeSlotsData(m_pSignBase, pCodeSlots1Data, uCodeSlots1DataLength, pCodeSlots256Data, uCodeSlots256DataLength);
+	if (!bForce && NULL != m_pSignBase) {
+		ZSign::GetCodeSignatureExistsCodeSlotsData(m_pSignBase, m_uLength - m_uCodeLength, pCodeSlots1Data, uCodeSlots1DataLength, pCodeSlots256Data, uCodeSlots256DataLength);
 	}
 
 	uint64_t uExecSegFlags = 0;
@@ -408,7 +409,7 @@ bool ZArchO::BuildCodeSignature(ZSignAsset* pSignAsset,
 		}
 	}
 
-	if (NULL != strstr(strEntitlementsSlot.data() + 8, "<key>get-task-allow</key>")) {
+	if (strEntitlementsSlot.size() > 8 && NULL != strstr(strEntitlementsSlot.data() + 8, "<key>get-task-allow</key>")) {
 		// TODO: Check if get-task-allow is actually set to true
 		uExecSegFlags |= CS_EXECSEG_MAIN_BINARY | CS_EXECSEG_ALLOW_UNSIGNED;
 	}
@@ -571,12 +572,6 @@ bool ZArchO::Sign(ZSignAsset* pSignAsset,
 					const string& strInfoSHA256, 
 					const string& strCodeResourcesData)
 {
-	if (NULL == m_pSignBase) {
-		m_bEnoughSpace = false;
-		ZLog::Warn(">>> Can't find CodeSignature segment!\n");
-		return false;
-	}
-
 	string strCodeResourcesSHA1;
 	string strCodeResourcesSHA256;
 	if (strCodeResourcesData.empty()) {
@@ -586,10 +581,27 @@ bool ZArchO::Sign(ZSignAsset* pSignAsset,
 		ZSHA::SHA(strCodeResourcesData, strCodeResourcesSHA1, strCodeResourcesSHA256);
 	}
 
+	// The blob is built before the space verdict
+	// (2.0.0.46), so a shortfall records the real
+	// need and ReallocCodeSignSpace can size the new
+	// space from it — the old fixed slack (page
+	// hashes + 16K) under-provided whenever the CMS
+	// chain and the entitlements outgrew 16K, and
+	// the reallocated file still could not hold the
+	// signature. A binary with no signature segment
+	// takes the same path: the need is known, the
+	// realloc adds the segment.
 	string strCodeSignBlob;
 	BuildCodeSignature(pSignAsset, bForce, strBundleId, strInfoSHA1, strInfoSHA256, strCodeResourcesSHA1, strCodeResourcesSHA256, strCodeSignBlob);
 	if (strCodeSignBlob.empty()) {
 		ZLog::Error(">>> Build CodeSignature failed!\n");
+		return false;
+	}
+	m_uNeededCodeSignSpace = (uint32_t)strCodeSignBlob.size();
+
+	if (NULL == m_pSignBase) {
+		m_bEnoughSpace = false;
+		ZLog::Warn(">>> Can't find CodeSignature segment!\n");
 		return false;
 	}
 
@@ -599,6 +611,7 @@ bool ZArchO::Sign(ZSignAsset* pSignAsset,
 		ZLog::WarnV(">>> No enough CodeSignature space (now: %d, need: %d).\n", (int)m_uLength - (int)m_uCodeLength, (int)strCodeSignBlob.size());
 		return false;
 	}
+	m_bEnoughSpace = true;
 
 	memcpy(m_pBase + m_uCodeLength, strCodeSignBlob.data(), strCodeSignBlob.size());
 	//memset(m_pBase + m_uCodeLength + strCodeSignBlob.size(), 0, nSpaceLength);
@@ -609,7 +622,29 @@ uint32_t ZArchO::ReallocCodeSignSpace(const string& strNewFile)
 {
 	ZFile::RemoveFile(strNewFile.c_str());
 
-	uint32_t uNewLength = m_uCodeLength + ZUtil::ByteAlign(((m_uCodeLength / 4096) + 1) * (20 + 32), 4096) + 16384; //16K May Be Enough
+	// The new space covers the blob the last Sign
+	// attempt actually built (2.0.0.46), not just
+	// the page-hash formula with its fixed 16K
+	// slack: a full CMS chain plus a large
+	// entitlements set outgrows 16K, and the old
+	// realloc then "succeeded" into a file that
+	// still could not hold the signature. The
+	// formula stays as the floor for a first
+	// realloc with no recorded need, and the result
+	// always grows past the current space, so the
+	// retry makes progress every time.
+	uint32_t uSpace = ZUtil::ByteAlign(((m_uCodeLength / 4096) + 1) * (20 + 32), 4096) + 16384;
+	if (m_uNeededCodeSignSpace > 0) {
+		uint32_t uNeededSpace = ZUtil::ByteAlign(m_uNeededCodeSignSpace, 4096) + 4096;
+		if (uNeededSpace > uSpace) {
+			uSpace = uNeededSpace;
+		}
+	}
+	uint32_t uCurrentSpace = (m_uLength > m_uCodeLength) ? (m_uLength - m_uCodeLength) : 0;
+	if (uSpace <= uCurrentSpace) {
+		uSpace = uCurrentSpace + 16384;
+	}
+	uint32_t uNewLength = m_uCodeLength + uSpace;
 	if (NULL == m_pLinkEditSegment || uNewLength <= m_uLength) {
 		return 0;
 	}
@@ -638,7 +673,7 @@ uint32_t ZArchO::ReallocCodeSignSpace(const string& strNewFile)
 
 	codesignature_command* pcslc = (codesignature_command*)m_pCodeSignSegment;
 	if (NULL == pcslc) {
-		if (m_uLoadCommandsFreeSpace < 4) {
+		if (m_uLoadCommandsFreeSpace < sizeof(codesignature_command)) {
 			ZLog::Error(">>> Can't find free space of LoadCommands for CodeSignature!\n");
 			return 0;
 		}
