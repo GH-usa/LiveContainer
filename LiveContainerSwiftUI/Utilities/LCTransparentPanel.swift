@@ -79,6 +79,7 @@ enum LCTransparentPanel {
 struct LCJITEnablerPanel: View {
     let selected: JITEnablerType
     let onPick: (JITEnablerType) -> Void
+    @AppStorage("LCPopupFogPercent", store: LCUtils.appGroupUserDefault) private var fogPercent: Double = 15
 
     private var types: [JITEnablerType] { JITEnablerType.allCases }
 
@@ -112,7 +113,7 @@ struct LCJITEnablerPanel: View {
             }
         }
         .frame(width: 300)
-        .background(Color.white.opacity(0.15))
+        .background(Color.white.opacity(min(max(fogPercent, 0), 60) / 100.0))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

@@ -59,6 +59,7 @@ struct LCSettingsView: View {
     @AppStorage("LCSideJITServerAddress", store: LCUtils.appGroupUserDefault) var sideJITServerAddress : String = ""
     @AppStorage("LCDeviceUDID", store: LCUtils.appGroupUserDefault) var deviceUDID: String = ""
     @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) var JITEnabler: JITEnablerType = .SideJITServer
+    @AppStorage("LCPopupFogPercent", store: LCUtils.appGroupUserDefault) var popupFogPercent: Double = 15
     
     @State var store : Store = .Unknown
     
@@ -294,6 +295,19 @@ struct LCSettingsView: View {
                             }
                         }
                     }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("弹窗白雾")
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                            Spacer()
+                            Text("\(Int(popupFogPercent))%")
+                                .foregroundStyle(.primary)
+                                .lcTextHalo()
+                        }
+                        Slider(value: $popupFogPercent, in: 0...40, step: 1)
+                    }
                 } header: {
                     Text("lc.settings.interface".loc)
                 }
@@ -392,7 +406,7 @@ struct LCSettingsView: View {
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v14")
+                    Text(LCUtils.getVersionInfo() + " · UI v15")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {

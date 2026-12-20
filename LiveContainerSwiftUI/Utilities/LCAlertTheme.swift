@@ -31,6 +31,12 @@ enum LCAlertTheme {
         }
     }
 
+    static var fogAlpha: CGFloat {
+        let stored = LCUtils.appGroupUserDefault.object(forKey: "LCPopupFogPercent") as? Double ?? 15
+        let clamped = min(max(stored, 0), 60)
+        return CGFloat(clamped / 100.0)
+    }
+
     @discardableResult
     private static func style(_ root: UIView) -> Bool {
         var found = false
@@ -38,7 +44,7 @@ enum LCAlertTheme {
             if let effectView = sub as? UIVisualEffectView {
                 effectView.effect = nil
                 effectView.backgroundColor = .clear
-                effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(0.15)
+                effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(fogAlpha)
                 found = true
             }
             let name = String(describing: type(of: sub))
