@@ -264,7 +264,7 @@ struct LCSettingsView: View {
                             Text("lc.settings.appIcon".loc)
                             Spacer()
                             Text(LCAppIconPickerView.currentTitle)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                             Image(LCAppIconPickerView.currentImage + "Preview")
                                 .resizable()
                                 .frame(width: 28, height: 28)
@@ -279,7 +279,7 @@ struct LCSettingsView: View {
                             Spacer()
                             if LCBackgroundManager.shared.enabled {
                                 Text("已启用")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.primary).lcTextHalo()
                             }
                         }
                     }
@@ -308,9 +308,9 @@ struct LCSettingsView: View {
                     Text("lc.settings.behavior".loc)
                 } footer: {
                     VStack(alignment: .leading) {
-                        Text("lc.settings.silentSwitchAppDesc".loc)
-                        Text("lc.settings.silentOpenWebPageDesc".loc)
-                        Text("lc.settings.dontSignDesc".loc)
+                        Text("lc.settings.silentSwitchAppDesc".loc).foregroundStyle(.primary).lcTextHalo()
+                        Text("lc.settings.silentOpenWebPageDesc".loc).foregroundStyle(.primary).lcTextHalo()
+                        Text("lc.settings.dontSignDesc".loc).foregroundStyle(.primary).lcTextHalo()
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -322,7 +322,7 @@ struct LCSettingsView: View {
                             Text("lc.settings.strictHiding".loc)
                         }
                     } footer: {
-                        Text("lc.settings.strictHidingDesc".loc)
+                        Text("lc.settings.strictHidingDesc".loc).foregroundStyle(.primary).lcTextHalo()
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -375,13 +375,13 @@ struct LCSettingsView: View {
                 } header: {
                     Text("lc.settings.about".loc)
                 } footer: {
-                    Text("lc.settings.warning".loc)
+                    Text("lc.settings.warning".loc).foregroundStyle(.primary).lcTextHalo()
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v8")
+                    Text(LCUtils.getVersionInfo() + " · UI v9")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {
@@ -448,7 +448,7 @@ struct LCSettingsView: View {
                     } header: {
                         Text("lc.settings.developer.title".loc)
                     } footer: {
-                        Text("lc.settings.injectLCItselfDesc".loc)
+                        Text("lc.settings.injectLCItselfDesc".loc).foregroundStyle(.primary).lcTextHalo()
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -862,6 +862,8 @@ struct LCAppIconPickerView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground(frosted: false)
         .navigationTitle("lc.settings.appIcon".loc)

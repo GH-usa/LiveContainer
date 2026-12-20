@@ -33,11 +33,11 @@ struct LCCustomSortView: View {
                                         .lineLimit(1)
                                     Text("\(app.appInfo.version() ?? "?") - \(app.appInfo.bundleIdentifier() ?? "?")")
                                         .font(.system(size: 12))
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(.primary).lcTextHalo()
                                         .lineLimit(1)
                                     Text(app.uiSelectedContainer?.name ?? "lc.appBanner.noDataFolder".loc)
                                         .font(.system(size: 10))
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(.primary).lcTextHalo()
                                         .lineLimit(1)
                                 }
                                 Spacer()
@@ -63,11 +63,11 @@ struct LCCustomSortView: View {
                                         .lineLimit(1)
                                     Text("\(app.appInfo.version() ?? "?") - \(app.appInfo.bundleIdentifier() ?? "?")")
                                         .font(.system(size: 12))
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(.primary).lcTextHalo()
                                         .lineLimit(1)
                                     Text(app.uiSelectedContainer?.name ?? "lc.appBanner.noDataFolder".loc)
                                         .font(.system(size: 10))
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(.primary).lcTextHalo()
                                         .lineLimit(1)
                                 }
                                 
@@ -79,6 +79,8 @@ struct LCCustomSortView: View {
                             localHiddenApps.move(fromOffsets: source, toOffset: destination)
                         }
                     }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
                 
                 Section {
@@ -90,9 +92,12 @@ struct LCCustomSortView: View {
                 } footer: {
                     Text("lc.appList.sort.customSortResetTip".loc)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
+            .lcWallpaperBackground(frosted: false)
             .navigationTitle("lc.appList.sort.custom".loc)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

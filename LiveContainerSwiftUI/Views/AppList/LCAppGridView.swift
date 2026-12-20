@@ -1305,7 +1305,7 @@ struct LCAppLayoutSettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("lc.appGrid.columns".loc)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
                 Picker("lc.appGrid.columns".loc, selection: layoutColumnsBinding) {
                     Text("1").tag(1)
                     Text("2").tag(2)
@@ -1319,7 +1319,7 @@ struct LCAppLayoutSettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("lc.appGrid.iconSize".loc)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
                 Picker("lc.appGrid.iconSize".loc, selection: $gridIconSize) {
                     Text("lc.appGrid.iconSize.large".loc).tag(0)
                     Text("lc.appGrid.iconSize.medium".loc).tag(1)

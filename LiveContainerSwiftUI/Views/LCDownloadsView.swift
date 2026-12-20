@@ -106,10 +106,10 @@ struct LCDownloadsView<SegmentPicker: View>: View {
                 VStack(spacing: 12) {
                     Image(systemName: "arrow.down.doc")
                         .font(.system(size: 48))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                     Text("lc.downloads.empty".loc)
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
                 .padding()
                 .padding(.top, 48)
@@ -360,7 +360,7 @@ struct LCDownloadsView<SegmentPicker: View>: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color(UIColor.tertiarySystemFill))
                 Image(systemName: "app")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
             }
         }
     }

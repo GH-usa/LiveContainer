@@ -88,6 +88,8 @@ struct LCDataManagementView : View {
                 }
 
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             
             Section {
                 Button {
@@ -97,10 +99,12 @@ struct LCDataManagementView : View {
                         Text("lc.settings.clearIconCache".loc)
                         Spacer()
                         Text(ByteCountFormatter.string(fromByteCount: iconCacheSize, countStyle: .file))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                 }
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             
             Section {
                 ForEach(folderPaths, id:\.desc) { path in
@@ -124,6 +128,8 @@ struct LCDataManagementView : View {
                     }
                 }
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground()
         .navigationTitle("lc.settings.dataManagement".loc)

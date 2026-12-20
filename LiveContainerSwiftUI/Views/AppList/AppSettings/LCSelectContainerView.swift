@@ -27,13 +27,16 @@ struct LCSelectContainerView : View{
                         Text(container.name)
                         Text("\(container.folderName) - \(container.appIdentifier ?? "lc.container.selectUnused.unknownApp".loc)")
                             .font(.footnote)
-                            .foregroundStyle(.gray)
+                            .foregroundStyle(.primary)
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
                 if unusedContainers.count == 0 {
                     Text("lc.container.selectUnused.noUnused".loc)
                 }
             }
+            .lcWallpaperBackground(frosted: false)
             .environment(\.editMode, .constant(.active))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

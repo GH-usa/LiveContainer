@@ -134,6 +134,8 @@ struct LCStorageSummarySection: View {
             }
             .padding(.vertical, 2)
         }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 
     private var displayItems: [LCStorageSummaryDisplayItem] {
@@ -217,7 +219,7 @@ struct LCStorageSummarySection: View {
             Spacer(minLength: 12)
 
             Text(formatStorageSize(size))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary).lcTextHalo()
                 .multilineTextAlignment(.trailing)
         }
         .padding(.vertical, 4)
@@ -232,6 +234,8 @@ struct LCInstalledAppsSection: View {
         Section("lc.storage.installedApps".loc) {
             content
         }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 
     @ViewBuilder
@@ -239,7 +243,7 @@ struct LCInstalledAppsSection: View {
         if let breakdown {
             if breakdown.appItems.isEmpty {
                 Text("lc.storage.noAppStorageData".loc)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
             } else {
                 ForEach(breakdown.appItems, id: \.id) { appItem in
                     appRow(appItem)
@@ -264,7 +268,7 @@ struct LCInstalledAppsSection: View {
                     if let lastUsedAt = appItem.appModel.appInfo.lastLaunched {
                         Text("lc.appList.sort.lastLaunched".loc + ": \(formatStorageDate(lastUsedAt))")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
@@ -273,7 +277,7 @@ struct LCInstalledAppsSection: View {
                 Spacer()
 
                 Text(formatStorageSize(appItem.totalSize))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
                     .lineLimit(1)
                     .layoutPriority(1)
             }
@@ -301,13 +305,13 @@ private struct LCAppStorageSummaryHeaderView: View {
 
                 Text(appItem.appModel.version)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
                     .lineLimit(1)
 
                 if let bundleIdentifier = appItem.appModel.appInfo.bundleIdentifier() {
                     Text(bundleIdentifier)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -338,7 +342,7 @@ private struct LCAppStorageDetailView: View {
 
                         Text(formatStorageSize(bundleSize))
                             .strikethrough(appItem.appModel.appInfo is BuiltInSideStoreAppInfo)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .lineLimit(1)
                     }
                 }
@@ -350,11 +354,13 @@ private struct LCAppStorageDetailView: View {
                     Spacer(minLength: 12)
 
                     Text(formatStorageSize(appItem.containersSize))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .lineLimit(1)
                 }
 
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             if !appItem.containerDetails.isEmpty {
                 Section("lc.storage.containers".loc) {
@@ -362,6 +368,8 @@ private struct LCAppStorageDetailView: View {
                         appContainerRow(container)
                     }
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
         }
         .lcWallpaperBackground()
@@ -373,7 +381,7 @@ private struct LCAppStorageDetailView: View {
 private func appContainerRow(_ container: LCAppStorageContainerItem) -> some View {
     HStack(spacing: 12) {
         Text(container.name)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary).lcTextHalo()
             .lineLimit(1)
             .truncationMode(.tail)
 
@@ -381,7 +389,7 @@ private func appContainerRow(_ container: LCAppStorageContainerItem) -> some Vie
 
         Text(formatStorageSize(container.size))
             .strikethrough(container.isExternalContainer)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary).lcTextHalo()
             .lineLimit(1)
     }
     .padding(.vertical, 2)

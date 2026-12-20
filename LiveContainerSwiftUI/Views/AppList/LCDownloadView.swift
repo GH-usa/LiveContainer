@@ -618,7 +618,7 @@ struct DownloadCapsule : View {
                             .fill(Color(UIColor.tertiarySystemFill))
                         Image(systemName: "arrow.down")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                 }
             }
@@ -640,12 +640,12 @@ struct DownloadCapsule : View {
                         // it crowded the buttons.
                         Text("\(helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) \(Int(clampedProgress * 100))% · \(sizeText)\(remainingSuffix)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .lineLimit(1)
                     } else if helper.isPaused {
                         Text("\("lc.download.paused".loc) · \(sizeText)\(remainingSuffix)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .lineLimit(1)
                     } else if helper.downloadedSize > 0 {
                         // Downloading with unknown total
@@ -657,7 +657,7 @@ struct DownloadCapsule : View {
                         // for the whole transfer.
                         Text("\("lc.download.downloading".loc) · \(sizeText)\(remainingSuffix)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .lineLimit(1)
                     } else {
                         // Preparing (Ann 2026-12-14): not
@@ -677,7 +677,7 @@ struct DownloadCapsule : View {
                                 .controlSize(.mini)
                         }
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .lineLimit(1)
                     }
                 } else {
@@ -690,7 +690,7 @@ struct DownloadCapsule : View {
                     // changes in place.
                     Text("\("lc.download.installing".loc) \(Int(clampedInstallProgress * 100))%\(remainingSuffix)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .lineLimit(1)
                 }
             }
@@ -706,7 +706,7 @@ struct DownloadCapsule : View {
                 Button(action: togglePause) {
                     Image(systemName: helper.isPaused ? "play.fill" : "pause.fill")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .frame(width: 26, height: 26)
                         .background(Circle().fill(Color(UIColor.tertiarySystemFill)))
                 }
@@ -716,7 +716,7 @@ struct DownloadCapsule : View {
                 Button(action: cancelDownload) {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .frame(width: 26, height: 26)
                         .background(Circle().fill(Color(UIColor.tertiarySystemFill)))
                 }
@@ -911,7 +911,7 @@ struct CompletionCapsule: View {
                 if !completion.subtitle.isEmpty {
                     Text(completion.subtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .lineLimit(1)
                 }
             }

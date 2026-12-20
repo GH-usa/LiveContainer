@@ -199,7 +199,7 @@ struct LCTweakFolderView : View {
                             if tweakItem.isFolder && !tweakItem.isFramework {
                                 Image(systemName: "chevron.forward")
                                     .font(.footnote.weight(.semibold))
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(.primary).lcTextHalo()
                             }
                         }
                         .overlay {

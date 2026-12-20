@@ -136,7 +136,7 @@ struct LCWebView: View {
                     Text(currentURL.host ?? currentURL.absoluteString)
                         .font(.caption)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary).lcTextHalo()
             }
             .lineLimit(1)
             .truncationMode(.middle)

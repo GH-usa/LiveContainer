@@ -26,14 +26,14 @@ struct LCKeepAliveLogView: View {
         Group {
             if fullText.isEmpty {
                 Text("lc.keepAlive.logEmpty".loc)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
                         if totalLines > Self.displayLineLimit {
                             Text(String(format: "lc.keepAlive.logTailNote".loc, Self.displayLineLimit))
                                 .font(.footnote)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                         Text(displayText)
                             .font(.system(size: 11, design: .monospaced))

@@ -47,13 +47,15 @@ struct LCKeepAliveSettingsView: View {
                     CZFHostKeepAlive.setWatchdogEnabled(newValue)
                 }
             } footer: {
-                Text("lc.keepAlive.watchdogDesc".loc)
+                Text("lc.keepAlive.watchdogDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             Section {
                 if states.isEmpty {
                     Text("lc.keepAlive.statusIdle".loc)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 } else {
                     ForEach(Array(states.enumerated()), id: \.offset) { _, state in
                         statusRow(state)
@@ -62,8 +64,10 @@ struct LCKeepAliveSettingsView: View {
             } header: {
                 Text("lc.keepAlive.status".loc)
             } footer: {
-                Text("lc.keepAlive.desc".loc)
+                Text("lc.keepAlive.desc".loc).foregroundStyle(.primary).lcTextHalo()
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             Section {
                 Toggle(isOn: $keepAliveLogEnabled) {
@@ -78,6 +82,8 @@ struct LCKeepAliveSettingsView: View {
                     Text("lc.keepAlive.logView".loc)
                 }
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground()
         .navigationTitle("lc.keepAlive.entry".loc)
@@ -93,7 +99,7 @@ struct LCKeepAliveSettingsView: View {
             Text(processName(state))
             Text(statusDetail(state))
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.primary).lcTextHalo()
         }
     }
 

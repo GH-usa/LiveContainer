@@ -115,7 +115,7 @@ struct LCBackgroundSettingsView: View {
                         .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 } else {
                     Text("还没有选择背景图")
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
                 Button {
                     showPicker = true
@@ -142,7 +142,7 @@ struct LCBackgroundSettingsView: View {
                         Text("变暗")
                         Spacer()
                         Text("\(Int(manager.dim * 100))%")
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                     Slider(value: $manager.dim, in: 0...0.8)
                 }
@@ -151,7 +151,7 @@ struct LCBackgroundSettingsView: View {
                         Text("淡化")
                         Spacer()
                         Text("\(Int(manager.frost * 100))%")
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                     Slider(value: $manager.frost, in: 0...0.8)
                 }
@@ -160,7 +160,7 @@ struct LCBackgroundSettingsView: View {
                         Text("模糊")
                         Spacer()
                         Text("\(Int(manager.blur * 100))%")
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                     Slider(value: $manager.blur, in: 0...1)
                 }

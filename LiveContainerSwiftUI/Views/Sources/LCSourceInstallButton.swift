@@ -77,7 +77,7 @@ struct LCSourceInstallButton: View {
                     ring(phase: phase, size: 32)
                     Text(lcSourceInstallStatusText(phase: phase, bundleID: app.bundleIdentifier, helper: downloadHelper))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
@@ -111,7 +111,7 @@ struct LCSourceInstallButton: View {
                 case .queued:
                     Image(systemName: "ellipsis")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 case .downloading:
                     Circle()
                         .trim(from: 0, to: CGFloat(min(max(downloadHelper.downloadProgress, 0), 1)))

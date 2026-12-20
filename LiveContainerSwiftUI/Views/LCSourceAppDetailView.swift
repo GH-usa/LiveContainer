@@ -107,22 +107,22 @@ struct LCSourceAppDetailView: View {
                         if let developer = app.developerName, !developer.isEmpty {
                             Text(developer)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                         if let phase = downloadHelper.sourceInstallStates[app.bundleIdentifier] {
                             Text(lcSourceInstallStatusText(phase: phase, bundleID: app.bundleIdentifier, helper: downloadHelper))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                                 .lineLimit(1)
                         } else if let latest = app.latestVersion {
                             Text(versionOnlyText(latest))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                         if let size = app.latestVersion?.size {
                             Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                         }
                     }
                     .background(
@@ -158,6 +158,8 @@ struct LCSourceAppDetailView: View {
                 }
                 .padding(.vertical, 4)
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             if let descriptionText {
                 Section {
@@ -166,6 +168,8 @@ struct LCSourceAppDetailView: View {
                 } header: {
                     Text("lc.sources.detail.description".loc)
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             // 更新说明（Ann 2026-12-10）：最新版说明
@@ -182,7 +186,7 @@ struct LCSourceAppDetailView: View {
                             if let date = latest.releaseDate {
                                 Text(date.formatted(date: .abbreviated, time: .omitted))
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.primary).lcTextHalo()
                             }
                         }
                         Text(notes)
@@ -199,6 +203,8 @@ struct LCSourceAppDetailView: View {
                 } header: {
                     Text("lc.sources.detail.releaseNotes".loc)
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             // 包名单独一段放在介绍下面（Ann 2026-11-26 定版）：段标题
@@ -209,6 +215,8 @@ struct LCSourceAppDetailView: View {
             } header: {
                 Text("lc.sources.detail.bundleId".loc)
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             if !app.screenshots.isEmpty {
                 Section {
@@ -226,6 +234,8 @@ struct LCSourceAppDetailView: View {
                 } header: {
                     Text("lc.sources.detail.screenshots".loc)
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             if !historyVersions.isEmpty {
@@ -245,7 +255,7 @@ struct LCSourceAppDetailView: View {
                                         .font(.body)
                                     Text(versionSubtitle(version))
                                         .font(.footnote)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.primary).lcTextHalo()
                                 }
                                 Spacer()
                                 // 复制该版本下载链接（Ann
@@ -275,6 +285,8 @@ struct LCSourceAppDetailView: View {
                 } header: {
                     Text("lc.sources.detail.versions".loc)
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
         }
         // 复制提醒条和源页同款（Ann 2026-12-12）：源页的
@@ -291,6 +303,7 @@ struct LCSourceAppDetailView: View {
                 .zIndex(1)
             }
         }
+        .lcWallpaperBackground(frosted: false)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: activeToast?.id)
         // 顶部导航栏不显示 App 名字（Ann 2026-11-26）：名字在头部卡片里有
     }
@@ -367,11 +380,13 @@ struct LCSourceAppVersionDetailView: View {
                             .font(.headline)
                         Text(versionTitle)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                 }
                 .padding(.vertical, 4)
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             Section {
                 if let date = version.releaseDate {
@@ -379,7 +394,7 @@ struct LCSourceAppVersionDetailView: View {
                         Text("lc.sources.detail.releaseDate".loc)
                         Spacer()
                         Text(date.formatted(date: .abbreviated, time: .omitted))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                 }
                 if let size = version.size {
@@ -387,10 +402,12 @@ struct LCSourceAppVersionDetailView: View {
                         Text("lc.sources.detail.size".loc)
                         Spacer()
                         Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                 }
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             if let notes = version.localizedDescription, !notes.isEmpty {
                 Section {
@@ -399,6 +416,8 @@ struct LCSourceAppVersionDetailView: View {
                 } header: {
                     Text("lc.sources.detail.releaseNotes".loc)
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             Section {
@@ -427,7 +446,10 @@ struct LCSourceAppVersionDetailView: View {
                         .modifier(ListRowSeparatorLeadingFix())
                 }
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
+        .lcWallpaperBackground(frosted: false)
         .navigationTitle(versionTitle)
         .navigationBarTitleDisplayMode(.inline)
     }

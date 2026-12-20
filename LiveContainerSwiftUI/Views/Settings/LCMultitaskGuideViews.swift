@@ -49,7 +49,7 @@ private struct LCGuideLegendRow: View {
                     .font(.subheadline.weight(.semibold))
                 Text(descKey.loc)
                     .font(.footnote)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
             }
         }
     }
@@ -168,7 +168,7 @@ private struct LCGuideFigure: View {
             .offset(x: 26 * s, y: 8 * s)
             Image(systemName: "chevron.down")
                 .font(.system(size: 16 * s, weight: .semibold))
-                .foregroundColor(.secondary)
+                .foregroundStyle(.primary).lcTextHalo()
                 .offset(x: 278 * s, y: 10 * s)
             Rectangle()
                 .fill(Color(uiColor: .separator))
@@ -233,7 +233,7 @@ private struct LCGuideFigure: View {
                         )
                     Image(systemName: "house.fill")
                         .font(.system(size: 26 * s))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
             }
             .frame(width: 80 * s)
@@ -353,7 +353,7 @@ struct LCMultitaskGuideView: View {
                         .font(.title3.weight(.bold))
                     Text("lc.multitask.guide.sharedNote".loc)
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
                 HStack(alignment: .top, spacing: 14) {
                     figureColumn(kind: .handle, captionKey: "lc.multitask.guide.figureHandle")
@@ -378,7 +378,7 @@ struct LCMultitaskGuideView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("lc.multitask.guide.hiddenBarNote".loc)
                                 .font(.footnote)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                             HStack(spacing: 4) {
                                 Text("lc.multitask.guide.tap".loc)
                                 NavigationLink {
@@ -395,7 +395,7 @@ struct LCMultitaskGuideView: View {
                                 Text("lc.multitask.guide.toViewTutorial".loc)
                             }
                             .font(.footnote)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .padding(.top, 2)
                         }
                     }
@@ -437,7 +437,7 @@ struct LCMultitaskGestureGuideView: View {
                         .font(.title3.weight(.bold))
                     Text("lc.multitask.gesture.cornersIntro".loc)
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
                 LCGuideFigure(kind: .corners)
                     // Ann (2026-12-06): a third smaller
@@ -479,7 +479,7 @@ struct LCMultitaskQuickSwitchGuideView: View {
                         .font(.title3.weight(.bold))
                     Text("lc.multitask.quickSwitchGuide.intro".loc)
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
                 LCQuickSwitchGuideFigure()
                     // Ann (2026-12-06): a third larger
@@ -676,7 +676,7 @@ private struct LCQuickSwitchGuideFigure: View {
             .offset(x: 26 * s, y: 10 * s)
             Image(systemName: "chevron.down")
                 .font(.system(size: 16 * s, weight: .semibold))
-                .foregroundColor(.secondary)
+                .foregroundStyle(.primary).lcTextHalo()
                 .offset(x: 316 * s, y: 10 * s)
             Rectangle()
                 .fill(Color(uiColor: .separator))

@@ -92,6 +92,8 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate, LCAppMode
             } header: {
                 Text("lc.settings.multiLCInstall".loc)
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             Section {
                 ForEach(launchPriorityItems) { item in
@@ -104,8 +106,10 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate, LCAppMode
             } header: {
                 Text("lc.settings.multiLCLaunchPriority".loc)
             } footer: {
-                Text("lc.settings.multiLCLaunchPriorityDesc".loc)
+                Text("lc.settings.multiLCLaunchPriorityDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             Section {
                 Toggle(isOn: $useGameCategory) {
                     Text("lc.settings.multiLCInstall.useGameCategory".loc)
@@ -120,8 +124,10 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate, LCAppMode
                 // the settings root (Ann 2026-11-27: the
                 // group footer there is gone; each page
                 // carries its own description).
-                Text("lc.settings.multiLCDesc".loc)
+                Text("lc.settings.multiLCDesc".loc).foregroundStyle(.primary).lcTextHalo()
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
         .environment(\.editMode, .constant(.active))
         .onAppear {

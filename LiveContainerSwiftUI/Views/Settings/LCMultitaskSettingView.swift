@@ -79,7 +79,7 @@ struct LCMultitaskSettingView: View {
                     if hideWindowBar {
                         Text("lc.settings.hideWindowBar.gestureGuide".loc)
                             .font(.footnote)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                     Toggle(isOn: $autoEndPiP) {
                         Text("lc.settings.autoEndPiP".loc)
@@ -101,6 +101,8 @@ struct LCMultitaskSettingView: View {
 
                 }
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             
             Section {
                 VStack(alignment: .leading, spacing: 12) {
@@ -109,7 +111,7 @@ struct LCMultitaskSettingView: View {
                             .foregroundColor(.primary)
                         Spacer()
                         Text("\(Int(dockWidth))px")
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                             .font(.caption)
                     }
                     Slider(value: $dockWidth, in: 50...100) {
@@ -139,10 +141,10 @@ struct LCMultitaskSettingView: View {
                             .fill((LCBreathingLightColor(rawValue: breathingLightColorRaw) ?? .standard).color)
                             .frame(width: 12, height: 12)
                         Text((LCBreathingLightColor(rawValue: breathingLightColorRaw) ?? .standard).labelKey.loc)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     }
                 }
                 .buttonStyle(.plain)
@@ -174,7 +176,7 @@ struct LCMultitaskSettingView: View {
                                 .foregroundColor(.primary)
                             Spacer()
                             Text("\(Int(quickSwitchBlurStrength * 100))%")
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                                 .font(.caption)
                         }
                         Slider(value: $quickSwitchBlurStrength, in: 0...1, step: 0.05) {
@@ -189,7 +191,7 @@ struct LCMultitaskSettingView: View {
                                 .foregroundColor(.primary)
                             Spacer()
                             Text("\(Int(quickSwitchPullTravel))")
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                                 .font(.caption)
                         }
                         Slider(value: $quickSwitchPullTravel, in: 25...85, step: 5) {
@@ -204,7 +206,7 @@ struct LCMultitaskSettingView: View {
                                 .foregroundColor(.primary)
                             Spacer()
                             Text("\(Int(quickSwitchTolerance))")
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(.primary).lcTextHalo()
                                 .font(.caption)
                         }
                         Slider(value: $quickSwitchTolerance, in: 0...15, step: 1) {
@@ -221,6 +223,8 @@ struct LCMultitaskSettingView: View {
                     Text("lc.settings.shakeToHideHandle".loc)
                 }
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             // The tutorial entries (Ann 2026-11-27): the
             // gesture guide and the multitask explanation
@@ -244,6 +248,8 @@ struct LCMultitaskSettingView: View {
                     Text("lc.multitask.quickSwitchGuide.title".loc)
                 }
             }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
         .lcWallpaperBackground()
         .navigationTitle("lc.appBanner.multitask".loc)

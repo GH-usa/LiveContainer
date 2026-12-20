@@ -31,7 +31,7 @@ struct ManageSourcesSheet: View {
                 Section {
                     if viewModel.sources.isEmpty {
                         Text("lc.sources.empty".loc)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary).lcTextHalo()
                     } else {
                         ForEach(viewModel.sources, id: \.id) { item in
                             // Card-style row (Ann 2026-11-26,
@@ -60,13 +60,13 @@ struct ManageSourcesSheet: View {
                                     }
                                     Text(item.url.absoluteString)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.primary).lcTextHalo()
                                         .lineLimit(1)
                                         .textSelection(.enabled)
                                     if let source = item.source {
                                         Text("lc.sources.manage.appCount %lld".localizeWithFormat(source.apps.count))
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(.primary).lcTextHalo()
                                     }
                                 }
                                 Spacer()
@@ -89,6 +89,8 @@ struct ManageSourcesSheet: View {
                 } header: {
                     Text("\("lc.sources.manage.current".loc) (\(viewModel.sources.count))")
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
@@ -123,7 +125,10 @@ struct ManageSourcesSheet: View {
                 } header: {
                     Text("lc.sources.manage.manual".loc)
                 }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
+            .lcWallpaperBackground(frosted: false)
             .listStyle(.insetGrouped)
             .navigationTitle("lc.sources.addSource".loc)
             .toolbar {

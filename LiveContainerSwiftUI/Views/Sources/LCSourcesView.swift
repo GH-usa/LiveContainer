@@ -372,10 +372,10 @@ struct LCSourcesView: View {
         VStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.system(size: 48))
-                .foregroundColor(.secondary)
+                .foregroundStyle(.primary).lcTextHalo()
             Text(textKey.loc)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary).lcTextHalo()
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .center)
@@ -602,7 +602,7 @@ struct LCSourcesView: View {
                     .bold()
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary).lcTextHalo()
                 Button("lc.sources.refresh".loc) {
                     Task { await viewModel.refreshSource(item) }
                 }
@@ -681,10 +681,10 @@ struct LCSourcesView: View {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: 48))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                     Text("lc.sources.updates.empty".loc)
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary).lcTextHalo()
                 }
                 .padding()
                 .padding(.top, 48)

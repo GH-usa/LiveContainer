@@ -97,7 +97,7 @@ struct PSTitleValue: View {
             Text(delegate.localize(title))
             Spacer()
             Text(delegate.localize(displayValue))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary).lcTextHalo()
         }
 
     }
@@ -229,6 +229,8 @@ struct PSGroup: View {
         } footer: {
             Text(delegate.localize(footerText))
         }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
     
 }
