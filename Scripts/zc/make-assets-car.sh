@@ -17,7 +17,7 @@ ICONCAR="$ZC/iconcar"
 XTOOL="${XTOOL:-xtool}"
 command -v "$XTOOL" >/dev/null || { echo "error: xtool is not on PATH (set XTOOL)" >&2; exit 1; }
 
-for set in ZCAppIcon.appiconset AppIconGrey.appiconset DefaultWallpaperPhone.imageset DefaultWallpaperPad.imageset; do
+for set in ZCAppIcon.appiconset AppIconGrey.appiconset DefaultWallpaperPhone.imageset DefaultWallpaperPad.imageset ZCLaunchBackground.colorset ZCLaunchIcon.imageset; do
     rm -rf "$ICONCAR/Sources/IconCar/Resources/Assets.xcassets/$set"
     cp -r "$CATALOG/$set" "$ICONCAR/Sources/IconCar/Resources/Assets.xcassets/"
 done

@@ -284,6 +284,61 @@ final class HomeScreenModel {
         }
     }
 
+    /// Draws the return page's and dock's icons —
+    /// folder minis included — and warms their masks
+    /// before the launch cover lifts (2.0.0.45). The
+    /// init-time prerender draws synchronously, but a
+    /// draw IconServices refuses that early (or an
+    /// icon never saved) used to land after the first
+    /// frame, and the desktop opened with placeholder
+    /// tiles that filled in over a second. The root
+    /// view holds the cover until this finishes, so
+    /// the first desktop frame already wears every
+    /// icon. The rest of the desktop warms behind it.
+    func prepareLaunchIcons() async {
+        var keys: [String] = []
+        let returnPage = page ?? 0
+        if layout.pages.indices.contains(returnPage) {
+            for item in layout.pages[returnPage] {
+                switch item {
+                case .app(let key):
+                    keys.append(key)
+                case .folder(let id):
+                    if let folder = layout.folders[id] {
+                        keys += folder.items.prefix(9).compactMap { item in
+                            if case .app(let key) = item { return key }
+                            return nil
+                        }
+                    }
+                case .settings, .sidestore:
+                    break
+                }
+            }
+        }
+        keys += layout.dock.compactMap { item in
+            if case .app(let key) = item { return key }
+            return nil
+        }
+        let models = Array(Set(keys)).compactMap { apps[$0] }
+        await withTaskGroup(of: Void.self) { group in
+            for app in models {
+                group.addTask { @MainActor in
+                    await app.drawHomeScreenIcon(isDark: false)
+                    await app.drawHomeScreenIcon(isDark: true)
+                    _ = app.homeScreenIcon(isDark: false)
+                    _ = app.homeScreenIcon(isDark: true)
+                }
+            }
+        }
+        Task(priority: .background) { @MainActor [weak self] in
+            guard let self else { return }
+            for app in apps.values {
+                await app.drawHomeScreenIcon(isDark: false)
+                await app.drawHomeScreenIcon(isDark: true)
+            }
+        }
+    }
+
     /// Reports every change to the list of apps the Home Screen shows. The
     /// Home Screen view passes each new list to `syncApps(_:)`.
     var appsPublisher: Published<[LCAppModel]>.Publisher {

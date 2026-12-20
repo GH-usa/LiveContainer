@@ -264,15 +264,26 @@ static bool LCVerifyBundleSignatures(NSString* appPath, NSString** failedPathOut
 
 }
 
-// The queue every app's Home Screen icon is drawn on, one at a time, off the
-// main thread.
+// The queue every app's Home Screen icon is drawn on, off the main thread,
+// a few at a time (2.0.0.45): drawn one at a time, a cold start's missing
+// icons trickled in over a second of placeholder tiles; four at once fills
+// a page in a fraction of that without flooding IconServices.
 static dispatch_queue_t LCHomeScreenIconQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        queue = dispatch_queue_create("LCHomeScreenIcons", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+        queue = dispatch_queue_create("LCHomeScreenIcons", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_CONCURRENT, QOS_CLASS_USER_INITIATED, 0));
     });
     return queue;
+}
+
+static dispatch_semaphore_t LCHomeScreenIconSemaphore(void) {
+    static dispatch_semaphore_t semaphore;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        semaphore = dispatch_semaphore_create(4);
+    });
+    return semaphore;
 }
 
 // The file the app at `bundlePath` keeps its Home Screen icon in.
@@ -344,11 +355,13 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
     // changed on the main thread.
     NSString* bundlePath = _bundlePath;
     dispatch_async(LCHomeScreenIconQueue(), ^{
+        dispatch_semaphore_wait(LCHomeScreenIconSemaphore(), DISPATCH_TIME_FOREVER);
         // An icon asked for again while it waited has been saved by now.
         UIImage* icon = LCLoadSavedIcon(LCHomeScreenIconPath(bundlePath, isDarkIcon));
         if(!icon) {
             icon = LCDrawHomeScreenIcon(bundlePath, isDarkIcon);
         }
+        dispatch_semaphore_signal(LCHomeScreenIconSemaphore());
         dispatch_async(dispatch_get_main_queue(), ^{
             if(icon) {
                 if(isDarkIcon) {

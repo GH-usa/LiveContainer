@@ -54,7 +54,7 @@ struct ZCDroidSettingsView: View {
                     Task { await manager.checkUpdate() }
                 } label: {
                     HStack {
-                        Text("zc.zcdroid.checkUpdate".loc)
+                        Text(manager.checkingUpdate ? "zc.zcdroid.checkingUpdate".loc : "zc.zcdroid.checkUpdate".loc)
                         if manager.checkingUpdate {
                             Spacer()
                             ProgressView()
@@ -62,6 +62,28 @@ struct ZCDroidSettingsView: View {
                     }
                 }
                 .disabled(manager.checkingUpdate || manager.isBusy)
+
+                // The check's outcome, said plainly
+                // (2.0.0.45): current, a new version
+                // waiting, or failed — never silence.
+                if !manager.checkingUpdate, let outcome = manager.lastCheckOutcome {
+                    HStack(spacing: 8) {
+                        switch outcome {
+                        case .upToDate:
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Color.green)
+                        case .updateAvailable:
+                            Image(systemName: "arrow.up.circle.fill")
+                                .foregroundStyle(Color.accentColor)
+                        case .failed:
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(Color.red)
+                        }
+                        Text(checkOutcomeText(outcome))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 if manager.isBusy {
                     progressRows
@@ -198,6 +220,17 @@ struct ZCDroidSettingsView: View {
     /// and synchronous, so it runs after a beat that lets
     /// the 自检中 state draw, off the main thread's way
     /// only in effect: the outcome lands either way.
+    private func checkOutcomeText(_ outcome: ZCDroidCoreManager.UpdateCheckOutcome) -> String {
+        switch outcome {
+        case .upToDate(let version):
+            return String(format: "zc.zcdroid.upToDateVersion".loc, version)
+        case .updateAvailable(let version):
+            return String(format: "zc.zcdroid.newVersionAvailable".loc, version)
+        case .failed:
+            return "zc.zcdroid.checkFailed".loc
+        }
+    }
+
     private func recheck() {
         isRechecking = true
         recheckOutcome = nil

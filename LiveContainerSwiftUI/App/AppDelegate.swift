@@ -69,6 +69,12 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         self.window = (scene as? UIWindowScene)?.keyWindow
+        // The opening cover goes on the window before
+        // the first frame (2.0.0.45), so the launch
+        // screen hands straight into the animation.
+        if let windowScene = scene as? UIWindowScene {
+            MainActor.assumeIsolated { ZCLaunchCover.shared.sceneWillConnect(windowScene) }
+        }
         // Turning an iPad all the way round leaves the window's size as it
         // was, so its geometry tells which way it now shows.
         geometryObservation = (scene as? UIWindowScene)?.observe(\.effectiveGeometry, options: [.initial, .new]) { [weak self] scene, _ in
@@ -79,6 +85,18 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
                 }
             }
         }
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        MainActor.assumeIsolated { ZCLaunchCover.shared.sceneDidBecomeActive() }
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        MainActor.assumeIsolated { ZCLaunchCover.shared.sceneWillEnterForeground() }
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        MainActor.assumeIsolated { ZCLaunchCover.shared.sceneDidEnterBackground() }
     }
 
 }

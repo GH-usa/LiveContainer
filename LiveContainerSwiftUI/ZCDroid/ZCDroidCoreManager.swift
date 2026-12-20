@@ -153,6 +153,17 @@ final class ZCDroidCoreManager: ObservableObject {
     @Published private(set) var updateAvailable = false
     @Published private(set) var checkingUpdate = false
     @Published private(set) var updateCheckError: String?
+    /// How the last update check ended (2.0.0.45), so
+    /// settings can say plainly whether the core is
+    /// current, a new one waits, or the check failed —
+    /// a spinner that stops with no word after it
+    /// reads as a check that never ran.
+    enum UpdateCheckOutcome: Equatable {
+        case upToDate(version: String)
+        case updateAvailable(version: String)
+        case failed
+    }
+    @Published private(set) var lastCheckOutcome: UpdateCheckOutcome?
     @Published private(set) var selfCheck: SelfCheck = .notRun
 
     /// Called with the APK app waiting on a core download
@@ -342,6 +353,21 @@ final class ZCDroidCoreManager: ObservableObject {
             return nil
         }
         return container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
+    }
+
+    /// The package launch.json currently names — the
+    /// APK the core is running (2.0.0.45). The nav
+    /// bar keys its immersive colors to it, so an app
+    /// switch resets them instead of wearing the
+    /// previous app's.
+    func launchPackage() -> String? {
+        guard let docs = guestDocumentsURL() else { return nil }
+        let url = docs.appending(path: "ZCModules/ZCDroid/launch.json", directoryHint: .notDirectory)
+        guard let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return json["package"] as? String
     }
 
     /// Parses the core's bar-colors file. Colors arrive
@@ -612,10 +638,14 @@ final class ZCDroidCoreManager: ObservableObject {
             latestRelease = release
             latestVersion = release.version
             refreshState()
+            lastCheckOutcome = updateAvailable
+                ? .updateAvailable(version: release.version)
+                : .upToDate(version: release.version)
             LCUtils.zcLog("[ZC] zcdroid update check latest=\(release.version) installed=\(coreVersion ?? "none")")
             return release
         } catch {
             updateCheckError = "zc.zcdroid.manifestFailed".loc
+            lastCheckOutcome = .failed
             // The full error, not its localized summary
             // (2.0.0.26): a DecodingError's field path is
             // what names the manifest field that broke.

@@ -467,14 +467,12 @@ def copy_prebuilt_assets_car(app):
         fail('Scripts/zc/Assets.car is missing; run Scripts/zc/make-assets-car.sh to rebuild it')
     shutil.copyfile(car, os.path.join(app, 'Assets.car'))
     note('Assets.car: prebuilt icon catalog (dark and tinted variants)')
-    # The launch screen storyboard (wallpaper), compiled beside the
-    # car by make-assets-car.sh. Without it SpringBoard shows black
-    # while a 变身 restart boots, which reads as a black flash.
-    storyboard = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'LaunchScreen.storyboardc')
-    if not os.path.isdir(storyboard):
-        fail('Scripts/zc/LaunchScreen.storyboardc is missing; run Scripts/zc/make-assets-car.sh to rebuild it')
-    shutil.copytree(storyboard, os.path.join(app, 'LaunchScreen.storyboardc'))
-    note('LaunchScreen.storyboardc: prebuilt launch screen')
+    # No launch storyboard (2.0.0.45): Info.plist's UILaunchScreen
+    # names the ZCLaunchBackground color and ZCLaunchIcon image in
+    # this catalog, so SpringBoard shows the icon color and icon
+    # from the tap — the old storyboard's background was black,
+    # which read as a black flash on every cold start and 变身
+    # restart.
 
 
 def compile_asset_catalog(app, catalog, icon_name):

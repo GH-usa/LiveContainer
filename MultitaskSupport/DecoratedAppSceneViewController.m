@@ -2084,13 +2084,17 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // the window touches the screen's bottom, so the
     // addition tops the view's room up to the reserved
     // total — the same total the scene periphery path
-    // sends, in every layout. Folded, the reserved
-    // total is zero and the top-up with it; the view's
-    // own bottom room stays the system's, under content
-    // that now runs to the bottom.
+    // sends, in every layout. The top-up is signed
+    // (2.0.0.45): folded, the reserved total is zero
+    // and the top-up goes negative by the view's own
+    // bottom room, cancelling it, so the guest's total
+    // is truly zero and content runs to the bottom.
+    // Clamping at zero left the home indicator's room
+    // reserved under a folded bar — a black strip the
+    // app never filled.
     CGFloat bottom = 0;
     if ([self androidNavBarActive]) {
-        bottom = MAX(0, [self androidNavBarReservedBottom] - self.view.safeAreaInsets.bottom);
+        bottom = [self androidNavBarReservedBottom] - self.view.safeAreaInsets.bottom;
     }
     if (self.isMaximized && [self isZCDroidCoreGuest]) {
         // Edge-to-edge core window: the view's own safe

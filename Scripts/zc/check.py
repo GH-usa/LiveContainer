@@ -82,7 +82,7 @@ SIDESTORE_FILES = [
 ALWAYS = [
     'LiveContainer', 'Info.plist', 'PkgInfo', 'Settings.bundle/Root.plist', 'universal.js',
     'ZCAppIcon.png', 'ZCAppIcon60x60@2x.png', 'ZCAppIcon60x60@3x.png', 'ZCAppIcon76x76@2x~ipad.png',
-    'ZCAppIcon83.5x83.5@2x~ipad.png', 'LaunchScreen.storyboardc/Info.plist',
+    'ZCAppIcon83.5x83.5@2x~ipad.png',
     'en.lproj/Localizable.strings', 'en.lproj/Localizable.stringsdict', 'en.lproj/InfoPlist.strings',
     'Frameworks/LiveContainerShared.framework/LiveContainerShared',
     'Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI',

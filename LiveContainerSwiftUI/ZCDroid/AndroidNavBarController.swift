@@ -173,6 +173,32 @@ final class AndroidNavBarController {
     private var lastCoreColorsStat: TimeInterval = 0
     private var resolvedSignature: String?
     private var resolvedCache: (top: UIColor?, bottom: UIColor?, glyphDark: Bool?)?
+    /// The package the colors belong to (2.0.0.45):
+    /// the core window is reused across APK switches,
+    /// so the window changing is not the signal — the
+    /// package launch.json names is. A switch resets
+    /// every color input, pins the colors file's
+    /// current stamp as the previous app's (ignored
+    /// until the core rewrites it), and the chrome
+    /// starts from the system color until this app's
+    /// own color is read.
+    private var colorPackage: String?
+    private var launchJSONModified: Date?
+    private var lastLaunchStat: TimeInterval = 0
+    /// Sampled colors pass a stability gate before
+    /// they reach the chrome (2.0.0.45): a candidate
+    /// replaces the settled color only after it has
+    /// held for half a second, and wobbles within a
+    /// few steps of the settled color are ignored, so
+    /// scrolling content under the seam can't make
+    /// the chrome flicker or step. Declared colors
+    /// bypass the gate — the app said them outright.
+    /// Top and bottom settle independently.
+    private var stableSampledTop: UIColor?
+    private var stableSampledBottom: UIColor?
+    private var pendingTop: (color: UIColor, since: TimeInterval)?
+    private var pendingBottom: (color: UIColor, since: TimeInterval)?
+    private var colorEpoch = 0
     private var stableTicks = 0
     private var linkThrottled = false
     private var lastStatusFrame: CGRect = .null
@@ -263,21 +289,16 @@ final class AndroidNavBarController {
         noteVerdict(collapsed ? "shown (collapsed)" : "shown")
         if target !== targetWindow {
             targetWindow = target
-            coreColors = nil
-            coreColorsModified = nil
-            sampledTopColor = nil
-            sampledBottomColor = nil
-            lastColorSample = 0
-            lastCoreColorsStat = 0
-            resolvedSignature = nil
-            resolvedCache = nil
+            resetColorState()
             stableTicks = 0
             target.refreshSceneInsets()
         }
         showWindow()
         let statusFrame = statusBackingFrame(for: target)
+        refreshLaunchPackage()
         refreshCoreColors()
         sampleEdgeColorsIfNeeded(from: target, barFrame: frame, statusFrame: statusFrame)
+        updateStableSamples()
         var changed = false
         if frame != lastBarFrame || statusFrame != lastStatusFrame || collapsed != lastCollapsed {
             changed = true
@@ -316,7 +337,108 @@ final class AndroidNavBarController {
         }
         lastBarFrame = .null
         lastStatusFrame = .null
+        if targetWindow != nil {
+            // The next app to open starts from the
+            // system color, even the same one reopened
+            // (2.0.0.45).
+            colorPackage = nil
+            launchJSONModified = nil
+            resetColorState()
+        }
         targetWindow = nil
+    }
+
+    /// Drops every color input and pins the colors
+    /// file's current stamp as stale: the file still
+    /// holds the previous app's colors until the core
+    /// rewrites it for this one, and refreshCoreColors
+    /// ignores it until the stamp moves (2.0.0.45).
+    private func resetColorState() {
+        coreColors = nil
+        sampledTopColor = nil
+        sampledBottomColor = nil
+        stableSampledTop = nil
+        stableSampledBottom = nil
+        pendingTop = nil
+        pendingBottom = nil
+        lastColorSample = 0
+        lastCoreColorsStat = 0
+        resolvedSignature = nil
+        resolvedCache = nil
+        colorEpoch += 1
+        if let url = ZCDroidCoreManager.shared.barColorsFileURL() {
+            coreColorsModified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        } else {
+            coreColorsModified = nil
+        }
+    }
+
+    /// Follows the package launch.json names: a
+    /// switch resets the colors and puts the chrome
+    /// on the system color at once, before this
+    /// app's own color is read (2.0.0.45).
+    private func refreshLaunchPackage() {
+        let now = CACurrentMediaTime()
+        guard now - lastLaunchStat >= 0.25 else { return }
+        lastLaunchStat = now
+        guard let docs = ZCDroidCoreManager.shared.guestDocumentsURL() else { return }
+        let url = docs.appending(path: "ZCModules/ZCDroid/launch.json", directoryHint: .notDirectory)
+        let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        guard modified != launchJSONModified else { return }
+        launchJSONModified = modified
+        let package = ZCDroidCoreManager.shared.launchPackage()
+        guard package != colorPackage else { return }
+        colorPackage = package
+        resetColorState()
+        barController?.applyColors(top: nil, bottom: nil, glyphDark: nil)
+        LCUtils.zcLog("[ZC] android bar colors reset for package \(package ?? "none")")
+    }
+
+    /// Runs the sampled candidates through the
+    /// stability gate (2.0.0.45).
+    private func updateStableSamples() {
+        let now = CACurrentMediaTime()
+        stabilize(candidate: coreColors?.sampledTopColor ?? sampledTopColor,
+                  stable: &stableSampledTop, pending: &pendingTop, now: now)
+        stabilize(candidate: coreColors?.sampledBottomColor ?? sampledBottomColor,
+                  stable: &stableSampledBottom, pending: &pendingBottom, now: now)
+    }
+
+    private func stabilize(candidate: UIColor?, stable: inout UIColor?,
+                           pending: inout (color: UIColor, since: TimeInterval)?, now: TimeInterval) {
+        guard let candidate else { return }
+        guard let current = stable else {
+            // The first color of an app lands at once:
+            // the stale-file gate already kept the
+            // previous app's colors out.
+            stable = candidate
+            pending = nil
+            colorEpoch += 1
+            return
+        }
+        if Self.maxDelta(candidate, current) <= 6 {
+            pending = nil
+            return
+        }
+        if let held = pending, Self.maxDelta(candidate, held.color) <= 10 {
+            if now - held.since >= 0.5 {
+                stable = candidate
+                pending = nil
+                colorEpoch += 1
+            }
+            return
+        }
+        pending = (candidate, now)
+    }
+
+    /// The widest channel gap between two colors, in
+    /// 0–255 steps.
+    private static func maxDelta(_ a: UIColor, _ b: UIColor) -> CGFloat {
+        var ar: CGFloat = 0, ag: CGFloat = 0, ab: CGFloat = 0
+        var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0
+        a.getRed(&ar, green: &ag, blue: &ab, alpha: nil)
+        b.getRed(&br, green: &bg, blue: &bb, alpha: nil)
+        return max(abs(ar - br), abs(ag - bg), abs(ab - bb)) * 255
     }
 
     /// The strip the host tints with the app's top color
@@ -394,7 +516,7 @@ final class AndroidNavBarController {
         // resolution, the hex formatting and the log
         // line used to run on every display tick.
         let signature = "\(coreColorsModified?.timeIntervalSince1970 ?? -1)"
-            + "|\(Self.hex(sampledTopColor))|\(Self.hex(sampledBottomColor))"
+            + "|\(colorEpoch)|\(Self.hex(stableSampledTop))|\(Self.hex(stableSampledBottom))"
             + "|\(coreColors == nil ? 0 : 1)"
         if signature == resolvedSignature, let resolvedCache {
             return resolvedCache
@@ -416,12 +538,15 @@ final class AndroidNavBarController {
                            green: dg * alpha + eg * (1 - alpha),
                            blue: db * alpha + eb * (1 - alpha), alpha: 1)
         }
+        // Sampled colors arrive through the stability
+        // gate, already merged from the core's samples
+        // and the host fallback (2.0.0.45).
         let top = resolve(declared: coreColors?.statusBarColor,
                           declaredSet: coreColors?.statusBarColorSet ?? false,
-                          sampled: coreColors?.sampledTopColor, fallback: sampledTopColor)
+                          sampled: stableSampledTop, fallback: nil)
         let bottom = resolve(declared: coreColors?.navigationBarColor,
                              declaredSet: coreColors?.navigationBarColorSet ?? false,
-                             sampled: coreColors?.sampledBottomColor, fallback: sampledBottomColor)
+                             sampled: stableSampledBottom, fallback: nil)
         let glyphDark = coreColors?.lightNavigationBars
         let line = "[ZC] android bar colors top=\(Self.hex(top)) bottom=\(Self.hex(bottom)) "
             + "src=\(coreColors == nil ? "host-sample" : "core") glyphDark=\(glyphDark.map { "\($0)" } ?? "auto")"
@@ -1183,8 +1308,7 @@ final class AndroidNavBarView: UIView {
     /// over the app, with a visible step where the
     /// bar met the content. The color is now the
     /// whole face, crossfaded on change. The keys
-    /// follow the app's own light-bar flag when it
-    /// sent one, else flip dark on a light color —
+    /// flip by the bottom color's own luminance —
     /// the unread system color included, so a light
     /// appearance starts with dark keys on white.
     func applyColor(_ color: UIColor, sampled: Bool, glyphDark: Bool?) {
@@ -1196,7 +1320,21 @@ final class AndroidNavBarView: UIView {
         // components in this view's own appearance.
         color.resolvedColor(with: traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a)
         let luminance = 0.299 * r + 0.587 * g + 0.114 * b
-        let dark = glyphDark ?? (luminance > 0.6)
+        // The keys answer to the color actually under
+        // them (2.0.0.45): a clearly light bottom takes
+        // dark keys and a clearly dark one light keys,
+        // whatever the app declared — a declared light
+        // bar over a white bottom used to leave white
+        // keys invisible. The declared flag only
+        // breaks the tie in the middle band.
+        let dark: Bool
+        if luminance > 0.6 {
+            dark = true
+        } else if luminance < 0.4 {
+            dark = false
+        } else {
+            dark = glyphDark ?? (luminance > 0.5)
+        }
         let glyph = dark
             ? UIColor(white: 0.15, alpha: 0.9)
             : UIColor(white: 1, alpha: 0.92)

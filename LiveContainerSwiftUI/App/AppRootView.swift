@@ -17,13 +17,6 @@ struct AppRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var sceneDelegate: SceneDelegate
 
-    /// The opening animation (2.0.0.43): shown from the
-    /// first frame of a cold start, replayed when the app
-    /// returns from the background, and removed once it
-    /// has zoomed through.
-    @State private var launchAnimationID: UUID? = UUID()
-    @State private var wasBackgrounded = false
-
     var body: some View {
         ZStack {
             HomeScreenView()
@@ -39,27 +32,27 @@ struct AppRootView: View {
                     .zIndex(1)
             }
 
-            if let launchAnimationID {
-                ZCLaunchAnimationView()
-                    .id(launchAnimationID)
-                    .zIndex(2)
-                    .task {
-                        try? await Task.sleep(for: .milliseconds(1050))
-                        if self.launchAnimationID == launchAnimationID {
-                            self.launchAnimationID = nil
-                        }
-                    }
-            }
         }
-        .onChange(of: scenePhase) { _, phase in
-            // A return from the background replays the
-            // opening; a transient inactive (a prompt, the
-            // notification shade) does not.
-            if phase == .background {
-                wasBackgrounded = true
-            } else if phase == .active, wasBackgrounded {
-                wasBackgrounded = false
-                launchAnimationID = UUID()
+        // The opening cover (2.0.0.45) is a UIKit view
+        // on the window, installed at scene connect; it
+        // exits once this root view is on screen and
+        // the desktop's first page has its icons drawn,
+        // so the desktop never opens on placeholder
+        // tiles. The wait is capped: a slow icon must
+        // not hold the cover hostage.
+        .onAppear {
+            Task { @MainActor in
+                await withTaskGroup(of: Void.self) { group in
+                    group.addTask { @MainActor in
+                        await home.prepareLaunchIcons()
+                    }
+                    group.addTask {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    }
+                    await group.next()
+                    group.cancelAll()
+                }
+                NotificationCenter.default.post(name: ZCLaunchCover.rootReadyNotification, object: nil)
             }
         }
         // Edit mode's buttons take the status bar's place; hiding is
