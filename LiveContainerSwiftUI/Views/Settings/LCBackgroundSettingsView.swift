@@ -254,6 +254,7 @@ private struct LCWallpaperBackgroundModifier: ViewModifier {
                     .modifier(LCWallpaperReadability(enabled: frosted, colorScheme: colorScheme))
                     .background(LCBackgroundView())
                     .toolbarBackground(.visible, for: .navigationBar)
+                    .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             } else {
                 content
                     .modifier(LCWallpaperReadability(enabled: frosted, colorScheme: colorScheme))

@@ -363,14 +363,14 @@ struct LCSettingsView: View {
                 }
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v5")
+                    Text(LCUtils.getVersionInfo() + " · UI v6")
                         .foregroundStyle(.primary)
                         .onTapGesture(count: 5) {
                             sharedModel.developerMode = true
                         }
                 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .background(Color(UIColor.systemGroupedBackground))
+                    .background(Color.clear)
                     .listRowInsets(EdgeInsets())
                 
                 if sharedModel.developerMode {

@@ -428,6 +428,7 @@ final class LCSourceBannerViewController: UIViewController, UIContextMenuInterac
 /// buttons live in the same layer.
 final class LCSourceBannerRootView: UIView {
     let visualBackgroundView = UIView()
+    private let opaqueBackdropView = UIView()
     let iconImageView = UIImageView()
     let copyButton = UIButton(type: .system)
     let installControl = LCSourceInstallControl()
@@ -515,6 +516,12 @@ final class LCSourceBannerRootView: UIView {
     }()
 
     private func initialize() {
+        opaqueBackdropView.backgroundColor = .systemBackground
+        opaqueBackdropView.layer.cornerRadius = 22
+        opaqueBackdropView.layer.masksToBounds = true
+        opaqueBackdropView.isUserInteractionEnabled = false
+        addSubview(opaqueBackdropView)
+
         visualBackgroundView.layer.cornerRadius = 22
         visualBackgroundView.layer.masksToBounds = true
         visualBackgroundView.isUserInteractionEnabled = false
@@ -573,7 +580,7 @@ final class LCSourceBannerRootView: UIView {
         columnView.addSubview(versionLabel)
         addSubview(columnView)
 
-        for subview in [visualBackgroundView, iconImageView, textStack, copyButton, columnView, installControl, versionLabel] {
+        for subview in [opaqueBackdropView, visualBackgroundView, iconImageView, textStack, copyButton, columnView, installControl, versionLabel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
         }
 
@@ -585,6 +592,11 @@ final class LCSourceBannerRootView: UIView {
         columnWidthConstraint = columnWidth
 
         NSLayoutConstraint.activate([
+            opaqueBackdropView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            opaqueBackdropView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            opaqueBackdropView.topAnchor.constraint(equalTo: topAnchor),
+            opaqueBackdropView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
             visualBackgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
             visualBackgroundView.trailingAnchor.constraint(equalTo: trailingAnchor),
             visualBackgroundView.topAnchor.constraint(equalTo: topAnchor),
@@ -627,7 +639,7 @@ final class LCSourceBannerRootView: UIView {
         let app = configuration.app
         currentApp = app
         invalidateIntrinsicContentSize()
-        let textColor = configuration.textColor
+        let textColor = UIColor.label.withAlphaComponent(0.72)
 
         opaqueBackgroundColor = configuration.dynamicColors
             ? configuration.primaryColor
@@ -665,7 +677,7 @@ final class LCSourceBannerRootView: UIView {
         copyButton.isHidden = !hasCopyButton
         copyWidthConstraint?.constant = hasCopyButton ? 28 : 0
         copySpacingConstraint?.constant = hasCopyButton ? 8 : 0
-        copyButton.tintColor = textColor
+        copyButton.tintColor = .label
         copyButton.setImage(UIImage(systemName: copied ? "checkmark" : "doc.on.doc",
                                     withConfiguration: UIImage.SymbolConfiguration(pointSize: 14)),
                             for: .normal)
