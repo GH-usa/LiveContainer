@@ -27,17 +27,32 @@ struct HomePageIcons: View {
 
         ZStack(alignment: .topLeading) {
             ForEach(model.visibleGridPlacements) { placement in
-                HomeIconCell(
-                    item: placement.item,
-                    app: app(for: placement.item),
-                    metrics: metrics,
-                    showsLabel: true,
-                    isLifted: placement.isLifted,
-                    isOnScreen: placement.slot.page == currentPage,
-                    darkModeIcon: darkModeIcon,
-                    zoomNamespace: zoomNamespace
-                )
-                .position(position(of: placement.slot, in: shown))
+                if placement.item.isWidget, case .page(let page, let index) = placement.slot {
+                    // The signing widget spans its places
+                    // (2.0.0.51), drawing in their frame.
+                    let frame = shown.widgetFrame(ofPage: page, index: index, on: metrics)
+                    HomeWidgetCell(
+                        item: placement.item,
+                        metrics: metrics,
+                        frame: frame,
+                        isLifted: placement.isLifted,
+                        isOnScreen: placement.slot.page == currentPage,
+                        darkModeIcon: darkModeIcon
+                    )
+                    .position(x: Double(page) * metrics.size.width + frame.midX, y: frame.midY)
+                } else {
+                    HomeIconCell(
+                        item: placement.item,
+                        app: app(for: placement.item),
+                        metrics: metrics,
+                        showsLabel: true,
+                        isLifted: placement.isLifted,
+                        isOnScreen: placement.slot.page == currentPage,
+                        darkModeIcon: darkModeIcon,
+                        zoomNamespace: zoomNamespace
+                    )
+                    .position(position(of: placement.slot, in: shown))
+                }
             }
 
             if coordinator.isInstalling {

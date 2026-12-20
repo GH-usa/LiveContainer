@@ -23,6 +23,23 @@ struct HomeEditMenu: View {
                 Button("zc.home.customize".loc, systemImage: "paintbrush", action: customize)
                 Button("zc.home.editWallpaper".loc, systemImage: "camera.macro", action: chooseWallpaper)
             }
+            // The signing widget (2.0.0.51): two sizes,
+            // the wide one across four places, offered
+            // while the Widget app is installed.
+            if model.hasWidgetApp {
+                Section {
+                    Menu {
+                        Button("zc.home.signingWidget2x2".loc, systemImage: "square.grid.2x2") {
+                            model.addSigningWidget(wide: false)
+                        }
+                        Button("zc.home.signingWidget4x2".loc, systemImage: "rectangle.grid.1x2") {
+                            model.addSigningWidget(wide: true)
+                        }
+                    } label: {
+                        Label("zc.home.addSigningWidget".loc, systemImage: "calendar.badge.clock")
+                    }
+                }
+            }
             Section {
                 Button("lc.appList.installFromIpa".loc, systemImage: "doc.badge.plus", action: model.chooseIPA)
                     .disabled(coordinator.isInstalling)

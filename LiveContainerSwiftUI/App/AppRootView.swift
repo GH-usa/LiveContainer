@@ -65,6 +65,11 @@ struct AppRootView: View {
             // the Zeus group or a link, and the host
             // tidies the desktop here.
             DesktopOrganizeChannel.shared.start(model: home)
+            // The Widget app's channel (2.0.0.51): the
+            // signing widget is its own app, and the
+            // host serves its data, refresh and desktop
+            // places through the Zeus group.
+            SigningWidgetChannel.shared.start(model: home)
             // Module data consolidates under ZCModules/
             // (2.0.0.25) before anything reads the old
             // locations: StikJIT, the table, module settings
@@ -169,6 +174,10 @@ struct AppRootView: View {
                 // organizer held the screen runs now
                 // (2.0.0.50).
                 DesktopOrganizeChannel.shared.start(model: home)
+                // A Widget app request left while it held
+                // the screen runs now, and the signed
+                // apps re-read (2.0.0.51).
+                SigningWidgetChannel.shared.start(model: home)
             }
         }
         // Where the Home button goes, on the Home Screen and every screen

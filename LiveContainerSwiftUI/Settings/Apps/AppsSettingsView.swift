@@ -23,10 +23,34 @@ struct AppsSettingsView: View {
     /// restored).
     @State private var pendingRemoval: LCAppModel?
 
+    /// How installs treat an app that is installed
+    /// already (2.0.0.51): ask, or replace silently.
+    @State private var installMode = AppInstallMode.current
+
     var body: some View {
         let sections = AppsLetterSection.sections(of: sharedModel.apps, matching: searchText)
 
         List {
+            // App installation stands first (2.0.0.51):
+            // the default mode asks where a new copy
+            // goes; the silent mode replaces the
+            // installed copy directly, batch installs
+            // included.
+            Section {
+                Picker(selection: $installMode) {
+                    Text("zc.settings.appInstall.default".loc).tag(AppInstallMode.default)
+                    Text("zc.settings.appInstall.silent".loc).tag(AppInstallMode.silent)
+                } label: {
+                    Label("zc.settings.appInstall.title".loc, systemImage: "arrow.down.app")
+                }
+                .pickerStyle(.menu)
+                .onChange(of: installMode) {
+                    AppInstallMode.current = installMode
+                }
+            } footer: {
+                Text("zc.settings.appInstall.footer".loc)
+            }
+
             if sharedModel.apps.isEmpty {
                 Section {
                     ContentUnavailableView(

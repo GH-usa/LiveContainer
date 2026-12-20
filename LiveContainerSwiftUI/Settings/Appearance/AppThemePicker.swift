@@ -236,6 +236,10 @@ private struct AppThemePreview: View {
             HomeSideStoreArtwork(size: size, cornerRadius: corner)
         case .folder(let id):
             folder(model.layout.folders[id]?.items ?? [], size: size, corner: corner)
+        case .widget:
+            HomeDesign.iconPlaceholder
+                .frame(width: size, height: size)
+                .clipShape(.rect(cornerRadius: corner, style: .continuous))
         }
     }
 

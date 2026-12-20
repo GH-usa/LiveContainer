@@ -44,6 +44,14 @@ extension HomeScreenModel {
             launch(app, from: item)
         case .folder:
             break
+        case .widget:
+            // Tapping the signing widget opens the Widget
+            // app (2.0.0.51); its button refreshes in place.
+            if let widgetApp {
+                launch(widgetApp, from: item)
+            } else {
+                launchSideStore(from: .sidestore)
+            }
         }
     }
 

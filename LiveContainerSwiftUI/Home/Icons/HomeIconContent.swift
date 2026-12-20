@@ -40,6 +40,11 @@ struct HomeIconContent: View {
                 }
             case .folder(let id):
                 HomeFolderIcon(folder: model.displayedLayout.folders[id], metrics: metrics, showsLabel: showsLabel, darkModeIcon: darkModeIcon)
+            case .widget:
+                // The widget draws through its own cell; an
+                // icon-sized copy (the drag stack, a preview)
+                // shows its mark.
+                HomeSigningWidgetMark(metrics: metrics, showsLabel: showsLabel)
             }
         }
         .frame(

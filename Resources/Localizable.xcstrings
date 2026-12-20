@@ -33324,6 +33324,236 @@
           }
         }
       }
+    },
+    "zc.home.signingWidget": {
+      "comment": "Home Screen: the signing widget's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名"
+          }
+        }
+      }
+    },
+    "zc.home.addSigningWidget": {
+      "comment": "Home Screen edit menu: adds the signing widget.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Signing Widget"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加签名小组件"
+          }
+        }
+      }
+    },
+    "zc.home.signingWidget2x2": {
+      "comment": "Home Screen edit menu: the signing widget at 2 by 2 places.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2×2"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2×2"
+          }
+        }
+      }
+    },
+    "zc.home.signingWidget4x2": {
+      "comment": "Home Screen edit menu: the signing widget at 4 by 2 places, across.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4×2 Wide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4×2 横版"
+          }
+        }
+      }
+    },
+    "zc.home.signingDaysLeft %@": {
+      "comment": "Signing widget: days until a signature expires. %@ is the number of days.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ days left"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剩 %@ 天"
+          }
+        }
+      }
+    },
+    "zc.home.signingExpired": {
+      "comment": "Signing widget: a signature has expired.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expired"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已到期"
+          }
+        }
+      }
+    },
+    "zc.home.signingNoApps": {
+      "comment": "Signing widget: SideStore has signed no apps yet.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No signed apps yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无签名应用"
+          }
+        }
+      }
+    },
+    "zc.home.signingRefreshTimeout": {
+      "comment": "Signing widget: the refresh did not answer in time.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh timed out. Open the signing app to check."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签超时，请打开签名应用查看"
+          }
+        }
+      }
+    },
+    "zc.home.removeWidget": {
+      "comment": "Signing widget menu: takes the widget off the Home Screen.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Widget"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除小组件"
+          }
+        }
+      }
+    },
+    "zc.settings.appInstall.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Install"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App安装"
+          }
+        }
+      }
+    },
+    "zc.settings.appInstall.default": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard Install"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准安装"
+          }
+        }
+      }
+    },
+    "zc.settings.appInstall.silent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silent Install"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静默安装"
+          }
+        }
+      }
+    },
+    "zc.settings.appInstall.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With Silent Install, installing an app that is already installed replaces it directly without asking. Several copies still ask which one, and locked or hidden apps still ask for Face ID."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静默安装下，安装已安装的应用会直接替换，不再询问。同一应用有多个副本时仍会询问替换哪一个，锁定或隐藏的应用仍需面容 ID。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -25,6 +25,13 @@ enum HomeItem: Hashable, Identifiable, Sendable {
     /// A folder, by the id of its entry in the layout's `folders`.
     case folder(String)
 
+    /// The signing widget, by an id naming its size and
+    /// instance: `signing2x2-<uuid>` or `signing4x2-<uuid>`
+    /// (2.0.0.51). It sits on the pages like an icon but
+    /// spans several grid places, and never goes in the
+    /// dock or a folder.
+    case widget(String)
+
     /// The text the layout is saved as: `settings`, or `app:` and the app's key.
     var id: String {
         switch self {
@@ -36,6 +43,8 @@ enum HomeItem: Hashable, Identifiable, Sendable {
             "sidestore"
         case .folder(let id):
             "folder:\(id)"
+        case .widget(let id):
+            "widget:\(id)"
         }
     }
 
@@ -46,6 +55,24 @@ enum HomeItem: Hashable, Identifiable, Sendable {
         } else {
             false
         }
+    }
+
+    /// Whether this is the signing widget.
+    var isWidget: Bool {
+        if case .widget = self {
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The grid places this item spans: one for icons,
+    /// 2 by 2 or 4 by 2 for the signing widget.
+    var gridSpan: (columns: Int, rows: Int) {
+        guard case .widget(let id) = self else {
+            return (1, 1)
+        }
+        return id.hasPrefix("signing4x2") ? (4, 2) : (2, 2)
     }
 
     /// Reads an item from the text `id` makes. Returns nil for text that
@@ -60,6 +87,8 @@ enum HomeItem: Hashable, Identifiable, Sendable {
             self = .app(String(id.dropFirst(4)))
         } else if id.hasPrefix("folder:"), id.count > 7 {
             self = .folder(String(id.dropFirst(7)))
+        } else if id.hasPrefix("widget:"), id.count > 7 {
+            self = .widget(String(id.dropFirst(7)))
         } else {
             return nil
         }

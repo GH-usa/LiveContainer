@@ -86,7 +86,8 @@ extension HomeScreenModel {
         }
         let center = CGPoint(x: finger.x + drag.grabOffset.width, y: finger.y + drag.grabOffset.height)
         liftedIconCenter = center
-        if let openFolderID, isFolderShown {
+        // The signing widget never enters a folder (2.0.0.51).
+        if let openFolderID, isFolderShown, !item.isWidget {
             followInFolder(openFolderID, center: center, metrics: metrics)
         } else {
             followOnHomeScreen(center: center, finger: finger, metrics: metrics)
@@ -242,7 +243,9 @@ extension HomeScreenModel {
     /// closing up, and flies into the stack under the finger, which counts the
     /// icons it holds. A folder doesn't join while the stack is in a folder.
     func joinDrag(_ item: HomeItem) {
+        // The signing widget moves alone (2.0.0.51).
         guard var drag, !isDropping, let metrics, item != drag.item, !drag.extras.contains(item),
+              !item.isWidget, !drag.item.isWidget,
               let slot = drag.preview.slot(of: item) else {
             return
         }
@@ -418,7 +421,8 @@ extension HomeScreenModel {
         // An iPad's dock glass fits what it holds, so a dragged icon reaches
         // the dock where the glass would be with it inside, one place wider.
         // An icon stays on the pages when the dock is full.
-        if metrics.dockContains(center, dockContentsHolding(oneMoreThan: others)) {
+        // The signing widget stays on the pages (2.0.0.51).
+        if !drag.item.isWidget, metrics.dockContains(center, dockContentsHolding(oneMoreThan: others)) {
             guard others.dock.count < HomeLayout.dockCapacity else {
                 return drag.target
             }
@@ -574,7 +578,9 @@ extension HomeScreenModel {
     /// dragged icon over most of it. A folder being dragged goes into
     /// nothing, as folders don't hold folders.
     private func mergeCandidate(at center: CGPoint, metrics: HomeMetrics) -> HomeItem? {
-        guard let drag, !drag.holdsFolder else {
+        // The signing widget neither goes into anything
+        // nor takes anything in (2.0.0.51).
+        guard let drag, !drag.holdsFolder, !drag.item.isWidget else {
             return nil
         }
         let shown = drag.preview
@@ -583,7 +589,7 @@ extension HomeScreenModel {
         } else {
             pageIcon(near: center, in: shown, metrics: metrics)
         }
-        guard let spot, spot.item != drag.item, isOverIcon(spot, center, metrics: metrics) else {
+        guard let spot, spot.item != drag.item, !spot.item.isWidget, isOverIcon(spot, center, metrics: metrics) else {
             return nil
         }
         return spot.item
@@ -740,12 +746,65 @@ extension HomeScreenModel {
     // MARK: Removing
 
     /// Asks whether to delete the app behind an icon, as its minus badge
-    /// does.
+    /// does. The signing widget's badge removes the widget outright
+    /// (2.0.0.51), as removing a widget on iOS does.
     func requestRemoval(of item: HomeItem) {
+        if item.isWidget {
+            removeWidget(item)
+            return
+        }
         guard case .app(let key) = item, let app = apps[key] else {
             return
         }
         pendingRemoval = app
+    }
+
+    /// Takes the signing widget off the desktop.
+    func removeWidget(_ item: HomeItem) {
+        guard item.isWidget else {
+            return
+        }
+        var updated = layout
+        updated.remove(item)
+        updated.removeEmptyPages()
+        withAnimation(HomeDesign.reflow) {
+            layout = updated
+        }
+        clampPage()
+        HomeLayoutStorage.save(updated)
+        LCUtils.zcLog("[ZC] signing widget removed")
+    }
+
+    /// Whether the Widget app is installed: the signing
+    /// widget is its own app (2.0.0.51), and its tile
+    /// belongs on the desktop only while it is.
+    var hasWidgetApp: Bool {
+        apps.values.contains { $0.bundleIdentifier == "com.jonny.widget" }
+    }
+
+    /// The Widget app, for opening from its tile.
+    var widgetApp: LCAppModel? {
+        apps.values.first { $0.bundleIdentifier == "com.jonny.widget" }
+    }
+
+    /// Puts a signing widget on the desktop (2.0.0.51): 2 by 2, or
+    /// 4 by 2 across, at the first place it fits, turning to its page.
+    func addSigningWidget(wide: Bool) {
+        guard hasWidgetApp else {
+            return
+        }
+        let item = HomeItem.widget((wide ? "signing4x2-" : "signing2x2-") + UUID().uuidString.lowercased())
+        var updated = layout
+        updated.append(item)
+        updated.removeEmptyPages()
+        withAnimation(HomeDesign.reflow) {
+            layout = updated
+        }
+        if let targetPage = updated.slot(of: item)?.page {
+            page = targetPage
+        }
+        HomeLayoutStorage.save(updated)
+        LCUtils.zcLog("[ZC] signing widget added wide=\(wide)")
     }
 
     /// Asks whether to delete an app, as Remove App does.
@@ -769,6 +828,9 @@ extension HomeScreenModel {
     /// can't be removed, and a shared app has to be made private again in its
     /// settings first, as in LiveContainer.
     func isRemovable(_ item: HomeItem) -> Bool {
+        if item.isWidget {
+            return true
+        }
         guard case .app(let key) = item, let app = apps[key] else {
             return false
         }

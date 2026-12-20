@@ -10,6 +10,15 @@
 //  the dock and folders untouched — and the host
 //  does it here, where the layout lives.
 //
+//  Protocol v2 (2.0.0.51) opens the desktop up as a
+//  generic interface instead: listApps reports the
+//  apps (install time, launch count and all) and
+//  the layout, applyLayout sets a whole layout —
+//  folder creation and member moves included — and
+//  every organizing rule lives in DeskTidy, so it
+//  can grow without waiting on a zContainer build.
+//  The v1 mode stays for DeskTidy 1.0.0.
+//
 //  Two ways to ask, one execution:
 //  - File (the protocol): DeskTidy writes
 //    <group>/zContainer/DesktopOrganize/request.json
@@ -60,11 +69,39 @@ final class DesktopOrganizeChannel {
             return
         }
         lastHandledID = request.id
-        guard request.mode == "iosFirstByName" else {
-            publishResult(id: request.id, ok: false, message: "不支持的整理方式")
-            return
+        // Protocol v2 (2.0.0.51): the generic desktop
+        // interface. listApps reports the apps and the
+        // layout; applyLayout sets a whole layout the
+        // organizer worked out (folder creation and
+        // member moves included). The v1 mode stays
+        // for DeskTidy 1.0.0.
+        switch request.op {
+        case "listApps":
+            guard let model else {
+                publishResult(id: request.id, ok: false, message: "桌面尚未就绪")
+                return
+            }
+            publishResult(id: request.id, ok: true, message: "ok", data: model.desktopInterfaceSnapshot())
+        case "applyLayout":
+            guard let model else {
+                publishResult(id: request.id, ok: false, message: "桌面尚未就绪")
+                return
+            }
+            guard let layout = request.layout else {
+                publishResult(id: request.id, ok: false, message: "布局数据不完整")
+                return
+            }
+            let outcome = model.applyDesktopLayout(pages: layout.pages, folders: layout.folders)
+            publishResult(id: request.id, ok: outcome.ok, message: outcome.message)
+        case "":
+            guard request.mode == "iosFirstByName" else {
+                publishResult(id: request.id, ok: false, message: "不支持的整理方式")
+                return
+            }
+            run(id: request.id)
+        default:
+            publishResult(id: request.id, ok: false, message: "不支持的请求")
         }
-        run(id: request.id)
     }
 
     private func run(id: String) {
@@ -79,6 +116,8 @@ final class DesktopOrganizeChannel {
     private struct Request {
         var id: String
         var mode: String
+        var op: String
+        var layout: (pages: [[String]], folders: [String: (name: String, items: [String])])?
     }
 
     private func readRequest() -> Request? {
@@ -92,20 +131,40 @@ final class DesktopOrganizeChannel {
               let id = json["id"] as? String, !id.isEmpty else {
             return nil
         }
-        return Request(id: id, mode: json["mode"] as? String ?? "")
+        var layout: (pages: [[String]], folders: [String: (name: String, items: [String])])?
+        if let raw = json["layout"] as? [String: Any],
+           let pages = raw["pages"] as? [[String]] {
+            var folders: [String: (name: String, items: [String])] = [:]
+            var foldersOK = true
+            for (folderID, value) in raw["folders"] as? [String: Any] ?? [:] {
+                guard let folder = value as? [String: Any],
+                      let items = folder["items"] as? [String] else {
+                    foldersOK = false
+                    break
+                }
+                folders[folderID] = (name: folder["name"] as? String ?? "", items: items)
+            }
+            if foldersOK {
+                layout = (pages: pages, folders: folders)
+            }
+        }
+        return Request(id: id, mode: json["mode"] as? String ?? "", op: json["op"] as? String ?? "", layout: layout)
     }
 
-    private func publishResult(id: String, ok: Bool, message: String) {
+    private func publishResult(id: String, ok: Bool, message: String, data: [String: Any]? = nil) {
         guard let root = ZeusGroup.root else {
             return
         }
         let directory = organizeFolder(in: root)
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "id": id,
             "ok": ok,
             "message": message,
             "ts": Date().timeIntervalSince1970,
         ]
+        if let data {
+            payload["data"] = data
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else {
             return
         }

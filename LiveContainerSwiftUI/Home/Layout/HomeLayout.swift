@@ -163,7 +163,8 @@ struct HomeLayout: Codable, Equatable, Sendable {
     mutating func insert(_ item: HomeItem, at slot: HomeSlot) -> Bool {
         switch slot {
         case .dock(let index):
-            guard dock.count < Self.dockCapacity else {
+            // The signing widget never goes in the dock (2.0.0.51).
+            guard !item.isWidget, dock.count < Self.dockCapacity else {
                 return false
             }
             dock.insert(item, at: min(max(index, 0), dock.count))
@@ -175,7 +176,8 @@ struct HomeLayout: Codable, Equatable, Sendable {
             pages[page].insert(item, at: min(max(index, 0), pages[page].count))
             spill(from: page)
         case .folder(let id, let index):
-            guard !item.isFolder else {
+            // Folders hold icons only: no folders, no widget (2.0.0.51).
+            guard !item.isFolder, !item.isWidget else {
                 return false
             }
             guard let count = folders[id]?.items.count else {
@@ -192,7 +194,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// folder's icon, or nil, leaving the layout as it was, when `target` isn't
     /// on a page or in the dock, or either is a folder.
     mutating func makeFolder(of target: HomeItem, adding item: HomeItem, named name: String) -> HomeItem? {
-        guard target != item, !target.isFolder, !item.isFolder else {
+        guard target != item, !target.isFolder, !item.isFolder, !target.isWidget, !item.isWidget else {
             return nil
         }
         var updated = self
@@ -297,7 +299,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 placed.insert(item).inserted
             case .sidestore:
                 ZCSideStoreSupport.isAvailable && placed.insert(item).inserted
-            case .folder:
+            case .folder, .widget:
                 false
             }
         }
@@ -309,6 +311,11 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 return placed.insert(item).inserted
             case .sidestore:
                 return ZCSideStoreSupport.isAvailable && placed.insert(item).inserted
+            case .widget:
+                // The signing widget's tile stays only
+                // while the Widget app is installed
+                // (2.0.0.51); its key carries its bundle ID.
+                return shown.contains { $0.hasPrefix("com.jonny.widget:") } && placed.insert(item).inserted
             case .folder(let id):
                 guard keptFolders[id] == nil, var folder = savedFolders[id] else {
                     return false

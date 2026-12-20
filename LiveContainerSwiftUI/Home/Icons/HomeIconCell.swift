@@ -240,8 +240,9 @@ struct HomeIconCell: View {
 }
 
 /// Lets an icon be dragged out of its menu, unless it's one of the iPad
-/// dock's recent apps, which aren't moved.
-private struct HomeIconMenuDrag: ViewModifier {
+/// dock's recent apps, which aren't moved. The signing widget's cell
+/// shares it (2.0.0.51).
+struct HomeIconMenuDrag: ViewModifier {
     let isEnabled: Bool
     let provider: () -> NSItemProvider
 

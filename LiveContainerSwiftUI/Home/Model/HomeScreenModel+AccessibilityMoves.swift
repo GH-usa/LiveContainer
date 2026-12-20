@@ -40,7 +40,7 @@ extension HomeScreenModel {
 
     /// Whether an icon on a page can move into the dock, which has room.
     func canMoveToDock(_ item: HomeItem) -> Bool {
-        guard let slot = layout.slot(of: item) else {
+        guard !item.isWidget, let slot = layout.slot(of: item) else {
             return false
         }
         return slot.page != nil && layout.dock.count < HomeLayout.dockCapacity
@@ -63,6 +63,8 @@ extension HomeScreenModel {
             apps[key]?.displayName ?? ""
         case .folder(let id):
             displayedLayout.folders[id]?.name ?? ""
+        case .widget:
+            "zc.home.signingWidget".loc
         }
     }
 

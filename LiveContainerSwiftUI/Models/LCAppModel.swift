@@ -472,6 +472,9 @@ class LCAppModel: ObservableObject, Hashable {
         await MainActor.run {
             // Record the launch time
             appInfo.lastLaunched = Date()
+            // And the launch count the desktop
+            // interface reports (2.0.0.51).
+            AppLaunchCounts.recordLaunch(homeKey: homeKey)
             isAppRunning = false
         }
     }

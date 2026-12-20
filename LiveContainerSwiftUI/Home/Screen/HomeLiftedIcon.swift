@@ -24,6 +24,21 @@ struct HomeLiftedIcon: View {
 
     var body: some View {
         if let drag = model.drag {
+            if drag.item.isWidget {
+                // The signing widget follows the finger at
+                // its own size (2.0.0.51); it never stacks.
+                let frame = widgetFrame(of: drag)
+                SigningWidgetContent(
+                    size: frame.size,
+                    wide: drag.item.gridSpan.columns > 2,
+                    darkModeIcon: darkModeIcon,
+                    interactive: false
+                )
+                .scaleEffect(model.isDropping ? 1 : HomeDesign.liftedScale)
+                .position(x: model.liftedIconCenter.x, y: model.liftedIconCenter.y)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            } else {
             ZStack(alignment: .topLeading) {
                 ForEach(drag.items, id: \.self) { item in
                     let depth = depth(of: item, in: drag)
@@ -53,7 +68,21 @@ struct HomeLiftedIcon: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .transition(.identity)
+            }
         }
+    }
+
+    /// The dragged signing widget's frame: its span's
+    /// size around wherever it lands or started.
+    private func widgetFrame(of drag: HomeDrag) -> CGRect {
+        let shown = drag.preview
+        if case .page(let page, let index) = drag.target {
+            return shown.widgetFrame(ofPage: page, index: index, on: metrics)
+        }
+        if case .page(let page, let index) = drag.origin {
+            return model.layout.widgetFrame(ofPage: page, index: index, on: metrics)
+        }
+        return CGRect(origin: .zero, size: CGSize(width: metrics.iconSize * 2, height: metrics.iconSize * 2))
     }
 
     /// How far down the stack an icon is: 0 for the top, the newest.

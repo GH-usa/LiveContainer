@@ -874,6 +874,11 @@ extension AppLaunchCoordinator {
                 forceJIT: JITEnablerType.current == .BuiltIn ? true : nil,
                 willLaunch: willLaunch
             )
+            // The APK app's own launch record, as a
+            // guest's runApp keeps (2.0.0.51): the
+            // desktop interface sorts by these.
+            app.appInfo.lastLaunched = Date()
+            AppLaunchCounts.recordLaunch(homeKey: app.homeKey)
             return true
         } catch {
             errorMessage = error.localizedDescription

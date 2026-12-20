@@ -50,6 +50,14 @@ struct HomeIconMenu: View {
                 // edit menu, Settings' long-press, or
                 // Settings > Add App.
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
+            case .widget:
+                // Pure display (2.0.0.51): refreshing
+                // lives in the Widget app, so the menu
+                // only removes and edits.
+                Button("zc.home.removeWidget".loc, systemImage: "minus.circle", role: .destructive) {
+                    model.removeWidget(item)
+                }
+                Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             }
         }
     }

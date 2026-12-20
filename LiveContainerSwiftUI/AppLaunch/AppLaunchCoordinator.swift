@@ -772,7 +772,17 @@ final class AppLaunchCoordinator {
         let choice: AppReplaceOption?
         switch policy {
         case .ask:
-            choice = try await askWhereToInstall(newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem)
+            // The silent install mode (2.0.0.51):
+            // an install the person starts replaces
+            // the installed copy directly, batch
+            // installs included. Several copies still
+            // ask which, and Face ID still guards a
+            // locked or hidden copy.
+            if AppInstallMode.current == .silent {
+                choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: true)
+            } else {
+                choice = try await askWhereToInstall(newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem)
+            }
         case let .fromZeus(expected, replacesFolder, silent, terminateRunning):
             guard bundleIdentifier == expected else {
                 throw AppInstallError.bundleMismatch(expected: expected, found: bundleIdentifier)
