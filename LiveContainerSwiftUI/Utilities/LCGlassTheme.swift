@@ -15,22 +15,22 @@ enum LCGlass {
         return store.bool(forKey: enabledKey)
     }
     static var blurPercent: Double {
-        if store.object(forKey: blurKey) == nil { return 55 }
+        if store.object(forKey: blurKey) == nil { return 18 }
         return min(100, max(0, store.double(forKey: blurKey)))
     }
     static var tintPercent: Double {
-        if store.object(forKey: tintKey) == nil { return 18 }
+        if store.object(forKey: tintKey) == nil { return 6 }
         return min(80, max(0, store.double(forKey: tintKey)))
     }
     static var borderPercent: Double {
-        if store.object(forKey: borderKey) == nil { return 45 }
+        if store.object(forKey: borderKey) == nil { return 30 }
         return min(100, max(0, store.double(forKey: borderKey)))
     }
 
     static func blurStyle(_ percent: Double) -> UIBlurEffect.Style {
-        if percent < 15 { return .systemUltraThinMaterialLight }
-        if percent < 40 { return .systemThinMaterialLight }
-        if percent < 70 { return .systemMaterialLight }
+        if percent < 25 { return .systemUltraThinMaterialLight }
+        if percent < 50 { return .systemThinMaterialLight }
+        if percent < 75 { return .systemMaterialLight }
         return .systemThickMaterialLight
     }
 
@@ -86,9 +86,9 @@ struct LCGlassBackground: View {
     var shape: LCGlassShape = .rounded
 
     @AppStorage("LCGlassEnabled", store: LCUtils.appGroupUserDefault) private var enabled = true
-    @AppStorage("LCGlassBlurPercent", store: LCUtils.appGroupUserDefault) private var blur = 55.0
-    @AppStorage("LCGlassTintPercent", store: LCUtils.appGroupUserDefault) private var tint = 18.0
-    @AppStorage("LCGlassBorderPercent", store: LCUtils.appGroupUserDefault) private var border = 45.0
+    @AppStorage("LCGlassBlurPercent", store: LCUtils.appGroupUserDefault) private var blur = 18.0
+    @AppStorage("LCGlassTintPercent", store: LCUtils.appGroupUserDefault) private var tint = 6.0
+    @AppStorage("LCGlassBorderPercent", store: LCUtils.appGroupUserDefault) private var border = 30.0
 
     @ViewBuilder var body: some View {
         if shape == .capsule {

@@ -61,9 +61,9 @@ struct LCSettingsView: View {
     @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) var JITEnabler: JITEnablerType = .SideJITServer
     @AppStorage("LCPopupFogPercent", store: LCUtils.appGroupUserDefault) var popupFogPercent: Double = 15
     @AppStorage("LCGlassEnabled", store: LCUtils.appGroupUserDefault) var glassEnabled = true
-    @AppStorage("LCGlassBlurPercent", store: LCUtils.appGroupUserDefault) var glassBlurPercent: Double = 55
-    @AppStorage("LCGlassTintPercent", store: LCUtils.appGroupUserDefault) var glassTintPercent: Double = 18
-    @AppStorage("LCGlassBorderPercent", store: LCUtils.appGroupUserDefault) var glassBorderPercent: Double = 45
+    @AppStorage("LCGlassBlurPercent", store: LCUtils.appGroupUserDefault) var glassBlurPercent: Double = 18
+    @AppStorage("LCGlassTintPercent", store: LCUtils.appGroupUserDefault) var glassTintPercent: Double = 6
+    @AppStorage("LCGlassBorderPercent", store: LCUtils.appGroupUserDefault) var glassBorderPercent: Double = 30
     
     @State var store : Store = .Unknown
     
@@ -455,7 +455,7 @@ struct LCSettingsView: View {
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v24")
+                    Text(LCUtils.getVersionInfo() + " · UI v25")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {
