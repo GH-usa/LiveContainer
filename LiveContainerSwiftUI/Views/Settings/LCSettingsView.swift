@@ -392,7 +392,7 @@ struct LCSettingsView: View {
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v13")
+                    Text(LCUtils.getVersionInfo() + " · UI v14")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {

@@ -112,7 +112,7 @@ struct LCJITEnablerPanel: View {
             }
         }
         .frame(width: 300)
-        .background(Color.white.opacity(0.05))
+        .background(Color.white.opacity(0.15))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

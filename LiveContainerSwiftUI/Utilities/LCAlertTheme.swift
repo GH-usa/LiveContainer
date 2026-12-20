@@ -38,7 +38,7 @@ enum LCAlertTheme {
             if let effectView = sub as? UIVisualEffectView {
                 effectView.effect = nil
                 effectView.backgroundColor = .clear
-                effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(0.05)
+                effectView.contentView.backgroundColor = UIColor.white.withAlphaComponent(0.15)
                 found = true
             }
             let name = String(describing: type(of: sub))
