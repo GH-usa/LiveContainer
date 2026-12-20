@@ -12,6 +12,13 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     
     init() {
         _ = LCAlertTheme.install
+        let glassDefaults = LCUtils.appGroupUserDefault
+        if glassDefaults.integer(forKey: "LCGlassDefaultsVersion") < 26 {
+            glassDefaults.removeObject(forKey: "LCGlassBlurPercent")
+            glassDefaults.removeObject(forKey: "LCGlassTintPercent")
+            glassDefaults.removeObject(forKey: "LCGlassBorderPercent")
+            glassDefaults.set(26, forKey: "LCGlassDefaultsVersion")
+        }
         let fm = FileManager()
         var tempApps: [LCAppModel] = []
         var tempArm32EmuApps: [LCAppModel] = []

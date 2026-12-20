@@ -15,15 +15,15 @@ enum LCGlass {
         return store.bool(forKey: enabledKey)
     }
     static var blurPercent: Double {
-        if store.object(forKey: blurKey) == nil { return 18 }
+        if store.object(forKey: blurKey) == nil { return 30 }
         return min(100, max(0, store.double(forKey: blurKey)))
     }
     static var tintPercent: Double {
-        if store.object(forKey: tintKey) == nil { return 6 }
+        if store.object(forKey: tintKey) == nil { return 10 }
         return min(80, max(0, store.double(forKey: tintKey)))
     }
     static var borderPercent: Double {
-        if store.object(forKey: borderKey) == nil { return 30 }
+        if store.object(forKey: borderKey) == nil { return 45 }
         return min(100, max(0, store.double(forKey: borderKey)))
     }
 
@@ -86,9 +86,9 @@ struct LCGlassBackground: View {
     var shape: LCGlassShape = .rounded
 
     @AppStorage("LCGlassEnabled", store: LCUtils.appGroupUserDefault) private var enabled = true
-    @AppStorage("LCGlassBlurPercent", store: LCUtils.appGroupUserDefault) private var blur = 18.0
-    @AppStorage("LCGlassTintPercent", store: LCUtils.appGroupUserDefault) private var tint = 6.0
-    @AppStorage("LCGlassBorderPercent", store: LCUtils.appGroupUserDefault) private var border = 30.0
+    @AppStorage("LCGlassBlurPercent", store: LCUtils.appGroupUserDefault) private var blur = 30.0
+    @AppStorage("LCGlassTintPercent", store: LCUtils.appGroupUserDefault) private var tint = 10.0
+    @AppStorage("LCGlassBorderPercent", store: LCUtils.appGroupUserDefault) private var border = 45.0
 
     @ViewBuilder var body: some View {
         if shape == .capsule {
@@ -112,7 +112,26 @@ struct LCGlassBackground: View {
 enum LCGlassShape { case rounded, capsule }
 
 struct LCGlassRowBackground: View {
+    @AppStorage("LCGlassEnabled", store: LCUtils.appGroupUserDefault) private var enabled = true
+    @AppStorage("LCGlassBlurPercent", store: LCUtils.appGroupUserDefault) private var blur = 30.0
+    @AppStorage("LCGlassTintPercent", store: LCUtils.appGroupUserDefault) private var tint = 10.0
+    @AppStorage("LCGlassBorderPercent", store: LCUtils.appGroupUserDefault) private var border = 45.0
+
+    private var material: Material {
+        if blur < 40 { return .ultraThinMaterial }
+        if blur < 70 { return .thinMaterial }
+        return .regularMaterial
+    }
+
     var body: some View {
-        LCGlassBackground(cornerRadius: 0, showBorder: false)
+        ZStack {
+            if enabled { Rectangle().fill(material) }
+            if tint > 0 { Color.white.opacity(tint / 100.0) }
+        }
+        .overlay(alignment: .bottom) {
+            if enabled && border > 0 {
+                Rectangle().fill(Color.white.opacity(border / 100.0)).frame(height: 0.5)
+            }
+        }
     }
 }
