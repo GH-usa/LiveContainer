@@ -387,7 +387,7 @@ final class LCSourceBannerViewController: UIViewController, UIContextMenuInterac
         // background, same as the app-list card, so
         // the install capsule stays visible
         // (Ann 2026-12-12).
-        let cardColor = (bannerView.visualBackgroundView.backgroundColor ?? .systemBackground)
+        let cardColor = (bannerView.opaqueBackdropView.backgroundColor ?? LCPopupFog.white)
             .lcCompositedOverSystemBackground(traitCollection: traitCollection)
         parameters.backgroundColor = cardColor
         parameters.visiblePath = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: bannerView.bounds.width + 10, height: bannerView.bounds.height), cornerRadius: 22)
@@ -661,8 +661,6 @@ final class LCSourceBannerRootView: UIView {
             ? configuration.primaryColor
             : (UIColor(named: "AppBannerBG") ?? LCPopupFog.white)
         visualBackgroundView.backgroundColor = .clear
-            ? configuration.primaryColor.withAlphaComponent(0.5)
-            : opaqueBackgroundColor
 
         nameLabel.text = app.name
         betaBadge.text = "lc.sources.badge.beta".loc.uppercased()
