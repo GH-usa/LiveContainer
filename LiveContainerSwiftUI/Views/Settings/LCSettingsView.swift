@@ -229,14 +229,8 @@ struct LCSettingsView: View {
                                 .multilineTextAlignment(.trailing)
                         }
                     }
-                    Menu {
-                        ForEach(JITEnablerType.allCases) { enablerType in
-                            Button {
-                                JITEnabler = enablerType
-                            } label: {
-                                Text(enablerType.displayName)
-                            }
-                        }
+                    Button {
+                        LCTransparentPanel.present(LCJITEnablerPanel(selected: JITEnabler, onPick: { JITEnabler = $0 }))
                     } label: {
                         HStack(spacing: 6) {
                             Text("lc.settings.jitEnabler".loc)
@@ -250,7 +244,9 @@ struct LCSettingsView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.primary)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
 
                 } header: {
                     Text("JIT")
@@ -396,7 +392,7 @@ struct LCSettingsView: View {
                 .listRowSeparator(.hidden)
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v12")
+                    Text(LCUtils.getVersionInfo() + " · UI v13")
                         .foregroundStyle(.primary)
                         .shadow(color: .white.opacity(0.8), radius: 1.2, x: 0, y: 0)
                         .onTapGesture(count: 5) {
