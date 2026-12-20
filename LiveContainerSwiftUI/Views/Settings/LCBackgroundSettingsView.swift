@@ -75,14 +75,6 @@ struct LCBackgroundView: View {
                     .blur(radius: manager.blur * 20)
                     .overlay(Color.black.opacity(manager.dim))
                     .overlay((colorScheme == .dark ? Color.black : Color.white).opacity(manager.frost))
-                    .overlay(alignment: .top) {
-                        LinearGradient(colors: [(colorScheme == .dark ? Color.black : Color.white).opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 150)
-                    }
-                    .overlay(alignment: .bottom) {
-                        LinearGradient(colors: [.clear, (colorScheme == .dark ? Color.black : Color.white).opacity(0.3)], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 110)
-                    }
             }
         }
         .clipped()
@@ -253,8 +245,7 @@ private struct LCWallpaperBackgroundModifier: ViewModifier {
                     .scrollContentBackground(.hidden)
                     .modifier(LCWallpaperReadability(enabled: frosted, colorScheme: colorScheme))
                     .background(LCBackgroundView())
-                    .toolbarBackground(.visible, for: .navigationBar)
-                    .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+                    .toolbarBackground(.hidden, for: .navigationBar)
             } else {
                 content
                     .modifier(LCWallpaperReadability(enabled: frosted, colorScheme: colorScheme))

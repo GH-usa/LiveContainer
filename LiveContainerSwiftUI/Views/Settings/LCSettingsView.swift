@@ -363,7 +363,7 @@ struct LCSettingsView: View {
                 }
                 
                 VStack{
-                    Text(LCUtils.getVersionInfo() + " · UI v6")
+                    Text(LCUtils.getVersionInfo() + " · UI v7")
                         .foregroundStyle(.primary)
                         .onTapGesture(count: 5) {
                             sharedModel.developerMode = true

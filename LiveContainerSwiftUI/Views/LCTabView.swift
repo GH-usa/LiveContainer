@@ -7,6 +7,7 @@
 
 import Foundation
 import SwiftUI
+import UIKit
 import UserNotifications
 
 /// The built-in SideStore entry for the tab pages'
@@ -82,7 +83,53 @@ struct LCTabView: View {
     @StateObject var sourcesViewModel = AltStoreSourcesViewModel()
 
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
-    
+
+
+    init() {
+        let titleShadow = NSShadow()
+        titleShadow.shadowColor = UIColor { trait in
+            trait.userInterfaceStyle == .dark
+                ? UIColor.black.withAlphaComponent(0.65)
+                : UIColor.white.withAlphaComponent(0.85)
+        }
+        titleShadow.shadowBlurRadius = 2
+        titleShadow.shadowOffset = .zero
+
+        let nav = UINavigationBarAppearance()
+        nav.configureWithTransparentBackground()
+        nav.backgroundColor = .clear
+        nav.backgroundEffect = nil
+        nav.shadowColor = .clear
+        nav.titleTextAttributes = [.foregroundColor: UIColor.label, .shadow: titleShadow]
+        nav.largeTitleTextAttributes = [.foregroundColor: UIColor.label, .shadow: titleShadow]
+        UINavigationBar.appearance().standardAppearance = nav
+        UINavigationBar.appearance().scrollEdgeAppearance = nav
+        UINavigationBar.appearance().compactAppearance = nav
+        UINavigationBar.appearance().compactScrollEdgeAppearance = nav
+
+        let tabShadow = NSShadow()
+        tabShadow.shadowColor = UIColor.black.withAlphaComponent(0.55)
+        tabShadow.shadowBlurRadius = 2
+        tabShadow.shadowOffset = .zero
+
+        let item = UITabBarItemAppearance()
+        item.normal.iconColor = .secondaryLabel
+        item.normal.titleTextAttributes = [.foregroundColor: UIColor.secondaryLabel, .shadow: tabShadow]
+        item.selected.iconColor = .systemBlue
+        item.selected.titleTextAttributes = [.foregroundColor: UIColor.systemBlue, .shadow: tabShadow]
+
+        let tab = UITabBarAppearance()
+        tab.configureWithTransparentBackground()
+        tab.backgroundColor = .clear
+        tab.backgroundEffect = nil
+        tab.shadowColor = .clear
+        tab.stackedLayoutAppearance = item
+        tab.inlineLayoutAppearance = item
+        tab.compactInlineLayoutAppearance = item
+        UITabBar.appearance().standardAppearance = tab
+        UITabBar.appearance().scrollEdgeAppearance = tab
+    }
+
     var body: some View {
         TabView(selection: $sharedModel.selectedTab) {
             if DataManager.shared.model.multiLCStatus != 2 {
@@ -178,7 +225,7 @@ struct LCTabView: View {
         .onOpenURL { url in
             dispatchURL(url: url)
         }
-        .lcVisibleTabBar()
+        .lcTransparentTabBar()
     }
     
     func dispatchURL(url: URL) {
@@ -392,11 +439,9 @@ struct LCTabView: View {
 
 extension View {
     @ViewBuilder
-    func lcVisibleTabBar() -> some View {
+    func lcTransparentTabBar() -> some View {
         if #available(iOS 16.0, *) {
-            self
-                .toolbarBackground(.visible, for: .tabBar)
-                .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+            self.toolbarBackground(.hidden, for: .tabBar)
         } else {
             self
         }
