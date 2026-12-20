@@ -1891,7 +1891,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     CGFloat navBarInset = [self androidNavBarBottomInset];
     if (navBarInset > 0) {
         UIEdgeInsets periphery = settings.peripheryInsets;
-        periphery.bottom = navBarInset + 12.0;
+        // 10pt: AndroidNavBarMetrics.bottomPadding, the
+        // room the keys stand on (2.0.0.38: 42+10).
+        periphery.bottom = navBarInset + 10.0;
         settings.peripheryInsets = periphery;
     }
     // A full-screen core window runs edge to edge at the

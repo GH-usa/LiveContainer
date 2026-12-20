@@ -247,11 +247,13 @@ enum APKIconRenderer {
                 return nil
             }
             context.interpolationQuality = .high
-            // Flip so buffer row 0 is the image's top row, the
-            // order every reader here (and the data provider
-            // below) works in.
-            context.translateBy(x: 0, y: CGFloat(side))
-            context.scaleBy(x: 1, y: -1)
+            // A bitmap context's memory already runs top
+            // row first, the order every reader here (and
+            // the data provider below) works in. Drawing
+            // the image straight in keeps buffer row 0 the
+            // image's top row; the flip this used to apply
+            // turned every lifted glyph upside down
+            // (2.0.0.38).
             context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
             // Un-premultiply so colors compare as authored.
             for index in stride(from: 0, to: pixels.count, by: 4) {
@@ -657,7 +659,7 @@ enum APKIconRenderer {
 /// and its cached icons dropped so the desktop redraws it.
 enum APKIconMigration {
     static let markerName = "icon-normalize-version.txt"
-    static let currentVersion = "3"
+    static let currentVersion = "4"
 
     private static var didRun = false
 

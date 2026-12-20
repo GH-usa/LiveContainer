@@ -66,8 +66,10 @@ enum AndroidNavBarSetting {
 }
 
 /// The bar's measurements, shared with the window code's
-/// inset: the keys' strip is 48pt, as Android's
-/// three-button bar is 48dp.
+/// inset: the keys' strip is 42pt and the bar stands
+/// 52pt tall at the screen's bottom (2.0.0.38: a touch
+/// smaller than the 48+12 it shipped as, glyphs scaled
+/// with the strip).
 enum AndroidNavBarMetrics {
     /// The keys' strip height. When the bar's bottom edge
     /// is the screen's, the bar adds `bottomPadding`
@@ -77,9 +79,9 @@ enum AndroidNavBarMetrics {
     /// safe area before, and the keys sat too high). The
     /// guest's bottom inset is keysHeight + bottomPadding
     /// there, matching the bar it can see.
-    static let keysHeight: CGFloat = 48
+    static let keysHeight: CGFloat = 42
     /// The room under the keys at the screen's bottom.
-    static let bottomPadding: CGFloat = 12
+    static let bottomPadding: CGFloat = 10
     /// The window bar's height when it sits at a floating
     /// window's bottom (LCMultitaskBottomWindowBar): the
     /// nav bar rests on top of it instead of covering it.
@@ -231,8 +233,13 @@ final class AndroidNavBarController {
               let window = decorated.view.window else { return .null }
         let windowFrame = decorated.view.convert(decorated.view.bounds, to: nil)
         guard windowFrame.minY < 1, window.safeAreaInsets.top > 0 else { return .null }
+        // The strip stops a touch short of the full safe
+        // area (2.0.0.38): the guest's top inset is
+        // unchanged, so app content still clears the
+        // island, and the last few points show the app's
+        // own top edge instead of the host's tint.
         return CGRect(x: windowFrame.minX, y: 0,
-                      width: windowFrame.width, height: window.safeAreaInsets.top)
+                      width: windowFrame.width, height: max(0, window.safeAreaInsets.top - 8))
     }
 
     /// Re-reads the core's bar-colors file when it
@@ -820,7 +827,7 @@ final class AndroidNavBarViewController: UIViewController {
 /// three keys in equal thirds — triangle, circle,
 /// square, the outlines Android's three-button bar has
 /// drawn since it had three buttons. The keys' strip is
-/// the top 48pt; any height past it is safe-area room
+/// the top 42pt; any height past it is safe-area room
 /// the keys stand clear of.
 final class AndroidNavBarView: UIView {
     let backKey = AndroidNavKey(glyph: .back, label: "zc.zcdroid.navBack".loc)
@@ -938,7 +945,7 @@ final class AndroidNavKey: UIControl {
         addSubview(highlight)
         glyphLayer.strokeColor = UIColor(white: 1, alpha: 0.92).cgColor
         glyphLayer.fillColor = UIColor.clear.cgColor
-        glyphLayer.lineWidth = 1.9
+        glyphLayer.lineWidth = 1.7
         glyphLayer.lineJoin = .round
         glyphLayer.lineCap = .round
         layer.addSublayer(glyphLayer)
@@ -965,24 +972,27 @@ final class AndroidNavKey: UIControl {
 
     /// The key's outline, centered: Back's triangle
     /// pointing at the way back, Home's circle, Recents'
-    /// rounded square.
+    /// rounded square. The outlines are drawn for a 48pt
+    /// strip and scaled to the strip they sit in, so the
+    /// glyphs shrink with the bar (2.0.0.38).
     private func glyphPath(in rect: CGRect) -> UIBezierPath {
         let center = CGPoint(x: rect.midX, y: rect.midY)
+        let scale = rect.height / 48
         switch glyph {
         case .back:
             let path = UIBezierPath()
-            path.move(to: CGPoint(x: center.x + 7, y: center.y - 9))
-            path.addLine(to: CGPoint(x: center.x + 7, y: center.y + 9))
-            path.addLine(to: CGPoint(x: center.x - 8, y: center.y))
+            path.move(to: CGPoint(x: center.x + 7 * scale, y: center.y - 9 * scale))
+            path.addLine(to: CGPoint(x: center.x + 7 * scale, y: center.y + 9 * scale))
+            path.addLine(to: CGPoint(x: center.x - 8 * scale, y: center.y))
             path.close()
             return path
         case .home:
-            return UIBezierPath(arcCenter: center, radius: 9,
+            return UIBezierPath(arcCenter: center, radius: 9 * scale,
                                 startAngle: 0, endAngle: .pi * 2, clockwise: true)
         case .recents:
-            return UIBezierPath(roundedRect: CGRect(x: center.x - 8.5, y: center.y - 8.5,
-                                                    width: 17, height: 17),
-                                cornerRadius: 3.5)
+            return UIBezierPath(roundedRect: CGRect(x: center.x - 8.5 * scale, y: center.y - 8.5 * scale,
+                                                    width: 17 * scale, height: 17 * scale),
+                                cornerRadius: 3.5 * scale)
         }
     }
 
