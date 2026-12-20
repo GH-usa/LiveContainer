@@ -502,16 +502,35 @@ final class AndroidNavBarController {
         // Content rows just inside the chrome: below the
         // status inset at the top, above the bar's top
         // edge at the bottom — never the inset band or
-        // the bar's own rows.
+        // the bar's own rows. Only the rows touching
+        // the seam are averaged (2.0.0.44): averaging
+        // deeper rows pulled a gradient header's mean
+        // away from the color at the edge, and the
+        // tint met the content with a visible step.
         let topInsetPt = statusFrame.isNull ? 0 : statusFrame.height
         let windowFrame = view.convert(view.bounds, to: nil)
         let barTopPt = barFrame.minY - windowFrame.minY
-        if let top = average(rows: rows(fromPt: topInsetPt + 2, toPt: topInsetPt + 10)) {
-            sampledTopColor = top
+        if let top = average(rows: rows(fromPt: topInsetPt, toPt: topInsetPt + 3)) {
+            sampledTopColor = Self.smoothed(sampledTopColor, toward: top)
         }
-        if let bottom = average(rows: rows(fromPt: barTopPt - 10, toPt: barTopPt - 2)) {
-            sampledBottomColor = bottom
+        if let bottom = average(rows: rows(fromPt: barTopPt - 3, toPt: barTopPt)) {
+            sampledBottomColor = Self.smoothed(sampledBottomColor, toward: bottom)
         }
+    }
+
+    /// Eases a sampled color halfway to each new
+    /// sample (2.0.0.44): raw samples jump between
+    /// quantized values as content moves under them,
+    /// and the chrome stepped with them. The first
+    /// sample lands whole, so an app opening still
+    /// gets its color at once.
+    private static func smoothed(_ previous: UIColor?, toward next: UIColor) -> UIColor {
+        guard let previous else { return next }
+        var pr: CGFloat = 0, pg: CGFloat = 0, pb: CGFloat = 0
+        var nr: CGFloat = 0, ng: CGFloat = 0, nb: CGFloat = 0
+        previous.getRed(&pr, green: &pg, blue: &pb, alpha: nil)
+        next.getRed(&nr, green: &ng, blue: &nb, alpha: nil)
+        return UIColor(red: (pr + nr) / 2, green: (pg + ng) / 2, blue: (pb + nb) / 2, alpha: 1)
     }
 
     /// Why resolveTarget found nothing, in gate order,
@@ -1012,6 +1031,16 @@ final class AndroidNavBarViewController: UIViewController {
     private var appliedGlyphDark: Bool?
     private var hasAppliedColors = false
 
+    /// Before the app's color is read — no declared
+    /// color, no sample yet — the chrome follows the
+    /// system appearance (2.0.0.44): white in a light
+    /// appearance, black in a dark one, the way the
+    /// app's own window starts. A dynamic color, so
+    /// an appearance change re-resolves it in place.
+    private static let unreadColor = UIColor { trait in
+        trait.userInterfaceStyle == .dark ? .black : .white
+    }
+
     func applyColors(top: UIColor?, bottom: UIColor?, glyphDark: Bool?) {
         if hasAppliedColors,
            appliedTop == top, appliedBottom == bottom, appliedGlyphDark == glyphDark {
@@ -1021,11 +1050,28 @@ final class AndroidNavBarViewController: UIViewController {
         appliedTop = top
         appliedBottom = bottom
         appliedGlyphDark = glyphDark
-        let fallback = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
-        statusBacking.backgroundColor = top ?? fallback
-        bar.applyColor(bottom ?? fallback, sampled: bottom != nil, glyphDark: glyphDark)
-        expandKey.backgroundColor = (bottom ?? fallback).withAlphaComponent(0.95)
+        // Colors crossfade instead of snapping
+        // (2.0.0.44): samples arrive in steps, and a
+        // hard swap between two close colors reads as
+        // banding at the seam with the app's content.
+        Self.setBackgroundColorAnimated(statusBacking, top ?? Self.unreadColor)
+        bar.applyColor(bottom ?? Self.unreadColor, sampled: bottom != nil, glyphDark: glyphDark)
+        Self.setBackgroundColorAnimated(expandKey, bottom ?? Self.unreadColor)
         expandKey.setGlyphColor(bar.glyphColor)
+    }
+
+    /// A short crossfade between two solid colors, so
+    /// the chrome eases into the app's color instead
+    /// of stepping to it.
+    static func setBackgroundColorAnimated(_ view: UIView, _ color: UIColor) {
+        let layer = view.layer
+        let animation = CABasicAnimation(keyPath: "backgroundColor")
+        animation.fromValue = layer.presentation()?.backgroundColor ?? layer.backgroundColor
+        animation.toValue = color.cgColor
+        animation.duration = 0.3
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.backgroundColor = color.cgColor
+        layer.add(animation, forKey: "zcBarColor")
     }
 
     @objc private func backTapped() { backHandler?() }
@@ -1130,19 +1176,27 @@ final class AndroidNavBarView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// Wears the app's bottom edge color (2.0.0.36):
-    /// solid under a faint glass sheen. The keys follow
-    /// the app's own light-bar flag when it sent one,
-    /// else flip dark on a light edge. Unsampled, the
-    /// bar keeps its dark glass.
+    /// Wears the app's bottom edge color (2.0.0.36),
+    /// solid (2.0.0.44): the glass sheen that used to
+    /// sit over the sampled color tinted it away from
+    /// the app's own edge and read as a layer laid
+    /// over the app, with a visible step where the
+    /// bar met the content. The color is now the
+    /// whole face, crossfaded on change. The keys
+    /// follow the app's own light-bar flag when it
+    /// sent one, else flip dark on a light color —
+    /// the unread system color included, so a light
+    /// appearance starts with dark keys on white.
     func applyColor(_ color: UIColor, sampled: Bool, glyphDark: Bool?) {
-        colorView.backgroundColor = color
-        colorView.alpha = sampled ? 1 : 0
-        glass.alpha = sampled ? 0.18 : 1
+        AndroidNavBarViewController.setBackgroundColorAnimated(colorView, color)
+        colorView.alpha = 1
+        glass.alpha = 0
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        // The unread color is dynamic; read its
+        // components in this view's own appearance.
+        color.resolvedColor(with: traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a)
         let luminance = 0.299 * r + 0.587 * g + 0.114 * b
-        let dark = glyphDark ?? (sampled && luminance > 0.6)
+        let dark = glyphDark ?? (luminance > 0.6)
         let glyph = dark
             ? UIColor(white: 0.15, alpha: 0.9)
             : UIColor(white: 1, alpha: 0.92)

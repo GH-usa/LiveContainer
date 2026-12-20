@@ -328,13 +328,33 @@ enum APKRuntimeSupport {
             // The app's own icon rides beside base.apk
             // (2.0.0.27), so the core's loading screen
             // shows the app being opened, not a generic
-            // mark. Written when missing or when the APK
-            // re-staged (an update may carry a new icon).
+            // mark. The staged copy is the desktop's
+            // normalized icon file itself, byte for byte
+            // (2.0.0.44): the dock and the loading screen
+            // read it, and the desktop reads the bundle
+            // file, so the two can only differ if the
+            // copy goes stale. Freshness is the bundle
+            // icon's own stamp — a re-normalized icon
+            // (2.0.0.35) rewrites the bundle file without
+            // touching the APK, and the old check, keyed
+            // to the APK's stamp, kept the pre-normalized
+            // icon in the dock. The copy carries the
+            // bundle file's time over, so equal stamps
+            // mean the same icon.
             let iconDestination = appDir.appending(path: "icon.png", directoryHint: .notDirectory)
-            let iconCurrent = fileStamp(of: destination) == sourceStamp && fm.fileExists(atPath: iconDestination.path)
-            if !iconCurrent, let icon = app.appInfo.homeScreenIconIsDarkIcon(false),
-               let png = icon.pngData() {
-                try? png.write(to: iconDestination, options: .atomic)
+            let bundleIcon = app.appInfo.bundlePath().map {
+                URL(filePath: $0).appending(path: "LCAppHomeScreenIconLight.png", directoryHint: .notDirectory)
+            }
+            let bundleIconStamp = bundleIcon.flatMap { fileStamp(of: $0) }
+            if fileStamp(of: iconDestination) != bundleIconStamp {
+                let png = bundleIcon.flatMap { try? Data(contentsOf: $0) }
+                    ?? app.appInfo.homeScreenIconIsDarkIcon(false)?.pngData()
+                if let png {
+                    try? png.write(to: iconDestination, options: .atomic)
+                    if let modified = bundleIconStamp?.modified {
+                        try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: iconDestination.path)
+                    }
+                }
             }
             var launch: [String: Any] = [
                 "package": package,

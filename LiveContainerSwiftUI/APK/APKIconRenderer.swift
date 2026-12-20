@@ -691,6 +691,26 @@ enum APKIconMigration {
                                  "LCAppIconLight.png", "LCAppIconDark.png"] {
                         try? iconPNG.write(to: folder.appending(path: name, directoryHint: .notDirectory))
                     }
+                    // The staged copy beside base.apk is
+                    // what the dock and the core's loading
+                    // screen read (2.0.0.44): refresh it
+                    // with the same bytes, stamped like
+                    // the bundle file, so a running APK's
+                    // dock icon follows the desktop's
+                    // without waiting for the next launch
+                    // to re-stage.
+                    if let package = app.appInfo.apkPackage,
+                       let documents = ZCDroidCoreManager.shared.guestDocumentsURL() {
+                        let staged = documents
+                            .appending(path: "ZCModules/ZCDroid/Apps/\(package)/icon.png", directoryHint: .notDirectory)
+                        if FileManager.default.fileExists(atPath: staged.path) {
+                            try? iconPNG.write(to: staged, options: .atomic)
+                            let bundleIcon = folder.appending(path: "LCAppHomeScreenIconLight.png", directoryHint: .notDirectory)
+                            if let modified = (try? FileManager.default.attributesOfItem(atPath: bundleIcon.path))?[.modificationDate] as? Date {
+                                try? FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: staged.path)
+                            }
+                        }
+                    }
                     try? currentVersion.write(
                         to: folder.appending(path: markerName, directoryHint: .notDirectory),
                         atomically: true, encoding: .utf8)
