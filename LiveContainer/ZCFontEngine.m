@@ -111,12 +111,36 @@ static NSArray<NSString *> *zcSystemNamePrefixes(void) {
     return prefixes;
 }
 
+// Explicit exclusion list (2.0.0.72, from the font
+// study): icon and emoji fonts carry glyphs, not
+// text — replacing them breaks guest icons even when
+// a name happens to look system-ish. Checked before
+// every replacement decision, name and family alike.
+static BOOL zcIsExcludedFontName(NSString *name) {
+    if (!name.length) return NO;
+    NSString *lower = name.lowercaseString;
+    static NSArray<NSString *> *markers = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        markers = @[@"iconfont", @"icomoon", @"emoji", @"symbol",
+                    @"materialicons", @"material icons", @"fontawesome",
+                    @"font awesome", @"glyph", @"nerdfont", @"nerd font"];
+    });
+    for (NSString *marker in markers) {
+        if ([lower containsString:marker]) return YES;
+    }
+    return [name isEqualToString:@"AppleColorEmoji"]
+        || [name hasPrefix:@"AppleColorEmoji-"];
+}
+
 static BOOL zcIsSystemFamily(NSString *family) {
+    if (zcIsExcludedFontName(family)) return NO;
     return family.length > 0 && [zcSystemFamilies() containsObject:family];
 }
 
 static BOOL zcIsSystemFontName(NSString *name) {
     if (!name.length) return NO;
+    if (zcIsExcludedFontName(name)) return NO;
     if (zcIsSystemFamily(name)) return YES;
     for (NSString *prefix in zcSystemNamePrefixes()) {
         if ([name hasPrefix:prefix]) return YES;
@@ -278,7 +302,8 @@ static id zcHookFontWithDescriptor(id self, SEL _cmd, id descriptor, CGFloat fon
                 NSString *postScript = ((NSString * (*)(id, SEL))objc_msgSend)(descriptor, @selector(postscriptName));
                 id usageValue = attrs[@"NSCTFontUIUsageAttribute"];
                 NSString *usage = [usageValue isKindOfClass:NSString.class] ? usageValue : nil;
-                if (zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0) {
+                BOOL excluded = zcIsExcludedFontName(family) || zcIsExcludedFontName(postScript);
+                if (!excluded && (zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0)) {
                     CGFloat weight = 0;
                     NSDictionary *traits = attrs[@"NSCTFontTraitsAttribute"];
                     if ([traits isKindOfClass:NSDictionary.class]) {

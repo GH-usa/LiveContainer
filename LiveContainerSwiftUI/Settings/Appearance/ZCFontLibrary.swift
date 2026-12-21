@@ -294,7 +294,23 @@ enum ZCFont {
         let size = stylePointSize(style)
         let font: UIFont
         if hostFontUsable, let family, let created = UIFont(name: family, size: size), isUsableUIFont(created) {
-            font = created
+            // Dynamic Type through the system curve
+            // (2.0.0.72, font study): build at the
+            // default category, scale with UIFontMetrics
+            // for the current traits, cap at twice the
+            // base so accessibility sizes cannot blow
+            // out UIKit chrome. Any failure keeps the
+            // directly created font.
+            let defaultSize = UIFontDescriptor.preferredFontDescriptor(
+                withTextStyle: style,
+                compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+            if defaultSize > 0, let base = UIFont(name: family, size: defaultSize), isUsableUIFont(base) {
+                let scaled = UIFontMetrics(forTextStyle: style)
+                    .scaledFont(for: base, maximumPointSize: defaultSize * 2)
+                font = isUsableUIFont(scaled) ? scaled : created
+            } else {
+                font = created
+            }
         } else {
             let system = UIFont.systemFont(ofSize: size)
             font = isUsableUIFont(system) ? system : UIFont.systemFont(ofSize: 17)
