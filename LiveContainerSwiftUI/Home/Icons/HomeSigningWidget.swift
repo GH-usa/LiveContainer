@@ -4,13 +4,17 @@
 //
 //  The signing widget (2.0.0.51): the apps SideStore
 //  signed, each with the days its signature has left
-//  in a ring, and one capsule that refreshes them
-//  all in the background. Clear liquid glass over the
-//  wallpaper, in the dock's glass style, holding
-//  only the core facts — icon, name, days, refresh.
-//  At most three apps, one row each, no empty rows.
-//  Tapping the widget opens SideStore; in edit mode
-//  it jiggles, drags and removes like an icon.
+//  in a ring. The widget's face is SideStore's own
+//  AltWidget, ported from its source (2.0.0.72):
+//  the wide tile follows ActiveAppsWidget (rows of
+//  icon, name, days and countdown, three to a page
+//  with page arrows, over the teal gradient), the
+//  square tile follows AppDetailWidget (the most
+//  urgent app over its own blurred icon), and the
+//  ring is its Countdown. AltWidget is by Riley
+//  Testut, AGPL-3.0, as this app is. Tapping the
+//  widget opens SideStore; in edit mode it jiggles,
+//  drags and removes like an icon.
 //
 
 import SwiftUI
@@ -122,7 +126,16 @@ struct HomeWidgetCell: View {
     }
 }
 
-/// What the signing widget shows, sized to its frame.
+/// SideStore's widget gradient (AltWidget's
+/// altGradient colors, display P3), light and dark.
+private extension Color {
+    static let altGradientLight = Color(.displayP3, red: 123.0 / 255.0, green: 200.0 / 255.0, blue: 176.0 / 255.0)
+    static let altGradientDark = Color(.displayP3, red: 0.0 / 255.0, green: 128.0 / 255.0, blue: 132.0 / 255.0)
+    static let altGradientExtraDark = Color(.displayP3, red: 2.0 / 255.0, green: 82.0 / 255.0, blue: 103.0 / 255.0)
+}
+
+/// What the signing widget shows, sized to its frame:
+/// SideStore's AltWidget faces (2.0.0.72).
 struct SigningWidgetContent: View {
     /// The frame it draws in.
     let size: CGSize
@@ -130,133 +143,310 @@ struct SigningWidgetContent: View {
     let wide: Bool
     /// Whether app icons show in their dark version.
     let darkModeIcon: Bool
-    /// Whether its button answers touches (not while
+    /// Whether its buttons answer touches (not while
     /// the desktop is being edited or the widget is
     /// being dragged).
     var interactive = true
 
     @Environment(HomeScreenModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     private var state: SigningWidgetState { .shared }
 
+    /// The wide widget's page, three apps to a page,
+    /// as SideStore's ActiveApps pages them.
+    @State private var page = 0
+
+    private var cornerRadius: CGFloat {
+        size.height * 0.16
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if !state.hasLoaded {
-                Spacer()
-                ProgressView()
-                    .tint(.white)
-                Spacer()
-            } else if state.apps.isEmpty {
-                Spacer()
-                Text("zc.home.signingNoApps".loc)
-                    .font(ZCFont.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
-                Spacer()
+        Group {
+            if wide {
+                wideContent
+                    .background(gradient)
             } else {
-                // Pure display (2.0.0.51): one row per
-                // app, three at most — no empty rows,
-                // no button; refreshing lives in the
-                // Widget app. Sizes follow the official
-                // SideStore/AltStore signing widget
-                // (2.0.0.69): row height is the content
-                // height over the count minus 8, capped
-                // at half the content height, and the
-                // icon takes the row height; rows stand
-                // 12 apart, centered as a group. The
-                // 2 by 2's single app caps at 0.4 of
-                // the tile height, as the official
-                // small widget does.
-                let shown = Array(state.apps.prefix(3))
-                let iconSize = officialIconSize(count: shown.count)
-                VStack(spacing: 12) {
-                    ForEach(shown) { app in
-                        SigningWidgetRow(app: app, darkModeIcon: darkModeIcon, showsName: wide, iconSize: iconSize)
-                    }
-                }
-                .frame(maxHeight: .infinity, alignment: .center)
+                smallContent
+                    .background(smallBackground)
             }
         }
-        .padding(16)
         .frame(width: size.width, height: size.height)
-        .modifier(SigningWidgetGlass(cornerRadius: size.height * 0.16))
+        .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
     }
 
-    /// The official row-height formula (2.0.0.69):
-    /// content height over the count minus 8, capped
-    /// at half the content height; the 2 by 2's
-    /// single app caps at 0.4 of the tile height.
-    private func officialIconSize(count: Int) -> CGFloat {
-        let contentHeight = max(size.height - 32, 1)
-        let rowHeight = max(contentHeight / CGFloat(max(count, 1)) - 8, 1)
-        var iconSize = min(rowHeight, contentHeight / 2)
-        if !wide && count == 1 {
-            iconSize = min(iconSize, size.height * 0.4)
+    /// ActiveAppsWidget's container background: the
+    /// teal gradient, deeper in dark mode.
+    private var gradient: some View {
+        LinearGradient(
+            colors: colorScheme == .dark
+                ? [.altGradientDark, .altGradientExtraDark]
+                : [.altGradientLight, .altGradientDark],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    // MARK: Wide (ActiveAppsWidget)
+
+    private var pageCount: Int {
+        max((state.apps.count + 2) / 3, 1)
+    }
+
+    private var wideContent: some View {
+        Group {
+            if !state.hasLoaded {
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if state.apps.isEmpty {
+                placeholder
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                wideRows
+            }
         }
-        return max(iconSize, 24)
+        .foregroundStyle(.white)
+    }
+
+    private var wideRows: some View {
+        // ActiveAppsWidget's geometry: the row height
+        // is the content height over three (the page
+        // size, not the count) minus 8, capped at half
+        // the content height; rows stand 12 apart and
+        // center as a group, page arrows at the side.
+        let contentHeight = max(size.height - 32, 1)
+        let rowHeight = min(contentHeight / 3 - 8, contentHeight / 2)
+        let currentPage = min(page, pageCount - 1)
+        let shown = Array(state.apps.dropFirst(currentPage * 3).prefix(3))
+        return HStack(alignment: .center) {
+            LazyVStack(spacing: 12) {
+                ForEach(shown) { app in
+                    SigningWidgetRow(app: app, darkModeIcon: darkModeIcon, rowHeight: rowHeight)
+                }
+            }
+            Spacer(minLength: 16)
+            VStack {
+                pageArrow("arrow.up", enabled: currentPage > 0) {
+                    page = max(currentPage - 1, 0)
+                }
+                Spacer()
+                pageArrow("arrow.down", enabled: currentPage < pageCount - 1) {
+                    page = min(currentPage + 1, pageCount - 1)
+                }
+            }
+            .padding(.vertical)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// SideStore's page arrows: 16 across, a third
+    /// opaque, answering only in range.
+    private func pageArrow(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .resizable()
+                .frame(width: 16, height: 16)
+                .opacity(0.3)
+                .frame(width: 32, height: 32)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled || !interactive)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: Small (AppDetailWidget)
+
+    private var smallContent: some View {
+        Group {
+            if !state.hasLoaded {
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let app = state.apps.first {
+                smallDetail(app)
+            } else {
+                placeholder
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    /// AppDetailWidget's face: the icon at 0.4 of the
+    /// height with the name under it, and the expiry
+    /// line with the countdown at the foot.
+    private func smallDetail(_ app: SignedApp) -> some View {
+        let imageHeight = size.height * 0.4
+        return VStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 5) {
+                appIcon(app, height: imageHeight)
+                    .mask(RoundedRectangle(cornerRadius: imageHeight / 5.0, style: .continuous))
+                Text(app.name.uppercased())
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            HStack(alignment: .center) {
+                smallExpiryText(app)
+                Spacer()
+                if app.daysRemaining >= 0 {
+                    SigningCountdown(startDate: app.refreshedDate, endDate: app.expirationDate)
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .foregroundColor(.white)
+                        .opacity(0.8)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .offset(x: 5)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    /// AppDetailWidget's two-line expiry: "Expires
+    /// in" over the count, or "Expired".
+    private func smallExpiryText(_ app: SignedApp) -> some View {
+        let expirationText: Text = {
+            switch app.daysRemaining {
+            case ..<0:
+                Text("zc.home.signingExpired".loc)
+            case 1:
+                Text("zc.home.signingOneDay".loc)
+            default:
+                Text("zc.home.signingDayCount %@".localizeWithFormat("\(app.daysRemaining)"))
+            }
+        }()
+        return (
+            Text("zc.home.signingExpiresIn".loc + "\n")
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.45))
+            + expirationText
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundColor(.white)
+        )
+        .lineLimit(2)
+        .lineSpacing(1.0)
+        .minimumScaleFactor(0.5)
+    }
+
+    /// AppDetailWidget's background: the app's icon
+    /// blurred wide under its tint (SideStore takes
+    /// the store tint; zContainer holds none, so the
+    /// gray SideStore falls back to), SideStore's
+    /// mark at the top trailing corner where the
+    /// source puts its badge.
+    private var smallBackground: some View {
+        ZStack(alignment: .topTrailing) {
+            GeometryReader { geometry in
+                ZStack {
+                    blurredIcon
+                        .frame(width: 60, height: 60, alignment: .center)
+                        .saturation(1.8)
+                        .blur(radius: 5, opaque: true)
+                        .scaleEffect(geometry.size.width / 60, anchor: .center)
+                    Color.gray.opacity(0.45)
+                }
+            }
+            HomeSideStoreArtwork(size: 26, cornerRadius: 26 / 5)
+                .padding(16)
+        }
+    }
+
+    @ViewBuilder
+    private var blurredIcon: some View {
+        if let app = state.apps.first {
+            appIcon(app, height: 60)
+        } else {
+            HomeSideStoreArtwork(size: 60, cornerRadius: 12)
+        }
+    }
+
+    /// The app's own icon where zContainer holds the
+    /// app, SideStore's icon for it otherwise, as
+    /// SideStore falls back to its own.
+    @ViewBuilder
+    private func appIcon(_ app: SignedApp, height: CGFloat) -> some View {
+        if let local = model.apps.values.first(where: { $0.bundleIdentifier == app.id }) {
+            HomeAppIconImage(app: local, isDark: darkModeIcon)
+                .frame(width: height, height: height)
+        } else if let iconURL = app.iconURL {
+            AsyncImage(url: iconURL) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                HomeSideStoreArtwork(size: height, cornerRadius: height / 5)
+            }
+            .frame(width: height, height: height)
+        } else {
+            HomeSideStoreArtwork(size: height, cornerRadius: height / 5)
+        }
+    }
+
+    /// AltWidget's placeholder: "App Not Found" in
+    /// rounded semibold at 0.4 white; the words stay
+    /// zContainer's.
+    private var placeholder: some View {
+        Text("zc.home.signingNoApps".loc)
+            .font(.system(.body, design: .rounded))
+            .fontWeight(.semibold)
+            .foregroundColor(.white.opacity(0.4))
     }
 }
 
-/// One signed app: its icon and the ring counting
-/// its days. The wide widget names the app with the
-/// days under it; the 2 by 2 keeps to icon and ring
-/// (2.0.0.51).
+/// One signed app in the wide widget, as
+/// ActiveAppsWidget rows it: icon, name over days,
+/// the countdown trailing (2.0.0.72).
 private struct SigningWidgetRow: View {
     let app: SignedApp
     let darkModeIcon: Bool
-    /// Whether the name and days show (the wide widget).
-    let showsName: Bool
-    /// The icon's (and ring's) size, scaled by how
-    /// many apps share the tile.
-    let iconSize: CGFloat
+    /// The row's height; the icon takes it, its
+    /// corner a fifth of it.
+    let rowHeight: CGFloat
 
     @Environment(HomeScreenModel.self) private var model
 
     var body: some View {
-        if showsName {
-            // Official layout (2.0.0.69): icon and
-            // text 10 apart, the ring trailing with
-            // its 8 of breathing room; the name block
-            // takes the middle so the row reads
-            // gathered, not pinned to both edges.
-            HStack(spacing: 10) {
-                icon
-                    .frame(width: iconSize, height: iconSize)
-                    .clipShape(.rect(cornerRadius: iconSize * 0.20, style: .continuous))
-                    .padding(.leading, 8)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(app.name)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(daysText)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1)
+        HStack(spacing: 10) {
+            icon
+                .frame(width: rowHeight, height: rowHeight)
+                .clipShape(.rect(cornerRadius: rowHeight / 5.0, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(app.name)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                Text(daysText)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            SigningCountdown(startDate: app.refreshedDate, endDate: app.expirationDate, strokeWidth: 3.0)
+                .background {
+                    Color.black.opacity(0.1)
+                        .mask(Capsule())
+                        .padding(.all, -5)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                ring
-                    .padding(.trailing, 8)
-            }
-        } else {
-            // The 2 by 2 centers its icon and ring.
-            HStack(spacing: 10) {
-                icon
-                    .frame(width: iconSize, height: iconSize)
-                    .clipShape(.rect(cornerRadius: iconSize * 0.20, style: .continuous))
-                ring
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
         }
+        .frame(height: rowHeight)
     }
 
+    /// ActiveAppsWidget's days line: expired once the
+    /// moment passes, else the calendar days left.
     private var daysText: String {
-        app.daysRemaining <= 0
+        app.isExpired
             ? "zc.home.signingExpired".loc
             : "zc.home.signingDaysLeft %@".localizeWithFormat("\(app.daysRemaining)")
     }
 
     /// The app's own icon where zContainer holds the
-    /// app, SideStore's icon for it otherwise.
+    /// app, SideStore's icon for it otherwise, as
+    /// SideStore falls back to its own.
     @ViewBuilder
     private var icon: some View {
         if let local = model.apps.values.first(where: { $0.bundleIdentifier == app.id }) {
@@ -265,59 +455,77 @@ private struct SigningWidgetRow: View {
             AsyncImage(url: iconURL) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
-                genericIcon
+                HomeSideStoreArtwork(size: rowHeight, cornerRadius: rowHeight / 5)
             }
         } else {
-            genericIcon
+            HomeSideStoreArtwork(size: rowHeight, cornerRadius: rowHeight / 5)
         }
     }
+}
 
-    private var genericIcon: some View {
-        ZStack {
-            Color.white.opacity(0.25)
-            Image(systemName: "app.fill")
-                .font(ZCFont.system(size: 16))
-                .foregroundStyle(.white.opacity(0.8))
+/// SideStore's Countdown (AltWidget Components/
+/// Countdown.swift, Riley Testut), ported as-is
+/// (2.0.0.72): the days left in bold monospaced
+/// digits, ringed by the share of the signature's
+/// span still to run — a capsule once the count
+/// needs two digits, a circle before that, the
+/// track at 0.3 opacity.
+private struct SigningCountdown: View {
+    var startDate: Date?
+    var endDate: Date?
+    var currentDate: Date = Date()
+
+    var strokeWidth: Double = 4.0
+
+    @Environment(\.font) private var font
+
+    private var numberOfDays: Int {
+        guard let date = endDate else {
+            return 0
         }
+        return max(date.numberOfCalendarDays(since: currentDate), 0)
     }
 
-    /// The days ring: a full ring at seven days,
-    /// emptying as they run out, colored by urgency.
-    /// Official Countdown parameters (2.0.0.69):
-    /// 4.0 line width, track at 0.3, 16pt semibold
-    /// rounded digits, the ring sized by its text
-    /// plus h12/v6 padding (about 32 across) rather
-    /// than by the icon.
-    private var ring: some View {
-        ZStack {
+    private var fractionComplete: CGFloat {
+        guard let startDate, let endDate else {
+            return 1.0
+        }
+        let totalNumberOfDays = endDate.numberOfCalendarDays(since: startDate)
+        guard totalNumberOfDays > 0 else {
+            return 1.0
+        }
+        return CGFloat(numberOfDays) / CGFloat(totalNumberOfDays)
+    }
+
+    @ViewBuilder
+    private func overlay(progress: CGFloat) -> some View {
+        let strokeStyle = StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round)
+        if numberOfDays > 9 || numberOfDays < 0 {
+            Capsule(style: .continuous)
+                .trim(from: 0.0, to: progress)
+                .stroke(style: strokeStyle)
+        } else {
             Circle()
-                .stroke(Color.white.opacity(0.3), lineWidth: 4)
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(ringColor, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                .rotationEffect(.degrees(-90))
-            Text("\(max(app.daysRemaining, 0))")
-                .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .trim(from: 0.0, to: progress)
+                .rotation(Angle(degrees: -90), anchor: .center)
+                .stroke(style: strokeStyle)
         }
-        .frame(width: 34, height: 34)
     }
 
-    private var fraction: Double {
-        min(max(Double(app.daysRemaining) / 7, 0), 1)
-    }
-
-    private var ringColor: Color {
-        switch app.urgency {
-        case .calm:
-            .green
-        case .soon:
-            .orange
-        case .urgent:
-            .red
-        }
+    var body: some View {
+        Text("\(numberOfDays)")
+            .font((font ?? .title).monospacedDigit())
+            .bold()
+            .opacity(endDate != nil ? 1 : 0)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .overlay(
+                ZStack {
+                    overlay(progress: 1.0)
+                        .opacity(0.3)
+                    overlay(progress: fractionComplete)
+                }
+            )
     }
 }
 
@@ -349,20 +557,4 @@ struct HomeSigningWidgetMark: View {
     }
 }
 
-/// The widget's background: the system's own liquid
-/// glass, clear, on iOS 26 and later, and the
-/// system's thin material before it (2.0.0.51).
-/// The wallpaper shows through either way; nothing
-/// here draws a glass of its own.
-private struct SigningWidgetGlass: ViewModifier {
-    let cornerRadius: CGFloat
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: .rect(cornerRadius: cornerRadius))
-        } else {
-            content.background(.ultraThinMaterial, in: .rect(cornerRadius: cornerRadius))
-        }
-    }
-}
 

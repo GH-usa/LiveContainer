@@ -23,31 +23,40 @@ struct SignedApp: Identifiable, Equatable {
     let id: String
     /// Its name.
     let name: String
-    /// Whole days until its signature expires, rounded
-    /// up; zero or less once it has.
-    let daysRemaining: Int
+    /// When SideStore last refreshed it, and when the
+    /// signature runs out: the countdown ring's span,
+    /// as SideStore's own widget takes it (2.0.0.72).
+    let refreshedDate: Date
+    let expirationDate: Date
     /// Its icon at SideStore, for apps zContainer
     /// doesn't hold a copy of.
     let iconURL: URL?
 
-    /// The ring's color by urgency, as AltStore's
-    /// widget bands it: green with four days or more,
-    /// orange at two or three, red at one or expired.
-    var urgency: Urgency {
-        switch daysRemaining {
-        case 4...:
-            .calm
-        case 2...3:
-            .soon
-        default:
-            .urgent
-        }
+    /// Calendar days until the signature expires,
+    /// counted SideStore's way (start of day to start
+    /// of day); negative once the day has passed.
+    var daysRemaining: Int {
+        expirationDate.numberOfCalendarDays(since: Date())
     }
 
-    enum Urgency {
-        case calm
-        case soon
-        case urgent
+    /// Whether the signature's moment has passed, the
+    /// wide widget's expired test in SideStore's
+    /// source (2.0.0.72).
+    var isExpired: Bool {
+        Date() > expirationDate
+    }
+}
+
+extension Date {
+    /// Calendar days from another date's start of day
+    /// to this one's: SideStore's numberOfCalendarDays
+    /// (AltStoreCore Date+RelativeDate, Riley Testut),
+    /// the count its widget's countdown runs on.
+    func numberOfCalendarDays(since date: Date) -> Int {
+        let today = Calendar.current.startOfDay(for: self)
+        let previousDay = Calendar.current.startOfDay(for: date)
+        let components = Calendar.current.dateComponents([.day], from: previousDay, to: today)
+        return components.day ?? 0
     }
 }
 
@@ -141,6 +150,11 @@ final class SigningWidgetState {
                     "name": app.name,
                     "bundleId": app.id,
                     "daysRemaining": app.daysRemaining,
+                    // The countdown's span (2.0.0.72), so
+                    // the Widget app can draw SideStore's
+                    // ring fraction instead of days over 7.
+                    "refreshedAt": app.refreshedDate.timeIntervalSince1970,
+                    "expiresAt": app.expirationDate.timeIntervalSince1970,
                     "iconURL": app.iconURL?.absoluteString ?? NSNull(),
                 ] as [String: Any]
             },
@@ -415,7 +429,6 @@ final class SigningWidgetState {
         defer {
             sqlite3_finalize(statement)
         }
-        let now = Date()
         var apps: [(SignedApp, Date)] = []
         var rows = 0
         var skippedNoName = 0
@@ -456,11 +469,16 @@ final class SigningWidgetState {
                 skippedNoDates += 1
                 continue
             }
-            let days = Int(ceil(expiration.timeIntervalSince(now) / 86400))
+            // The ring's span runs from the last refresh
+            // to the expiry (2.0.0.72); a store row with
+            // no refresh stamp counts seven days back,
+            // a free signature's span.
+            let refreshedDate = refreshed ?? expiration.addingTimeInterval(-7 * 24 * 3600)
             apps.append((SignedApp(
                 id: bundleID,
                 name: name,
-                daysRemaining: days,
+                refreshedDate: refreshedDate,
+                expirationDate: expiration,
                 iconURL: text(4).flatMap(URL.init(string:))
             ), refreshed ?? expiration))
         }
