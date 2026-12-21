@@ -767,13 +767,155 @@ enum APKRuntimeSupport {
         try? fm.createDirectory(at: coreSide, withIntermediateDirectories: true)
         try? fm.createDirectory(at: hostSide, withIntermediateDirectories: true)
 
+        // Self-nesting guard + stock cleanup (2.0.0.70):
+        // the shared root grew Storage/Storage/Storage
+        // nesting -- a whole /sdcard tree sitting under a
+        // "Storage" folder inside the root, mirrored both
+        // ways by this sync so each cycle could add a
+        // level. Paths are canonicalized first (the
+        // /private prefix and "." segments never split
+        // one root into two spellings), a sync whose two
+        // roots overlap is skipped whole, and a
+        // sdcard-shaped Storage tree is flattened before
+        // any snapshot: its contents merge-copy one level
+        // up (newer copy wins, nothing overwritten by an
+        // older file), the merge is verified file by
+        // file, and only then does the empty shell go.
+        // A Storage folder that is not sdcard-shaped is
+        // ordinary user content and syncs as before.
+        func canonicalPath(_ url: URL) -> String {
+            var path = url.standardizedFileURL.path
+            if path.hasPrefix("/private/") { path = String(path.dropFirst(8)) }
+            return path
+        }
+        let coreRootPath = canonicalPath(coreSide)
+        let hostRootPath = canonicalPath(hostSide)
+        if coreRootPath == hostRootPath
+            || coreRootPath.hasPrefix(hostRootPath + "/")
+            || hostRootPath.hasPrefix(coreRootPath + "/") {
+            LCUtils.zcLog("[ZC] zcdroid shared storage sync skipped: roots overlap (\(coreRootPath) vs \(hostRootPath))")
+            return
+        }
+        func isNestedStorageTree(_ storageDir: URL) -> Bool {
+            let names = (try? fm.contentsOfDirectory(atPath: storageDir.path)) ?? []
+            if names.contains("Storage") { return true }
+            let standard: Set<String> = ["Android", "Download", "Pictures", "DCIM", "Documents", "Movies", "Music", "Podcasts", "Ringtones", "Alarms", "Notifications", "Audiobooks", "Recordings"]
+            return names.filter { standard.contains($0) }.count >= 2
+        }
+        func mergeUpOneLevel(from source: URL, to destination: URL) -> (copied: Int, failed: Int) {
+            var copied = 0
+            var failed = 0
+            let sourcePath = canonicalPath(source)
+            guard let walker = fm.enumerator(at: source, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]) else { return (0, 1) }
+            for case let url as URL in walker {
+                let path = canonicalPath(url)
+                guard path.hasPrefix(sourcePath + "/") else { continue }
+                let relative = String(path.dropFirst(sourcePath.count + 1))
+                // The nested Storage entry itself is
+                // flattened by the recursion, never merged
+                // onto its own parent.
+                if relative == "Storage" || relative.hasPrefix("Storage/") { continue }
+                guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]) else { continue }
+                let target = destination.appending(path: relative, directoryHint: values.isDirectory == true ? .isDirectory : .notDirectory)
+                if values.isDirectory == true {
+                    try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+                    continue
+                }
+                guard values.isRegularFile == true else { continue }
+                let sourceMtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
+                let sourceSize = Int64(values.fileSize ?? 0)
+                if let existing = try? target.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
+                    let destMtime = existing.contentModificationDate?.timeIntervalSince1970 ?? 0
+                    let destSize = Int64(existing.fileSize ?? 0)
+                    // Newer copy wins; an identical or
+                    // newer destination already holds it.
+                    if destMtime >= sourceMtime - 1 && destSize == sourceSize { continue }
+                    if destMtime > sourceMtime + 1 { continue }
+                }
+                do {
+                    try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    let temp = target.appendingPathExtension("zcsync-tmp")
+                    try? fm.removeItem(at: temp)
+                    try fm.copyItem(at: url, to: temp)
+                    if fm.fileExists(atPath: target.path) {
+                        _ = try fm.replaceItemAt(target, withItemAt: temp)
+                    } else {
+                        try fm.moveItem(at: temp, to: target)
+                    }
+                    copied += 1
+                } catch {
+                    failed += 1
+                }
+            }
+            return (copied, failed)
+        }
+        func verifyMerged(from source: URL, to destination: URL) -> Bool {
+            let sourcePath = canonicalPath(source)
+            guard let walker = fm.enumerator(at: source, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]) else { return false }
+            for case let url as URL in walker {
+                let path = canonicalPath(url)
+                guard path.hasPrefix(sourcePath + "/") else { continue }
+                let relative = String(path.dropFirst(sourcePath.count + 1))
+                if relative == "Storage" || relative.hasPrefix("Storage/") { continue }
+                guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
+                      values.isRegularFile == true else { continue }
+                let target = destination.appending(path: relative, directoryHint: .notDirectory)
+                guard let existing = try? target.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return false }
+                let sourceMtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
+                let destMtime = existing.contentModificationDate?.timeIntervalSince1970 ?? 0
+                let sameSize = Int64(existing.fileSize ?? 0) == Int64(values.fileSize ?? 0)
+                if !sameSize && destMtime <= sourceMtime + 1 { return false }
+            }
+            return true
+        }
+        func flattenStorageNesting(_ root: URL, label: String, depth: Int) {
+            guard depth < 8 else { return }
+            let storageDir = root.appending(path: "Storage", directoryHint: .isDirectory)
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: storageDir.path, isDirectory: &isDirectory), isDirectory.boolValue,
+                  isNestedStorageTree(storageDir) else { return }
+            // Deepest level first, so Storage/Storage
+            // lands in Storage before Storage lands here.
+            flattenStorageNesting(storageDir, label: label, depth: depth + 1)
+            let result = mergeUpOneLevel(from: storageDir, to: root)
+            guard result.failed == 0, verifyMerged(from: storageDir, to: root) else {
+                LCUtils.zcLog("[ZC] zcdroid shared storage flatten kept shell (\(label), depth \(depth)): \(result.copied) copied, \(result.failed) failed; retry next sync")
+                return
+            }
+            let remaining = (try? fm.contentsOfDirectory(atPath: storageDir.path)) ?? ["?"]
+            if remaining.contains("Storage") {
+                LCUtils.zcLog("[ZC] zcdroid shared storage flatten kept shell (\(label), depth \(depth)): inner Storage not flattened")
+                return
+            }
+            do {
+                try fm.removeItem(at: storageDir)
+                LCUtils.zcLog("[ZC] zcdroid shared storage flattened one Storage level (\(label), depth \(depth)): \(result.copied) files merged up")
+            } catch {
+                LCUtils.zcLog("[ZC] zcdroid shared storage flatten shell removal failed (\(label), depth \(depth)): \(error.localizedDescription)")
+            }
+        }
+        flattenStorageNesting(coreSide, label: "core", depth: 0)
+        flattenStorageNesting(hostSide, label: "host", depth: 0)
+
         func snapshot(_ root: URL) -> (files: [String: (size: Int64, mtime: Double)], dirs: Set<String>) {
             var files: [String: (size: Int64, mtime: Double)] = [:]
             var dirs: Set<String> = []
+            let rootPath = canonicalPath(root)
+            // A sdcard-shaped Storage tree that could not
+            // be flattened this round never mirrors: it
+            // stays out of the snapshot (and so out of
+            // the manifest) until the flatten lands it.
+            let storageDir = root.appending(path: "Storage", directoryHint: .isDirectory)
+            var storageIsDir: ObjCBool = false
+            let excludeStorage = fm.fileExists(atPath: storageDir.path, isDirectory: &storageIsDir)
+                && storageIsDir.boolValue && isNestedStorageTree(storageDir)
             guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isDirectoryKey]) else { return (files, dirs) }
             for case let url as URL in walker {
+                let path = canonicalPath(url)
+                guard path.hasPrefix(rootPath + "/") else { continue }
+                let relative = String(path.dropFirst(rootPath.count + 1))
+                if excludeStorage && (relative == "Storage" || relative.hasPrefix("Storage/")) { continue }
                 guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isDirectoryKey]) else { continue }
-                let relative = String(url.path.dropFirst(root.path.count + 1))
                 if values.isDirectory == true {
                     dirs.insert(relative)
                 } else if values.isRegularFile == true {
@@ -889,6 +1031,11 @@ enum APKRuntimeSupport {
                 let target = inCore
                     ? coreSide.appending(path: path, directoryHint: .isDirectory)
                     : hostSide.appending(path: path, directoryHint: .isDirectory)
+                // A manifest-only folder (flattened away
+                // or excluded this round) is already gone
+                // on both sides; removing it again would
+                // only count a failure every sync.
+                guard fm.fileExists(atPath: target.path) else { continue }
                 let contents = (try? fm.contentsOfDirectory(atPath: target.path)) ?? []
                 if contents.isEmpty {
                     if (try? fm.removeItem(at: target)) != nil {
