@@ -381,7 +381,7 @@ target ZCJIT type=com.apple.product-type.framework
   SWIFT_VERSION = 5.0
   TARGETED_DEVICE_FAMILY = 1,2
 synced folder Resources
-  PBXFileSystemSynchronizedBuildFileExceptionSet LiveContainer: ['AppIconGrey60x60@2x.png', 'AppIconGrey76x76@2x~ipad.png', 'Assets.xcassets', 'DefaultIcon.png', 'Localizable.xcstrings', 'Settings.bundle', 'Shortcuts/shortcut-altstore.png', 'Shortcuts/shortcut-muse-dark.png', 'Shortcuts/shortcut-muse.png', 'Shortcuts/shortcut-wechat.png', 'universal.js']
+  PBXFileSystemSynchronizedBuildFileExceptionSet LiveContainer: ['Assets.xcassets', 'Localizable.xcstrings', 'Settings.bundle', 'Shortcuts/shortcut-altstore.png', 'Shortcuts/shortcut-muse-dark.png', 'Shortcuts/shortcut-muse.png', 'Shortcuts/shortcut-wechat.png', 'universal.js']
   PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet Embed Frameworks: ['Frameworks/CydiaSubstrate.framework'] attrs={'Frameworks/CydiaSubstrate.framework': ['CodeSignOnCopy', 'RemoveHeadersOnCopy']}
 synced folder LiveContainerSwiftUI
 synced folder TweakLoader
