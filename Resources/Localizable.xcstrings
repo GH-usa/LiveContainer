@@ -34123,6 +34123,102 @@
           }
         }
       }
+    },
+    "zc.zcdroid.checkFailedNetwork %@": {
+      "comment": "ZCDroid settings: update check outcome, network failure with detail.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update check failed: network error (%@). Check the connection or proxy, then retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查失败：网络错误（%@）。检查网络或代理后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查失败：网络错误（%@）。检查网络或代理后重试。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.checkFailedHTTP %@": {
+      "comment": "ZCDroid settings: update check outcome, HTTP failure with status.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update check failed: server returned %@. Retry later."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查失败：服务器返回 %@。稍后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查失败：服务器返回 %@。稍后重试。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.checkFailedDecode %@": {
+      "comment": "ZCDroid settings: update check outcome, decode failure with field.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update check failed: version file unreadable (%@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查失败：版本文件解析失败（%@）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查失败：版本文件解析失败（%@）。"
+          }
+        }
+      }
+    },
+    "zc.zcdroid.recommendsNewerZC": {
+      "comment": "ZCDroid settings: update check outcome, newest core recommends a newer zContainer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New version %@ — update zContainer to %@ or newer first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有新版本 %@，建议先更新 ZC 到 %@ 或更高"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有新版本 %@，建议先更新 ZC 到 %@ 或更高"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

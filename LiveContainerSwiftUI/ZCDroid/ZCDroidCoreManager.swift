@@ -40,13 +40,40 @@ struct ZCDroidCoreRelease: Decodable {
     let sha256: String
     let date: String?
     let minimumZCVersion: String?
+    /// The zContainer the core recommends (2.0.0.66):
+    /// past this host the check prompts "update zC
+    /// first" instead of failing; only
+    /// `minimumZCVersion` hard-blocks the install.
+    let recommendedZCVersion: String?
     /// The release's update notes (2.0.0.50), shown
     /// in the auto-update notice. Optional: a
     /// manifest without notes still installs.
     let notes: String?
 
     enum CodingKeys: String, CodingKey {
-        case version, build, downloadURL, size, sha256, date, minimumZCVersion, notes
+        case version, build, downloadURL, size, sha256, date, minimumZCVersion, recommendedZCVersion, notes
+    }
+
+    init(
+        version: String,
+        build: String?,
+        downloadURL: String,
+        size: Int64?,
+        sha256: String,
+        date: String?,
+        minimumZCVersion: String?,
+        recommendedZCVersion: String?,
+        notes: String?
+    ) {
+        self.version = version
+        self.build = build
+        self.downloadURL = downloadURL
+        self.size = size
+        self.sha256 = sha256
+        self.date = date
+        self.minimumZCVersion = minimumZCVersion
+        self.recommendedZCVersion = recommendedZCVersion
+        self.notes = notes
     }
 
     /// `build` decodes from a string or a number
@@ -69,6 +96,7 @@ struct ZCDroidCoreRelease: Decodable {
         sha256 = try container.decode(String.self, forKey: .sha256)
         date = try container.decodeIfPresent(String.self, forKey: .date)
         minimumZCVersion = try container.decodeIfPresent(String.self, forKey: .minimumZCVersion)
+        recommendedZCVersion = try container.decodeIfPresent(String.self, forKey: .recommendedZCVersion)
         notes = try container.decodeIfPresent(String.self, forKey: .notes)
     }
 }
@@ -77,6 +105,89 @@ struct ZCDroidCoreRelease: Decodable {
 struct ZCDroidCoreManifest: Decodable {
     let latest: String
     let releases: [ZCDroidCoreRelease]
+}
+
+/// The flat core version file the Source repo actually
+/// publishes (2.0.0.66): one release, no `releases`
+/// array. The host decoded only the array shape, so
+/// every check failed with a generic "could not fetch"
+/// while the file sat online and healthy — the check
+/// now reads both shapes.
+struct ZCDroidCoreFlatManifest: Decodable {
+    let latest: String
+    let build: Int?
+    let minHostVersion: String?
+    let recommendedHostVersion: String?
+    let ipa: String?
+    let downloadURL: String?
+    let size: Int64?
+    let sha256: String
+    let notes: String?
+
+    var release: ZCDroidCoreRelease {
+        ZCDroidCoreRelease(
+            version: latest,
+            build: build.map(String.init),
+            downloadURL: downloadURL
+                ?? "https://github.com/Jonny-Zhou/Source/releases/download/zcdroid-\(latest)/\(ipa ?? "ZCDroid-\(latest).ipa")",
+            size: size,
+            sha256: sha256,
+            date: nil,
+            minimumZCVersion: minHostVersion,
+            recommendedZCVersion: recommendedHostVersion,
+            notes: notes
+        )
+    }
+}
+
+/// Why a core update check failed (2.0.0.66), split
+/// the way the person can act on it: the network
+/// (offline, timeout, a proxy's fake-IP/TLS break),
+/// the server's answer, or the file's shape. The
+/// settings page shows the specific reason and the
+/// log carries the same classification.
+enum ZCDroidCoreCheckError: Error {
+    case network(String)
+    case http(Int)
+    case decode(String)
+    case empty
+
+    var userText: String {
+        switch self {
+        case .network(let detail):
+            return "zc.zcdroid.checkFailedNetwork %@".localizeWithFormat(detail)
+        case .http(let status):
+            return "zc.zcdroid.checkFailedHTTP %@".localizeWithFormat(String(status))
+        case .decode(let detail):
+            return "zc.zcdroid.checkFailedDecode %@".localizeWithFormat(detail)
+        case .empty:
+            return "zc.zcdroid.manifestFailed".loc
+        }
+    }
+
+    var logText: String {
+        switch self {
+        case .network(let detail): return "network: \(detail)"
+        case .http(let status): return "http \(status)"
+        case .decode(let detail): return "decode: \(detail)"
+        case .empty: return "empty manifest"
+        }
+    }
+
+    /// Classifies a fetch error: URLError codes the
+    /// person can recognise (offline -1009, timeout
+    /// -1001, host -1003/-1004, TLS -1200 — the usual
+    /// shapes of a proxy fake-IP break), anything else
+    /// by its description.
+    static func classify(_ error: Error) -> ZCDroidCoreCheckError {
+        if let check = error as? ZCDroidCoreCheckError {
+            return check
+        }
+        if let urlError = error as? URLError {
+            return .network("\(urlError.code.rawValue) \(urlError.localizedDescription)")
+        }
+        return .network(error.localizedDescription)
+    }
 }
 
 /// The manifest inside an installed core bundle, listing the
@@ -186,6 +297,12 @@ final class ZCDroidCoreManager: ObservableObject {
         case upToDate(version: String)
         case updateAvailable(version: String)
         case requiresNewerZC(version: String, minimumZC: String)
+        /// The newest core recommends a newer
+        /// zContainer (2.0.0.66): the check says
+        /// "update zC first" plainly instead of
+        /// failing, and the install stays allowed —
+        /// only the minimum hard-blocks.
+        case recommendsNewerZC(version: String, recommendedZC: String)
         case failed
     }
     @Published private(set) var lastCheckOutcome: UpdateCheckOutcome?
@@ -794,6 +911,9 @@ final class ZCDroidCoreManager: ObservableObject {
         if newer, let minimum = release.minimumZCVersion,
            Self.compareVersions(Self.hostVersion, minimum) < 0 {
             lastCheckOutcome = .requiresNewerZC(version: release.version, minimumZC: minimum)
+        } else if newer, let recommended = release.recommendedZCVersion,
+                  Self.compareVersions(Self.hostVersion, recommended) < 0 {
+            lastCheckOutcome = .recommendsNewerZC(version: release.version, recommendedZC: recommended)
         } else if newer {
             lastCheckOutcome = .updateAvailable(version: release.version)
         } else {
@@ -890,32 +1010,100 @@ final class ZCDroidCoreManager: ObservableObject {
             LCUtils.zcLog("[ZC] zcdroid update check latest=\(release.version) installed=\(coreVersion ?? "none") outcome=\(String(describing: lastCheckOutcome))")
             return release
         } catch {
-            updateCheckError = "zc.zcdroid.manifestFailed".loc
+            // The specific reason, in the page and the
+            // log (2.0.0.66): network, HTTP status,
+            // decode field, or version gate — never a
+            // bare "check failed" again.
+            let checkError = ZCDroidCoreCheckError.classify(error)
+            updateCheckError = checkError.userText
             lastCheckOutcome = .failed
-            // The full error, not its localized summary
-            // (2.0.0.26): a DecodingError's field path is
-            // what names the manifest field that broke.
-            LCUtils.zcLog("[ZC] zcdroid update check failed: \(String(describing: error))")
+            LCUtils.zcLog("[ZC] zcdroid update check failed: \(checkError.logText) (\(String(describing: error)))")
             return nil
         }
     }
 
+    /// The manifest through the GitHub API (2.0.0.66),
+    /// the fallback when the raw host is unreachable
+    /// (a proxy fake-IP break hits raw.githubusercontent
+    /// first): the contents endpoint with the raw
+    /// media type returns the file itself.
+    private static let manifestAPIURL = URL(string: "https://api.github.com/repos/Jonny-Zhou/Source/contents/ZCDroid/core/version.json?ref=main")!
+
     private static func fetchLatestRelease() async throws -> ZCDroidCoreRelease {
-        let data: Data
+        // Attempts (2.0.0.66): the raw file through
+        // the download engine, once more after a
+        // breath, then the GitHub API. Every attempt
+        // is logged with its classification, and the
+        // last error is the one reported.
+        var lastError: Error = ZCDroidCoreCheckError.empty
+        for attempt in 1...3 {
+            do {
+                let data: Data
+                if attempt < 3 {
+                    // The manifest bypasses every cache: a cached
+                    // copy from minutes ago hides a new core
+                    // (2.0.0.43).
+                    data = try await ZCDownloadEngine.shared.data(from: manifestURL, bypassCache: true)
+                } else {
+                    data = try await fetchManifestViaAPI()
+                }
+                let release = try parseManifest(data)
+                LCUtils.zcLog("[ZC] zcdroid manifest fetched attempt=\(attempt) latest=\(release.version)")
+                return release
+            } catch {
+                lastError = error
+                LCUtils.zcLog("[ZC] zcdroid manifest attempt \(attempt) failed: \(ZCDroidCoreCheckError.classify(error).logText)")
+                if attempt == 1 {
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                }
+            }
+        }
+        throw ZCDroidCoreCheckError.classify(lastError)
+    }
+
+    private static func fetchManifestViaAPI() async throws -> Data {
+        var request = URLRequest(url: manifestAPIURL)
+        request.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.timeoutInterval = 15
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw ZCDroidCoreCheckError.http(http.statusCode)
+        }
+        return data
+    }
+
+    /// Reads either manifest shape (2.0.0.66): the
+    /// `releases` array, or the flat version file the
+    /// Source repo publishes. A decode failure names
+    /// the field path, so the log says what broke.
+    private static func parseManifest(_ data: Data) throws -> ZCDroidCoreRelease {
+        let decoder = JSONDecoder()
+        if let manifest = try? decoder.decode(ZCDroidCoreManifest.self, from: data) {
+            guard let release = manifest.releases.first(where: { $0.version == manifest.latest })
+                ?? manifest.releases.max(by: { compareVersions($0.version, $1.version) < 0 }) else {
+                throw ZCDroidCoreCheckError.empty
+            }
+            return release
+        }
         do {
-            // The manifest bypasses every cache: a cached
-            // copy from minutes ago hides a new core
-            // (2.0.0.43).
-            data = try await ZCDownloadEngine.shared.data(from: manifestURL, bypassCache: true)
-        } catch {
-            throw "zc.zcdroid.manifestFailed".loc
+            return try decoder.decode(ZCDroidCoreFlatManifest.self, from: data).release
+        } catch let error as DecodingError {
+            throw ZCDroidCoreCheckError.decode(describe(error))
         }
-        let manifest = try JSONDecoder().decode(ZCDroidCoreManifest.self, from: data)
-        guard let release = manifest.releases.first(where: { $0.version == manifest.latest })
-            ?? manifest.releases.max(by: { compareVersions($0.version, $1.version) < 0 }) else {
-            throw "zc.zcdroid.manifestFailed".loc
+    }
+
+    private static func describe(_ error: DecodingError) -> String {
+        switch error {
+        case .keyNotFound(let key, let context):
+            return "missing \(key.stringValue) at \(context.codingPath.map(\.stringValue).joined(separator: "."))"
+        case .typeMismatch(_, let context), .valueNotFound(_, let context):
+            return "\(context.debugDescription) at \(context.codingPath.map(\.stringValue).joined(separator: "."))"
+        case .dataCorrupted(let context):
+            return context.debugDescription
+        @unknown default:
+            return String(describing: error)
         }
-        return release
     }
 
     /// Dotted version comparison: -1, 0 or 1.
@@ -1034,7 +1222,15 @@ final class ZCDroidCoreManager: ObservableObject {
             }
             if let minimum = release.minimumZCVersion,
                Self.compareVersions(Self.hostVersion, minimum) < 0 {
+                LCUtils.zcLog("[ZC] zcdroid install blocked: core \(release.version) needs zC \(minimum), host \(Self.hostVersion)")
                 throw "zc.zcdroid.minimumZC %@".localizeWithFormat(minimum)
+            }
+            if let recommended = release.recommendedZCVersion,
+               Self.compareVersions(Self.hostVersion, recommended) < 0 {
+                // Recommended, not required (2.0.0.66):
+                // the install proceeds, the log notes
+                // the host is behind the recommendation.
+                LCUtils.zcLog("[ZC] zcdroid core \(release.version) recommends zC \(recommended), host \(Self.hostVersion); installing anyway")
             }
             LCUtils.zcLog("[ZC] zcdroid download start version=\(release.version) size=\(release.size ?? -1)")
             let file = try await download(release: release)

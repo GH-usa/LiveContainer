@@ -117,7 +117,7 @@ struct ZCDroidSettingsView: View {
                         case .updateAvailable:
                             Image(systemName: "arrow.up.circle.fill")
                                 .foregroundStyle(Color.accentColor)
-                        case .requiresNewerZC:
+                        case .requiresNewerZC, .recommendsNewerZC:
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(Color.orange)
                         case .failed:
@@ -290,6 +290,8 @@ struct ZCDroidSettingsView: View {
             return String(format: "zc.zcdroid.newVersionAvailable".loc, version)
         case .requiresNewerZC(let version, let minimumZC):
             return String(format: "zc.zcdroid.requiresNewerZC".loc, version, minimumZC)
+        case .recommendsNewerZC(let version, let recommendedZC):
+            return String(format: "zc.zcdroid.recommendsNewerZC".loc, version, recommendedZC)
         case .failed:
             return "zc.zcdroid.checkFailed".loc
         }
