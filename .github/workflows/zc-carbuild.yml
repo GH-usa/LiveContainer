@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   carbuild:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
