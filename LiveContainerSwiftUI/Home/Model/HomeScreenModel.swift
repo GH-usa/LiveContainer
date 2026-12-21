@@ -147,24 +147,6 @@ final class HomeScreenModel {
 
     /// The app the person asked to remove, while the question shows.
     var pendingRemoval: LCAppModel?
-    /// The APK app whose Android runtime isn't ready, while
-    /// the prompt offering the ZCDroid core download shows.
-    var apkAppMissingRuntime: LCAppModel?
-    /// The APK app waiting on a ZCDroid core download, while
-    /// the install sheet shows its progress.
-    var zcdroidInstallApp: LCAppModel?
-    /// Whether Settings should push its ZCDroid page when it
-    /// opens, as an APK app's settings asked (2.0.0.24).
-    var zcdroidSettingsPending = false
-    /// Whether Settings should open on its ZCDroid page once
-    /// the screen over the Home Screen has closed.
-    @ObservationIgnored var pendingZCDroidSettings = false
-    /// Whether the core's Android settings page should open
-    /// once Settings has closed (2.0.0.58): the page is the
-    /// core guest's window, and opening it under the
-    /// Settings cover left it hidden behind the cover —
-    /// the tap looked dead.
-    @ObservationIgnored var pendingCoreSettingsOpen = false
     /// Whether Customize is open, from edit mode's Edit menu.
     var isCustomizing = false
     /// Whether Files is open to pick an IPA to install.
@@ -266,7 +248,6 @@ final class HomeScreenModel {
         }
         loadDockRecents()
         prerenderReturnPageIcons(returnPage: returnPage)
-        ZCDroidCoreManager.shared.configure(coordinator: coordinator)
         // Windows grow out of their desktop icon and
         // shrink back into it (the C open/close,
         // 2.0.0.50): the window layer asks here where
@@ -284,10 +265,6 @@ final class HomeScreenModel {
                 return nil
             }
             return self.iconFrame(of: .app(key))
-        }
-        ZCDroidCoreManager.shared.onLaunchRequested = { [weak self] app in
-            self?.zcdroidInstallApp = nil
-            self?.launch(app)
         }
         // A finished install of a new app turns the
         // desktop to its page (2.0.0.47).
@@ -545,7 +522,6 @@ final class HomeScreenModel {
         defer {
             clampPage()
         }
-        APKIconMigration.runOnce(apps: newApps)
         var lookup: [String: LCAppModel] = [:]
         var keys: [String] = []
         for app in newApps {
@@ -558,22 +534,6 @@ final class HomeScreenModel {
         apps = lookup
 
         var updated = layout
-        // Android shells that moved to Android/Apps
-        // (2.0.0.57) carry new keys; remap their old
-        // keys first so their icons keep their places.
-        var remap: [String: String] = [:]
-        for app in newApps {
-            guard let key = app.homeKey,
-                  let rel = app.appInfo.relativeBundlePath,
-                  rel.hasPrefix("Android/Apps/"),
-                  let bid = app.appInfo.bundleIdentifier() else { continue }
-            let folder = (rel as NSString).lastPathComponent
-            let oldKey = "\(bid):\(folder)"
-            if oldKey != key, !keys.contains(oldKey) {
-                remap[oldKey] = key
-            }
-        }
-        updated.remapAppKeys(remap)
         updated.reconcile(withAppKeys: keys)
         if updated != layout {
             // Syncs before the desktop's first presented

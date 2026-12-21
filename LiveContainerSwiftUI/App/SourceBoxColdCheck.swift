@@ -32,7 +32,7 @@ enum SourceBoxColdCheck {
     static func runIfNeeded() async {
         let model = DataManager.shared.model
         guard let box = (model.apps + model.hiddenApps).first(where: {
-            $0.bundleIdentifier == bundleID && !$0.uiIsAPKApp
+            $0.bundleIdentifier == bundleID
         }) else {
             return
         }
@@ -138,7 +138,7 @@ enum SourceBoxColdCheck {
     private static func installedVersions() -> [String: InstalledVersion] {
         let model = DataManager.shared.model
         var installed: [String: InstalledVersion] = [:]
-        for app in model.apps + model.hiddenApps where !app.uiIsAPKApp {
+        for app in model.apps + model.hiddenApps {
             let version = app.appInfo.version() ?? ""
             guard !version.isEmpty, version != "?" else {
                 continue

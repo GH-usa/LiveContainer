@@ -5,7 +5,7 @@
 //  The apps installed or updated since they were
 //  last opened (2.0.0.52): their Home Screen names
 //  wear iOS's small dot — blue for an iOS app,
-//  Android green for an APK — until the app opens
+//  until the app opens
 //  once. Installing or updating marks an app;
 //  opening it clears the mark. Apps already
 //  installed when this arrived carry no mark.

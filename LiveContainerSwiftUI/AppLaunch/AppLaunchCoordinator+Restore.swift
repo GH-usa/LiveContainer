@@ -37,12 +37,6 @@ extension AppLaunchCoordinator {
         if #available(iOS 16.0, *) {
             MultitaskDockManager.shared.closeAllWindows()
         }
-        // The core guest is deleted with the other guests;
-        // ZCDroid goes back to its fresh-install state:
-        // off, no core, no placeholder until enabled.
-        ZCDroidCoreManager.shared.cancelDownload()
-        ZCDroidCoreManager.shared.setEnabled(false)
-
         let guests = sharedModel.apps + sharedModel.hiddenApps
         var removedApps = 0
         for app in guests {
@@ -115,7 +109,6 @@ extension AppLaunchCoordinator {
             try? fm.removeItem(at: LCPath.zcModulesPath.appending(path: name, directoryHint: .isDirectory))
         }
 
-        ZCDroidCoreManager.shared.refreshState()
         refreshGuestURLSchemes()
         onAppsChanged()
         LCUtils.zcLog("[ZC] restore zContainer removed apps=\(removedApps) modules=\(removedModules)")

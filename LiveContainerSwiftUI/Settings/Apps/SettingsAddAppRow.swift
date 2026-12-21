@@ -35,7 +35,7 @@ struct SettingsAddAppRow: View {
         .disabled(coordinator.isInstalling)
         .betterFileImporter(
             isPresented: $isChoosingIPA,
-            types: [.ipa, .tipa, .apk],
+            types: [.ipa, .tipa],
             multiple: false,
             callback: installPickedFiles,
             onDismiss: { isChoosingIPA = false }

@@ -34,9 +34,6 @@ struct HomeAppIcon: View {
                     if app.uiIsJITNeeded || app.appInfo.is32bit {
                         HomeJITRibbon(iconSize: metrics.iconSize)
                     }
-                    if app.uiIsAPKApp {
-                        HomeAndroidBadge(iconSize: metrics.iconSize)
-                    }
                 }
                 .clipShape(.rect(cornerRadius: metrics.iconCornerRadius, style: .continuous))
                 .homeIconRim(cornerRadius: metrics.iconCornerRadius)
@@ -60,14 +57,13 @@ struct HomeAppIcon: View {
 
             if showsLabel {
                 // A just-installed or just-updated app
-                // wears iOS's dot beside its name
-                // (2.0.0.52): blue for an iOS app,
-                // Android's green for an APK, gone
-                // after the app opens once.
+                // wears iOS's blue dot beside its name
+                // (2.0.0.52), gone after the app opens
+                // once.
                 if UnopenedApps.shared.isUnopened(app) {
                     HStack(spacing: 3) {
                         Circle()
-                            .fill(app.uiIsAPKApp ? Color(red: 0x3D / 255, green: 0xDC / 255, blue: 0x84 / 255) : Color.blue)
+                            .fill(Color.blue)
                             .frame(width: 6, height: 6)
                         HomeIconLabel(title: app.displayName)
                     }

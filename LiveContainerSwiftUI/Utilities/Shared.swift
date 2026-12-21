@@ -18,16 +18,6 @@ struct LCPath {
     }()
     public static let bundlePath = docPath.appendingPathComponent("Applications")
     public static let dataPath = docPath.appendingPathComponent("Data/Application")
-    /// Android (ZCDroid) app shells (2.0.0.57): the
-    /// .app bundles holding each APK, under the
-    /// document root's Android/Apps — out of
-    /// Applications, where only iOS guests live.
-    public static let androidAppsPath = docPath.appendingPathComponent("Android/Apps")
-    /// Android app data, one folder per package
-    /// (2.0.0.57): Android/data/<package>, beside the
-    /// shells — no longer inside the core guest's
-    /// container.
-    public static let androidDataPath = docPath.appendingPathComponent("Android/data")
     public static let appGroupPath = docPath.appendingPathComponent("Data/AppGroup")
     public static let tweakPath = docPath.appendingPathComponent("Tweaks")
 
@@ -55,27 +45,13 @@ struct LCPath {
     }()
     public static let lcGroupBundlePath = lcGroupDocPath.appendingPathComponent("Applications")
     public static let lcGroupDataPath = lcGroupDocPath.appendingPathComponent("Data/Application")
-    public static let lcGroupAndroidAppsPath = lcGroupDocPath.appendingPathComponent("Android/Apps")
-    public static let lcGroupAndroidDataPath = lcGroupDocPath.appendingPathComponent("Android/data")
     public static let lcGroupAppGroupPath = lcGroupDocPath.appendingPathComponent("Data/AppGroup")
     public static let lcGroupTweakPath = lcGroupDocPath.appendingPathComponent("Tweaks")
 
-    /// The folder an app's `relativeBundlePath` names
-    /// (2.0.0.57): a plain folder name sits in
-    /// Applications as always; an Android app's path
-    /// carries its Android/Apps home, so it resolves
-    /// against the document root instead.
+    /// The folder an app's `relativeBundlePath` names:
+    /// a plain folder name inside Applications.
     public static func bundleURL(relativePath: String, isShared: Bool) -> URL {
-        if relativePath.contains("/") {
-            return (isShared ? lcGroupDocPath : docPath).appending(path: relativePath, directoryHint: .isDirectory)
-        }
         return (isShared ? lcGroupBundlePath : bundlePath).appending(path: relativePath, directoryHint: .isDirectory)
-    }
-
-    /// An Android app's shell folder relative path
-    /// (2.0.0.57): Android/Apps/<folder>.app.
-    public static func androidBundleRelativePath(package: String, folder: String) -> String {
-        "Android/Apps/\(folder)"
     }
     
     public static func ensureAppGroupPaths() throws {
@@ -225,7 +201,6 @@ extension String: @retroactive LocalizedError {
 extension UTType {
     static let ipa = UTType(filenameExtension: "ipa")!
     static let tipa = UTType(filenameExtension: "tipa")!
-    static let apk = UTType(filenameExtension: "apk") ?? .data
     static let dylib = UTType(filenameExtension: "dylib")!
     static let lcFramework = UTType(filenameExtension: "framework", conformingTo: .package)!
     static let p12 = UTType(filenameExtension: "p12")!

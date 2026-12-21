@@ -40,8 +40,8 @@ enum AppLink: Equatable {
     /// item holds the URL in Base64.
     case openURL(String)
 
-    /// Tidies the desktop — iOS apps by name first,
-    /// Android apps by name after, the dock untouched
+    /// Tidies the desktop — apps by name, the dock
+    /// untouched
     /// — from `zcontainer://organize-desktop`, the
     /// standalone organizer app's link (2.0.0.50).
     case organizeDesktop

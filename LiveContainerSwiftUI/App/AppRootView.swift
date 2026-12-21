@@ -52,9 +52,8 @@ struct AppRootView: View {
         // always sees it (2.0.0.11).
         .homeStatusBarHidden(home.isEditing || home.isFolderShown)
         .onChange(of: onboarding.isPresented, onboardingChanged)
-        // The floating Home button's own window and the
-        // Android navigation bar follow the surface in
-        // front (2.0.0.10, 2.0.0.30):
+        // The floating Home button's own window follows
+        // the surface in front (2.0.0.10):
         // one refresh per surface change, fanned out here so
         // the modifier chain stays type-checkable.
         .onChange(of: home.presentedScreen?.id) { refreshSurfaces() }
@@ -66,7 +65,6 @@ struct AppRootView: View {
         // ones at once, then check in the background.
         .task {
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
-            AndroidNavBarController.shared.start(model: home, onboarding: onboarding)
             // The desktop organizer's channel (2.0.0.50):
             // the standalone organizer app asks through
             // the Zeus group or a link, and the host
@@ -79,9 +77,9 @@ struct AppRootView: View {
             SigningWidgetChannel.shared.start(model: home)
             // Module data consolidates under ZCModules/
             // (2.0.0.25) before anything reads the old
-            // locations: StikJIT, the table, module settings
-            // and ZC Droid staging move in, and the table's
-            // legacy read path becomes a link.
+            // locations: StikJIT, the table and module
+            // settings move in, and the table's legacy
+            // read path becomes a link.
             ZCModulesMigration.runIfNeeded()
             // The translator is built in (2.0.0.29): the
             // host assist loads the bundled payload into
@@ -97,20 +95,7 @@ struct AppRootView: View {
             // a Tweaks copy from earlier builds migrates
             // there first.
             ZCJITModule.seedIfAbsent()
-            // An app-switch the core asked for before
-            // zContainer went away (2.0.0.48, core
-            // 1.0.29) lands first; the watcher then
-            // carries switches for the rest of the run.
-            await ZCDroidCoreManager.shared.consumeLaunchRequestIfPending()
-            ZCDroidCoreManager.shared.startLaunchRequestWatcher()
-            // Cold start lands on the desktop
-            // (2.0.0.49): the last APK is not reopened
-            // here, even when its guest died — a failed
-            // start would otherwise greet every cold
-            // start with the same failing window. The
-            // death relaunch lives on in-session only,
-            // where the guest dies under the person in
-            // its window (MultitaskAppWindow).
+            // Cold start lands on the desktop (2.0.0.49).
             // SourceBox gets its update check at cold
             // start too (2.0.0.48), a few seconds in so
             // the launch settles first; its badge lands
@@ -145,9 +130,9 @@ struct AppRootView: View {
             // The desktop prompt knows the same updates from
             // the first frame. A few seconds in (2.0.0.49
             // stagger), the automatic round runs first —
-            // 汉化词表, StikJIT 载荷 and the ZCDroid
-            // core check, download and install themselves
-            // (2.0.0.50) — then the desktop refresh reads
+            // 汉化词表 and StikJIT 载荷 check, download
+            // and install themselves (2.0.0.50) — then
+            // the desktop refresh reads
             // what is still pending and checks zContainer
             // itself.
             DesktopUpdateCenter.shared.refreshKnown()
@@ -155,47 +140,18 @@ struct AppRootView: View {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 await AutoUpdateCenter.shared.run()
                 await DesktopUpdateCenter.shared.refresh()
-                // Installed APKs take their Chinese
-                // names without a reinstall (2.0.0.50).
-                await home.coordinator.rescanAPKLabels()
             }
             // DeviceInfo.json stays current for guests that
             // unlock sources by UDID (2.0.0.9).
             ZeusGroup.refreshDeviceInfo()
             // Guest badge counts for the desktop icons.
             HomeBadgeCenter.shared.refresh()
-            // Android data homes (2.0.0.60): at launch,
-            // every Android app's data batch-migrates
-            // to Android/data — no opening each app
-            // first. Verified copy, then the staging
-            // folder retires; failures keep staging
-            // and retry next launch. Off the main
-            // thread, a few seconds in so the launch
-            // settles first.
-            Task {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                DispatchQueue.global(qos: .utility).async {
-                    APKRuntimeSupport.migrateAllAndroidDataAtLaunch()
-                }
-            }
             Task {
                 try? await Task.sleep(nanoseconds: 9_000_000_000)
                 await ModuleUpdateCenter.shared.checkAll()
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
-                // Android data homes (2.0.0.59): with
-                // the core guest gone, its staging
-                // working copies sync home to
-                // Android/data and retire, so at rest
-                // no Android data sits in the ZCDroid
-                // folder. A running guest's tree is
-                // skipped inside.
-                DispatchQueue.global(qos: .utility).async {
-                    APKRuntimeSupport.syncBackAndRetireAllAndroidData()
-                }
-            }
             if phase == .active {
                 HomeBadgeCenter.shared.refresh()
                 // SideStore may have re-paired while covered;
@@ -203,9 +159,8 @@ struct AppRootView: View {
                 ZeusGroup.refreshDeviceInfo()
                 // Coming back to the front counts as
                 // opening zContainer for the automatic
-                // updates (2.0.0.50): a stale round, or a
-                // core update deferred by a running
-                // guest, runs again.
+                // updates (2.0.0.50): a stale round
+                // runs again.
                 AutoUpdateCenter.shared.runIfStale()
                 // An organizer request left while the
                 // organizer held the screen runs now
@@ -227,14 +182,12 @@ struct AppRootView: View {
     }
 
     /// Every host overlay that tracks the front surface
-    /// re-reads it: the floating Home button and the
-    /// Android navigation bar.
+    /// re-reads it: the floating Home button.
     private func refreshSurfaces() {
         // Validation, not just a re-decision (2.0.0.52):
         // surface changes are where a lost floating
         // button gets rebuilt.
         HostHomeButtonController.shared.validateAndRestore()
-        AndroidNavBarController.shared.refreshSurface()
     }
 
     /// Closes what's open over the Home Screen, like Settings, when

@@ -33,30 +33,6 @@ struct HomePresentations: ViewModifier {
                 if !app.uiContainers.isEmpty {
                     Text("zc.home.deleteKeepDataMessage".loc)
                 }
-                if app.uiIsAPKApp, APKRuntimeSupport.huskEntryHasUserData(for: app, in: model.sharedModel) {
-                    Text("zc.apk.deleteKeepsHuskData".loc)
-                }
-            }
-            .alert(
-                "zc.zcdroid.promptTitle".loc,
-                isPresented: Binding<Bool>.isPresented(for: $model.apkAppMissingRuntime),
-                presenting: model.apkAppMissingRuntime
-            ) { app in
-                Button(ZCDroidCoreManager.shared.coreInstalled ? "zc.zcdroid.enableAndOpen".loc : "zc.zcdroid.downloadCore".loc) {
-                    model.openWithZCDroid(app)
-                }
-                Button("lc.common.cancel".loc, role: .cancel) { }
-            } message: { _ in
-                Text("zc.zcdroid.promptMessage".loc)
-            }
-            .sheet(
-                isPresented: Binding<Bool>.isPresented(for: $model.zcdroidInstallApp)
-            ) {
-                if let app = model.zcdroidInstallApp {
-                    ZCDroidInstallProgressView(appName: app.displayName) {
-                        model.cancelZCDroidInstall()
-                    }
-                }
             }
             .sheet(isPresented: $model.isCustomizing) {
                 HomeCustomizeSheet()
@@ -76,7 +52,7 @@ struct HomePresentations: ViewModifier {
             }
             .betterFileImporter(
                 isPresented: $model.isChoosingIPA,
-                types: [.ipa, .tipa, .apk],
+                types: [.ipa, .tipa],
                 multiple: true,
                 callback: model.installPickedFiles,
                 onDismiss: model.filePickerDidClose
@@ -114,7 +90,7 @@ struct HomePresentations: ViewModifier {
             }
             .betterFileImporter(
                 isPresented: $model.isChoosingSideStoreIPA,
-                types: [.ipa, .tipa, .apk],
+                types: [.ipa, .tipa],
                 multiple: false,
                 callback: model.installPickedFileInSideStore,
                 onDismiss: { model.isChoosingSideStoreIPA = false }

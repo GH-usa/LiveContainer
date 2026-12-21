@@ -22,9 +22,7 @@ struct SettingsRootList: View {
     /// Pushes the wallpaper page when Settings was opened on it
     /// from SideStore's menu (2.0.0.9).
     @State private var opensWallpaper = false
-    /// Pushes Advanced when Settings was opened on it from an
-    /// APK app's settings, on the way to its ZCDroid page
-    /// (2.0.0.24).
+    /// Pushes Advanced when Settings was opened on it.
     @State private var opensAdvanced = false
 
     var body: some View {

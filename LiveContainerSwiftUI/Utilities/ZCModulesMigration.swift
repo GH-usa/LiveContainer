@@ -43,11 +43,6 @@ enum ZCModulesMigration {
             into: LCPath.moduleSettingsPath
         )
 
-        // ZC Droid's staged apps live in the core guest's
-        // own Documents under the same ZCModules layout;
-        // staging migrates them there (APKRuntime), so the
-        // host root has nothing of ZCDroid's to move.
-
         migrateTranslatorTable()
         sweepStaleCaches()
     }

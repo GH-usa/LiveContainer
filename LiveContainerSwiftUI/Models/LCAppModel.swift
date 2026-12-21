@@ -259,11 +259,6 @@ class LCAppModel: ObservableObject, Hashable {
         }
         // Opening clears the new-app dot (2.0.0.52).
         await UnopenedApps.shared.clear(self)
-        if uiIsAPKApp {
-            // An APK app opens through its Android runtime,
-            // never as a guest; the coordinator routes it.
-            return
-        }
         if uiIsShortcutApp {
             // A shortcut opens its app outside zContainer;
             // the coordinator routes it.
@@ -432,8 +427,8 @@ class LCAppModel: ObservableObject, Hashable {
         func writeLaunchKeys() {
             let selectedValue = bundleIdOverride ?? self.appInfo.relativeBundlePath
             UserDefaults.standard.set(selectedValue, forKey: "selected")
-            // Built-in JIT's bootstrap gate reads this: forceJIT
-            // guests (APK -> Husk) carry no isJITNeeded flag.
+            // Built-in JIT's bootstrap gate reads this: a
+            // forceJIT guest carries no isJITNeeded flag.
             if jitNeeded && JITEnablerType.current == .BuiltIn {
                 LCUtils.appGroupUserDefault.set(selectedValue, forKey: "ZCBuiltInJITForceGuest")
             }

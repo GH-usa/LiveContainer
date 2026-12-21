@@ -180,7 +180,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             // at 4 MB made the disk reconcile trim
             // every loopback-served package past 4 MB
             // to a headless prefix the installer then
-            // rejected as not an IPA or APK.
+            // rejected as not an IPA.
             if singleStream, index == 0, total > 0 {
                 return (0, total - 1)
             }

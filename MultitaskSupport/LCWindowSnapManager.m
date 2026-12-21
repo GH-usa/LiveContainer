@@ -42,8 +42,8 @@ static const CGFloat LCPhoneSplitDismissShare = 0.1;
 /// How dim the app about to leave gets while the divider is past that.
 static const CGFloat LCPhoneSplitDismissAlpha = 0.45;
 /// How long a request for a half waits for its app's window to open.
-/// Long enough for a slow launch (a big app's signing check, an APK
-/// staged into its runtime guest); a pick whose window still misses
+/// Long enough for a slow launch (a big app's signing check); a
+/// pick whose window still misses
 /// its half is placed beside its partner explicitly afterwards.
 static const NSTimeInterval LCPhoneSplitRequestLifetime = 120.0;
 

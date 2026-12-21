@@ -608,50 +608,11 @@ def copy_sidestore_intents(app):
     note('Metadata.appintents (SideStore, refresh intents -> SideStoreSupport)')
 
 
-def make_zcdroid_stub(app):
-    """The ZCDroid placeholder guest's Info.plist and icons
-    (2.0.0.24). build.sh linked its executable into
-    ZCDroidStub.app; the plist names it with the core's
-    bundle ID and URL scheme and carries the ZCDroidStub
-    marker the host reads to tell placeholder from core.
-    The version is the placeholder's own, never the core's:
-    the host shows it as not installed."""
-    stub = os.path.join(app, 'ZCDroidStub.app')
-    if not os.path.isfile(os.path.join(stub, 'ZCDroidStub')):
-        fail('ZCDroidStub.app/ZCDroidStub was not built')
-    info = {
-        'CFBundleDevelopmentRegion': 'en',
-        'CFBundleDisplayName': 'ZCDroid',
-        'CFBundleExecutable': 'ZCDroidStub',
-        'CFBundleIdentifier': 'com.jonny.zcdroid',
-        'CFBundleInfoDictionaryVersion': '6.0',
-        'CFBundleName': 'ZCDroid',
-        'CFBundlePackageType': 'APPL',
-        'CFBundleShortVersionString': '0.0.0',
-        'CFBundleVersion': '0',
-        'CFBundleURLTypes': [
-            {'CFBundleURLName': 'com.jonny.zcdroid.urlscheme', 'CFBundleURLSchemes': ['zcdroid']},
-        ],
-        'CFBundleIcons': {'CFBundlePrimaryIcon': {'CFBundleIconFiles': ['AppIcon60x60']}},
-        'CFBundleIcons~ipad': {'CFBundlePrimaryIcon': {'CFBundleIconFiles': ['AppIcon60x60']}},
-        'CFBundleIconFile': 'AppIcon60x60',
-        'ZCDroidStub': True,
-    }
-    info.update(bundle_keys({}))
-    write_plist(os.path.join(stub, 'Info.plist'), info)
-    with open(os.path.join(stub, 'PkgInfo'), 'w') as f:
-        f.write('APPL????')
-    for name in ('AppIcon60x60@2x.png', 'AppIcon60x60@3x.png'):
-        shutil.copyfile(os.path.join(REPO, 'ZCDroidStub', name), os.path.join(stub, name))
-    note('ZCDroidStub.app: com.jonny.zcdroid placeholder guest')
-
-
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__.strip())
     app = os.path.abspath(sys.argv[1])
     copy_prebuilt(app)
-    make_zcdroid_stub(app)
     for target_name, bundle in nested_bundles(app):
         info = make_info_plist(target_name, bundle)
         if target_name == 'ZCJIT':

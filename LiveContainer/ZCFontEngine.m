@@ -642,10 +642,9 @@ static void ZCFontEngineInit(void) {
     @autoreleasepool {
         NSString *guestId = NSUserDefaults.lcGuestAppId;
         if (guestId) {
-            // Guest scope. Hard blacklist: SideStore (signing safety)
-            // and the ZCDroid core guest never get font hooks.
+            // Guest scope. Hard blacklist: SideStore (signing
+            // safety) never gets font hooks.
             if (NSUserDefaults.isSideStore) return;
-            if ([guestId hasPrefix:@"com.jonny.zcdroid"]) return;
             NSDictionary *info = NSUserDefaults.guestAppInfo;
             if ([info[@"dontInjectTweakLoader"] boolValue]) return;
             NSString *family = info[@"ZCFontName"];

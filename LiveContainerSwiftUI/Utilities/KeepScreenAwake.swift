@@ -60,9 +60,6 @@ enum KeepScreenAwake {
             if front.appUUID == "builtinSideStore" {
                 return sideStoreEnabled
             }
-            if let info = front.appInfo, isCoreGuest(info) {
-                return apkKeepsAwake()
-            }
             return front.appInfo?.zcKeepScreenAwake ?? false
         }
         // The desktop lets the screen sleep.
@@ -78,30 +75,7 @@ enum KeepScreenAwake {
             $0.uiContainers.contains { $0.folderName == dataUUID }
         }
         guard let app else { return false }
-        if isCoreGuest(app.appInfo) {
-            return apkKeepsAwake()
-        }
         return app.appInfo.zcKeepScreenAwake
     }
 
-    private static func isCoreGuest(_ info: LCAppInfo) -> Bool {
-        // ZCDroidCoreManager.bundleID; the guest's
-        // relative bundle path carries the .app suffix.
-        info.bundleIdentifier() == "com.jonny.zcdroid"
-            || (info.relativeBundlePath as NSString).deletingPathExtension == "com.jonny.zcdroid"
-    }
-
-    /// The Android app in front decides for the core
-    /// guest; its settings page follows no app, so the
-    /// screen sleeps there.
-    private static func apkKeepsAwake() -> Bool {
-        guard let bundleID = LCUtils.appGroupUserDefault.string(forKey: "zc.zcdroid.lastAPKBundleID") else {
-            return false
-        }
-        let model = DataManager.shared.model
-        let app = (model.apps + model.hiddenApps).first {
-            $0.appInfo.bundleIdentifier() == bundleID
-        }
-        return app?.appInfo.zcKeepScreenAwake ?? false
-    }
 }

@@ -1187,7 +1187,7 @@ static void ZCInstallHostLaunchCover(void) {
 // already happened counts.
 static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *selectedApp, NSString *bundlePath) {
     BOOL needsJIT = [guestInfo[@"isJITNeeded"] boolValue] || [guestInfo[@"is32bit"] boolValue];
-    // forceJIT launches (APK -> Husk) name the guest in shared
+    // forceJIT launches name the guest in shared
     // defaults at launch-key time; the plist flag alone misses them.
     NSString *forceGuest = [NSUserDefaults.lcSharedDefaults stringForKey:@"ZCBuiltInJITForceGuest"];
     if (forceGuest.length && [forceGuest isEqualToString:selectedApp]) {
@@ -1208,22 +1208,6 @@ static NSString* ZCBuiltInJITAttachIfNeeded(NSDictionary *guestInfo, NSString *s
     NSString *script = guestInfo[@"jitLaunchScriptJs"];
     if (![script isKindOfClass:NSString.class]) {
         script = nil;
-    }
-    if (!script.length && bundlePath.length) {
-        // A guest that ships its own StikDebug script (Husk's
-        // husk-jit.js) gets exactly that script: it is what
-        // the guest would hand StikDebug, trap handlers
-        // included, so its JIT region claim is serviced the
-        // way it expects (2.0.0.20).
-        for (NSString *relative in @[@"husk-jit.js", @"Resources/husk-jit.js"]) {
-            NSString *candidate = [bundlePath stringByAppendingPathComponent:relative];
-            NSString *source = [NSString stringWithContentsOfFile:candidate encoding:NSUTF8StringEncoding error:nil];
-            if (source.length) {
-                script = [[source dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0];
-                ZCSSLog([NSString stringWithFormat:@"[ZC] JITBuiltin using guest script %@", relative]);
-                break;
-            }
-        }
     }
     BOOL forceScript = script.length > 0 || [guestInfo[@"is32bit"] boolValue] || [ZCJITSpawner forceScriptSetting];
     if (isLiveProcess) {

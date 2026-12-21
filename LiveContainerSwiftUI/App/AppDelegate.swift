@@ -29,7 +29,7 @@ import SwiftUI
             await LCUtils.ensureLiveProcessModulesSigned()
             // DDI files only (2.0.0.50): the tunnel
             // warm-up waits for its first use, so a
-            // cold start that opens no Android app
+            // cold start that opens no JIT guest
             // never raises the Local Network prompt.
             ZCJITModule.prefetchDDI()
         }

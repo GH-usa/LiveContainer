@@ -186,8 +186,7 @@ enum ShortcutSeeder {
     }
 
     /// Makes a shortcut's data container at seeding, so its
-    /// settings and removal work before it's ever opened, as
-    /// an APK app's does.
+    /// settings and removal work before it's ever opened.
     private static func makeContainer(for definition: ShortcutDefinition, in folder: URL) {
         guard let appInfo = LCAppInfo(bundlePath: folder.path) else {
             return

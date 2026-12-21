@@ -14,12 +14,6 @@ import SwiftUI
 struct AdvancedSettingsView: View {
     @EnvironmentObject private var sharedModel: SharedModel
     @Environment(HomeScreenModel.self) private var home
-    @ObservedObject private var zcdroid = ZCDroidCoreManager.shared
-
-    /// Pushes the ZCDroid page when Settings was opened on
-    /// it from an APK app's settings (2.0.0.24).
-    @State private var opensZCDroid = false
-
     @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) private var jitEnabler: JITEnablerType = .Zeus
     @AppStorage("LCSelected32BitEmulator", store: LCUtils.appGroupUserDefault) private var selected32BitEmulator = ""
     @AppStorage("LCDontSignApp", store: LCUtils.appGroupUserDefault) private var dontSignApp = false
@@ -72,35 +66,13 @@ struct AdvancedSettingsView: View {
 
             Section {
                 NavigationLink {
-                    ZCDroidSettingsView()
-                        .settingsPageMargins()
-                } label: {
-                    // Explicit texts, not LabeledContent: in a
-                    // list row LabeledContent pins its value to
-                    // the row's trailing edge and the badge
-                    // after it lands on the version text.
-                    HStack(spacing: 8) {
-                        Text("zc.zcdroid.settingsTitle".loc)
-                        Spacer()
-                        Text(zcdroid.coreVersion ?? "zc.zcdroid.notInstalled".loc)
-                            .foregroundStyle(.secondary)
-                        if zcdroid.coreInstalled && zcdroid.updateAvailable {
-                            ModuleUpdateBadge(count: 1)
-                        }
-                    }
-                }
-            } footer: {
-                Text("zc.zcdroid.advancedFooter".loc)
-            }
-
-            Section {
-                NavigationLink {
                     JITSettingsView()
                         .settingsPageMargins()
                 } label: {
-                    // Explicit texts, not LabeledContent, for
-                    // the same reason as the ZCDroid row
-                    // above: the badge must not land on the
+                    // Explicit texts, not LabeledContent:
+                    // in a list row LabeledContent pins
+                    // its value to the trailing edge and
+                    // the badge after it lands on the
                     // value text.
                     HStack(spacing: 8) {
                         Text("zc.settings.advanced.jit".loc)
@@ -173,18 +145,5 @@ struct AdvancedSettingsView: View {
         }
         .navigationTitle("zc.settings.advanced".loc)
         .navigationBarTitleDisplayMode(.inline)
-        .background {
-            NavigationLink(destination: ZCDroidSettingsView().settingsPageMargins(), isActive: $opensZCDroid) {
-                EmptyView()
-            }
-            .hidden()
-        }
-        .onAppear {
-            zcdroid.refreshState()
-            if home.zcdroidSettingsPending {
-                home.zcdroidSettingsPending = false
-                opensZCDroid = true
-            }
-        }
     }
 }

@@ -92,10 +92,6 @@ ALWAYS = [
     'Frameworks/ZCJIT.framework/Frameworks/StikJIT.framework/StikJIT',
     'Frameworks/ZCJIT.framework/Frameworks/StikJIT.framework/universal.js',
     'ZCJIT.framework.module.json',
-    # The ZCDroid placeholder guest (2.0.0.24): built here
-    # like the rest, seeded hidden by the host.
-    'ZCDroidStub.app/ZCDroidStub', 'ZCDroidStub.app/Info.plist',
-    'ZCDroidStub.app/AppIcon60x60@3x.png',
 ]
 EXTENSIONS = [
     'PlugIns/LiveProcess.appex/LiveProcess',
@@ -782,11 +778,7 @@ class Checker:
         non_localization = {
             'zc.shortcutDarkIcons.v1', 'zc.shortcutsSeeded.v1',
             'zc.translatorEnabled', 'zc.zcsslog',
-            'zc.zcdroid.appSwitchCount', 'zc.zcdroid.appSwitchWindowStart',
-            'zc.zcdroid.enabled', 'zc.zcdroid.lastAPKBundleID',
-            'zc.zcdroid.lastAPKOpenedAt', 'zc.zcdroid.previousAPKBundleID',
-            'zc.zcdroid.navBar.appHidden', 'zc.zcdroid.navBar.appStatusHidden',
-            'zc.zcdroid.navBar.collapsed', 'zc.zcdroid.navBar.enabled',
+            'zc.androidRemoval2071.done', 'zc.zcdroid.',
         }
         used = set()
         for folder in ('LiveContainerSwiftUI', 'LiveContainer', 'SideStoreSupport', 'LaunchAppExtension'):

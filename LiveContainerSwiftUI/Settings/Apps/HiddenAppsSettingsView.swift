@@ -83,12 +83,9 @@ struct HiddenAppsSettingsView: View {
         }
     }
 
-    /// The hidden apps by name. The ZCDroid core guest
-    /// is not listed here (2.0.0.27): Settings > Apps
-    /// carries its row, opening the ZCDroid settings.
+    /// The hidden apps by name.
     private var hiddenApps: [LCAppModel] {
         sharedModel.hiddenApps
-            .filter { $0.bundleIdentifier != ZCDroidCoreManager.bundleID }
             .sorted { first, second in
                 first.displayName.localizedStandardCompare(second.displayName) == .orderedAscending
             }

@@ -57,7 +57,7 @@ extension HomeScreenModel {
     /// its data goes, third-party modules go, and the
     /// desktop is restored. zContainer's built-in pieces
     /// (the translator payload in the bundle, the StikJIT
-    /// payload and ZCDroid's host side under ZCModules),
+    /// payload under ZCModules),
     /// the built-in SideStore container and ZCModules data
     /// stay, so renewal keeps working. Returns what was
     /// removed, for the log.

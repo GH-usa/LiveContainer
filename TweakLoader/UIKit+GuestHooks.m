@@ -611,62 +611,6 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 
 @end
 
-/// A husk:// launch link waiting for its scene to become active
-/// (2.0.0.18). Husk routes the link through SwiftUI navigation
-/// the moment it arrives; at cold start that can be before its
-/// navigation stack exists, and the route is dropped — Husk
-/// lands on its main screen and the game never starts. The
-/// link is therefore held until the scene is active and the
-/// stack is up, then delivered through the ordinary self-open
-/// route, which reaches Husk's onOpenURL with everything
-/// ready. Warm deliveries arrive through
-/// _applicationOpenURLAction and are not deferred.
-static NSString *zcPendingHuskLaunchURL = nil;
-
-static void ZCDeliverHuskLaunchURL(void) {
-    NSString *urlStr = zcPendingHuskLaunchURL;
-    if(!urlStr) {
-        return;
-    }
-    zcPendingHuskLaunchURL = nil;
-    NSURL *url = [NSURL URLWithString:urlStr];
-    if(!url) {
-        return;
-    }
-    NSLog(@"[ZC] delivering deferred husk launch URL %@", urlStr);
-    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-}
-
-static void ZCScheduleHuskLaunchURL(NSString *urlStr) {
-    zcPendingHuskLaunchURL = [urlStr copy];
-    NSLog(@"[ZC] deferring husk launch URL until scene active: %@", urlStr);
-    BOOL sceneActive = NO;
-    for(UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if(scene.activationState == UISceneActivationStateForegroundActive) {
-            sceneActive = YES;
-            break;
-        }
-    }
-    if(sceneActive) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            ZCDeliverHuskLaunchURL();
-        });
-    } else {
-        __block id observer = nil;
-        observer = [[NSNotificationCenter defaultCenter] addObserverForName:UISceneDidActivateNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
-            [[NSNotificationCenter defaultCenter] removeObserver:observer];
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                ZCDeliverHuskLaunchURL();
-            });
-        }];
-    }
-    // Safety: deliver anyway if activation never comes (a
-    // prewarmed scene, a missed notification).
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        ZCDeliverHuskLaunchURL();
-    });
-}
-
 @implementation UIApplication(LiveContainerHook)
 /// A touch beginning on the app brings its multitasking window to the front,
 /// as a touch on the window's title bar does.
@@ -730,15 +674,6 @@ static void ZCScheduleHuskLaunchURL(NSString *urlStr) {
         } while (0);
     }
     
-    // Husk's launch links are delivered once its scene is
-    // active instead of in this connection (see
-    // ZCScheduleHuskLaunchURL): injected here, SwiftUI can
-    // drop the route before Husk's navigation stack exists.
-    if(decodedUrlStr && [decodedUrlStr hasPrefix:@"husk://"]) {
-        ZCScheduleHuskLaunchURL(decodedUrlStr);
-        decodedUrlStr = nil;
-    }
-
     do {
         if(!decodedUrlStr) break;
         NSURL* decodedUrl = [NSURL URLWithString:decodedUrlStr];
@@ -856,17 +791,6 @@ static void ZCScheduleHuskLaunchURL(NSString *urlStr) {
 
     if(!urlAction) {
         [self hook_scene:scene didReceiveActions:actions fromTransitionContext:context];
-        return;
-    }
-    // A husk:// link reaching a scene that isn't active yet
-    // (a window still coming up) is held until activation,
-    // as at scene connection: delivered now, SwiftUI can
-    // drop the route before Husk's navigation stack exists.
-    if([urlAction.url.scheme isEqualToString:@"husk"] && self.activationState != UISceneActivationStateForegroundActive) {
-        ZCScheduleHuskLaunchURL(urlAction.url.absoluteString);
-        NSMutableSet *newActions = actions.mutableCopy;
-        [newActions removeObject:urlAction];
-        [self hook_scene:scene didReceiveActions:newActions fromTransitionContext:context];
         return;
     }
     NSString* replacementURLString = nil;

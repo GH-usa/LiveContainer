@@ -12,7 +12,7 @@
 // Safety contract (crash review 2026-12-21): only system font families are
 // replaced; every failure falls back to the original font; a guest that
 // dies before its scene activates gets the font skipped on the next launch
-// until its font setting changes. SideStore and the ZCDroid core guest are
+// until its font setting changes. SideStore is
 // never touched.
 
 // Validates a font file for import: registers it in this process, reads

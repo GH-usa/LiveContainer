@@ -286,27 +286,6 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// placed take the next free slot in the order given, and Settings comes
     /// back if it went missing. Icons listed twice keep their first place.
     /// Folders left with nothing in them go, as do any no icon stands for.
-    /// Rewrites app keys in place (2.0.0.57): an Android
-    /// app whose shell moved to Android/Apps carries a
-    /// new key; remapping its old key keeps the icon
-    /// exactly where it sat, folders included.
-    mutating func remapAppKeys(_ map: [String: String]) {
-        guard !map.isEmpty else { return }
-        func remap(_ item: HomeItem) -> HomeItem {
-            if case .app(let key) = item, let newKey = map[key] {
-                return .app(newKey)
-            }
-            return item
-        }
-        pages = pages.map { $0.map(remap) }
-        dock = dock.map(remap)
-        folders = folders.mapValues { folder in
-            var folder = folder
-            folder.items = folder.items.map(remap)
-            return folder
-        }
-    }
-
     mutating func reconcile(withAppKeys keys: [String]) {
         let shown = Set(keys)
         var placed = Set<HomeItem>()

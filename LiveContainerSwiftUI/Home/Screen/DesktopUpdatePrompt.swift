@@ -33,11 +33,6 @@ final class DesktopUpdateCenter {
     private(set) var moduleUpdateCount = 0
     /// A newer 汉化词表 waiting on its channel (2.0.0.12).
     private(set) var tableUpdateVersion: String?
-    /// A newer ZCDroid core waiting on its channel
-    /// (2.0.0.26): counted with the modules; its update
-    /// is taken in ZCDroid settings.
-    private(set) var coreUpdateVersion: String?
-
     @ObservationIgnored private var moduleSignature = ""
     @ObservationIgnored private var isRefreshing = false
 
@@ -68,19 +63,18 @@ final class DesktopUpdateCenter {
     /// The exact update set on offer right now; dismissal is
     /// remembered against it.
     private var signature: String {
-        "zc=\(zcUpdate?.version ?? "-");modules=\(moduleSignature);table=\(tableUpdateVersion ?? "-");core=\(coreUpdateVersion ?? "-")"
+        "zc=\(zcUpdate?.version ?? "-");modules=\(moduleSignature);table=\(tableUpdateVersion ?? "-")"
     }
 
     var hasUpdates: Bool {
-        zcUpdate != nil || moduleUpdateCount > 0 || tableUpdateVersion != nil || coreUpdateVersion != nil
+        zcUpdate != nil || moduleUpdateCount > 0 || tableUpdateVersion != nil
     }
 
     /// Every update waiting, counted the way the Settings
     /// icon's badge counts them: each module, the zContainer
-    /// update, the 汉化词表 update and the ZCDroid core
-    /// update (2.0.0.16, core 2.0.0.26).
+    /// update and the 汉化词表 update (2.0.0.16).
     var pendingUpdateCount: Int {
-        moduleUpdateCount + (zcUpdate == nil ? 0 : 1) + (tableUpdateVersion == nil ? 0 : 1) + (coreUpdateVersion == nil ? 0 : 1)
+        moduleUpdateCount + (zcUpdate == nil ? 0 : 1) + (tableUpdateVersion == nil ? 0 : 1)
     }
 
     /// This build's version, as the update sheet shows it.
@@ -99,8 +93,8 @@ final class DesktopUpdateCenter {
     }
 
     /// The automatic-update round's report (2.0.0.50):
-    /// one shared notice for the 汉化词表, the
-    /// StikJIT payload and the ZCDroid core, each
+    /// one shared notice for the 汉化词表 and the
+    /// StikJIT payload, each
     /// with its notes. Shown once per round, gone
     /// on its own after five seconds like a system
     /// banner; 查看更多 opens the full notes.
@@ -132,7 +126,7 @@ final class DesktopUpdateCenter {
         autoNoticeAutoHidden = true
     }
 
-    /// Re-reads the three auto-updated channels'
+    /// Re-reads the auto-updated channels'
     /// pending state without the network (2.0.0.50):
     /// after an automatic round, what just updated
     /// must stop counting as waiting at once.
@@ -141,9 +135,6 @@ final class DesktopUpdateCenter {
         if ZCSideStoreSupport.isAvailable {
             tableUpdateVersion = TranslatorTableCenter.shared.available?.version
         }
-        coreUpdateVersion = ZCDroidCoreManager.shared.updateAvailable
-            ? ZCDroidCoreManager.shared.latestVersion
-            : nil
     }
 
     /// Hides the banner for this update set; a newer version
@@ -179,10 +170,6 @@ final class DesktopUpdateCenter {
            let last = defaults.object(forKey: Self.lastCheckKey) as? Date,
            Date().timeIntervalSince(last) < 1800 {
             syncModules()
-            // The core's channel is one small manifest;
-            // the throttle must not hide a new core for
-            // half an hour (2.0.0.43).
-            await checkCoreUpdate()
             return
         }
         isRefreshing = true
@@ -193,7 +180,6 @@ final class DesktopUpdateCenter {
             await TranslatorTableCenter.shared.check()
             tableUpdateVersion = TranslatorTableCenter.shared.available?.version
         }
-        await checkCoreUpdate(force: force)
         await checkZCUpdate()
         defaults.set(Date(), forKey: Self.lastCheckKey)
         appendZCUpdateToAutoNotice()
@@ -201,7 +187,7 @@ final class DesktopUpdateCenter {
 
     /// zContainer's own update joins the shared
     /// auto-update notice (2.0.0.58) once its check
-    /// lands: four updates, one notice. It cannot
+    /// lands: one notice for them all. It cannot
     /// install itself, so the item carries its
     /// notes and says it waits for the manual
     /// update route. No notice round this launch,
@@ -220,30 +206,6 @@ final class DesktopUpdateCenter {
             failed: false
         ))
         autoNoticeAutoHidden = false
-    }
-
-    /// The ZCDroid core's channel, checked only while a
-    /// core is installed: without one there is nothing
-    /// to update, only an install to offer in settings.
-    /// Throttled to ten minutes (2.0.0.64 heat audit):
-    /// every desktop activation used to re-download
-    /// the whole manifest past the half-hour round
-    /// throttle. A forced refresh (settings) bypasses.
-    @ObservationIgnored private var lastCoreCheckAt: Date?
-
-    private func checkCoreUpdate(force: Bool = false) async {
-        if !force, let lastCoreCheckAt, Date().timeIntervalSince(lastCoreCheckAt) < 600 {
-            return
-        }
-        lastCoreCheckAt = Date()
-        if ZCDroidCoreManager.shared.coreInstalled {
-            await ZCDroidCoreManager.shared.checkUpdate()
-            coreUpdateVersion = ZCDroidCoreManager.shared.updateAvailable
-                ? ZCDroidCoreManager.shared.latestVersion
-                : nil
-        } else {
-            coreUpdateVersion = nil
-        }
     }
 
     private func syncModules() {
@@ -290,7 +252,6 @@ private struct ZCSourceProbe: Decodable {
 struct DesktopUpdateBanner: View {
     @State private var showModules = false
     @State private var showTranslator = false
-    @State private var showZCDroid = false
     @State private var showZCUpdate = false
     @State private var dragOffset: CGFloat = 0
 
@@ -339,16 +300,14 @@ struct DesktopUpdateBanner: View {
             .onTapGesture {
                 // Land where the waiting update is taken
                 // (2.0.0.29): module management only for
-                // module updates; the table and the core
-                // open their own settings pages.
+                // module updates; the table opens its
+                // own settings page.
                 if center.zcUpdate != nil {
                     showZCUpdate = true
                 } else if center.moduleUpdateCount > 0 {
                     showModules = true
                 } else if center.tableUpdateVersion != nil {
                     showTranslator = true
-                } else if center.coreUpdateVersion != nil {
-                    showZCDroid = true
                 }
             }
             .offset(y: dragOffset)
@@ -400,16 +359,6 @@ struct DesktopUpdateBanner: View {
                         }
                 }
             }
-            .sheet(isPresented: $showZCDroid) {
-                NavigationStack {
-                    ZCDroidSettingsView()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("完成") { showZCDroid = false }
-                            }
-                        }
-                }
-            }
             .sheet(isPresented: $showZCUpdate) {
                 if let zcUpdate = center.zcUpdate {
                     ZCUpdateSheet(update: zcUpdate)
@@ -445,7 +394,7 @@ struct DesktopUpdateBanner: View {
     /// update set, a sheet standing open, or a finger
     /// holding the banner mid-drag.
     private func autoHideKey(_ center: DesktopUpdateCenter) -> String {
-        let sheetUp = showModules || showTranslator || showZCDroid || showZCUpdate
+        let sheetUp = showModules || showTranslator || showZCUpdate
         return "\(center.bannerAutoHideToken)|\(sheetUp)|\(dragOffset != 0)"
     }
 
@@ -461,9 +410,6 @@ struct DesktopUpdateBanner: View {
         }
         if let tableVersion = center.tableUpdateVersion {
             parts.append("汉化词表 \(tableVersion) 可用")
-        }
-        if let coreVersion = center.coreUpdateVersion {
-            parts.append("ZCDroid 核心 \(coreVersion) 可用")
         }
         return parts.joined(separator: " · ")
     }

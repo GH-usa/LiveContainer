@@ -5,8 +5,8 @@
 //  The DeskTidy host channel (2.0.0.50, protocol v1
 //  in the Source repo's DeskTidy/HOST-PROTOCOL.md):
 //  DeskTidy asks zContainer to tidy the desktop —
-//  iOS apps by name first, Android apps by name
-//  after, filled from the first page's first cell,
+//  apps by name, filled from the first page's
+//  first cell,
 //  the dock and folders untouched — and the host
 //  does it here, where the layout lives.
 //

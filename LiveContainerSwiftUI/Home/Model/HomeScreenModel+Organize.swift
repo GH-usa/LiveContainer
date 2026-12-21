@@ -7,9 +7,8 @@ import Foundation
 
 extension HomeScreenModel {
     /// Tidies the desktop (2.0.0.50, DeskTidy host
-    /// protocol v1): iOS apps first, sorted by name
-    /// from the first page's first cell on, Android
-    /// apps after them by name. The dock is untouched,
+    /// protocol v1): apps sorted by name from the
+    /// first page's first cell on. The dock is untouched,
     /// folder icons keep their places and their
     /// contents are untouched, and Settings and
     /// SideStore keep the places they hold on the
@@ -21,8 +20,7 @@ extension HomeScreenModel {
             return 0
         }
 
-        var iosApps: [(name: String, tiebreak: String, item: HomeItem)] = []
-        var androidApps: [(name: String, tiebreak: String, item: HomeItem)] = []
+        var sortedApps: [(name: String, tiebreak: String, item: HomeItem)] = []
         var pinnedPlaces: [(index: Int, item: HomeItem)] = []
         for (index, item) in flat.enumerated() {
             switch item {
@@ -30,14 +28,10 @@ extension HomeScreenModel {
                 pinnedPlaces.append((index, item))
             case .app(let key):
                 guard let app = apps[key] else {
-                    iosApps.append((key, key, item))
+                    sortedApps.append((key, key, item))
                     continue
                 }
-                if app.uiIsAPKApp {
-                    androidApps.append((app.displayName, key, item))
-                } else {
-                    iosApps.append((app.displayName, key, item))
-                }
+                sortedApps.append((app.displayName, key, item))
             }
         }
 
@@ -48,7 +42,7 @@ extension HomeScreenModel {
             }
             return first.tiebreak.localizedStandardCompare(second.tiebreak) == .orderedAscending
         }
-        var ordered = (iosApps.sorted(by: byName) + androidApps.sorted(by: byName)).map(\.item)
+        var ordered = sortedApps.sorted(by: byName).map(\.item)
         // Folders, Settings and SideStore stay where
         // they sit: their places go back in at the
         // same spots in the flattened order.
@@ -86,8 +80,8 @@ extension HomeScreenModel {
     // leaving the desktop as it was.
 
     /// The apps and layout as the interface reports
-    /// them: each app's key, name, bundle ID, whether
-    /// it is an Android app, when it was installed and
+    /// them: each app's key, name, bundle ID, when it
+    /// was installed and
     /// last launched, its launch count and its App
     /// Store category where its bundle declares one,
     /// beside the layout in saved item ids.
@@ -99,7 +93,9 @@ extension HomeScreenModel {
                     "key": key,
                     "name": app.displayName,
                     "bundleId": app.bundleIdentifier,
-                    "isAndroid": app.uiIsAPKApp,
+                    // Protocol v2 carries isAndroid;
+                    // no app is one since 2.0.0.71.
+                    "isAndroid": false,
                     "launchCount": counts[key] ?? 0,
                 ]
                 entry["installedAt"] = app.appInfo.installationDate?.timeIntervalSince1970 ?? NSNull()
@@ -125,11 +121,9 @@ extension HomeScreenModel {
     }
 
     /// The App Store category an app's bundle declares
-    /// (`LSApplicationCategoryType`), or nil. Android
-    /// apps declare none here; the organizer reads
-    /// their names and packages instead.
+    /// (`LSApplicationCategoryType`), or nil.
     private func categoryType(of app: LCAppModel) -> String? {
-        guard !app.uiIsAPKApp, let bundlePath = app.appInfo.bundlePath() else {
+        guard let bundlePath = app.appInfo.bundlePath() else {
             return nil
         }
         let plist = URL(fileURLWithPath: bundlePath).appending(path: "Info.plist")

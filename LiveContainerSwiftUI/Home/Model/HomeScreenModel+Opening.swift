@@ -91,10 +91,6 @@ extension HomeScreenModel {
     /// page showing is saved as zContainer quits on
     /// the way into the app and comes back to it.
     func launch(_ app: LCAppModel, from item: HomeItem? = nil, startingAt startFrame: CGRect? = nil) {
-        if app.uiIsAPKApp, APKRuntimeSupport.runtimeApp(for: app, in: sharedModel) == nil {
-            apkAppMissingRuntime = app
-            return
-        }
         let returnPage = page ?? 0
         let opened = app.homeKey.map(HomeItem.app)
         // A shortcut opens its app outside zContainer, which
@@ -130,50 +126,6 @@ extension HomeScreenModel {
                 noteOpened(opened)
             }
         }
-    }
-
-    /// Opens an APK app through ZCDroid, as the missing-core
-    /// prompt's button does (2.0.0.24): with a core installed
-    /// it enables ZCDroid and opens the app; without one it
-    /// downloads the core behind the install sheet and opens
-    /// the app when the core is ready.
-    func openWithZCDroid(_ app: LCAppModel) {
-        let manager = ZCDroidCoreManager.shared
-        manager.refreshState()
-        if manager.coreInstalled {
-            manager.setEnabled(true)
-            launch(app)
-        } else {
-            zcdroidInstallApp = app
-            manager.downloadAndInstall(thenLaunch: app)
-        }
-    }
-
-    /// Stops the core download an APK open asked for and
-    /// closes its sheet.
-    func cancelZCDroidInstall() {
-        ZCDroidCoreManager.shared.cancelDownload()
-        zcdroidInstallApp = nil
-    }
-
-    /// Opens Settings on its ZCDroid page, as an APK app's
-    /// settings asks: the app's settings close first, then
-    /// Settings opens on Advanced with the ZCDroid page
-    /// pushed (2.0.0.24).
-    func openZCDroidSettings() {
-        pendingZCDroidSettings = true
-        dismissPresentedScreen()
-    }
-
-    /// Opens the core's Android settings page from
-    /// Settings' ZCDroid page (2.0.0.58): Settings
-    /// closes first and the core guest opens once the
-    /// cover is down — opening it under the cover
-    /// left the guest window hidden behind Settings,
-    /// so the tap looked dead.
-    func openCoreSettingsFromSettings() {
-        pendingCoreSettingsOpen = true
-        dismissPresentedScreen()
     }
 
     /// Plays the launch zoom and returns when it has filled the screen. The
@@ -328,19 +280,6 @@ extension HomeScreenModel {
         // takes it off the window until now.
         if #available(iOS 16.0, *), MultitaskDockManager.hasWindows {
             MultitaskDockManager.shared.keepWindowsAboveHomeScreen()
-        }
-        if pendingZCDroidSettings {
-            pendingZCDroidSettings = false
-            zcdroidSettingsPending = true
-            settingsInitialPage = .advanced
-            present(.settings)
-            noteOpenedBehindScreen(.settings)
-        }
-        if pendingCoreSettingsOpen {
-            pendingCoreSettingsOpen = false
-            Task {
-                _ = await coordinator.openCoreSettings()
-            }
         }
     }
 
@@ -536,17 +475,6 @@ extension HomeScreenModel {
         guard let url = urls.first else {
             return
         }
-        let scoped = url.startAccessingSecurityScopedResource()
-        let pickedAPK = isAPKFile(at: url)
-        if scoped {
-            url.stopAccessingSecurityScopedResource()
-        }
-        if pickedAPK {
-            Task {
-                await coordinator.startInstallApp(url)
-            }
-            return
-        }
         Task {
             let scoped = url.startAccessingSecurityScopedResource()
             defer {
@@ -580,12 +508,6 @@ extension HomeScreenModel {
         guard let url = URL(string: address), url.scheme == "https" || url.scheme == "http" else {
             if !address.isEmpty {
                 coordinator.errorMessage = "lc.appList.urlInvalidError".loc
-            }
-            return
-        }
-        if url.pathExtension.lowercased() == "apk" {
-            Task {
-                await coordinator.install(fromAddress: address)
             }
             return
         }

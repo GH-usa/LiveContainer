@@ -25,11 +25,6 @@ struct HomeFolderMiniIcon: View {
             case .app(let key)?:
                 if let app = model.apps[key] {
                     HomeAppIconImage(app: app, isDark: darkModeIcon)
-                        .overlay {
-                            if app.uiIsAPKApp {
-                                HomeAndroidBadge(iconSize: size)
-                            }
-                        }
                         .clipShape(.rect(cornerRadius: cornerRadius))
                 } else {
                     Color.clear

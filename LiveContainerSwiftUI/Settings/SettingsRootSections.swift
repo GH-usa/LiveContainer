@@ -70,9 +70,8 @@ struct SettingsRootSections: View {
                 SettingsRow(page: .advanced)
                     .overlay(alignment: .trailing) {
                         // Module updates (StikJIT's feed
-                        // included) and the ZCDroid core
-                        // update, both taken under Advanced.
-                        ModuleUpdateBadge(count: ModuleUpdateCenter.shared.updateCount + (DesktopUpdateCenter.shared.coreUpdateVersion == nil ? 0 : 1))
+                        // included), taken under Advanced.
+                        ModuleUpdateBadge(count: ModuleUpdateCenter.shared.updateCount)
                             .padding(.trailing, 4)
                     }
             }

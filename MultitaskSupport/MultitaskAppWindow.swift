@@ -150,19 +150,12 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     let dataUUID: String
     let initSize: CGSize
     let onAppInitialize: (Int32, Error?) -> Void
-    /// Hands the scene controller to the window view once
-    /// the guest connects, so the Android nav bar in a
-    /// native window can send its Back route (2.0.0.33).
-    var onSceneReady: ((AppSceneViewController) -> Void)? = nil
-
     class Coordinator: NSObject, AppSceneViewControllerDelegate {
         let onExit: () -> Void
         let onAppInitialize: (Int32, Error?) -> Void
-        let onSceneReady: ((AppSceneViewController) -> Void)?
-        init(onAppInitialize: @escaping (Int32, Error?) -> Void, onExit: @escaping () -> Void, onSceneReady: ((AppSceneViewController) -> Void)? = nil) {
+        init(onAppInitialize: @escaping (Int32, Error?) -> Void, onExit: @escaping () -> Void) {
             self.onAppInitialize = onAppInitialize
             self.onExit = onExit
-            self.onSceneReady = onSceneReady
         }
         
         func appSceneVCAppDidExit(_: AppSceneViewController!) {
@@ -173,25 +166,13 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
             DispatchQueue.main.async {
                 (vc.view.window?.windowScene?.statusBarManager as? LCStatusBarManager)?.nativeWindowViewController = vc
             }
-            if error == nil {
-                onSceneReady?(vc)
-            }
             onAppInitialize(vc.pid, error)
         }
 
         func appSceneVCWillActivateScene(_ vc: AppSceneViewController!) {
             vc.updateSettings { settings in
                 guard let settings else { return }
-                var defaultInsets = vc.view.window?.safeAreaInsets ?? .zero
-                // The Android nav bar's strip along the
-                // bottom (2.0.0.33), as the virtual
-                // window's inset reserves it: the core
-                // guest lays out above the keys the
-                // window view draws there.
-                if ZCDroidCoreManager.isCoreGuestBundleID(vc.bundleId),
-                   AndroidNavBarSetting.isEnabled, !AndroidNavBarSetting.isAppHidden {
-                    defaultInsets.bottom += AndroidNavBarMetrics.keysHeight
-                }
+                let defaultInsets = vc.view.window?.safeAreaInsets ?? .zero
                 settings.peripheryInsets = defaultInsets
                 settings.safeAreaInsetsPortrait = defaultInsets
                 settings.deviceOrientation = UIDevice.current.orientation
@@ -221,7 +202,7 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(onAppInitialize: onAppInitialize, onExit: {
             show = false
-        }, onSceneReady: onSceneReady)
+        })
     }
     
     func makeUIViewController(context: Context) -> UIViewController {
@@ -245,16 +226,6 @@ struct MultitaskAppWindow: View {
     @State var errorMessage: String? = nil
     @State private var hasScheduledAutoClose = false
     @State private var didRequestManualClose = false
-    /// The connected guest's scene controller, for the
-    /// Android nav bar's Back route in a native window
-    /// (2.0.0.33). Weak: SwiftUI owns the controller.
-    @State private var sceneControllerBox = WeakSceneControllerBox()
-    @State private var lastNavBackAt = 0.0
-    @AppStorage("zc.zcdroid.navBar.enabled", store: LCUtils.appGroupUserDefault) var navBarEnabled = true
-    /// The app hid its navigation bar (2.0.0.55):
-    /// the keys go away and the bottom inset with
-    /// them, as in the virtual window.
-    @AppStorage("zc.zcdroid.navBar.appHidden", store: LCUtils.appGroupUserDefault) var navBarAppHidden = false
     @EnvironmentObject var sceneDelegate: SceneDelegate
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) var openWindow
@@ -289,38 +260,12 @@ struct MultitaskAppWindow: View {
                             DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
                             DataManager.shared.model.pidCallback = nil
                         }
-                    }, onSceneReady: { vc in
-                        sceneControllerBox.controller = vc
                     })
                     .background(.black)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .ignoresSafeArea(.all, edges: .all)
                 .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
-                // The Android nav bar in a native window
-                // (2.0.0.33): the virtual window's bar
-                // rides the main scene and can't sit over
-                // this scene, so the core guest's own
-                // window draws the same three keys along
-                // its bottom. The guest keeps clear of
-                // the strip through the periphery inset
-                // the coordinator sets.
-                .overlay(alignment: .bottom) {
-                    if ZCDroidCoreManager.isCoreGuestBundleID(appInfo.bundleId), navBarEnabled, !navBarAppHidden {
-                        NativeAndroidNavBar(
-                            onBack: navBackPressed,
-                            onHome: navHomePressed,
-                            onRecents: navRecentsPressed
-                        )
-                    }
-                }
-                .onChange(of: navBarEnabled) {
-                    refreshNavBarInset()
-                }
-                .onChange(of: navBarAppHidden) {
-                    refreshNavBarInset()
-                }
-                
             } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil {
                 Color.clear
                     .ignoresSafeArea(.all, edges: .all)
@@ -443,54 +388,6 @@ struct MultitaskAppWindow: View {
         show = true
     }
 
-    // MARK: - Android nav bar (native window, 2.0.0.33)
-
-    /// 返回: one zcdroid://back to the core guest,
-    /// debounced as the virtual window's bar debounces
-    /// it, so a tap can never become two KEYCODE_BACKs.
-    private func navBackPressed() {
-        let now = CACurrentMediaTime()
-        guard now - lastNavBackAt >= AndroidNavBarMetrics.backDebounce else { return }
-        lastNavBackAt = now
-        guard let vc = sceneControllerBox.controller, vc.pid > 0 else { return }
-        LCUtils.zcLog("[ZC] android nav back -> core (native window)")
-        vc.openURLScheme("zcdroid://back")
-    }
-
-    /// 主页: bring the desktop's scene forward; the
-    /// guest's scene stays connected behind it.
-    private func navHomePressed() {
-        LCUtils.zcLog("[ZC] android nav home (native window)")
-        openWindow(id: "Main")
-    }
-
-    /// 最近任务: the desktop forward with the multitask
-    /// dock out, where every running window is switched.
-    private func navRecentsPressed() {
-        LCUtils.zcLog("[ZC] android nav recents (native window)")
-        openWindow(id: "Main")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            MultitaskDockManager.shared.showDockFromHidden()
-        }
-    }
-
-    /// Re-asserts the guest's bottom inset when the
-    /// nav bar switch flips while its native window is
-    /// open, as the virtual window's refresh does.
-    private func refreshNavBarInset() {
-        guard let vc = sceneControllerBox.controller else { return }
-        vc.updateSettings { settings in
-            guard let settings else { return }
-            var insets = vc.view.window?.safeAreaInsets ?? .zero
-            if ZCDroidCoreManager.isCoreGuestBundleID(vc.bundleId),
-               AndroidNavBarSetting.isEnabled, !AndroidNavBarSetting.isAppHidden {
-                insets.bottom += AndroidNavBarMetrics.keysHeight
-            }
-            settings.peripheryInsets = insets
-            settings.safeAreaInsetsPortrait = insets
-        }
-    }
-
     private func requestSceneDestruction(isManual: Bool = false) {
         // Manual-close marking happens at the Button call sites:
         // @State cannot be assigned from this non-mutating method.
@@ -583,19 +480,6 @@ class MultitaskRelaunchManager: NSObject {
               multitaskMode == .virtualWindow,
               !isManualTermination else { return }
 
-        // A fatal core crash is never relaunched
-        // (2.0.0.37, core 1.0.19): the core wrote a
-        // "fatal" death marker and exited 70, and
-        // relaunching would loop the same crash. The
-        // terminated screen shows once instead, as it
-        // does when the relaunch cap is reached; the
-        // marker stands until an APK is opened by hand.
-        if bundleId.hasPrefix(ZCDroidCoreManager.bundleID),
-           MainActor.assumeIsolated({ ZCDroidCoreManager.shared.previousRunDiedFatally() }) {
-            LCUtils.zcLog("[ZC] recovery: zcdroid died fatally, showing terminated screen")
-            return
-        }
-
         let attemptsKey = relaunchAttemptsKey(dataUUID: dataUUID)
         let windowKey = relaunchWindowKey(dataUUID: dataUUID)
         let now = Date().timeIntervalSince1970
@@ -644,16 +528,6 @@ class MultitaskRelaunchManager: NSObject {
             return
         }
 
-        // The ZCDroid core guest relaunches through the APK
-        // open (2.0.0.31): a plain runApp would restart the
-        // core with no launch staging, so the window would
-        // come back empty instead of reopening the APK that
-        // was running when the guest died.
-        if appModel.bundleIdentifier == ZCDroidCoreManager.bundleID {
-            await ZCDroidCoreManager.shared.relaunchLastAPKIfDied()
-            return
-        }
-
         do {
             try await appModel.runApp(multitask: true, containerFolderName: dataUUID)
         } catch {
@@ -667,117 +541,5 @@ class MultitaskRelaunchManager: NSObject {
             return app
         }
         return sharedModel.hiddenApps.first(where: { $0.appInfo.relativeBundlePath == bundleId })
-    }
-}
-
-/// A weak holder for a guest's scene controller, so a
-/// SwiftUI view can reach it without retaining it
-/// (2.0.0.33).
-@available(iOS 16.1, *)
-final class WeakSceneControllerBox {
-    weak var controller: AppSceneViewController?
-}
-
-/// The Android nav bar as a native window draws it
-/// (2.0.0.33): the same strip and three keys the
-/// virtual window's bar carries — triangle, circle,
-/// square — in SwiftUI, since this scene has no host
-/// window to ride. The keys' strip is 48pt; the bar
-/// pads itself by the bottom safe area so the keys
-/// clear the Home indicator. It wears the app's
-/// reported bottom color like the virtual bar does
-/// (2.0.0.36), re-read on a slow tick.
-@available(iOS 16.1, *)
-struct NativeAndroidNavBar: View {
-    let onBack: () -> Void
-    let onHome: () -> Void
-    let onRecents: () -> Void
-
-    @State private var barColor: Color?
-    @State private var glyphDark = false
-
-    var body: some View {
-        HStack(spacing: 0) {
-            key(action: onBack, label: "zc.zcdroid.navBack".loc) {
-                TriangleGlyph()
-                    .stroke(glyphColor, lineWidth: 1.9)
-                    .frame(width: 16, height: 18)
-            }
-            key(action: onHome, label: "zc.zcdroid.navHome".loc) {
-                Circle()
-                    .stroke(glyphColor, lineWidth: 1.9)
-                    .frame(width: 18, height: 18)
-            }
-            key(action: onRecents, label: "zc.zcdroid.navRecents".loc) {
-                RoundedRectangle(cornerRadius: 3.5)
-                    .stroke(glyphColor, lineWidth: 1.9)
-                    .frame(width: 17, height: 17)
-            }
-        }
-        .frame(height: AndroidNavBarMetrics.keysHeight)
-        .frame(maxWidth: .infinity)
-        .background {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(barColor ?? Color.black.opacity(0.35))
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(glyphDark ? Color.black.opacity(0.12) : Color.white.opacity(0.1))
-                        .frame(height: 0.5)
-                }
-                .ignoresSafeArea(edges: .bottom)
-        }
-        .environment(\.colorScheme, .dark)
-        .task {
-            while !Task.isCancelled {
-                refreshColors()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
-    }
-
-    private var glyphColor: Color {
-        glyphDark ? Color(white: 0.15).opacity(0.9) : Color.white.opacity(0.92)
-    }
-
-    private func refreshColors() {
-        guard let url = ZCDroidCoreManager.shared.barColorsFileURL(),
-              let colors = ZCDroidCoreManager.parseBarColors(at: url) else {
-            return
-        }
-        let resolved: UIColor?
-        if colors.navigationBarColorSet, let declared = colors.navigationBarColor {
-            resolved = declared
-        } else {
-            resolved = colors.sampledBottomColor
-        }
-        if let resolved {
-            barColor = Color(resolved)
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
-            resolved.getRed(&r, green: &g, blue: &b, alpha: nil)
-            glyphDark = colors.lightNavigationBars ?? (0.299 * r + 0.587 * g + 0.114 * b > 0.6)
-        }
-    }
-
-    private func key<Content: View>(action: @escaping () -> Void, label: String, @ViewBuilder glyph: () -> Content) -> some View {
-        Button(action: action) {
-            glyph()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    /// Back's triangle, pointing at the way back.
-    private struct TriangleGlyph: Shape {
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
-            path.closeSubpath()
-            return path
-        }
     }
 }

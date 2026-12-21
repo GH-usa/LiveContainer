@@ -3,18 +3,15 @@
 //  LiveContainerSwiftUI
 //
 //  The cold-start automatic updates (2.0.0.50): the
-//  汉化词表, the StikJIT payload and the ZCDroid
-//  core used to update only when someone opened
-//  their settings pages. Now opening zContainer
-//  checks all three channels, downloads and
-//  installs what is newer, and reports the round
-//  in one shared desktop notice with each update's
-//  notes. The installs are the manual updates' own
-//  pipelines — sha256-verified, backed up where a
-//  backup exists, the core's silent no-Face-ID
-//  install unchanged — only the asking is gone.
-//  A core guest on stage defers the core update
-//  until it is gone; a failed item retries on the
+//  汉化词表 and the StikJIT payload used to update
+//  only when someone opened their settings pages.
+//  Now opening zContainer checks both channels,
+//  downloads and installs what is newer, and
+//  reports the round in one shared desktop notice
+//  with each update's notes. The installs are the
+//  manual updates' own pipelines — sha256-verified,
+//  backed up where a backup exists — only the
+//  asking is gone. A failed item retries on the
 //  next opening and says so in the notice.
 //
 
@@ -44,7 +41,6 @@ final class AutoUpdateCenter {
     private(set) var roundCount = 0
 
     @ObservationIgnored private var lastRunAt: Date?
-    @ObservationIgnored private var coreDeferred = false
 
     private init() {}
 
@@ -87,27 +83,13 @@ final class AutoUpdateCenter {
             }
         }
 
-        // ZCDroid 核心: only an installed core
-        // updates itself.
-        switch await ZCDroidCoreManager.shared.autoUpdateAndWait() {
-        case .updated(let version, let notes):
-            coreDeferred = false
-            items.append(NoticeItem(id: "core", name: "ZCDroid 核心", version: version, notes: notes, failed: false))
-        case .deferredCoreRunning:
-            coreDeferred = true
-        case .failed:
-            items.append(NoticeItem(id: "core", name: "ZCDroid 核心", version: nil, notes: nil, failed: true))
-        case .upToDate, .busy, .notInstalled:
-            break
-        }
-
         // The desktop's pending-update state follows
         // the round at once: what just updated no
         // longer counts as waiting.
         DesktopUpdateCenter.shared.syncFromCenters()
         // zContainer's own update rides the same
-        // shared notice (2.0.0.58): four updates,
-        // one notice. It cannot install itself —
+        // shared notice (2.0.0.58): one notice for
+        // them all. It cannot install itself —
         // the item says it is waiting and carries
         // its notes; the update itself stays the
         // manual Classic/SideStore/BariStore route.
@@ -123,21 +105,19 @@ final class AutoUpdateCenter {
         if !items.isEmpty {
             DesktopUpdateCenter.shared.presentAutoNotice(items)
         }
-        LCUtils.zcLog("[ZC] auto-update round done items=\(items.map { "\($0.id):\($0.failed ? "failed" : $0.version ?? "?")" }.joined(separator: ",")) deferred=\(coreDeferred)")
+        LCUtils.zcLog("[ZC] auto-update round done items=\(items.map { "\($0.id):\($0.failed ? "failed" : $0.version ?? "?")" }.joined(separator: ","))")
     }
 
     /// Foreground returns count as opening zContainer
-    /// too: a stale round (half an hour) or a core
-    /// update deferred by a running guest runs again.
+    /// too: a stale round (half an hour) runs again.
     /// A ten-minute floor between rounds (2.0.0.64
     /// heat audit): scene activations fire on every
-    /// guest open and close, and a deferred core
-    /// update used to re-run the whole round — three
-    /// manifest downloads — on each one.
+    /// guest open and close, and each one used to
+    /// re-run the whole round.
     func runIfStale() {
         let sinceLast = lastRunAt.map { Date().timeIntervalSince($0) } ?? .infinity
         let stale = sinceLast > 1800
-        guard sinceLast > 600, stale || coreDeferred else {
+        guard sinceLast > 600, stale else {
             return
         }
         Task { await run() }

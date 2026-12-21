@@ -12,8 +12,6 @@ API_AVAILABLE(ios(16.0))
 
 @property(nonatomic) BOOL isMaximized;
 /// Whether the window fills a half of an iPhone's split screen.
-/// Read by the Android navigation bar's top tint, which covers
-/// the guest's top inset band in every window mode.
 @property(nonatomic, readonly) BOOL isPhoneSplit;
 @property(nonatomic) CGFloat scaleRatio;
 /// Whether the card switcher has borrowed this window. While it has, the
@@ -49,11 +47,9 @@ API_AVAILABLE(ios(16.0))
 - (void)minimizeWindowPiP;
 - (void)unminimizeWindowPiP;
 - (void)updateVerticalConstraints;
-/// Re-asserts the scene's insets for the current layout and
-/// switches, so a host chrome change that reserves room
-/// along the window's bottom (the Android navigation bar,
-/// 2.0.0.30) reaches the guest at once instead of at the
-/// next resize.
+/// Re-asserts the scene's insets for the current layout,
+/// so a host chrome change reaches the guest at once
+/// instead of at the next resize (2.0.0.30).
 - (void)refreshSceneInsets;
 /// Shows the floating window controls of a full-screen window for a few
 /// seconds; does nothing to a window that isn't full screen.

@@ -8,6 +8,7 @@
 //  its status and controls here too.
 //
 
+import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -126,14 +127,14 @@ struct JITSettingsView: View {
                 }
 
                 // Built-in JIT's attach state (2.0.0.46,
-                // moved here in 2.0.0.48): an APK opening
+                // moved here in 2.0.0.48): a guest opening
                 // black used to leave no sign whether JIT
                 // was attaching or dead. The state, the
                 // last failure's reason, and a reattach
-                // for a running core guest live with
-                // StikJIT itself.
+                // for the guest JIT last aimed at live
+                // with StikJIT itself.
                 Section {
-                    LabeledContent("zc.zcdroid.jitStatus".loc, value: jitStatusText)
+                    LabeledContent("zc.jit.Status".loc, value: jitStatusText)
                     if case .failed(let reason, _) = jitStatus.state {
                         Text(reason)
                             .font(ZCFont.style(.footnote))
@@ -144,15 +145,15 @@ struct JITSettingsView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    Button("zc.zcdroid.jitReattach".loc) {
+                    Button("zc.jit.Reattach".loc) {
                         reattachJIT()
                     }
-                    .disabled(isJITBusy || ZCDroidCoreManager.shared.runningCorePID() == nil || isJITAttachedToCore)
+                    .disabled(isJITBusy || reattachTargetPID == nil || isJITAttachedToTarget)
                 } header: {
-                    Text("zc.zcdroid.jitSection".loc)
+                    Text("zc.jit.Section".loc)
                     .settingsSectionHeader()
                 } footer: {
-                    Text("zc.zcdroid.jitFooter".loc)
+                    Text("zc.jit.Footer".loc)
                 }
             }
 
@@ -255,32 +256,41 @@ struct JITSettingsView: View {
         }
     }
 
-    private var isJITAttachedToCore: Bool {
+    /// The guest a reattach would aim at: the one JIT
+    /// last aimed at, while it still runs (2.0.0.71).
+    private var reattachTargetPID: Int? {
+        guard let pid = jitStatus.lastTargetPID, pid > 0, kill(pid_t(pid), 0) == 0 else {
+            return nil
+        }
+        return pid
+    }
+
+    private var isJITAttachedToTarget: Bool {
         guard case .attached(let pid, _) = jitStatus.state else { return false }
-        return ZCDroidCoreManager.shared.runningCorePID() == pid
+        return reattachTargetPID == pid
     }
 
     private var jitStatusText: String {
         switch jitStatus.state {
         case .idle:
-            return "zc.zcdroid.jitIdle".loc
+            return "zc.jit.Idle".loc
         case .downloadingDDI:
-            return "zc.zcdroid.jitDownloadingDDI".loc
+            return "zc.jit.DownloadingDDI".loc
         case .attaching(let pid):
-            return String(format: "zc.zcdroid.jitAttaching".loc, pid)
+            return String(format: "zc.jit.Attaching".loc, pid)
         case .attached(let pid, let at):
             let time = at.formatted(date: .omitted, time: .shortened)
-            return String(format: "zc.zcdroid.jitAttached".loc, pid, time)
+            return String(format: "zc.jit.Attached".loc, pid, time)
         case .failed:
-            return "zc.zcdroid.jitFailed".loc
+            return "zc.jit.Failed".loc
         }
     }
 
-    /// Reattaches built-in JIT to the running core
-    /// guest (2.0.0.46): the recovery for a core
-    /// window stuck black on a failed attach.
+    /// Reattaches built-in JIT to the guest it last
+    /// aimed at (2.0.0.46): the recovery for a window
+    /// stuck black on a failed attach.
     private func reattachJIT() {
-        guard let pid = ZCDroidCoreManager.shared.runningCorePID() else { return }
+        guard let pid = reattachTargetPID else { return }
         Task {
             _ = await ZCJITModule.attach(pid: pid, scriptBase64: nil) { _ in }
         }

@@ -198,14 +198,7 @@ extension HomeScreenModel {
         guard let folderName = app.uiSelectedContainer?.folderName else {
             return
         }
-        // An APK app's window is its runtime guest's, under the
-        // runtime app's container, not the APK's own.
-        var windowUUIDs = [folderName]
-        if app.uiIsAPKApp,
-           let runtimeUUID = APKRuntimeSupport.runtimeApp(for: app, in: sharedModel)?.uiSelectedContainer?.folderName,
-           runtimeUUID != folderName {
-            windowUUIDs.append(runtimeUUID)
-        }
+        let windowUUIDs = [folderName]
         // The window may still be on its way in; give it a few seconds.
         for _ in 0..<25 {
             if let pickedWindow = windowUUIDs.lazy.compactMap({ self.window(forDataUUID: $0) }).first {
@@ -216,8 +209,7 @@ extension HomeScreenModel {
                 let partner = partnerUUID.flatMap { self.window(forDataUUID: $0) }
                 if slot == .second, partner == nil || partner === pickedWindow {
                     // No partner to pair with: the app that showed is
-                    // gone, or one guest window serves both apps, as
-                    // two APKs in the ZCDroid guest do.
+                    // gone, or one guest window serves both apps.
                     manager.cancelPhoneSplitRequest()
                     LCUtils.zcLog("[ZC] split: \(app.displayName) has no partner to pair with, left as it opened")
                     return

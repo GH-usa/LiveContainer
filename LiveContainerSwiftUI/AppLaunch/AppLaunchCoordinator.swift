@@ -39,21 +39,14 @@ final class AppLaunchCoordinator {
     }
     var jitAttachFailure: JITAttachFailure?
 
-    /// Retries the failed JIT launch: an APK's core
-    /// guest reopens through its APK (the open stops
-    /// the old guest first), any other guest relaunches
-    /// with JIT as it was opened.
+    /// Retries the failed JIT launch: the guest
+    /// relaunches with JIT as it was opened.
     func retryJITAttachFailure() {
         guard let failure = jitAttachFailure else { return }
         jitAttachFailure = nil
         let app = failure.app
         Task {
-            if ZCDroidCoreManager.isCoreGuestBundleID(app.bundleIdentifier),
-               let apk = ZCDroidCoreManager.shared.lastOpenedAPKApp(in: sharedModel) {
-                _ = await openAPKApp(apk, willLaunch: nil)
-            } else {
-                _ = await open(app, forceJIT: true, multitask: true)
-            }
+            _ = await open(app, forceJIT: true, multitask: true)
         }
     }
 
@@ -93,7 +86,7 @@ final class AppLaunchCoordinator {
     /// new app gets the placeholder.
     var installingHasInstalledCopy = false
     /// The installing app's own icon and name, peeked
-    /// from the IPA (or the APK) before unpacking
+    /// from the IPA before unpacking
     /// (2.0.0.49): a new install stands on the
     /// desktop as its real icon under the progress
     /// pie, not a placeholder tile. Nil while the
@@ -579,7 +572,7 @@ final class AppLaunchCoordinator {
     func installLocalIpa(_ fileURL: URL, policy: AppInstallPolicy = .ask) async -> AppInstallOutcome {
         var installUrl = fileURL
         let fileExtension = installUrl.pathExtension.lowercased()
-        if fileExtension != "ipa" && fileExtension != "tipa" && fileExtension != "apk" {
+        if fileExtension != "ipa" && fileExtension != "tipa" {
             errorMessage = "lc.appList.urlFileIsNotIpaError".loc
             return .cancelled
         }
@@ -638,9 +631,6 @@ final class AppLaunchCoordinator {
     @discardableResult
     func installIpaFile(_ url: URL, policy: AppInstallPolicy = .ask) async throws -> AppInstallOutcome {
         noteInstallActivity()
-        if isAPKFile(at: url) {
-            return try await installApkFile(url, policy: policy)
-        }
         // However the install ends, what depends on the installed apps
         // follows them.
         defer {
@@ -792,11 +782,6 @@ final class AppLaunchCoordinator {
             choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: replacesFolder, silent: silent, terminateRunning: terminateRunning)
         case let .silentUpdate(terminateRunning):
             choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: terminateRunning)
-        case let .hostCoreUpdate(expected):
-            guard bundleIdentifier == expected else {
-                throw AppInstallError.bundleMismatch(expected: expected, found: bundleIdentifier)
-            }
-            choice = try await updateTarget(for: newAppInfo, bundleIdentifier: bundleIdentifier, folderStem: folderStem, replacesFolder: nil, silent: true, terminateRunning: true, skipUnlock: true)
         }
         guard let choice else {
             return .cancelled
@@ -1149,13 +1134,6 @@ final class AppLaunchCoordinator {
         }
         removeApp(app: app)
 
-        // An APK app's runtime entry goes with it (2.0.0.20):
-        // the Husk folder zContainer staged is removed, one
-        // holding the person's own splits stays.
-        if app.uiIsAPKApp {
-            APKRuntimeSupport.removeRuntimeEntry(for: app, in: sharedModel)
-        }
-
         guard deletingData else {
             return
         }
@@ -1178,72 +1156,6 @@ final class AppLaunchCoordinator {
             }
             LCUtils.removeAppKeychain(dataUUID: folderName)
             sharedModel.appDataFolderNames.removeAll { $0 == folderName }
-        }
-    }
-
-    /// The last registry reconcile, so foreground churn
-    /// doesn't rescan Husk's library every scene change.
-    private var lastAPKReconcile: Date?
-
-    /// Keeps the desktop and Husk's library saying the same
-    /// thing: an APK app zContainer staged into Husk whose
-    /// folder is gone was deleted inside Husk, so its
-    /// desktop entry goes too; duplicate folders of one
-    /// package fold back to one. Runs at launch, on every
-    /// desktop appearance, and on return to the foreground.
-    ///
-    /// 2.0.0.21: the check no longer requires a recorded
-    /// huskLibraryID. That ID only exists for apps staged
-    /// under 2.0.0.20+, so an older APK deleted inside Husk
-    /// was skipped and its icon stayed. Now every
-    /// Husk-runtime APK is looked up by package: a folder
-    /// found is adopted (ID + staged flag recorded), and a
-    /// missing folder retires the entry when the app was
-    /// staged — by ID, by the staged flag, or, for apps
-    /// staged before either existed, when Husk's library
-    /// root is present at all (Husk has run and holds a
-    /// library; a never-staged app in that state was
-    /// installed before Husk and never opened, and
-    /// reinstalling its APK restores it). A folder holding
-    /// the person's own splits or OBB always survives, so
-    /// user data is never the reason an entry retires.
-    func reconcileAPKRegistry() async {
-        if let lastAPKReconcile, Date().timeIntervalSince(lastAPKReconcile) < 5 {
-            return
-        }
-        lastAPKReconcile = Date()
-        guard !isInstalling, let husk = APKRuntimeSupport.huskApp(in: sharedModel),
-              let container = APKRuntimeSupport.huskContainer(of: husk) else {
-            return
-        }
-        let documents = container.containerURL.appending(path: "Documents", directoryHint: .isDirectory)
-        let libraryRoot = documents.appending(path: "TranslationLayer", directoryHint: .isDirectory)
-        let libraryExists = FileManager.default.fileExists(atPath: libraryRoot.path)
-        var deletedInHusk: [LCAppModel] = []
-        for app in sharedModel.apps + sharedModel.hiddenApps {
-            guard app.uiIsAPKApp, app.appInfo.apkRuntime == .husk,
-                  let package = app.appInfo.apkPackage else {
-                continue
-            }
-            if let surviving = APKRuntimeSupport.dedupeHuskFolders(for: package, documents: documents) {
-                if app.appInfo.huskLibraryID != surviving.lastPathComponent {
-                    app.appInfo.huskLibraryID = surviving.lastPathComponent
-                    LCUtils.zcLog("[ZC] APK husk sync \(package): adopted folder \(surviving.lastPathComponent)")
-                }
-                if !app.appInfo.apkStagedInHusk {
-                    app.appInfo.apkStagedInHusk = true
-                }
-            } else {
-                let staged = app.appInfo.huskLibraryID != nil || app.appInfo.apkStagedInHusk || libraryExists
-                LCUtils.zcLog("[ZC] APK husk sync \(package): folder missing staged=\(staged) id=\(app.appInfo.huskLibraryID ?? "nil") flag=\(app.appInfo.apkStagedInHusk) library=\(libraryExists)")
-                if staged {
-                    deletedInHusk.append(app)
-                }
-            }
-        }
-        for app in deletedInHusk {
-            LCUtils.zcLog("[ZC] APK husk sync \(app.bundleIdentifier): deleted in Husk, removing desktop entry")
-            await uninstall(app, deletingData: true)
         }
     }
 
@@ -1305,10 +1217,6 @@ final class AppLaunchCoordinator {
             return await openShortcutApp(app)
         }
 
-        if app.uiIsAPKApp {
-            return await openAPKApp(app, willLaunch: willLaunch)
-        }
-
         do {
             try await app.runApp(multitask: multitask, forceJIT: forceJIT, willLaunch: willLaunch)
             return true
@@ -1362,7 +1270,7 @@ final class AppLaunchCoordinator {
             return
         }
 
-        if appFound.uiIsAPKApp || appFound.uiIsShortcutApp {
+        if appFound.uiIsShortcutApp {
             _ = await open(appFound)
             return
         }

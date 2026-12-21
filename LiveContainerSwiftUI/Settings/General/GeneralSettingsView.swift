@@ -16,7 +16,6 @@ struct GeneralSettingsView: View {
     @State private var showZCUpdate = false
     @State private var showModules = false
     @State private var showTranslator = false
-    @State private var showZCDroid = false
     @State private var showUpToDate = false
     @State private var keepAwakeMasterOn = KeepScreenAwake.masterEnabled
     @State private var showKeepAwakePage = false
@@ -183,16 +182,6 @@ struct GeneralSettingsView: View {
                     }
             }
         }
-        .sheet(isPresented: $showZCDroid) {
-            NavigationStack {
-                ZCDroidSettingsView()
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("lc.common.done".loc) { showZCDroid = false }
-                        }
-                    }
-            }
-        }
         .onAppear {
             keepAwakeMasterOn = KeepScreenAwake.masterEnabled
         }
@@ -212,8 +201,7 @@ struct GeneralSettingsView: View {
     /// for what is waiting — the zContainer sheet first, then
     /// wherever the waiting update is taken: module
     /// management for module updates, the 汉化 page for the
-    /// table, ZCDroid settings for the core — or says the
-    /// build is current.
+    /// table — or says the build is current.
     private func checkForUpdate() {
         isCheckingUpdate = true
         Task {
@@ -226,8 +214,6 @@ struct GeneralSettingsView: View {
                 showModules = true
             } else if center.tableUpdateVersion != nil {
                 showTranslator = true
-            } else if center.coreUpdateVersion != nil {
-                showZCDroid = true
             } else {
                 showUpToDate = true
             }
@@ -292,16 +278,7 @@ struct KeepScreenAwakeSettingsView: View {
                                     .resizable()
                                     .frame(width: 29, height: 29)
                                     .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                                HStack(spacing: 5) {
-                                    Text(app.appInfo.displayName())
-                                    // Android apps carry the
-                                    // robot mark after the
-                                    // name (2.0.0.65), as in
-                                    // storage management.
-                                    if app.uiIsAPKApp {
-                                        AndroidRobotMark()
-                                    }
-                                }
+                                Text(app.appInfo.displayName())
                             }
                         }
                     }
@@ -327,15 +304,12 @@ struct KeepScreenAwakeSettingsView: View {
     }
 
     /// The apps 屏幕常亮 can pick (2.0.0.58): every
-    /// installed app but the ZCDroid core guest (its
-    /// Android apps are listed instead) and shortcuts,
-    /// which open outside zContainer.
+    /// installed app but shortcuts, which open
+    /// outside zContainer.
     private var keepAwakeApps: [LCAppModel] {
         (sharedModel.apps + sharedModel.hiddenApps)
             .filter { app in
                 !app.uiIsShortcutApp
-                    && app.appInfo.bundleIdentifier() != "com.jonny.zcdroid"
-                    && (app.appInfo.relativeBundlePath as NSString).deletingPathExtension != "com.jonny.zcdroid"
             }
             .sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
     }

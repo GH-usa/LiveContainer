@@ -17,7 +17,7 @@
 import Foundation
 
 /// The built-in JIT's live state (2.0.0.46), for the
-/// ZCDroid settings page: an APK opening to a black
+/// JIT settings page: a guest opening to a black
 /// window gave no sign whether JIT was attaching,
 /// attached, or dead. Attach and warm-up report here
 /// as they go.
@@ -35,6 +35,10 @@ final class ZCJITStatus: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var lastProgressLine: String?
+    /// The guest the last attach aimed at (2.0.0.71):
+    /// the settings page's reattach aims here while
+    /// that guest still runs.
+    @Published private(set) var lastTargetPID: Int?
 
     private init() {}
 
@@ -43,7 +47,15 @@ final class ZCJITStatus: ObservableObject {
     /// hop keeps the published state on the main
     /// actor in report order.
     nonisolated func note(_ state: State) {
-        Task { @MainActor in self.state = state }
+        Task { @MainActor in
+            self.state = state
+            switch state {
+            case .attaching(let pid), .attached(let pid, _):
+                self.lastTargetPID = pid
+            case .idle, .downloadingDDI, .failed:
+                break
+            }
+        }
     }
 
     nonisolated func noteProgress(_ line: String) {
@@ -105,7 +117,7 @@ enum ZCJITModule {
     /// The tunnel warm-up used to run here too, and
     /// the payload's first local connection raised
     /// the system's Local Network prompt on cold
-    /// starts that never opened an Android app —
+    /// starts that never opened a JIT guest —
     /// a permission asked before its use. The
     /// tunnel now warms at the point of use
     /// (warmUpForUse).

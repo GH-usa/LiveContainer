@@ -1,29 +1,5 @@
 import SwiftUI
 
-/// The Android robot after an Android app's name
-/// (2.0.0.58): the Material "android" glyph the
-/// desktop badge draws, at a touch under the text
-/// height so it marks without shouting.
-struct AndroidRobotMark: View {
-    var body: some View {
-        Canvas { context, size in
-            let scale = size.width / 24
-            guard let robot = APKVectorRenderer.parsePathData(
-                "M6,18c0,0.55 0.45,1 1,1h1v3.5c0,0.83 0.67,1.5 1.5,1.5s1.5,-0.67 1.5,-1.5V19h2v3.5c0,0.83 0.67,1.5 1.5,1.5s1.5,-0.67 1.5,-1.5V19h1c0.55,0 1,-0.45 1,-1V8H6v10zM3.5,8C2.67,8 2,8.67 2,9.5v7c0,0.83 0.67,1.5 1.5,1.5S5,17.33 5,16.5v-7C5,8.67 4.33,8 3.5,8zm17,0c-0.83,0 -1.5,0.67 -1.5,1.5v7c0,0.83 0.67,1.5 1.5,1.5s1.5,-0.67 1.5,-1.5v-7c0,-0.83 -0.67,-1.5 -1.5,-1.5zm-4.97,-5.84l1.3,-1.3c0.2,-0.2 0.2,-0.51 0,-0.71 -0.2,-0.2 -0.51,-0.2 -0.71,0l-1.48,1.48C13.85,1.3 12.95,1 12,1c-0.96,0 -1.86,0.3 -2.65,0.63L7.87,0.15c-0.2,-0.2 -0.51,-0.2 -0.71,0 -0.2,0.2 -0.2,0.51 0,0.71l1.31,1.31C6.09,3.55 5,5.09 5,6.5h14c0,-1.41 -1.09,-2.95 -2.47,-4.34zM10,5H9V4h1v1zm5,0h-1V4h1v1z"
-            ) else {
-                return
-            }
-            var transform = CGAffineTransform(scaleX: scale, y: scale)
-            guard let placed = robot.copy(using: &transform) else {
-                return
-            }
-            context.fill(Path(placed), with: .color(Color(red: 0x1e / 255, green: 0x9e / 255, blue: 0x57 / 255)))
-        }
-        .frame(width: 12, height: 12)
-        .accessibilityHidden(true)
-    }
-}
-
 private enum LCStorageSummaryCategory {
     case appBundle
     case containers
@@ -285,14 +261,6 @@ struct LCInstalledAppsSection: View {
                         Text(appItem.appModel.displayName)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                        // Android apps carry the robot mark
-                        // after the name (2.0.0.58), a touch
-                        // smaller than the text, so a
-                        // same-named iOS app and Android
-                        // app tell apart at a glance.
-                        if appItem.appModel.uiIsAPKApp {
-                            AndroidRobotMark()
-                        }
                     }
 
                     if let lastUsedAt = appItem.appModel.appInfo.lastLaunched {
@@ -333,9 +301,6 @@ private struct LCAppStorageSummaryHeaderView: View {
                         .font(ZCFont.style(.headline))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    if appItem.appModel.uiIsAPKApp {
-                        AndroidRobotMark()
-                    }
                 }
 
                 Text(appItem.appModel.version)

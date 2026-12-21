@@ -38,7 +38,7 @@ void NUDGuestHooksInit(void) {
     // ZC: 先在偏好源被移除前抓系统偏好语言。客体启动会移除全局偏好
     // 源，之后 NSLocale/CFPreferences 都读不到系统 AppleLanguages，
     // 「自动」语言的客体因此拿不到系统语言、带 zh-Hans.lproj 也回退
-    // 英文（如 Husk）。这里先留一份，后面种回客体域。
+    // 英文。这里先留一份，后面种回客体域。
     NSArray<NSString *> *systemLanguages = nil;
     CFPropertyListRef globalLanguages = CFPreferencesCopyValue(CFSTR("AppleLanguages"), kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     if (globalLanguages && CFGetTypeID(globalLanguages) == CFArrayGetTypeID() && CFArrayGetCount((CFArrayRef)globalLanguages) > 0) {
