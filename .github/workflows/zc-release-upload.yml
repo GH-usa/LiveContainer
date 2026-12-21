@@ -29,6 +29,13 @@ jobs:
           ls -la assets/zc assets/zcss
           publish() {
             tag="$1"; title="$2"; ipa="$3"; json="$4"
+            # Every size must be a JSON number (2026-12-21):
+            # a string size ("28136103") made AltStore fail
+            # the whole source with a decode error.
+            if jq -e '[.apps[] | (.size, (.versions[]?.size))] | any(type != "number")' "$json" >/dev/null; then
+              echo "::error::non-numeric size in $json"
+              exit 1
+            fi
             jq -r '.apps[0].versions[0].localizedDescription // .apps[0].localizedDescription // empty' "$json" > /tmp/notes.md
             # The first line names the version (Jonny,
             # 2026-12-21): 更新版本：X.Y.Z, then the time.
