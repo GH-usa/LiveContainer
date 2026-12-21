@@ -691,6 +691,70 @@ enum APKRuntimeSupport {
         }
     }
 
+    /// Launch-time batch migration (2.0.0.60):
+    /// every Android app's data moves home to
+    /// Android/data in one pass when zContainer
+    /// starts, without opening each app first.
+    /// Packages are enumerated from the staging
+    /// folders themselves (plus Android/Apps
+    /// shells), so apps whose shell has not
+    /// migrated yet — pre-.57 installs whose data
+    /// only ever lived in staging — are covered
+    /// too. Each package goes through the same
+    /// verified sync-back-and-retire as the
+    /// stop-time path: copy to Android/data,
+    /// verify file count and bytes, then retire
+    /// the staging folder; a failed copy keeps
+    /// the staging folder whole and the next
+    /// launch retries. A tree whose core guest
+    /// is running is skipped. Runs off the main
+    /// thread and never blocks the launch.
+    static func migrateAllAndroidDataAtLaunch() {
+        let fm = FileManager.default
+        var migrated = 0
+        var kept = 0
+        for isShared in [false, true] {
+            guard let container = coreContainer(isShared: isShared) else { continue }
+            if MultitaskManager.isUsing(container: container.lastPathComponent) {
+                continue
+            }
+            let stagingRoot = container
+                .appending(path: "Documents/ZCModules/ZCDroid/Apps", directoryHint: .isDirectory)
+            let mirrorRoot = androidDataRoot(isShared: isShared)
+            var packages = Set<String>()
+            if let staged = try? fm.contentsOfDirectory(atPath: stagingRoot.path) {
+                for name in staged where !name.hasPrefix(".") {
+                    packages.insert(name)
+                }
+            }
+            let appsRoot = isShared ? LCPath.lcGroupAndroidAppsPath : LCPath.androidAppsPath
+            if let shells = try? fm.contentsOfDirectory(atPath: appsRoot.path) {
+                for shell in shells where shell.hasSuffix(".app") {
+                    let infoURL = appsRoot.appending(path: shell, directoryHint: .isDirectory)
+                        .appending(path: "LCAppInfo.plist", directoryHint: .notDirectory)
+                    if let info = NSDictionary(contentsOf: infoURL),
+                       let package = info["apkPackage"] as? String, !package.isEmpty {
+                        packages.insert(package)
+                    }
+                }
+            }
+            for package in packages.sorted() {
+                let appDir = stagingRoot.appending(path: package, directoryHint: .isDirectory)
+                guard fm.fileExists(atPath: appDir.path) else { continue }
+                let mirrorData = mirrorRoot.appending(path: package, directoryHint: .isDirectory)
+                syncBackAndRetireAndroidData(package: package, appDir: appDir, mirrorData: mirrorData)
+                if fm.fileExists(atPath: appDir.path) {
+                    kept += 1
+                } else {
+                    migrated += 1
+                }
+            }
+        }
+        if migrated > 0 || kept > 0 {
+            LCUtils.zcLog("[ZC] zcdroid launch data migration: \(migrated) migrated to Android/data, \(kept) kept on staging (retry next launch)")
+        }
+    }
+
     /// The core guest's container root for the
     /// mirror sync: the container holding
     /// Documents/ZCModules/ZCDroid.

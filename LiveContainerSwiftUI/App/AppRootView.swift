@@ -153,6 +153,20 @@ struct AppRootView: View {
             ZeusGroup.refreshDeviceInfo()
             // Guest badge counts for the desktop icons.
             HomeBadgeCenter.shared.refresh()
+            // Android data homes (2.0.0.60): at launch,
+            // every Android app's data batch-migrates
+            // to Android/data — no opening each app
+            // first. Verified copy, then the staging
+            // folder retires; failures keep staging
+            // and retry next launch. Off the main
+            // thread, a few seconds in so the launch
+            // settles first.
+            Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                DispatchQueue.global(qos: .utility).async {
+                    APKRuntimeSupport.migrateAllAndroidDataAtLaunch()
+                }
+            }
             Task {
                 try? await Task.sleep(nanoseconds: 9_000_000_000)
                 await ModuleUpdateCenter.shared.checkAll()
