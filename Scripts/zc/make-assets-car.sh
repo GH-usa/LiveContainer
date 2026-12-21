@@ -5,7 +5,7 @@
 #
 #   Scripts/zc/make-assets-car.sh
 #
-# It syncs the icon sets and launch wallpaper from Resources/Assets.xcassets into the IconCar
+# It syncs the icon sets from Resources/Assets.xcassets into the IconCar
 # project beside it, builds that project with xtool (whose actool compiles
 # the catalog the way Xcode's does), and copies the built Assets.car here.
 # Needs xtool on PATH (or XTOOL set to it).
@@ -17,7 +17,7 @@ ICONCAR="$ZC/iconcar"
 XTOOL="${XTOOL:-xtool}"
 command -v "$XTOOL" >/dev/null || { echo "error: xtool is not on PATH (set XTOOL)" >&2; exit 1; }
 
-for set in ZCAppIcon.appiconset DefaultWallpaperPhone.imageset DefaultWallpaperPad.imageset ZCLaunchBackground.colorset ZCLaunchIcon.imageset; do
+for set in ZCAppIcon.appiconset ZCLaunchBackground.colorset ZCLaunchIcon.imageset; do
     rm -rf "$ICONCAR/Sources/IconCar/Resources/Assets.xcassets/$set"
     cp -r "$CATALOG/$set" "$ICONCAR/Sources/IconCar/Resources/Assets.xcassets/"
 done
