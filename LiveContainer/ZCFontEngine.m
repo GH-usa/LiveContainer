@@ -614,11 +614,18 @@ static NSString *zcFontPrepare(NSString *family, NSString *fileName) {
 }
 
 // MARK: - Crash guard
-// A marker written at launch and cleared once the scene is active. If a
-// launch finds its own marker still standing, the previous run died
-// before reaching the screen: skip the font this time (and until the
-// font setting changes), so a bad font can never trap an app in a
-// crash loop.
+// A marker written at launch and cleared once the scene is active
+// with the font running. If a launch finds the marker still armed,
+// the previous run died before proving the font: run this launch
+// without the font and retry on the next (2.0.0.59). Two unproven
+// deaths in a row park the font until the setting changes. The
+// pre-.59 guard disabled the font forever once tripped — the
+// disabled run never cleared the marker, and re-applying the same
+// font kept the same hash, so one crash (or the intentional
+// restart after applying) locked the font out for good. An
+// intentional restart now clears the marker before exiting
+// (applyAndRestart), and restoring the default clears it too, so
+// only a genuine unproven death counts.
 
 static NSString *zcFontGuardPath(void) {
     NSString *home = NSHomeDirectory();
@@ -628,15 +635,15 @@ static NSString *zcFontGuardPath(void) {
     return [dir stringByAppendingPathComponent:@"ZCFontGuard.plist"];
 }
 
-static BOOL zcFontGuardAllows(NSString *configHash) {
-    NSString *path = zcFontGuardPath();
-    if (!path) return YES;
-    NSDictionary *marker = [NSDictionary dictionaryWithContentsOfFile:path];
-    if (marker && [marker[@"hash"] isEqualToString:configHash]) {
-        zcFontLog(@"previous run died before scene active, font disabled until setting changes");
-        return NO;
-    }
-    [@{@"hash": configHash, @"ts": @([[NSDate date] timeIntervalSince1970])} writeToFile:path atomically:YES];
+static void zcFontGuardWrite(NSString *path, NSString *configHash, NSString *state, NSInteger failures) {
+    [@{@"hash": configHash, @"state": state, @"failures": @(failures),
+       @"ts": @([[NSDate date] timeIntervalSince1970])} writeToFile:path atomically:YES];
+}
+
+// Clears the marker three seconds after the scene becomes active:
+// the run proved the font (or proved the app runs fine without
+// it), so the next launch starts clean.
+static void zcFontGuardClearOnActive(NSString *path) {
     __block id observer = nil;
     void (^clear)(void) = ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -650,6 +657,38 @@ static BOOL zcFontGuardAllows(NSString *configHash) {
     [[NSNotificationCenter defaultCenter] addObserverForName:@"UIApplicationDidBecomeActiveNotification" object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
         clear();
     }];
+}
+
+static BOOL zcFontGuardAllows(NSString *configHash) {
+    NSString *path = zcFontGuardPath();
+    if (!path) return YES;
+    NSDictionary *marker = [NSDictionary dictionaryWithContentsOfFile:path];
+    BOOL sameConfig = marker && [marker[@"hash"] isEqualToString:configHash];
+    NSString *state = sameConfig ? marker[@"state"] : nil;
+    NSInteger failures = sameConfig ? [marker[@"failures"] integerValue] : 0;
+    if ([state isEqualToString:@"off"]) {
+        zcFontLog(@"font parked after repeated unproven deaths, disabled until setting changes");
+        return NO;
+    }
+    if ([state isEqualToString:@"armed"] || (sameConfig && !state)) {
+        // The previous run armed the guard and never proved the
+        // font (a pre-.59 marker has no state and counts the
+        // same). Sit this launch out; retry next launch, and
+        // park after two unproven deaths.
+        failures += 1;
+        if (failures >= 2) {
+            zcFontGuardWrite(path, configHash, @"off", failures);
+            zcFontLog(@"previous runs died before scene active twice, font parked until setting changes");
+            return NO;
+        }
+        zcFontGuardWrite(path, configHash, @"retry", failures);
+        zcFontLog(@"previous run died before scene active, font off this launch, retrying next");
+        return NO;
+    }
+    // No marker, a changed setting, or a retry after a clean
+    // font-off run: arm the guard and run the font.
+    zcFontGuardWrite(path, configHash, @"armed", failures);
+    zcFontGuardClearOnActive(path);
     return YES;
 }
 
@@ -695,7 +734,15 @@ static void ZCFontEngineInit(void) {
         NSString *family = [shared stringForKey:@"ZCFontHostName"];
         NSString *fileName = [shared stringForKey:@"ZCFontHostFile"];
         zcFontLog([NSString stringWithFormat:@"host config family=%@ file=%@", family ?: @"(none)", fileName ?: @"(none)"]);
-        if (!family.length) return;
+        if (!family.length) {
+            // Default restored: the crash guard's marker
+            // belongs to a font that is no longer chosen;
+            // clear it so choosing a font again starts
+            // clean (2.0.0.59).
+            NSString *guardPath = zcFontGuardPath();
+            if (guardPath) [NSFileManager.defaultManager removeItemAtPath:guardPath error:nil];
+            return;
+        }
         zcFontActivate(family, fileName, @"host");
     }
 }

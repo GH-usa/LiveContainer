@@ -159,6 +159,18 @@ struct AppRootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                // Android data homes (2.0.0.59): with
+                // the core guest gone, its staging
+                // working copies sync home to
+                // Android/data and retire, so at rest
+                // no Android data sits in the ZCDroid
+                // folder. A running guest's tree is
+                // skipped inside.
+                DispatchQueue.global(qos: .utility).async {
+                    APKRuntimeSupport.syncBackAndRetireAllAndroidData()
+                }
+            }
             if phase == .active {
                 HomeBadgeCenter.shared.refresh()
                 // SideStore may have re-paired while covered;

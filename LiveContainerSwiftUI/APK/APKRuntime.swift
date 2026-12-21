@@ -436,14 +436,21 @@ enum APKRuntimeSupport {
                 try? fm.removeItem(at: stagedIcon)
                 try? fm.copyItem(at: shellIcon, to: stagedIcon)
             }
-            // Data: the live folder is the staging data
-            // inside the core container; Android/data
-            // is the host's mirror. A migrated app's
-            // data may sit only in the mirror — bring
-            // it into the live folder before launch.
-            // The mirror refreshes when the guest
-            // stops and at the next staging.
-            syncAndroidData(package: package, liveData: liveData, mirrorData: mirrorData, direction: .mirrorToLiveIfLiveEmpty)
+            // Data (2.0.0.59): Android/data/<package>
+            // is the data's home; the staging folder
+            // inside the core container is only the
+            // working copy the guest sandbox can
+            // reach. Reconcile before launch: unsynced
+            // staging data (a crash before the last
+            // sync-back, or pre-.59 data that only
+            // ever lived in staging) copies to
+            // Android/data first, verified, then the
+            // working copy restores from Android/data.
+            // Any failed copy keeps the staging folder
+            // as the launch's data — the old path.
+            if !reconcileAndroidData(package: package, liveData: liveData, mirrorData: mirrorData) {
+                LCUtils.zcLog("[ZC] zcdroid data reconcile failed \(package); launching on staging data")
+            }
             try fm.createDirectory(at: liveData, withIntermediateDirectories: true)
             var launch: [String: Any] = [
                 "package": package,
@@ -474,82 +481,212 @@ enum APKRuntimeSupport {
         }
     }
 
-    /// Which way an Android data sync runs.
-    enum AndroidDataSync {
-        /// Before launch: a migrated app's data may
-        /// exist only in the Android/data mirror;
-        /// copy it into the live staging folder when
-        /// the live folder holds nothing.
-        case mirrorToLiveIfLiveEmpty
-        /// After the guest stops: refresh the
-        /// Android/data mirror from the live folder.
-        case liveToMirror
+    /// One Android data folder's shape (2.0.0.59):
+    /// file count, total bytes and newest file
+    /// time — enough to tell two copies apart and
+    /// to verify a copy landed whole.
+    struct AndroidDataStats: Equatable {
+        var files: Int
+        var bytes: Int64
+        var newest: Date
+        var isEmpty: Bool { files == 0 }
     }
 
-    /// Keeps the host's Android/data/<package> mirror
-    /// and the core-reachable live data folder in
-    /// step (2.0.0.57). Copies are file-by-file with
-    /// stamp checks; a failure logs and leaves both
-    /// folders as they stand — data is never
-    /// deleted here.
-    static func syncAndroidData(package: String, liveData: URL, mirrorData: URL, direction: AndroidDataSync) {
+    private static func androidDataStats(_ url: URL) -> AndroidDataStats? {
         let fm = FileManager.default
-        switch direction {
-        case .mirrorToLiveIfLiveEmpty:
-            guard fm.fileExists(atPath: mirrorData.path), !directoryIsEmpty(mirrorData),
-                  !fm.fileExists(atPath: liveData.path) || directoryIsEmpty(liveData) else {
-                return
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        var stats = AndroidDataStats(files: 0, bytes: 0, newest: .distantPast)
+        guard let walk = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]) else {
+            return nil
+        }
+        for case let file as URL in walk {
+            guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
+                  values.isRegularFile == true else { continue }
+            stats.files += 1
+            stats.bytes += Int64(values.fileSize ?? 0)
+            if let modified = values.contentModificationDate, modified > stats.newest {
+                stats.newest = modified
+            }
+        }
+        return stats
+    }
+
+    /// The sync marker beside Android/data/<package>
+    /// (2.0.0.59): the stats both copies held at the
+    /// last verified sync. A staging folder whose
+    /// stats still match the marker holds no new
+    /// guest writes; anything else is unsynced data
+    /// the guest wrote (or pre-.59 data that only
+    /// ever lived in staging).
+    private static func androidSyncMarker(package: String, mirrorData: URL) -> URL {
+        mirrorData.deletingLastPathComponent()
+            .appending(path: ".\(package).zcsync", directoryHint: .notDirectory)
+    }
+
+    private static func readSyncMarker(package: String, mirrorData: URL) -> AndroidDataStats? {
+        guard let text = try? String(contentsOf: androidSyncMarker(package: package, mirrorData: mirrorData), encoding: .utf8) else {
+            return nil
+        }
+        let parts = text.split(separator: " ").compactMap { Double($0) }
+        guard parts.count == 3 else { return nil }
+        return AndroidDataStats(files: Int(parts[0]), bytes: Int64(parts[1]),
+                                newest: Date(timeIntervalSince1970: parts[2]))
+    }
+
+    private static func writeSyncMarker(package: String, mirrorData: URL, stats: AndroidDataStats) {
+        let text = "\(stats.files) \(stats.bytes) \(stats.newest.timeIntervalSince1970)"
+        try? text.write(to: androidSyncMarker(package: package, mirrorData: mirrorData), atomically: true, encoding: .utf8)
+    }
+
+    /// Replaces `destination` with a verified copy
+    /// of `source` (2.0.0.59): copy to a sibling
+    /// temp folder, check file count and bytes
+    /// against the source, swap it in, check
+    /// again. Any failure leaves the destination
+    /// as it stood and returns false — the caller
+    /// keeps the old path.
+    @discardableResult
+    private static func verifiedReplaceDirectory(from source: URL, to destination: URL) -> Bool {
+        let fm = FileManager.default
+        guard let sourceStats = androidDataStats(source) else { return false }
+        let parent = destination.deletingLastPathComponent()
+        let temp = parent.appending(path: ".\(destination.lastPathComponent).syncing", directoryHint: .isDirectory)
+        let aside = parent.appending(path: ".\(destination.lastPathComponent).old", directoryHint: .isDirectory)
+        do {
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+            try? fm.removeItem(at: temp)
+            try fm.copyItem(at: source, to: temp)
+            guard let tempStats = androidDataStats(temp),
+                  tempStats.files == sourceStats.files, tempStats.bytes == sourceStats.bytes else {
+                try? fm.removeItem(at: temp)
+                return false
+            }
+            try? fm.removeItem(at: aside)
+            if fm.fileExists(atPath: destination.path) {
+                try fm.moveItem(at: destination, to: aside)
             }
             do {
-                try fm.createDirectory(at: liveData.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? fm.removeItem(at: liveData)
-                try fm.copyItem(at: mirrorData, to: liveData)
-                LCUtils.zcLog("[ZC] zcdroid data restored \(package) Android/data -> live staging")
+                try fm.moveItem(at: temp, to: destination)
             } catch {
-                LCUtils.zcLog("[ZC] zcdroid data restore failed \(package): \(error.localizedDescription)")
+                if fm.fileExists(atPath: aside.path), !fm.fileExists(atPath: destination.path) {
+                    try? fm.moveItem(at: aside, to: destination)
+                }
+                throw error
             }
-        case .liveToMirror:
-            guard fm.fileExists(atPath: liveData.path), !directoryIsEmpty(liveData) else {
-                return
+            guard let finalStats = androidDataStats(destination),
+                  finalStats.files == sourceStats.files, finalStats.bytes == sourceStats.bytes else {
+                return false
             }
-            do {
-                try fm.createDirectory(at: mirrorData.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let staging = mirrorData.deletingLastPathComponent()
-                    .appending(path: ".\(package).syncing", directoryHint: .isDirectory)
-                try? fm.removeItem(at: staging)
-                try fm.copyItem(at: liveData, to: staging)
-                try? fm.removeItem(at: mirrorData)
-                try fm.moveItem(at: staging, to: mirrorData)
-                LCUtils.zcLog("[ZC] zcdroid data mirrored \(package) live staging -> Android/data")
-            } catch {
-                LCUtils.zcLog("[ZC] zcdroid data mirror failed \(package): \(error.localizedDescription)")
-            }
+            try? fm.removeItem(at: aside)
+            return true
+        } catch {
+            try? fm.removeItem(at: temp)
+            return false
         }
     }
 
-    /// Mirrors every staged package's live data
-    /// into Android/data (2.0.0.57), called when
-    /// the core guest stops. Only packages with a
-    /// shell in Android/Apps or an existing mirror
-    /// take part, so pre-organization installs are
-    /// untouched.
-    static func mirrorAllAndroidData() {
+    /// Before launch (2.0.0.59): Android/data is
+    /// the data's home and the staging folder in
+    /// the core container only its working copy.
+    /// Unsynced staging data copies home first
+    /// (verified), then the working copy restores
+    /// from home. Returns false when a copy fails
+    /// — the caller launches on the staging folder
+    /// as it stands, the old path, and the next
+    /// open retries.
+    @discardableResult
+    static func reconcileAndroidData(package: String, liveData: URL, mirrorData: URL) -> Bool {
+        let liveStats = androidDataStats(liveData)
+        let mirrorStats = androidDataStats(mirrorData)
+        let liveHas = liveStats.map { !$0.isEmpty } ?? false
+        let mirrorHas = mirrorStats.map { !$0.isEmpty } ?? false
+        if liveHas, let liveStats {
+            let marker = readSyncMarker(package: package, mirrorData: mirrorData)
+            let liveChanged = marker == nil
+                || marker!.files != liveStats.files || marker!.bytes != liveStats.bytes
+            if liveChanged {
+                guard verifiedReplaceDirectory(from: liveData, to: mirrorData) else {
+                    LCUtils.zcLog("[ZC] zcdroid data sync-back failed \(package); keeping staging data")
+                    return false
+                }
+                writeSyncMarker(package: package, mirrorData: mirrorData, stats: liveStats)
+                LCUtils.zcLog("[ZC] zcdroid data synced \(package) staging -> Android/data (\(liveStats.files) files, \(liveStats.bytes) bytes)")
+                return true
+            }
+            if mirrorHas, let mirrorStats,
+               mirrorStats.files == liveStats.files, mirrorStats.bytes == liveStats.bytes {
+                return true
+            }
+        }
+        guard mirrorHas else { return true }
+        guard verifiedReplaceDirectory(from: mirrorData, to: liveData) else {
+            LCUtils.zcLog("[ZC] zcdroid data restore failed \(package); keeping staging data")
+            return false
+        }
+        if let stats = androidDataStats(liveData) {
+            writeSyncMarker(package: package, mirrorData: mirrorData, stats: stats)
+        }
+        LCUtils.zcLog("[ZC] zcdroid data restored \(package) Android/data -> staging")
+        return true
+    }
+
+    /// After the guest stops (2.0.0.59): the
+    /// working copy syncs home to Android/data,
+    /// verified, and the staging folder retires —
+    /// at rest an Android app's data lives only
+    /// in Android/data, never in the ZCDroid
+    /// folder. A failed copy keeps the staging
+    /// folder whole for the next open.
+    static func syncBackAndRetireAndroidData(package: String, appDir: URL, mirrorData: URL) {
+        let fm = FileManager.default
+        let liveData = appDir.appending(path: "data", directoryHint: .isDirectory)
+        guard let liveStats = androidDataStats(liveData), !liveStats.isEmpty else {
+            try? fm.removeItem(at: appDir)
+            return
+        }
+        let marker = readSyncMarker(package: package, mirrorData: mirrorData)
+        let unchanged = marker.map { $0.files == liveStats.files && $0.bytes == liveStats.bytes } ?? false
+        if !unchanged {
+            guard verifiedReplaceDirectory(from: liveData, to: mirrorData) else {
+                LCUtils.zcLog("[ZC] zcdroid data sync-back failed \(package); staging kept")
+                return
+            }
+            writeSyncMarker(package: package, mirrorData: mirrorData, stats: liveStats)
+            LCUtils.zcLog("[ZC] zcdroid data synced \(package) staging -> Android/data (\(liveStats.files) files, \(liveStats.bytes) bytes)")
+        }
+        try? fm.removeItem(at: appDir)
+        LCUtils.zcLog("[ZC] zcdroid staging retired \(package); data home is Android/data")
+    }
+
+    /// Syncs every staged package's working copy
+    /// home and retires its staging folder
+    /// (2.0.0.59), called when the core guest
+    /// stops and when zContainer backgrounds. A
+    /// tree whose core guest is still running is
+    /// skipped whole — its data may be mid-write.
+    /// Only packages with a shell in Android/Apps
+    /// take part, so pre-organization installs
+    /// are untouched.
+    static func syncBackAndRetireAllAndroidData() {
         let fm = FileManager.default
         for isShared in [false, true] {
             let appsRoot = isShared ? LCPath.lcGroupAndroidAppsPath : LCPath.androidAppsPath
             let mirrorRoot = androidDataRoot(isShared: isShared)
             guard let shells = try? fm.contentsOfDirectory(atPath: appsRoot.path) else { continue }
+            guard let container = coreContainer(isShared: isShared) else { continue }
+            if MultitaskManager.isUsing(container: container.lastPathComponent) {
+                continue
+            }
             for shell in shells where shell.hasSuffix(".app") {
                 let infoURL = appsRoot.appending(path: shell, directoryHint: .isDirectory)
                     .appending(path: "LCAppInfo.plist", directoryHint: .notDirectory)
                 guard let info = NSDictionary(contentsOf: infoURL),
                       let package = info["apkPackage"] as? String, !package.isEmpty else { continue }
-                guard let container = coreContainer(isShared: isShared) else { continue }
-                let liveData = container
-                    .appending(path: "Documents/ZCModules/ZCDroid/Apps/\(package)/data", directoryHint: .isDirectory)
-                syncAndroidData(package: package, liveData: liveData,
-                                mirrorData: mirrorRoot.appending(path: package, directoryHint: .isDirectory),
-                                direction: .liveToMirror)
+                let appDir = container
+                    .appending(path: "Documents/ZCModules/ZCDroid/Apps/\(package)", directoryHint: .isDirectory)
+                guard fm.fileExists(atPath: appDir.path) else { continue }
+                syncBackAndRetireAndroidData(package: package, appDir: appDir,
+                                             mirrorData: mirrorRoot.appending(path: package, directoryHint: .isDirectory))
             }
         }
     }
@@ -827,7 +964,9 @@ enum APKRuntimeSupport {
             return reachableLayout
         }
         let mirrorData = androidDataDir(package: package, isShared: isShared)
-        syncAndroidData(package: package, liveData: oldData, mirrorData: mirrorData, direction: .mirrorToLiveIfLiveEmpty)
+        if !reconcileAndroidData(package: package, liveData: oldData, mirrorData: mirrorData) {
+            LCUtils.zcLog("[ZC] zcdroid data reconcile failed \(package); launching on staging data")
+        }
         scheduleStaleStagingCleanup(package: package, mirrorData: mirrorData)
         return reachableLayout
     }
@@ -1162,11 +1301,11 @@ extension AppLaunchCoordinator {
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
         LCUtils.zcLog("[ZC] APK switch: core guest stopped remains=\(await remains())")
-        // The guest is gone: refresh the Android/data
-        // mirror from the live staging folder
-        // (2.0.0.57), so the host's organization
-        // holds the app's current data.
-        APKRuntimeSupport.mirrorAllAndroidData()
+        // The guest is gone: sync the working copy
+        // home to Android/data and retire the
+        // staging folder (2.0.0.59), so at rest the
+        // app's data lives only in Android/data.
+        APKRuntimeSupport.syncBackAndRetireAllAndroidData()
     }
 
     /// Opens the core's Android settings page

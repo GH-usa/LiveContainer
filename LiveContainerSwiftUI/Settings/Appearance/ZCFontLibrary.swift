@@ -256,6 +256,13 @@ struct ZCFontSettingsView: View {
         LCUtils.appGroupUserDefault.set(parts.first ?? "", forKey: "ZCFontHostName")
         LCUtils.appGroupUserDefault.set(parts.count > 1 ? parts[1] : "", forKey: "ZCFontHostFile")
         LCUtils.appGroupUserDefault.synchronize()
+        // Clean restart (2.0.0.59): clear the font
+        // engine's crash-guard marker before exiting,
+        // so the intentional restart is never read as
+        // a crash that disables the font.
+        let guardPath = (NSHomeDirectory() as NSString)
+            .appendingPathComponent("Library/Caches/ZCFontGuard.plist")
+        try? FileManager.default.removeItem(atPath: guardPath)
         LCSharedUtils.relaunchHostProcess()
     }
 
