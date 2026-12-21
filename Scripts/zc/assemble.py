@@ -499,13 +499,16 @@ def compile_asset_catalog(app, catalog, icon_name):
             copy_prebuilt_assets_car(app)
         elif kind == '.imageset':
             # Imagesets the prebuilt car already holds
-            # need no loose copy (2.0.0.48): the default
-            # wallpapers ride in the car (2.65 MB of
-            # duplicates gone), and ZCLaunchIcon rides
-            # in the car too — the launch storyboard
+            # need no loose copy (2.0.0.48): ZCLaunchIcon
+            # rides in the car — the launch storyboard
             # and the opening cover both resolve it
-            # there (2.0.0.49).
-            if name in ('DefaultWallpaperPhone', 'DefaultWallpaperPad', 'ZCLaunchIcon'):
+            # there (2.0.0.49). The default wallpapers
+            # are loose HEIC files instead (2.0.0.72):
+            # actool re-encodes imageset HEICs and loses
+            # the saving, so copy_resources places them
+            # at the bundle root, where imageNamed finds
+            # them by name.
+            if name in ('ZCLaunchIcon',):
                 note(f'{entry}: in the prebuilt car, no loose copy')
                 continue
             with open(os.path.join(path, 'Contents.json'), encoding='utf-8') as f:
@@ -567,6 +570,15 @@ def copy_resources(app):
                 for f in files:
                     if not os.path.exists(os.path.join(dst_dir, f)):
                         shutil.copyfile(os.path.join(root, f), os.path.join(dst_dir, f))
+    # The default wallpapers as loose HEIC files at the bundle root
+    # (2.0.0.72); imageNamed resolves them by name. In the catalog
+    # actool re-encoded them and the car grew instead of shrinking.
+    for wp in ('DefaultWallpaperPhone.heic', 'DefaultWallpaperPad.heic'):
+        src = os.path.join(res, wp)
+        if not os.path.isfile(src):
+            fail(f'Resources/{wp} is missing')
+        shutil.copyfile(src, os.path.join(app, wp))
+        note(f'{wp}: loose default wallpaper')
     copy_alternate_icons(app)
 
 

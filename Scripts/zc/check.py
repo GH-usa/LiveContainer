@@ -650,6 +650,14 @@ class Checker:
                 bg_colors.append(comps)
             self.expect(len(launch_icons) == 4,
                         'Assets.car holds ZCLaunchIcon light and dark at 2x and 3x', ', '.join(launch_icons))
+            # The default wallpapers ship as loose HEIC files (2.0.0.72):
+            # in the catalog actool re-encoded them and the car grew.
+            loose_wp = [n for n in ('DefaultWallpaperPhone.heic', 'DefaultWallpaperPad.heic')
+                        if os.path.isfile(os.path.join(self.app, n))]
+            self.expect(len(loose_wp) == 2 and not any(
+                            n.startswith('DefaultWallpaper') for n in car_renditions),
+                        'default wallpapers are loose HEIC files, not in Assets.car',
+                        ', '.join(loose_wp))
             self.expect(sorted(bg_colors) == [(0.0, 0.0, 0.0), (0.902, 0.294, 0.682)],
                         'ZCLaunchBackground is rose in light and black in dark', str(bg_colors))
         except Exception as e:  # noqa: BLE001
