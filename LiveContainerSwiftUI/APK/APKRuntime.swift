@@ -667,7 +667,131 @@ enum APKRuntimeSupport {
     /// Only packages with a shell in Android/Apps
     /// take part, so pre-organization installs
     /// are untouched.
+    /// Shared Storage mirror sync (2.0.0.61): the
+    /// core's /sdcard lives in its container at
+    /// Documents/Shared Storage, out of sight in
+    /// the host's Android folder. A symlink from
+    /// Android/ into another container's tree is
+    /// not reliably traversable by the Files app
+    /// and breaks when the container is recreated,
+    /// so the two folders mirror each other:
+    /// Android/Shared Storage is the host-visible
+    /// copy, synced both ways at launch and when
+    /// the core stops. A manifest of path → size
+    /// + mtime decides what changed on which
+    /// side; a file changed on both sides keeps
+    /// the newer copy, a deletion on one side
+    /// propagates, and any copy failure leaves
+    /// both sides untouched for the next sync.
+    static func syncSharedStorage(isShared: Bool) {
+        let fm = FileManager.default
+        guard let container = coreContainer(isShared: isShared) else { return }
+        if MultitaskManager.isUsing(container: container.lastPathComponent) {
+            return
+        }
+        let coreSide = container.appending(path: "Documents/Shared Storage", directoryHint: .isDirectory)
+        let hostRoot = isShared ? LCPath.lcGroupDocPath : LCPath.docPath
+        let hostSide = hostRoot.appending(path: "Android/Shared Storage", directoryHint: .isDirectory)
+        let manifestURL = hostRoot.appending(path: "Android/.sharedstorage-manifest.json", directoryHint: .notDirectory)
+        try? fm.createDirectory(at: coreSide, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: hostSide, withIntermediateDirectories: true)
+
+        func snapshot(_ root: URL) -> [String: (size: Int64, mtime: Double)] {
+            var result: [String: (size: Int64, mtime: Double)] = [:]
+            guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]) else { return result }
+            for case let url as URL in walker {
+                guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]),
+                      values.isRegularFile == true else { continue }
+                let relative = String(url.path.dropFirst(root.path.count + 1))
+                result[relative] = (Int64(values.fileSize ?? 0), values.contentModificationDate?.timeIntervalSince1970 ?? 0)
+            }
+            return result
+        }
+        var manifest: [String: (size: Int64, mtime: Double)] = [:]
+        if let data = try? Data(contentsOf: manifestURL),
+           let raw = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Double]] {
+            for (path, entry) in raw {
+                manifest[path] = (Int64(entry["size"] ?? 0), entry["mtime"] ?? 0)
+            }
+        }
+        let coreFiles = snapshot(coreSide)
+        let hostFiles = snapshot(hostSide)
+        var changed = 0
+        var failed = 0
+        func copyFile(from source: URL, to destination: URL) -> Bool {
+            do {
+                try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let temp = destination.appendingPathExtension("zcsync-tmp")
+                try? fm.removeItem(at: temp)
+                try fm.copyItem(at: source, to: temp)
+                if fm.fileExists(atPath: destination.path) {
+                    _ = try fm.replaceItemAt(destination, withItemAt: temp)
+                } else {
+                    try fm.moveItem(at: temp, to: destination)
+                }
+                return true
+            } catch {
+                return false
+            }
+        }
+        let allPaths = Set(coreFiles.keys).union(hostFiles.keys).union(manifest.keys)
+        for path in allPaths.sorted() {
+            let core = coreFiles[path]
+            let host = hostFiles[path]
+            let known = manifest[path]
+            func differs(_ a: (size: Int64, mtime: Double)?, _ b: (size: Int64, mtime: Double)?) -> Bool {
+                switch (a, b) {
+                case (nil, nil): return false
+                case let (x?, y?): return x.size != y.size || abs(x.mtime - y.mtime) > 1
+                default: return true
+                }
+            }
+            let coreChanged = differs(core, known)
+            let hostChanged = differs(host, known)
+            if !coreChanged && !hostChanged { continue }
+            let coreURL = coreSide.appending(path: path, directoryHint: .notDirectory)
+            let hostURL = hostSide.appending(path: path, directoryHint: .notDirectory)
+            if coreChanged && hostChanged, let core, let host {
+                // Both sides moved: newer copy wins.
+                if core.mtime >= host.mtime {
+                    if copyFile(from: coreURL, to: hostURL) { changed += 1 } else { failed += 1 }
+                } else {
+                    if copyFile(from: hostURL, to: coreURL) { changed += 1 } else { failed += 1 }
+                }
+            } else if coreChanged {
+                if core != nil {
+                    if copyFile(from: coreURL, to: hostURL) { changed += 1 } else { failed += 1 }
+                } else if host != nil {
+                    if (try? fm.removeItem(at: hostURL)) != nil { changed += 1 } else { failed += 1 }
+                }
+            } else if hostChanged {
+                if host != nil {
+                    if copyFile(from: hostURL, to: coreURL) { changed += 1 } else { failed += 1 }
+                } else if core != nil {
+                    if (try? fm.removeItem(at: coreURL)) != nil { changed += 1 } else { failed += 1 }
+                }
+            }
+        }
+        // Rebuild the manifest from the core side
+        // (the two sides agree after a clean sync;
+        // on failures the stale entries simply
+        // re-sync next time).
+        let after = snapshot(coreSide)
+        var rawOut: [String: [String: Double]] = [:]
+        for (path, entry) in after {
+            rawOut[path] = ["size": Double(entry.size), "mtime": entry.mtime]
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: rawOut) {
+            try? data.write(to: manifestURL, options: .atomic)
+        }
+        if changed > 0 || failed > 0 {
+            LCUtils.zcLog("[ZC] zcdroid shared storage sync: \(changed) synced, \(failed) failed (kept for next sync)")
+        }
+    }
+
     static func syncBackAndRetireAllAndroidData() {
+        syncSharedStorage(isShared: false)
+        syncSharedStorage(isShared: true)
         let fm = FileManager.default
         for isShared in [false, true] {
             let appsRoot = isShared ? LCPath.lcGroupAndroidAppsPath : LCPath.androidAppsPath
@@ -709,7 +833,116 @@ enum APKRuntimeSupport {
     /// launch retries. A tree whose core guest
     /// is running is skipped. Runs off the main
     /// thread and never blocks the launch.
+    /// Launch-time shell migration (2.0.0.61):
+    /// Android shells still sitting in
+    /// Applications move to Android/Apps in the
+    /// same launch batch as the data migration,
+    /// instead of waiting for each app's first
+    /// open. Copy, verify (file count and bytes,
+    /// base.apk present), then delete the old
+    /// shell; any failure keeps the Applications
+    /// shell whole and the next launch retries.
+    /// A complete shell already at the new home
+    /// is adopted the same way. Needs core
+    /// 1.0.40, like the per-open move.
+    /// The installed core's version read from its
+    /// bundle on disk (the manager's published
+    /// value is main-actor isolated; the launch
+    /// batch runs off the main thread).
+    private static func installedCoreVersionFromDisk() -> String? {
+        let fm = FileManager.default
+        let roots = [LCPath.bundlePath, LCPath.lcGroupBundlePath,
+                     LCPath.androidAppsPath, LCPath.lcGroupAndroidAppsPath]
+        for root in roots {
+            guard let entries = try? fm.contentsOfDirectory(atPath: root.path) else { continue }
+            for entry in entries where entry.hasSuffix(".app") {
+                let infoURL = root.appending(path: entry, directoryHint: .isDirectory)
+                    .appending(path: "Info.plist", directoryHint: .notDirectory)
+                guard let info = NSDictionary(contentsOf: infoURL),
+                      info["CFBundleIdentifier"] as? String == ZCDroidCoreManager.bundleID,
+                      (info["ZCDroidStub"] as? NSNumber)?.boolValue != true,
+                      let version = info["CFBundleShortVersionString"] as? String else { continue }
+                return version
+            }
+        }
+        return nil
+    }
+
+    static func migrateAllAndroidShellsAtLaunch() {
+        guard let coreVersion = installedCoreVersionFromDisk(),
+              ZCDroidCoreManager.compareVersions(coreVersion, "1.0.40") >= 0 else {
+            return
+        }
+        let fm = FileManager.default
+        var moved = 0
+        var kept = 0
+        func treeStats(_ root: URL) -> (files: Int, bytes: Int64)? {
+            guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return nil }
+            var files = 0
+            var bytes: Int64 = 0
+            for case let url as URL in walker {
+                guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                      values.isRegularFile == true else { continue }
+                files += 1
+                bytes += Int64(values.fileSize ?? 0)
+            }
+            return (files, bytes)
+        }
+        for isShared in [false, true] {
+            let applicationsRoot = isShared ? LCPath.lcGroupBundlePath : LCPath.bundlePath
+            let androidRoot = isShared ? LCPath.lcGroupAndroidAppsPath : LCPath.androidAppsPath
+            guard let entries = try? fm.contentsOfDirectory(atPath: applicationsRoot.path) else { continue }
+            for entry in entries where entry.hasSuffix(".app") {
+                let source = applicationsRoot.appending(path: entry, directoryHint: .isDirectory)
+                let infoURL = source.appending(path: "LCAppInfo.plist", directoryHint: .notDirectory)
+                guard let info = NSDictionary(contentsOf: infoURL),
+                      let package = info["apkPackage"] as? String,
+                      !package.isEmpty, package != ".", package != "..", !package.contains("/") else { continue }
+                let destination = androidRoot.appending(path: entry, directoryHint: .isDirectory)
+                do {
+                    try fm.createDirectory(at: androidRoot, withIntermediateDirectories: true)
+                    if fm.fileExists(atPath: destination.path) {
+                        guard fm.fileExists(atPath: destination.appending(path: "base.apk", directoryHint: .notDirectory).path),
+                              let destStats = treeStats(destination), destStats.files > 0 else {
+                            kept += 1
+                            continue
+                        }
+                        try fm.removeItem(at: source)
+                        moved += 1
+                        LCUtils.zcLog("[ZC] zcdroid launch shell migration: \(package) already at Android/Apps; stale Applications shell removed")
+                        continue
+                    }
+                    guard let sourceStats = treeStats(source), sourceStats.files > 0 else {
+                        kept += 1
+                        continue
+                    }
+                    try fm.copyItem(at: source, to: destination)
+                    guard fm.fileExists(atPath: destination.appending(path: "base.apk", directoryHint: .notDirectory).path),
+                          let destStats = treeStats(destination),
+                          destStats.files == sourceStats.files, destStats.bytes == sourceStats.bytes else {
+                        try? fm.removeItem(at: destination)
+                        kept += 1
+                        LCUtils.zcLog("[ZC] zcdroid launch shell migration verify failed \(package); keeping Applications shell")
+                        continue
+                    }
+                    try fm.removeItem(at: source)
+                    moved += 1
+                    LCUtils.zcLog("[ZC] zcdroid launch shell migration: \(package) -> Android/Apps/\(entry)")
+                } catch {
+                    kept += 1
+                    LCUtils.zcLog("[ZC] zcdroid launch shell migration failed \(package): \(error.localizedDescription); keeping Applications shell")
+                }
+            }
+        }
+        if moved > 0 || kept > 0 {
+            LCUtils.zcLog("[ZC] zcdroid launch shell migration: \(moved) moved to Android/Apps, \(kept) kept in Applications (retry next launch)")
+        }
+    }
+
     static func migrateAllAndroidDataAtLaunch() {
+        migrateAllAndroidShellsAtLaunch()
+        syncSharedStorage(isShared: false)
+        syncSharedStorage(isShared: true)
         let fm = FileManager.default
         var migrated = 0
         var kept = 0
@@ -800,8 +1033,10 @@ enum APKRuntimeSupport {
         let fm = FileManager.default
         // The shell move (2.0.0.57): an Android app still
         // sitting in Applications moves to Android/Apps
-        // on this, its own open — never at
-        // startup. After the move the shell's own
+        // on this, its own open — the launch batch
+        // (2.0.0.61) normally moves it first, and this
+        // path then just adopts the new home. After
+        // the move the shell's own
         // base.apk is what the core opens; no staging
         // copy is made.
         let shellInAndroid = migrateShellIfNeeded(app, package: package, isShared: container.isShared, coreVersion: coreVersion)

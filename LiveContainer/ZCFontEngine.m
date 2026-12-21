@@ -5,7 +5,6 @@
 #include <string.h>
 #import "utils.h"
 #import "ZCFontEngine.h"
-#import "../litehook/src/litehook.h"
 
 // This library must not link UIKit (it loads at launch in processes
 // where UIKit must stay unloaded), so UIFont is reached entirely
@@ -143,55 +142,26 @@ static void zcTraitsFromFontName(NSString *name, CGFloat *outWeight, BOOL *outIt
 static NSString *zcReplacementFamily = nil;
 static BOOL zcFontActive = NO;
 
-// Whether a created font really is the replacement
-// family, not CoreText's silent system fallback for a
-// name it could not resolve.
-static BOOL zcFontIsReplacement(ZCCTFontRef font) {
-    if (!font) return NO;
-    if (zcCTFontGetTypeID && CFGetTypeID(font) != zcCTFontGetTypeID()) return NO;
-    NSString *family = (__bridge_transfer NSString *)zcCTFontCopyFamilyName(font);
-    if (!family.length) return NO;
-    if ([family hasPrefix:@".SFUI"] || [family hasPrefix:@".AppleSystemUIFont"]
-        || [family isEqualToString:@"Helvetica"] || [family isEqualToString:@"Times New Roman"]) {
-        return NO;
-    }
-    return YES;
-}
-
 static id zcReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic);
 
-// The replacement handed to CoreText callers must be
-// backed by a real UIFont (2.0.0.60). The .58 fix
-// validated the UIFont factory path, but the CT hooks
-// still returned a bare CTFont: SwiftUI resolves its
-// system fonts through CTFontCreateWithFontDescriptor
-// and UIFoundation's text layout then sends -pointSize
-// to the result as if it were a UIFont — a raw CTFont
-// (__NSCFType) does not answer it and the host crashes
-// in ResolvedStyledText layout. A UIFont object is
-// toll-free usable as a CTFontRef and answers
-// -pointSize, so both kinds of consumer are safe.
-// Anything that fails validation returns NULL and the
-// caller falls back to the original creation.
-static ZCCTFontRef zcReplacementCTFont(CGFloat size, CGFloat weight, BOOL italic) {
-    CGFloat effectiveSize = size > 0 ? size : 12;
-    id font = zcReplacementUIFont(effectiveSize, weight, italic);
-    if (!font) return NULL;
-    if (zcCTFontGetTypeID && CFGetTypeID((__bridge CFTypeRef)font) != zcCTFontGetTypeID()) return NULL;
-    if (!zcFontIsReplacement((ZCCTFontRef)(__bridge CFTypeRef)font)) return NULL;
-    if (![font respondsToSelector:@selector(pointSize)]) return NULL;
-    CGFloat pointSize = ((CGFloat (*)(id, SEL))objc_msgSend)(font, @selector(pointSize));
-    if (pointSize <= 0 || fabs(pointSize - effectiveSize) > 0.01) return NULL;
-    // One log line the first time a replacement is
-    // actually handed out (2.0.0.57), so a device
-    // log can tell "hooks active but never hit"
-    // from "replacements flowing".
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        zcFontLog([NSString stringWithFormat:@"first replacement served family=%@ class=%@", zcReplacementFamily ?: @"(null)", NSStringFromClass([font class])]);
-    });
-    return (ZCCTFontRef)CFBridgingRetain(font);
-}
+// 2.0.0.61 route change: the CoreText hooks are
+// gone. Three device crashes (-[__NSCFType
+// pointSize] in SwiftUI ResolvedStyledText layout,
+// .57/.59/.60) all traced to objects handed out
+// through the CTFontCreateWithName /
+// CTFontCreateWithFontDescriptor rebinding:
+// UIFoundation treats font objects flowing through
+// its text layout as UIFont and sends -pointSize,
+// and anything produced on the CoreText side of
+// that boundary is one toll-free-bridging
+// assumption away from __NSCFType. UIFont and
+// CTFont are toll-free bridged, so replacing at
+// the UIFont factories alone covers SwiftUI and
+// UIKit alike: every object the layout engine
+// ever sees is a genuine UIFont created by
+// UIFont's own factory. The CT creation functions
+// below stay resolved for registration probes
+// only; nothing rebinds them.
 
 // A true UIFont in the replacement family, made by
 // UIFont's own factory from a UIFontDescriptor
@@ -241,69 +211,6 @@ static id zcReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic) {
         zcFontLog([NSString stringWithFormat:@"UIFont replacement failed: %@", exception]);
         return nil;
     }
-}
-
-// MARK: - CoreText hooks
-
-static ZCCTFontCreateWithNameFn zcOrigCTFontCreateWithName = NULL;
-static ZCCTFontCreateWithFontDescriptorFn zcOrigCTFontCreateWithFontDescriptor = NULL;
-
-static ZCCTFontRef zcHookCTFontCreateWithName(CFStringRef name, CGFloat size, const void *matrix) {
-    if (zcFontActive && name) {
-        @try {
-            NSString *fontName = (__bridge NSString *)name;
-            if ([fontName isKindOfClass:NSString.class] && zcIsSystemFontName(fontName)) {
-                CGFloat weight = 0;
-                BOOL italic = NO;
-                zcTraitsFromFontName(fontName, &weight, &italic);
-                ZCCTFontRef font = zcReplacementCTFont(size, weight, italic);
-                if (font) return font;
-            }
-        } @catch (NSException *exception) {
-            zcFontLog([NSString stringWithFormat:@"CT name hook failed: %@", exception]);
-        }
-    }
-    return zcOrigCTFontCreateWithName(name, size, matrix);
-}
-
-static ZCCTFontRef zcHookCTFontCreateWithFontDescriptor(ZCCTFontDescriptorRef descriptor, CGFloat size, const void *matrix) {
-    if (zcFontActive && descriptor) {
-        @try {
-            id familyValue = (__bridge_transfer id)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSFontFamilyAttribute"));
-            NSString *family = [familyValue isKindOfClass:NSString.class] ? familyValue : nil;
-            NSString *postScript = nil;
-            if (!family) {
-                id nameValue = (__bridge_transfer id)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSFontNameAttribute"));
-                postScript = [nameValue isKindOfClass:NSString.class] ? nameValue : nil;
-            }
-            // SwiftUI's system fonts arrive as descriptors
-            // carrying a UI usage instead of a family or
-            // name (2.0.0.57): without this, the host's
-            // SwiftUI interface kept the system font while
-            // UIKit factories were replaced.
-            id usageValue = (__bridge_transfer id)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSCTFontUIUsageAttribute"));
-            NSString *usage = [usageValue isKindOfClass:NSString.class] ? usageValue : nil;
-            BOOL system = zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0;
-            if (system) {
-                CGFloat weight = 0;
-                BOOL italic = NO;
-                NSDictionary *traits = (__bridge_transfer NSDictionary *)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSCTFontTraitsAttribute"));
-                if ([traits isKindOfClass:NSDictionary.class]) {
-                    NSNumber *weightValue = traits[@"NSCTFontWeightTrait"];
-                    if ([weightValue isKindOfClass:NSNumber.class]) weight = weightValue.doubleValue;
-                    NSNumber *symbolic = traits[@"NSCTFontSymbolicTrait"];
-                    if ([symbolic isKindOfClass:NSNumber.class]) italic = (symbolic.unsignedIntValue & (1u << 0)) != 0;
-                } else if (postScript) {
-                    zcTraitsFromFontName(postScript, &weight, &italic);
-                }
-                ZCCTFontRef font = zcReplacementCTFont(size, weight, italic);
-                if (font) return font;
-            }
-        } @catch (NSException *exception) {
-            zcFontLog([NSString stringWithFormat:@"CT descriptor hook failed: %@", exception]);
-        }
-    }
-    return zcOrigCTFontCreateWithFontDescriptor(descriptor, size, matrix);
 }
 
 // MARK: - UIFont hooks (added with class_addMethod, then exchanged;
@@ -472,10 +379,6 @@ static void zcFontInstallHooks(void) {
         zcFontLog(@"UIFont class unavailable, UIKit layer skipped");
     }
 
-    zcOrigCTFontCreateWithName = zcCTFontCreateWithName;
-    zcOrigCTFontCreateWithFontDescriptor = zcCTFontCreateWithFontDescriptor;
-    litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, (void *)zcCTFontCreateWithName, (void *)zcHookCTFontCreateWithName, NULL);
-    litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, (void *)zcCTFontCreateWithFontDescriptor, (void *)zcHookCTFontCreateWithFontDescriptor, NULL);
 }
 
 // MARK: - Registration and validation
