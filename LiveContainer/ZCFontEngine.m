@@ -69,6 +69,11 @@ static void zcFontLog(NSString *message) {
     NSString *line = [@"zcfont: " stringByAppendingString:message];
     if (logFn) {
         logFn(line);
+        // Font decisions flush immediately (2.0.0.63):
+        // a launch dying inside the log's one-second
+        // buffer window used to leave no font trace.
+        void (*flushFn)(void) = dlsym(RTLD_DEFAULT, "ZCFlushDiagnosticLog");
+        if (flushFn) flushFn();
     } else {
         NSLog(@"[ZCFont] %@", line);
     }
@@ -654,6 +659,23 @@ static void ZCFontEngineInit(void) {
         // objects, zero hooks in this process. Factory
         // hooks stay guest-only, with their class
         // proofs and crash guard.
+        //
+        // 2.0.0.63: the crash guard wraps this route
+        // too. 2.0.0.62 dropped it on the theory that
+        // registration carries no layout risk, but the
+        // environment-font route still puts the family
+        // into SwiftUI layout on the first frame, and
+        // the device died on launch with the font
+        // applied. The guard arms before the family is
+        // published and clears once the scene is
+        // active; an unproven death runs the next
+        // launch font-free, and two park the font
+        // until the setting changes — the host always
+        // opens. The hash carries a route suffix so a
+        // marker parked by the hook era does not
+        // block this route.
+        NSString *guardHash = [NSString stringWithFormat:@"%@|%@|host-env", family, fileName ?: @""];
+        if (!zcFontGuardAllows(guardHash)) return;
         if (!zcFontResolveCoreText()) {
             zcFontLog(@"CoreText symbols unavailable, host font skipped");
             return;

@@ -440,6 +440,19 @@ void ZCWriteDiagnosticLog(NSString *message) {
     ZCSSLog(message);
 }
 
+// Synchronous flush (2.0.0.63): the buffered log
+// flushes on a one-second timer, so a launch that
+// dies inside its first second leaves no trace —
+// the 2.0.0.62 font crash produced a log with no
+// 2.0.0.62 lines at all. Startup milestones and
+// font decisions flush immediately.
+void ZCFlushDiagnosticLog(void) {
+    if (!ZCSSLogPath()) return;
+    dispatch_sync(ZCSSLogQueue(), ^{
+        ZCSSLogFlushLocked();
+    });
+}
+
 // Preload fuse marker (2.0.0.6): main.c writes Library/preloadAttempted.txt
 // before dlopening the preload queue. Reaching a live UI (desktop first
 // frame, or a guest scene activation) clears it; a launch that dies or
@@ -776,6 +789,7 @@ static void ZCRemoveHostLaunchCover(NSString *reason) {
         ZCHostCoverScene = nil;
         ZCFadeOutCoverWindow(window);
         ZCSSLog([NSString stringWithFormat:@"[ZC] host launch cover down reason=%@ elapsed=%.3f t=%.3f", reason, [NSDate date].timeIntervalSince1970 - ZCHostCoverUpAt, [NSDate date].timeIntervalSince1970]);
+        ZCFlushDiagnosticLog();
     });
 }
 
@@ -2189,6 +2203,7 @@ int LiveContainerMain(int argc, char *argv[]) {
     // up — but their cost is now on the record.
     NSTimeInterval zcBootstrapStepAt = [NSDate date].timeIntervalSince1970;
     ZCSSLog([NSString stringWithFormat:@"[ZC] host process entry t=%.3f", zcBootstrapStepAt]);
+    ZCFlushDiagnosticLog();
     if(sideStoreExist) {
         void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
         if(!sideStoreHandle) {

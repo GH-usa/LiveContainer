@@ -188,52 +188,42 @@ enum ZCFont {
     /// style's current Dynamic Type size and scaling
     /// with it. The system style itself when no host
     /// font is chosen.
+    ///
+    /// Name-only creation (2.0.0.63): no weight
+    /// synthesis, no descriptor traits. Trait-bearing
+    /// descriptors resolve through CoreText matching
+    /// and hand UIFoundation a CTFont where it sends
+    /// UIFont messages — the -[__NSCFType pointSize]
+    /// crash family of .57–.62. Font.custom by name
+    /// is the path the settings preview proved on
+    /// device; a single-face family keeps its face
+    /// at every style.
     static func style(_ style: Font.TextStyle) -> Font {
         guard let family else { return .system(style) }
         let preferred = UIFont.preferredFont(forTextStyle: style.uiKitTextStyle)
-        var font = Font.custom(family, size: preferred.pointSize, relativeTo: style)
-        // The style's weight rides along (headline is
-        // semibold); a single-face family simply keeps
-        // its face.
-        let traits = preferred.fontDescriptor.fontAttributes[.traits] as? [UIFontDescriptor.TraitKey: Any]
-        if let weight = traits?[.weight] as? NSNumber, weight.doubleValue != 0 {
-            font = font.weight(Self.weight(fromTrait: weight.doubleValue))
-        }
-        return font
-    }
-
-    /// The Font.Weight nearest a UIFontDescriptor
-    /// weight trait value.
-    private static func weight(fromTrait value: Double) -> Font.Weight {
-        let steps: [(Double, Font.Weight)] = [
-            (-0.8, .ultraLight), (-0.6, .thin), (-0.4, .light),
-            (0, .regular), (0.23, .medium), (0.3, .semibold),
-            (0.4, .bold), (0.56, .heavy), (0.62, .black),
-        ]
-        return steps.min { abs($0.0 - value) < abs($1.0 - value) }?.1 ?? .regular
+        return Font.custom(family, size: preferred.pointSize, relativeTo: style)
     }
 
     /// A fixed-size font in the host family, mirroring
     /// Font.system(size:weight:). The system font when
-    /// no host font is chosen.
+    /// no host font is chosen. Name-only (2.0.0.63):
+    /// the weight is not synthesized through traits —
+    /// see style(_:).
     static func system(size: CGFloat, weight: Font.Weight = .regular) -> Font {
         guard let family else { return .system(size: size, weight: weight) }
-        return .custom(family, size: size).weight(weight)
+        return .custom(family, size: size)
     }
 
     /// The host family as a UIFont at a text style's
-    /// size, keeping the style's weight and traits —
-    /// a genuine UIFont from UIFont's own factory,
-    /// for UIKit surfaces.
+    /// size — created by name only (2.0.0.63), never
+    /// through a trait-bearing descriptor, for UIKit
+    /// surfaces.
     private static func uiFont(forTextStyle style: UIFont.TextStyle) -> UIFont {
         let preferred = UIFont.preferredFont(forTextStyle: style)
-        guard let family else { return preferred }
-        var attributes = preferred.fontDescriptor.fontAttributes
-        attributes[.family] = family
-        attributes[.name] = nil
-        let descriptor = UIFontDescriptor(fontAttributes: attributes)
-        let font = UIFont(descriptor: descriptor, size: preferred.pointSize)
-        return font.familyName == family ? font : preferred
+        guard let family, let font = UIFont(name: family, size: preferred.pointSize) else {
+            return preferred
+        }
+        return font
     }
 
     /// UIKit host controls (2.0.0.62): navigation
@@ -318,7 +308,8 @@ struct ZCFontPreview: View {
               UIFont(name: choice.family, size: size) != nil else {
             return .system(size: size, weight: weight)
         }
-        return .custom(choice.family, size: size).weight(weight)
+        // Name-only, matching the host route (2.0.0.63).
+        return .custom(choice.family, size: size)
     }
 }
 
