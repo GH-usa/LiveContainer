@@ -24,7 +24,7 @@ struct OnboardingSetupCheckRow: View {
                     .accessibilityLabel("lc.jitlessDiag.checking".loc)
             case .missing:
                 Text("zc.onboarding.check.optional".loc)
-                    .font(ZCFont.style(.subheadline))
+                    .font(.system(.subheadline))
                     .foregroundStyle(.secondary)
             case .failed, .passed:
                 EmptyView()

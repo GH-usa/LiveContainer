@@ -106,9 +106,18 @@ struct HomeLaunchZoomView: View {
     @ViewBuilder
     private var cover: some View {
         if zoom.item == .sidestore {
-            Image(SharedModel.isPhone ? "DefaultWallpaperPhone" : "DefaultWallpaperPad")
-                .resizable()
-                .scaledToFill()
+            // The default wallpaper by explicit bundle path
+            // (2.0.0.73): Image(name) cannot resolve the
+            // loose HEIC it ships as since 2.0.0.72. The
+            // system background stands in when it can't
+            // load.
+            if let wallpaper = WallpaperFile.loadDefault(isPad: !SharedModel.isPhone) {
+                Image(uiImage: wallpaper)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color(uiColor: .systemBackground)
+            }
         } else {
             Color(uiColor: .systemBackground)
         }

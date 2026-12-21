@@ -87,7 +87,7 @@ private struct AppThemeChoice: View {
                 Text(title)
 
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(ZCFont.style(.title2))
+                    .font(.system(.title2))
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.tertiary), isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
                     .contentTransition(.symbolEffect(.replace))

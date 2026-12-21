@@ -627,7 +627,7 @@ struct ModuleSettingsView: View {
                         Image(systemName: statusSymbol)
                             .foregroundStyle(statusColor)
                         Text(status)
-                            .font(ZCFont.style(.footnote))
+                            .font(.system(.footnote))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -669,10 +669,10 @@ struct ModuleSettingsView: View {
             SettingsIcon(systemImage: "puzzlepiece.extension.fill", color: .indigo, size: 44)
             VStack(alignment: .leading, spacing: 3) {
                 Text(store.declaration.name)
-                    .font(ZCFont.style(.headline))
+                    .font(.system(.headline))
                     .lineLimit(2)
                 Text(statusLine)
-                    .font(ZCFont.style(.subheadline))
+                    .font(.system(.subheadline))
                     .foregroundStyle(store.updateVersion == nil ? Color.secondary : Color.orange)
                     .lineLimit(2)
             }

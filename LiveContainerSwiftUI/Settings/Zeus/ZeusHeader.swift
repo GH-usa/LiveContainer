@@ -16,11 +16,11 @@ struct ZeusHeader: View {
 
             VStack(spacing: SettingsDesign.subtitleSpacing) {
                 Text("zc.settings.zeus".loc)
-                    .font(ZCFont.style(.title2))
+                    .font(.system(.title2))
                     .bold()
 
                 Text("zc.settings.zeus.headerDetail".loc)
-                    .font(ZCFont.style(.footnote))
+                    .font(.system(.footnote))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }

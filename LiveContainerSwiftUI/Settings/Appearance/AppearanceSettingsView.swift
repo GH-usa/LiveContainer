@@ -42,17 +42,6 @@ struct AppearanceSettingsView: View {
                 Text("zc.settings.appearance.homeButtonInAppsFooter".loc)
             }
 
-            Section {
-                NavigationLink {
-                    ZCFontSettingsView()
-                        .settingsPageMargins()
-                } label: {
-                    Text("zc.font.title".loc)
-                }
-            } footer: {
-                Text("zc.font.appearanceFooter".loc)
-            }
-
             if !SharedModel.isPhone {
                 Section {
                     Toggle("zc.settings.appearance.dockRecents".loc, isOn: $showsDockRecents)

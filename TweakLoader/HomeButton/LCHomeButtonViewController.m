@@ -2,6 +2,41 @@
 #import "LCHomeButtonPlacement.h"
 #import "LCHomeButtonView.h"
 #import <objc/message.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+// One line in ZCSS.log when the default wallpaper can't load
+// (2.0.0.73): the launch covers in LCBootstrap log the same
+// way, so a cover that falls back to the system background
+// names its cause in the one log file.
+static void LCHomeButtonLogWallpaperFailure(NSString *path, NSString *name, NSString *bundlePath) {
+    NSString *message = path.length
+        ? [NSString stringWithFormat:@"[ZC] home button cover: default wallpaper load failed: %@ did not decode", path]
+        : [NSString stringWithFormat:@"[ZC] home button cover: default wallpaper load failed: %@.heic not found in bundle %@", name, bundlePath ?: NSBundle.mainBundle.bundlePath];
+    NSLog(@"%@", message);
+    const char *home = getenv("LC_HOME_PATH");
+    if (!home) {
+        return;
+    }
+    NSString *logPath = [NSString stringWithFormat:@"%s/Documents/Logs/ZCSS.log", home];
+    int fd = open(logPath.fileSystemRepresentation, O_WRONLY | O_APPEND | O_CREAT, 0644);
+    if (fd < 0) {
+        return;
+    }
+    static NSISO8601DateFormatter *formatter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        formatter = [NSISO8601DateFormatter new];
+    });
+    NSString *line = [NSString stringWithFormat:@"%@ %@\n", [formatter stringFromDate:[NSDate date]], message];
+    const char *bytes = line.UTF8String;
+    if (bytes) {
+        write(fd, bytes, strlen(bytes));
+    }
+    close(fd);
+}
 
 // The space between the button and the edges of the screen's safe area.
 static const CGFloat LCHomeButtonEdgeMargin = 6;
@@ -16,7 +51,7 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
 // Where the button was moved to, or nil while it rests in its first place,
 // which follows an iPad as it's turned.
 @property (nonatomic, nullable) LCHomeButtonPlacement *placement;
-// The black view over the app while zContainer opens.
+// The cover view over the app while zContainer opens.
 @property (nonatomic, nullable) UIView *cover;
 @property (nonatomic) BOOL isDragging;
 @property (nonatomic) BOOL suppressNextPress;
@@ -276,20 +311,28 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
             }
         }
         if (!image) {
-            NSString *name = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
-                ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
-            image = [UIImage imageNamed:name];
-        }
-        if (!image) {
+            // The default wallpaper by explicit bundle path
+            // (2.0.0.73): since 2.0.0.72 it is a loose HEIC
+            // at the host bundle root, which imageNamed:
+            // does not resolve — in either bundle.
             NSString *name = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
                 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
             Class sharedUtils = NSClassFromString(@"LCSharedUtils");
             NSString *frameworkPath = sharedUtils ? [NSBundle bundleForClass:sharedUtils].bundlePath : nil;
             NSString *appPath = frameworkPath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
             NSBundle *hostBundle = appPath.length ? [NSBundle bundleWithPath:appPath] : nil;
-            if (hostBundle) {
-                image = [UIImage imageNamed:name inBundle:hostBundle compatibleWithTraitCollection:nil];
+            NSString *wallpaperPath = [hostBundle pathForResource:name ofType:@"heic"]
+                ?: [NSBundle.mainBundle pathForResource:name ofType:@"heic"];
+            image = wallpaperPath.length ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
+            if (!image) {
+                LCHomeButtonLogWallpaperFailure(wallpaperPath, name, hostBundle.bundlePath);
             }
+        }
+        if (!image) {
+            // No snapshot and no wallpaper: the system
+            // background, following light and dark, instead
+            // of black (2.0.0.73).
+            cover.backgroundColor = UIColor.systemBackgroundColor;
         }
         if (image) {
             UIImageView *wallpaper = [[UIImageView alloc] initWithImage:image];

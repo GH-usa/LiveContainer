@@ -30,6 +30,10 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         // apps, data and caches are removed before the
         // scan below reads the folders they lived in.
         AndroidRemovalCleanup.runIfNeeded()
+        // The font module is retired (2.0.0.73): the
+        // font choices it applied are cleared before
+        // the scan below reads the apps' info plists.
+        FontRemovalCleanup.runIfNeeded()
         Self.moveGuestSettingsToAppGroup()
         // The built-in shortcuts are made before the apps are
         // loaded, so the Home Screen finds them installed.

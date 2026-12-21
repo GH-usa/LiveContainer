@@ -40,12 +40,6 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
 @property bool dontLoadTweakLoader;
 @property bool dontInjectTweakLoader;
 @property LCOrientationLock orientationLock;
-// The font this app's text is replaced with (ZCFontEngine reads both
-// keys from guestAppInfo): the family name, and the imported font file
-// in the app group's ZCFonts folder (empty for a built-in system font).
-// Empty name means the app keeps its own fonts.
-@property NSString* zcFontName;
-@property NSString* zcFontFile;
 @property MultitaskSpecified multitaskSpecified;
 @property bool fixFilePickerNew;
 @property bool fixLocalNotification;

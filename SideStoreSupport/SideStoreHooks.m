@@ -340,12 +340,30 @@ void SideStoreMyAppsViewController_hook_escapeButtonTapped(UICollectionViewContr
     PassthroughWindow *coverWindow = scene ? [[PassthroughWindow alloc] initWithWindowScene:scene] : nil;
     if (coverWindow) {
         UIViewController *coverController = [[UIViewController alloc] init];
-        UIImageView *wallpaper = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"DefaultWallpaperPhone"]];
-        wallpaper.contentMode = UIViewContentModeScaleAspectFill;
-        wallpaper.frame = coverController.view.bounds;
-        wallpaper.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         coverController.view.backgroundColor = UIColor.systemBackgroundColor;
-        [coverController.view addSubview:wallpaper];
+        // The default wallpaper by explicit bundle path
+        // (2.0.0.73): since 2.0.0.72 it is a loose HEIC at
+        // the host bundle root, which imageNamed: does not
+        // resolve. The system background behind it is the
+        // fallback when it can't load; the path and the
+        // outcome go to ZCSS.log either way.
+        NSString *wallpaperName = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
+            ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+        NSBundle *hostBundle = NSUserDefaults.lcMainBundle ?: NSBundle.mainBundle;
+        NSString *wallpaperPath = [hostBundle pathForResource:wallpaperName ofType:@"heic"];
+        UIImage *wallpaperImage = wallpaperPath.length ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
+        if (wallpaperImage) {
+            ZCSSLog([NSString stringWithFormat:@"default wallpaper loaded %@", wallpaperPath]);
+            UIImageView *wallpaper = [[UIImageView alloc] initWithImage:wallpaperImage];
+            wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+            wallpaper.frame = coverController.view.bounds;
+            wallpaper.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            [coverController.view addSubview:wallpaper];
+        } else if (wallpaperPath.length) {
+            ZCSSLog([NSString stringWithFormat:@"default wallpaper load failed: %@ did not decode", wallpaperPath]);
+        } else {
+            ZCSSLog([NSString stringWithFormat:@"default wallpaper load failed: %@.heic not found in bundle %@", wallpaperName, hostBundle.bundlePath]);
+        }
         coverWindow.rootViewController = coverController;
         coverWindow.windowLevel = UIWindowLevelAlert + 1;
         coverWindow.alpha = 0;
@@ -1814,6 +1832,7 @@ static NSURL *SSLatencyProbeURL(NSString *address) {
 }
 
 static void SSLatencyRefreshStatusViews(UIView *root);
+static void SSLatencyStripRefreshAll(void);
 
 static void SSLatencyProbe(NSString *address, BOOL force) {
     if (!address.length) {
@@ -1859,6 +1878,7 @@ static void SSLatencyProbe(NSString *address, BOOL force) {
                     SSLatencyRefreshStatusViews(window);
                 }
             }
+            SSLatencyStripRefreshAll();
         });
     }];
     [SSLatencyTasks addObject:task];
@@ -2082,7 +2102,11 @@ static NSArray<NSDictionary *> *SSLoadAnisetteServers(void) {
             if (![address isKindOfClass:NSString.class] || !address.length) {
                 continue;
             }
+            // The display name rides along for the My Apps
+            // latency strip; the list sweep ignores it.
+            NSString *name = [item[@"name"] isKindOfClass:NSString.class] ? item[@"name"] : @"";
             [servers addObject:@{@"address": address,
+                                  @"name": name ?: @"",
                                   @"isHidden": @([item[@"isHidden"] boolValue])}];
         }
         if (servers.count) {
@@ -2487,6 +2511,1091 @@ static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SE
     if (SSUIViewController_orig_viewWillDisappear) {
         SSUIViewController_orig_viewWillDisappear(self, cmd, animated);
     }
+}
+
+#pragma mark - My Apps latency strip
+
+/// An Anisette latency strip in SideStore's My Apps page
+/// (2.0.0.73, Jonny approved the v2 preview 2026-12-21):
+/// under the Active section title, a dark rounded strip
+/// that scrolls with the list — top row "● current server ·
+/// latency" with "lowest-latency 3" on the right, bottom
+/// row three equal capsules for the three fastest servers
+/// (the selected one green-edged). Display only: tapping
+/// the strip re-probes, nothing ever switches servers.
+///
+/// Mount points, all verified at install and fail-closed
+/// (any miss logs to ZCSS.log and SideStore runs untouched;
+/// the SideStore framework binary is never modified):
+/// - MyAppsViewController's supplementary data source
+///   (collectionView:viewForSupplementaryElementOfKind:
+///   atIndexPath:) is wrapped; only section 1 headers of
+///   class InstalledAppsCollectionHeaderView whose title
+///   reads Active/Installed (已激活/已安装 after
+///   translation) get the strip, so section-index drift
+///   or a title set late (willDisplay) degrades to no
+///   strip, never a misplaced one.
+/// - Header height grows by the strip's height through
+///   the flow-layout delegate (sizeForSupplementary when
+///   SideStore implements it, else
+///   referenceSizeForHeaderInSection wrapped or added
+///   reproducing headerReferenceSize), gated on the title
+///   verification above so an unverified section never
+///   gains empty space. Compositional layouts grow
+///   through preferredLayoutAttributesFittingAttributes
+///   on the header class instead. Any other layout class
+///   fails closed at configure time.
+/// - The header's own title label and button keep their
+///   constraints; when the taller header would center
+///   them into the strip, they are shifted up by a
+///   transform (original transforms saved and restored
+///   on reuse/removal). The strip stays hidden until the
+///   header has actually grown enough to hold it.
+///
+/// Probes reuse SSLatencyProbe wholesale (same
+/// /v3/client_info GET, 5s timeout, cache, grading and
+/// formatting as the server list): a concurrent sweep of
+/// every visible server on My Apps appear, 300s auto
+/// throttle, cached results render first, tap re-probes
+/// past both throttles, a strip generation keeps stale
+/// settle refreshes from overwriting newer state, and
+/// on-device Anisette shows a green dot with no probes.
+/// The zc.ssLatencyStripEnabled defaults switch (host
+/// defaults, like zc.translatorEnabled; on unless turned
+/// off) gates hook installation entirely.
+
+static const NSInteger SSLatencyStripTag = 0x5A434C53; // "ZCLS"
+static const CGFloat SSLatencyStripHeight = 80;
+static const CGFloat SSLatencyStripTopGap = 8;
+static const CGFloat SSLatencyStripExtraHeight = 88; // strip height + top gap
+
+typedef NS_ENUM(NSInteger, SSStripLatencyState) {
+    SSStripLatencyUnknown = 0,
+    SSStripLatencyProbing = 1,
+    SSStripLatencyOK = 2,
+    SSStripLatencyTimeout = 3,
+};
+
+static BOOL SSStripInstalled = NO;
+static BOOL SSStripSection1Verified = NO;
+static BOOL SSStripCompositionalSupported = NO;
+static BOOL SSStripReferenceSizeAdded = NO;
+static NSUInteger SSStripGeneration = 0;
+static NSDate *SSStripLastAutoSweep = nil;
+static NSString *SSStripLastLogSignature = nil;
+static NSString *SSStripLastSelectionSignature = nil;
+static Class SSStripHeaderClass = Nil;
+static NSHashTable *SSStripViews = nil;
+
+static UICollectionReusableView *(*SSMyApps_orig_viewForSupplementary)(id self, SEL cmd, UICollectionView *collectionView, NSString *kind, NSIndexPath *indexPath) = NULL;
+static CGSize (*SSMyApps_orig_referenceSizeForHeader)(id self, SEL cmd, UICollectionView *collectionView, UICollectionViewLayout *layout, NSInteger section) = NULL;
+static CGSize (*SSMyApps_orig_sizeForSupplementary)(id self, SEL cmd, UICollectionView *collectionView, UICollectionViewLayout *layout, NSString *kind, NSIndexPath *indexPath) = NULL;
+static void (*SSMyApps_orig_viewDidAppear)(UIViewController *self, SEL cmd, BOOL animated) = NULL;
+static UICollectionViewLayoutAttributes *(*SSStripHeader_orig_preferredAttributes)(UICollectionReusableView *self, SEL cmd, UICollectionViewLayoutAttributes *layoutAttributes) = NULL;
+static void (*SSStripHeader_orig_layoutSubviews)(UIView *self, SEL cmd) = NULL;
+
+static void SSLatencyStripSweep(BOOL bypassThrottle, BOOL forceProbes, NSString *reason);
+static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectionReusableView *header, NSString *kind, NSIndexPath *indexPath);
+
+static void SSStripLogOnce(NSString *signature, NSString *message) {
+    if ([signature isEqualToString:SSStripLastLogSignature]) {
+        return;
+    }
+    SSStripLastLogSignature = [signature copy];
+    ZCSSLog(message);
+}
+
+/// The host defaults switch, mirroring zc.translatorEnabled:
+/// on unless explicitly turned off.
+static BOOL SSLatencyStripEnabled(void) {
+    NSUserDefaults *defaults = NSUserDefaults.lcUserDefaults ?: NSUserDefaults.standardUserDefaults;
+    id enabled = [defaults objectForKey:@"zc.ssLatencyStripEnabled"];
+    return !enabled || [enabled boolValue];
+}
+
+static NSString *SSStripHostOf(NSString *address) {
+    NSString *host = [NSURL URLWithString:address].host;
+    if (host.length) {
+        return host;
+    }
+    NSString *trimmed = [address stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSRange scheme = [trimmed rangeOfString:@"://"];
+    if (scheme.location != NSNotFound) {
+        trimmed = [trimmed substringFromIndex:scheme.location + scheme.length];
+    }
+    NSRange slash = [trimmed rangeOfString:@"/"];
+    if (slash.location != NSNotFound) {
+        trimmed = [trimmed substringToIndex:slash.location];
+    }
+    return trimmed;
+}
+
+/// Whether two address spellings name the same server:
+/// exact match, or equal non-empty hosts. Stricter than
+/// the list sweep's veto helper, which treats an
+/// unreadable host as agreement.
+static BOOL SSStripAddressesMatch(NSString *a, NSString *b) {
+    if (!a.length || !b.length) {
+        return NO;
+    }
+    if ([a isEqualToString:b]) {
+        return YES;
+    }
+    NSString *aHost = SSStripHostOf(a);
+    NSString *bHost = SSStripHostOf(b);
+    return aHost.length && bHost.length &&
+           [aHost caseInsensitiveCompare:bHost] == NSOrderedSame;
+}
+
+static NSString *SSStripDisplayName(NSString *address, NSDictionary *server) {
+    NSString *name = server ? server[@"name"] : nil;
+    if ([name isKindOfClass:NSString.class] && name.length) {
+        return name;
+    }
+    NSString *host = SSStripHostOf(address);
+    return host.length ? host : address;
+}
+
+/// The servers the strip talks about: SideStore's visible
+/// list from its directory file, plus the selected server
+/// when the file doesn't carry it (a custom address still
+/// gets probed and shown as current).
+static NSArray<NSDictionary *> *SSStripServerEntries(NSString *currentAddress) {
+    NSMutableArray<NSDictionary *> *entries = [NSMutableArray array];
+    NSArray<NSDictionary *> *servers = SSLoadAnisetteServers() ?: @[];
+    NSUInteger order = 0;
+    for (NSDictionary *server in servers) {
+        if ([server[@"isHidden"] boolValue]) {
+            continue;
+        }
+        NSString *address = server[@"address"];
+        if (![address isKindOfClass:NSString.class] || !address.length) {
+            continue;
+        }
+        [entries addObject:@{@"address": address,
+                             @"name": SSStripDisplayName(address, server),
+                             @"order": @(order++)}];
+    }
+    if (currentAddress.length) {
+        BOOL found = NO;
+        for (NSDictionary *entry in entries) {
+            if (SSStripAddressesMatch(entry[@"address"], currentAddress)) {
+                found = YES;
+                break;
+            }
+        }
+        if (!found) {
+            [entries addObject:@{@"address": currentAddress,
+                                 @"name": SSStripDisplayName(currentAddress, nil),
+                                 @"order": @(order)}];
+        }
+    }
+    return entries;
+}
+
+static NSDictionary *SSStripStateEntry(NSDictionary *entry, BOOL selected) {
+    NSString *address = entry[@"address"];
+    NSDictionary *cached = SSLatencyCache[address];
+    SSStripLatencyState state = SSStripLatencyUnknown;
+    NSInteger ms = -1;
+    if (cached) {
+        if ([cached[@"ok"] boolValue]) {
+            state = SSStripLatencyOK;
+            ms = [cached[@"ms"] integerValue];
+        } else {
+            state = SSStripLatencyTimeout;
+        }
+    }
+    BOOL probing = [SSLatencyProbing containsObject:address];
+    if (probing && !cached) {
+        state = SSStripLatencyProbing;
+    }
+    return @{@"address": address,
+             @"name": entry[@"name"],
+             @"order": entry[@"order"],
+             @"selected": @(selected),
+             @"state": @(state),
+             @"ms": @(ms),
+             @"probing": @(probing)};
+}
+
+/// Render model: on-device flag, the current server's
+/// state entry (NSNull when none is selected), and the
+/// three capsules — fastest reachable first, remaining
+/// slots filled in list order so the row never collapses.
+static NSDictionary *SSStripBuildModel(void) {
+    SSLatencyLoadCacheIfNeeded();
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    BOOL onDevice = [defaults boolForKey:@"useOnDeviceAnisette"];
+    NSString *currentAddress = [defaults stringForKey:@"menuAnisetteURL"] ?: @"";
+    NSArray<NSDictionary *> *entries = SSStripServerEntries(currentAddress);
+    NSMutableArray<NSDictionary *> *stateEntries = [NSMutableArray array];
+    NSDictionary *current = nil;
+    for (NSDictionary *entry in entries) {
+        BOOL selected = SSStripAddressesMatch(entry[@"address"], currentAddress);
+        NSDictionary *stateEntry = SSStripStateEntry(entry, selected);
+        [stateEntries addObject:stateEntry];
+        if (selected && !current) {
+            current = stateEntry;
+        }
+    }
+    NSMutableArray<NSDictionary *> *reachable = [NSMutableArray array];
+    for (NSDictionary *entry in stateEntries) {
+        if ([entry[@"state"] integerValue] == SSStripLatencyOK) {
+            [reachable addObject:entry];
+        }
+    }
+    [reachable sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        NSInteger aMs = [a[@"ms"] integerValue];
+        NSInteger bMs = [b[@"ms"] integerValue];
+        if (aMs != bMs) {
+            return aMs < bMs ? NSOrderedAscending : NSOrderedDescending;
+        }
+        NSUInteger aOrder = [a[@"order"] unsignedIntegerValue];
+        NSUInteger bOrder = [b[@"order"] unsignedIntegerValue];
+        return aOrder < bOrder ? NSOrderedAscending : (aOrder > bOrder ? NSOrderedDescending : NSOrderedSame);
+    }];
+    NSMutableArray<NSDictionary *> *top3 = [NSMutableArray array];
+    for (NSDictionary *entry in reachable) {
+        if (top3.count >= 3) {
+            break;
+        }
+        [top3 addObject:entry];
+    }
+    if (top3.count < 3) {
+        for (NSDictionary *entry in stateEntries) {
+            if (top3.count >= 3) {
+                break;
+            }
+            if (![top3 containsObject:entry]) {
+                [top3 addObject:entry];
+            }
+        }
+    }
+    return @{@"onDevice": @(onDevice),
+             @"current": current ?: NSNull.null,
+             @"top3": [top3 copy],
+             @"serverCount": @(stateEntries.count)};
+}
+
+static NSString *SSStripSelectionSignature(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    return [NSString stringWithFormat:@"%@|%d",
+        [defaults stringForKey:@"menuAnisetteURL"] ?: @"",
+        [defaults boolForKey:@"useOnDeviceAnisette"] ? 1 : 0];
+}
+
+/// One concurrent sweep of every strip server through the
+/// shared probe. Auto sweeps throttle at 300s; selection
+/// changes bypass the strip throttle (the probe's own
+/// 60s per-address cache still applies); a tap forces
+/// fresh probes. On-device Anisette never probes.
+static void SSLatencyStripSweep(BOOL bypassThrottle, BOOL forceProbes, NSString *reason) {
+    if (!SSStripInstalled) {
+        return;
+    }
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        return;
+    }
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults boolForKey:@"useOnDeviceAnisette"]) {
+        SSStripLogOnce(@"ondevice", @"latency strip: on-device Anisette, probes skipped");
+        SSLatencyStripRefreshAll();
+        return;
+    }
+    NSDate *now = [NSDate date];
+    if (!bypassThrottle && SSStripLastAutoSweep &&
+        [now timeIntervalSinceDate:SSStripLastAutoSweep] < 300) {
+        return;
+    }
+    SSStripLastAutoSweep = now;
+    NSUInteger generation = ++SSStripGeneration;
+    NSString *currentAddress = [defaults stringForKey:@"menuAnisetteURL"] ?: @"";
+    NSArray<NSDictionary *> *entries = SSStripServerEntries(currentAddress);
+    for (NSDictionary *entry in entries) {
+        SSLatencyProbe(entry[@"address"], forceProbes);
+    }
+    ZCSSLog([NSString stringWithFormat:@"latency strip: sweep reason=%@ servers=%lu force=%d generation=%lu",
+        reason, (unsigned long)entries.count, forceProbes ? 1 : 0, (unsigned long)generation]);
+    SSLatencyStripRefreshAll();
+    // A probe cancelled from the Anisette page finishes
+    // through the probe's generation guard without a
+    // refresh; settle once so its spinner still clears.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (generation == SSStripGeneration) {
+            SSLatencyStripRefreshAll();
+        }
+    });
+}
+
+static NSAttributedString *SSStripCapsuleText(NSString *name, NSString *latency, UIColor *latencyColor) {
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] init];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:name attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+        NSForegroundColorAttributeName: UIColor.labelColor,
+    }]];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:latency] attributes:@{
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular],
+        NSForegroundColorAttributeName: latencyColor,
+    }]];
+    return text;
+}
+
+static const void *SSStripOrigTransformKey = &SSStripOrigTransformKey;
+static const void *SSStripDeferredKey = &SSStripDeferredKey;
+
+@interface SSLatencyStripView : UIView
+@property (nonatomic) UIView *dot;
+@property (nonatomic) UIActivityIndicatorView *spinner;
+@property (nonatomic) UILabel *currentLabel;
+@property (nonatomic) UILabel *rightLabel;
+@property (nonatomic) NSArray<UIView *> *capsules;
+@property (nonatomic) NSArray<UILabel *> *capsuleLabels;
+@property (nonatomic) NSMutableArray<UIView *> *shiftedViews;
+@property (nonatomic, weak) UICollectionView *collectionView;
+@property (nonatomic, weak) UILabel *titleLabelRef;
+@property (nonatomic, weak) UIButton *buttonRef;
+- (void)render;
+- (void)alignTitle;
+- (void)resetTitleShift;
+@end
+
+@implementation SSLatencyStripView
+
+- (instancetype)init {
+    self = [super initWithFrame:CGRectZero];
+    if (!self) return nil;
+    self.backgroundColor = UIColor.systemGray5Color;
+    self.layer.cornerRadius = 16;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.layer.borderWidth = 0.5;
+    self.layer.borderColor = UIColor.separatorColor.CGColor;
+    self.shiftedViews = [NSMutableArray array];
+
+    self.dot = [[UIView alloc] init];
+    self.dot.layer.cornerRadius = 4;
+    self.dot.backgroundColor = UIColor.systemGrayColor;
+    self.dot.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:self.dot];
+
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.spinner.transform = CGAffineTransformMakeScale(0.6, 0.6);
+    self.spinner.hidden = YES;
+    self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:self.spinner];
+
+    UILabel *prefixLabel = [[UILabel alloc] init];
+    prefixLabel.text = @"当前服务器";
+    prefixLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    prefixLabel.textColor = UIColor.secondaryLabelColor;
+    prefixLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [prefixLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self addSubview:prefixLabel];
+
+    self.currentLabel = [[UILabel alloc] init];
+    self.currentLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    self.currentLabel.textColor = UIColor.labelColor;
+    self.currentLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.currentLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.currentLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [self addSubview:self.currentLabel];
+
+    self.rightLabel = [[UILabel alloc] init];
+    self.rightLabel.text = @"最低延迟 3 台";
+    self.rightLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
+    self.rightLabel.textColor = UIColor.secondaryLabelColor;
+    self.rightLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.rightLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self.rightLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self addSubview:self.rightLabel];
+
+    UIStackView *capsuleStack = [[UIStackView alloc] init];
+    capsuleStack.axis = UILayoutConstraintAxisHorizontal;
+    capsuleStack.spacing = 8;
+    capsuleStack.distribution = UIStackViewDistributionFillEqually;
+    capsuleStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:capsuleStack];
+
+    NSMutableArray<UIView *> *capsules = [NSMutableArray array];
+    NSMutableArray<UILabel *> *capsuleLabels = [NSMutableArray array];
+    for (NSInteger i = 0; i < 3; i++) {
+        UIView *capsule = [[UIView alloc] init];
+        capsule.backgroundColor = UIColor.systemGray4Color;
+        capsule.layer.cornerRadius = 16;
+        capsule.layer.cornerCurve = kCACornerCurveContinuous;
+        capsule.layer.borderWidth = 0.5;
+        capsule.layer.borderColor = UIColor.separatorColor.CGColor;
+        capsule.userInteractionEnabled = NO;
+        UILabel *label = [[UILabel alloc] init];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.lineBreakMode = NSLineBreakByTruncatingTail;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        [capsule addSubview:label];
+        [NSLayoutConstraint activateConstraints:@[
+            [label.centerXAnchor constraintEqualToAnchor:capsule.centerXAnchor],
+            [label.centerYAnchor constraintEqualToAnchor:capsule.centerYAnchor],
+            [label.leadingAnchor constraintGreaterThanOrEqualToAnchor:capsule.leadingAnchor constant:6],
+            [label.trailingAnchor constraintLessThanOrEqualToAnchor:capsule.trailingAnchor constant:-6],
+        ]];
+        [capsuleStack addArrangedSubview:capsule];
+        [capsules addObject:capsule];
+        [capsuleLabels addObject:label];
+    }
+    self.capsules = capsules;
+    self.capsuleLabels = capsuleLabels;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.dot.widthAnchor constraintEqualToConstant:8],
+        [self.dot.heightAnchor constraintEqualToConstant:8],
+        [self.dot.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],
+        [self.dot.centerYAnchor constraintEqualToAnchor:self.topAnchor constant:20],
+        [self.spinner.centerXAnchor constraintEqualToAnchor:self.dot.centerXAnchor],
+        [self.spinner.centerYAnchor constraintEqualToAnchor:self.dot.centerYAnchor],
+        [prefixLabel.leadingAnchor constraintEqualToAnchor:self.dot.trailingAnchor constant:6],
+        [prefixLabel.centerYAnchor constraintEqualToAnchor:self.dot.centerYAnchor],
+        [self.currentLabel.leadingAnchor constraintEqualToAnchor:prefixLabel.trailingAnchor constant:6],
+        [self.currentLabel.centerYAnchor constraintEqualToAnchor:self.dot.centerYAnchor],
+        [self.currentLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.rightLabel.leadingAnchor constant:-8],
+        [self.rightLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
+        [self.rightLabel.centerYAnchor constraintEqualToAnchor:self.dot.centerYAnchor],
+        [capsuleStack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],
+        [capsuleStack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
+        [capsuleStack.topAnchor constraintEqualToAnchor:self.topAnchor constant:38],
+        [capsuleStack.heightAnchor constraintEqualToConstant:32],
+    ]];
+
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(stripTapped)];
+    [self addGestureRecognizer:tap];
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+    self.accessibilityHint = @"轻点重新测速";
+    self.dot.isAccessibilityElement = NO;
+    self.spinner.isAccessibilityElement = NO;
+    prefixLabel.isAccessibilityElement = NO;
+    self.currentLabel.isAccessibilityElement = NO;
+    self.rightLabel.isAccessibilityElement = NO;
+    for (UIView *capsule in self.capsules) {
+        capsule.isAccessibilityElement = NO;
+    }
+    for (UILabel *label in self.capsuleLabels) {
+        label.isAccessibilityElement = NO;
+    }
+    return self;
+}
+
+- (void)stripTapped {
+    ZCSSLog(@"latency strip: manual re-probe");
+    SSLatencyStripSweep(YES, YES, @"tap");
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    self.layer.borderColor = UIColor.separatorColor.CGColor;
+    if (self.window) {
+        [self render];
+    }
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [self alignTitle];
+}
+
+- (void)resetTitleShift {
+    for (UIView *view in self.shiftedViews) {
+        NSValue *original = objc_getAssociatedObject(view, SSStripOrigTransformKey);
+        if (original) {
+            view.transform = [original CGAffineTransformValue];
+            objc_setAssociatedObject(view, SSStripOrigTransformKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    [self.shiftedViews removeAllObjects];
+}
+
+/// Keeps SideStore's title row clear of the strip. The
+/// header's own constraints are untouched: when the
+/// taller header centers the title/button into the
+/// strip, they shift up by transform; while the header
+/// has not grown yet (the layout pass right after
+/// verification), the strip stays hidden instead of
+/// covering the title or the first card.
+- (void)alignTitle {
+    UIView *host = self.superview;
+    while (host && ![host isKindOfClass:UICollectionReusableView.class]) {
+        host = host.superview;
+    }
+    if (!host || !self.titleLabelRef) {
+        return;
+    }
+    [self resetTitleShift];
+    CGRect titleFrame = [self.titleLabelRef convertRect:self.titleLabelRef.bounds toView:host];
+    CGFloat titleTop = CGRectGetMinY(titleFrame);
+    CGFloat titleBottom = CGRectGetMaxY(titleFrame);
+    if (self.buttonRef) {
+        CGRect buttonFrame = [self.buttonRef convertRect:self.buttonRef.bounds toView:host];
+        titleTop = MIN(titleTop, CGRectGetMinY(buttonFrame));
+        titleBottom = MAX(titleBottom, CGRectGetMaxY(buttonFrame));
+    }
+    CGRect stripFrame = [self convertRect:self.bounds toView:host];
+    CGFloat overlap = (titleBottom + SSLatencyStripTopGap) - CGRectGetMinY(stripFrame);
+    if (overlap <= 0.5) {
+        self.hidden = NO;
+        return;
+    }
+    if (titleTop - overlap < 0) {
+        self.hidden = YES;
+        return;
+    }
+    NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:self.titleLabelRef];
+    if (self.buttonRef) {
+        [views addObject:self.buttonRef];
+    }
+    for (UIView *view in views) {
+        if (!objc_getAssociatedObject(view, SSStripOrigTransformKey)) {
+            objc_setAssociatedObject(view, SSStripOrigTransformKey,
+                [NSValue valueWithCGAffineTransform:view.transform], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        CGAffineTransform original = [objc_getAssociatedObject(view, SSStripOrigTransformKey) CGAffineTransformValue];
+        view.transform = CGAffineTransformTranslate(original, 0, -overlap);
+        [self.shiftedViews addObject:view];
+    }
+    self.hidden = NO;
+}
+
+- (void)render {
+    NSDictionary *model = SSStripBuildModel();
+    BOOL onDevice = [model[@"onDevice"] boolValue];
+    NSDictionary *current = model[@"current"] == NSNull.null ? nil : model[@"current"];
+    NSArray<NSDictionary *> *top3 = model[@"top3"];
+    BOOL anyProbing = [current[@"probing"] boolValue];
+    for (NSDictionary *entry in top3) {
+        if ([entry[@"probing"] boolValue]) {
+            anyProbing = YES;
+            break;
+        }
+    }
+    self.spinner.hidden = !anyProbing;
+    self.dot.hidden = anyProbing;
+    if (anyProbing) {
+        [self.spinner startAnimating];
+    } else {
+        [self.spinner stopAnimating];
+    }
+    NSString *currentSummary = nil;
+    if (onDevice) {
+        self.dot.backgroundColor = UIColor.systemGreenColor;
+        self.currentLabel.text = @"本机 Anisette";
+        currentSummary = @"本机 Anisette";
+    } else if (!current) {
+        self.dot.backgroundColor = UIColor.systemRedColor;
+        self.currentLabel.text = @"未选择服务器";
+        currentSummary = @"未选择服务器";
+    } else {
+        SSStripLatencyState state = [current[@"state"] integerValue];
+        NSString *name = current[@"name"];
+        if (state == SSStripLatencyOK) {
+            NSInteger ms = [current[@"ms"] integerValue];
+            self.dot.backgroundColor = ms <= 2000 ? UIColor.systemGreenColor : UIColor.systemYellowColor;
+            self.currentLabel.text = [NSString stringWithFormat:@"%@ · %@", name, SSFormatLatency(ms)];
+        } else if (state == SSStripLatencyTimeout) {
+            self.dot.backgroundColor = UIColor.systemRedColor;
+            self.currentLabel.text = [NSString stringWithFormat:@"%@ · 超时", name];
+        } else {
+            self.dot.backgroundColor = UIColor.systemGrayColor;
+            self.currentLabel.text = [NSString stringWithFormat:@"%@ · …", name];
+        }
+        currentSummary = self.currentLabel.text;
+    }
+    NSMutableArray<NSString *> *capsuleSummaries = [NSMutableArray array];
+    for (NSInteger i = 0; i < 3; i++) {
+        UIView *capsule = self.capsules[i];
+        UILabel *label = self.capsuleLabels[i];
+        NSDictionary *entry = i < (NSInteger)top3.count ? top3[i] : nil;
+        if (!entry) {
+            label.attributedText = SSStripCapsuleText(@"—", @"", UIColor.secondaryLabelColor);
+            capsule.backgroundColor = UIColor.systemGray4Color;
+            capsule.layer.borderWidth = 0.5;
+            capsule.layer.borderColor = UIColor.separatorColor.CGColor;
+            capsule.alpha = 0.5;
+            continue;
+        }
+        capsule.alpha = 1;
+        SSStripLatencyState state = [entry[@"state"] integerValue];
+        BOOL selected = [entry[@"selected"] boolValue];
+        NSString *latency = nil;
+        UIColor *latencyColor = UIColor.secondaryLabelColor;
+        if (state == SSStripLatencyOK) {
+            latency = SSFormatLatency([entry[@"ms"] integerValue]);
+            latencyColor = selected ? UIColor.systemGreenColor : UIColor.secondaryLabelColor;
+        } else if (state == SSStripLatencyTimeout) {
+            latency = @"超时";
+            latencyColor = UIColor.systemRedColor;
+        } else {
+            latency = onDevice ? @"—" : @"…";
+        }
+        label.attributedText = SSStripCapsuleText(entry[@"name"], latency, latencyColor);
+        if (selected) {
+            capsule.backgroundColor = [UIColor.systemGreenColor colorWithAlphaComponent:0.15];
+            capsule.layer.borderWidth = 1.5;
+            capsule.layer.borderColor = UIColor.systemGreenColor.CGColor;
+        } else {
+            capsule.backgroundColor = UIColor.systemGray4Color;
+            capsule.layer.borderWidth = 0.5;
+            capsule.layer.borderColor = UIColor.separatorColor.CGColor;
+        }
+        [capsuleSummaries addObject:[NSString stringWithFormat:@"%@ %@", entry[@"name"], latency]];
+    }
+    self.accessibilityLabel = [NSString stringWithFormat:@"当前服务器 %@，最低延迟 3 台：%@",
+        currentSummary ?: @"", [capsuleSummaries componentsJoinedByString:@"、"]];
+}
+
+@end
+
+static void SSLatencyStripRefreshAll(void) {
+    if (!SSStripViews) {
+        return;
+    }
+    for (SSLatencyStripView *strip in SSStripViews.allObjects) {
+        if (strip.window) {
+            [strip render];
+        }
+    }
+}
+
+/// Collects the header's title label and button. The
+/// button's internal label is not the title, so button
+/// subtrees are recorded and never descended into; the
+/// strip's own labels are excluded the same way.
+static void SSStripCollectHeaderControls(UIView *view, NSMutableArray<UILabel *> *labels, NSMutableArray<UIButton *> *buttons) {
+    if (!view || [view isKindOfClass:SSLatencyStripView.class]) {
+        return;
+    }
+    if ([view isKindOfClass:UIButton.class]) {
+        [buttons addObject:(UIButton *)view];
+        return;
+    }
+    if ([view isKindOfClass:UILabel.class]) {
+        [labels addObject:(UILabel *)view];
+    }
+    for (UIView *subview in view.subviews) {
+        SSStripCollectHeaderControls(subview, labels, buttons);
+    }
+}
+
+static void SSStripFindTitleAndButton(UICollectionReusableView *header, UILabel **titleOut, UIButton **buttonOut) {
+    NSMutableArray<UILabel *> *labels = [NSMutableArray array];
+    NSMutableArray<UIButton *> *buttons = [NSMutableArray array];
+    SSStripCollectHeaderControls([header respondsToSelector:@selector(contentView)] ? [(id)header contentView] : header, labels, buttons);
+    UILabel *bestTitle = nil;
+    CGFloat bestTitleY = CGFLOAT_MAX;
+    CGFloat bestTitleX = CGFLOAT_MAX;
+    // Prefer a label that already carries text; fall back
+    // to the topmost label so a title set in willDisplay
+    // still resolves (its text is re-checked async).
+    for (NSInteger pass = 0; pass < 2 && !bestTitle; pass++) {
+        for (UILabel *label in labels) {
+            if (pass == 0 && !label.text.length) {
+                continue;
+            }
+            CGRect frame = [label convertRect:label.bounds toView:header];
+            CGFloat y = CGRectGetMinY(frame);
+            CGFloat x = CGRectGetMinX(frame);
+            if (y < bestTitleY - 0.5 || (fabs(y - bestTitleY) <= 0.5 && x < bestTitleX)) {
+                bestTitle = label;
+                bestTitleY = y;
+                bestTitleX = x;
+            }
+        }
+    }
+    UIButton *bestButton = nil;
+    CGFloat bestButtonY = CGFLOAT_MAX;
+    for (UIButton *button in buttons) {
+        CGRect frame = [button convertRect:button.bounds toView:header];
+        if (CGRectGetMinY(frame) < bestButtonY) {
+            bestButton = button;
+            bestButtonY = CGRectGetMinY(frame);
+        }
+    }
+    if (titleOut) *titleOut = bestTitle;
+    if (buttonOut) *buttonOut = bestButton;
+}
+
+static BOOL SSStripTitleIsActive(NSString *text) {
+    if (!text.length) {
+        return NO;
+    }
+    NSString *lower = text.lowercaseString;
+    // "Inactive" contains "active": rule the inactive
+    // section out first so index drift can never pass.
+    if ([lower containsString:@"inactive"] || [text containsString:@"未激活"]) {
+        return NO;
+    }
+    return [lower containsString:@"active"] || [lower containsString:@"installed"] ||
+           [text containsString:@"已激活"] || [text containsString:@"已安装"];
+}
+
+static void SSStripRemoveFromHeader(UICollectionReusableView *header) {
+    UIView *tagged = [header viewWithTag:SSLatencyStripTag];
+    if ([tagged isKindOfClass:SSLatencyStripView.class]) {
+        [(SSLatencyStripView *)tagged resetTitleShift];
+        [tagged removeFromSuperview];
+    }
+    objc_setAssociatedObject(header, SSStripDeferredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectionReusableView *header, NSString *kind, NSIndexPath *indexPath) {
+    @try {
+        if (![kind isEqualToString:UICollectionElementKindSectionHeader] || indexPath.section != 1) {
+            SSStripRemoveFromHeader(header);
+            return;
+        }
+        UICollectionViewLayout *layout = collectionView.collectionViewLayout;
+        BOOL isFlow = [layout isKindOfClass:UICollectionViewFlowLayout.class];
+        BOOL isCompositional = [layout isKindOfClass:UICollectionViewCompositionalLayout.class];
+        if (!isFlow && !(isCompositional && SSStripCompositionalSupported)) {
+            SSStripRemoveFromHeader(header);
+            SSStripLogOnce([NSString stringWithFormat:@"layout|%@", NSStringFromClass(layout.class)],
+                [NSString stringWithFormat:@"latency strip: unsupported My Apps layout %@, skipped", NSStringFromClass(layout.class)]);
+            return;
+        }
+        if (SSStripHeaderClass && ![header isKindOfClass:SSStripHeaderClass]) {
+            SSStripRemoveFromHeader(header);
+            SSStripLogOnce([NSString stringWithFormat:@"headerclass|%@", NSStringFromClass(header.class)],
+                [NSString stringWithFormat:@"latency strip: section 1 header %@ is not InstalledAppsCollectionHeaderView, skipped", NSStringFromClass(header.class)]);
+            return;
+        }
+        UILabel *title = nil;
+        UIButton *button = nil;
+        SSStripFindTitleAndButton(header, &title, &button);
+        if (!title) {
+            SSStripRemoveFromHeader(header);
+            NSMutableArray<NSString *> *classes = [NSMutableArray array];
+            for (UIView *subview in ([header respondsToSelector:@selector(contentView)] ? [(id)header contentView] : header).subviews) {
+                [classes addObject:NSStringFromClass(subview.class)];
+            }
+            SSStripLogOnce([NSString stringWithFormat:@"notitle|%@", [classes componentsJoinedByString:@","]],
+                [NSString stringWithFormat:@"latency strip: no title label in Active header, subviews=%@, skipped", [classes componentsJoinedByString:@","]]);
+            return;
+        }
+        NSString *titleText = title.text ?: @"";
+        if (!SSStripTitleIsActive(titleText)) {
+            BOOL deferred = [objc_getAssociatedObject(header, SSStripDeferredKey) boolValue];
+            if (!deferred) {
+                // SideStore may set the title in willDisplay;
+                // re-check once the header is on screen
+                // before judging the section mapping.
+                objc_setAssociatedObject(header, SSStripDeferredKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                SSStripLogOnce([NSString stringWithFormat:@"defer|%@", titleText],
+                    [NSString stringWithFormat:@"latency strip: section 1 title '%@' not Active yet, re-checking after display", titleText]);
+                __weak UICollectionView *weakCollectionView = collectionView;
+                __weak UICollectionReusableView *weakHeader = header;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    UICollectionView *cv = weakCollectionView;
+                    UICollectionReusableView *h = weakHeader;
+                    if (!cv || !h || !h.window) {
+                        return;
+                    }
+                    if ([cv supplementaryViewForElementKind:kind atIndexPath:indexPath] != h) {
+                        return;
+                    }
+                    SSStripConfigureHeader(cv, h, kind, indexPath);
+                });
+                return;
+            }
+            BOOL wasVerified = SSStripSection1Verified;
+            SSStripSection1Verified = NO;
+            SSStripRemoveFromHeader(header);
+            if (wasVerified) {
+                [collectionView.collectionViewLayout invalidateLayout];
+            }
+            SSStripLogOnce([NSString stringWithFormat:@"title|%@", titleText],
+                [NSString stringWithFormat:@"latency strip: section 1 title '%@' is not Active/Installed, skipped", titleText]);
+            return;
+        }
+        objc_setAssociatedObject(header, SSStripDeferredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        BOOL wasVerified = SSStripSection1Verified;
+        SSStripSection1Verified = YES;
+        UIView *host = [header respondsToSelector:@selector(contentView)] ? [(id)header contentView] : header;
+        SSLatencyStripView *strip = nil;
+        UIView *tagged = [header viewWithTag:SSLatencyStripTag];
+        if ([tagged isKindOfClass:SSLatencyStripView.class]) {
+            strip = (SSLatencyStripView *)tagged;
+        } else if (tagged) {
+            SSStripLogOnce(@"tagcollision", @"latency strip: strip tag collides with a SideStore view, skipped");
+            return;
+        }
+        if (!strip) {
+            strip = [[SSLatencyStripView alloc] init];
+            strip.tag = SSLatencyStripTag;
+            strip.translatesAutoresizingMaskIntoConstraints = NO;
+            strip.hidden = YES;
+            [host addSubview:strip];
+            [NSLayoutConstraint activateConstraints:@[
+                [strip.leadingAnchor constraintEqualToAnchor:host.leadingAnchor constant:16],
+                [strip.trailingAnchor constraintEqualToAnchor:host.trailingAnchor constant:-16],
+                [strip.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+                [strip.heightAnchor constraintEqualToConstant:SSLatencyStripHeight],
+            ]];
+            if (!SSStripViews) {
+                SSStripViews = [NSHashTable weakObjectsHashTable];
+            }
+            [SSStripViews addObject:strip];
+            ZCSSLog(@"latency strip: installed in Active header");
+        }
+        strip.collectionView = collectionView;
+        strip.titleLabelRef = title;
+        strip.buttonRef = button;
+        [host bringSubviewToFront:strip];
+        [header layoutIfNeeded];
+        [strip render];
+        [strip alignTitle];
+        if (!wasVerified) {
+            [collectionView.collectionViewLayout invalidateLayout];
+            ZCSSLog(@"latency strip: Active header verified, layout invalidated for strip height");
+            __weak SSLatencyStripView *weakStrip = strip;
+            __weak UICollectionReusableView *weakHeader = header;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UICollectionReusableView *h = weakHeader;
+                SSLatencyStripView *s = weakStrip;
+                if (!h || !s) {
+                    return;
+                }
+                [h layoutIfNeeded];
+                [s render];
+                [s alignTitle];
+            });
+        }
+        SSLatencyStripSweep(NO, NO, @"configure");
+    } @catch (NSException *exception) {
+        SSStripRemoveFromHeader(header);
+        ZCSSLog([NSString stringWithFormat:@"latency strip: configure failed %@, strip removed", exception]);
+    }
+}
+
+static UICollectionReusableView *SSMyApps_hook_viewForSupplementary(id self, SEL cmd, UICollectionView *collectionView, NSString *kind, NSIndexPath *indexPath) {
+    UICollectionReusableView *view = SSMyApps_orig_viewForSupplementary
+        ? SSMyApps_orig_viewForSupplementary(self, cmd, collectionView, kind, indexPath) : nil;
+    if (view) {
+        SSStripConfigureHeader(collectionView, view, kind, indexPath);
+    }
+    return view;
+}
+
+static CGSize SSMyApps_hook_referenceSizeForHeader(id self, SEL cmd, UICollectionView *collectionView, UICollectionViewLayout *layout, NSInteger section) {
+    CGSize size = CGSizeZero;
+    if (SSMyApps_orig_referenceSizeForHeader) {
+        size = SSMyApps_orig_referenceSizeForHeader(self, cmd, collectionView, layout, section);
+    } else if (SSStripReferenceSizeAdded && [layout isKindOfClass:UICollectionViewFlowLayout.class]) {
+        size = ((UICollectionViewFlowLayout *)layout).headerReferenceSize;
+    }
+    if (section == 1 && SSStripSection1Verified && size.height > 0) {
+        size.height += SSLatencyStripExtraHeight;
+    }
+    return size;
+}
+
+static CGSize SSMyApps_hook_sizeForSupplementary(id self, SEL cmd, UICollectionView *collectionView, UICollectionViewLayout *layout, NSString *kind, NSIndexPath *indexPath) {
+    CGSize size = SSMyApps_orig_sizeForSupplementary
+        ? SSMyApps_orig_sizeForSupplementary(self, cmd, collectionView, layout, kind, indexPath) : CGSizeZero;
+    if ([kind isEqualToString:UICollectionElementKindSectionHeader] &&
+        indexPath.section == 1 && SSStripSection1Verified && size.height > 0) {
+        size.height += SSLatencyStripExtraHeight;
+    }
+    return size;
+}
+
+/// Compositional layouts size supplementary views through
+/// fitting attributes, not the flow delegate: grow only
+/// headers that already carry a verified strip, and only
+/// under a compositional layout (the flow path grows
+/// through the delegate hooks above, never twice).
+static UICollectionViewLayoutAttributes *SSStripHeader_hook_preferredAttributes(UICollectionReusableView *self, SEL cmd, UICollectionViewLayoutAttributes *layoutAttributes) {
+    UICollectionViewLayoutAttributes *attributes = SSStripHeader_orig_preferredAttributes
+        ? SSStripHeader_orig_preferredAttributes(self, cmd, layoutAttributes) : layoutAttributes;
+    @try {
+        if (!attributes || ![attributes.representedElementKind isEqualToString:UICollectionElementKindSectionHeader]) {
+            return attributes;
+        }
+        UIView *tagged = [self viewWithTag:SSLatencyStripTag];
+        if (![tagged isKindOfClass:SSLatencyStripView.class]) {
+            return attributes;
+        }
+        UICollectionView *collectionView = [(SSLatencyStripView *)tagged collectionView];
+        if (![collectionView.collectionViewLayout isKindOfClass:UICollectionViewCompositionalLayout.class]) {
+            return attributes;
+        }
+        if (attributes.size.height <= 0) {
+            return attributes;
+        }
+        UICollectionViewLayoutAttributes *grown = [attributes copy];
+        CGSize size = grown.size;
+        size.height += SSLatencyStripExtraHeight;
+        grown.size = size;
+        return grown;
+    } @catch (NSException *exception) {
+        return attributes;
+    }
+}
+
+static void SSStripHeader_hook_layoutSubviews(UIView *self, SEL cmd) {
+    if (SSStripHeader_orig_layoutSubviews) {
+        SSStripHeader_orig_layoutSubviews(self, cmd);
+    }
+    UIView *tagged = [self viewWithTag:SSLatencyStripTag];
+    if ([tagged isKindOfClass:SSLatencyStripView.class]) {
+        [(SSLatencyStripView *)tagged alignTitle];
+    }
+}
+
+static void SSMyApps_hook_viewDidAppear(UIViewController *self, SEL cmd, BOOL animated) {
+    if (SSMyApps_orig_viewDidAppear) {
+        SSMyApps_orig_viewDidAppear(self, cmd, animated);
+    }
+    // The supplementary wrap only fires when MyApps itself
+    // is the data source; leave a log trace if a future
+    // SideStore moves that role elsewhere.
+    UICollectionView *collectionView = [(UICollectionViewController *)self collectionView];
+    if (collectionView && collectionView.dataSource && collectionView.dataSource != (id)self) {
+        SSStripLogOnce([NSString stringWithFormat:@"datasource|%@", NSStringFromClass(collectionView.dataSource.class)],
+            [NSString stringWithFormat:@"latency strip: My Apps dataSource is %@, not MyAppsViewController, strip will not mount", NSStringFromClass(collectionView.dataSource.class)]);
+    }
+    SSLatencyStripRefreshAll();
+    SSLatencyStripSweep(NO, NO, @"appear");
+}
+
+/// Wraps an instance method on cls, whether cls owns it
+/// or inherits it: an inherited method gains an override
+/// on cls (the superclass keeps its own IMP, returned as
+/// the original), an owned method is replaced in place.
+static BOOL SSStripWrapMethod(Class cls, SEL sel, IMP newIMP, IMP *origOut) {
+    if (!cls || !sel || !newIMP || !origOut) {
+        return NO;
+    }
+    Method method = class_getInstanceMethod(cls, sel);
+    if (!method) {
+        return NO;
+    }
+    IMP orig = method_getImplementation(method);
+    const char *types = method_getTypeEncoding(method);
+    if (!orig || !types) {
+        return NO;
+    }
+    if (class_addMethod(cls, sel, newIMP, types)) {
+        *origOut = orig;
+        return YES;
+    }
+    *origOut = orig;
+    method_setImplementation(method, newIMP);
+    return YES;
+}
+
+static void SSInstallLatencyStrip(void) {
+    if (SSStripInstalled) {
+        ZCSSLog(@"latency strip: already installed");
+        return;
+    }
+    if (!SSLatencyStripEnabled()) {
+        ZCSSLog(@"latency strip: disabled by zc.ssLatencyStripEnabled, hooks skipped");
+        return;
+    }
+    Class myAppsClass = NSClassFromString(@"SideStore.MyAppsViewController") ?: PrivClass(MyAppsViewController);
+    if (!myAppsClass) {
+        ZCSSLog(@"latency strip: MyAppsViewController class missing, skipped");
+        return;
+    }
+    SSStripHeaderClass = NSClassFromString(@"SideStore.InstalledAppsCollectionHeaderView") ?: PrivClass(InstalledAppsCollectionHeaderView);
+    if (!SSStripHeaderClass || ![SSStripHeaderClass isSubclassOfClass:UICollectionReusableView.class]) {
+        ZCSSLog(@"latency strip: InstalledAppsCollectionHeaderView class missing, skipped");
+        return;
+    }
+    SEL supplementarySel = @selector(collectionView:viewForSupplementaryElementOfKind:atIndexPath:);
+    if (!class_getInstanceMethod(myAppsClass, supplementarySel)) {
+        ZCSSLog(@"latency strip: MyApps supplementary data source method missing, skipped");
+        return;
+    }
+    if (!class_getInstanceMethod(myAppsClass, @selector(viewDidAppear:))) {
+        ZCSSLog(@"latency strip: MyApps viewDidAppear missing, skipped");
+        return;
+    }
+    IMP orig = NULL;
+    if (!SSStripWrapMethod(myAppsClass, supplementarySel, (IMP)SSMyApps_hook_viewForSupplementary, &orig)) {
+        ZCSSLog(@"latency strip: supplementary wrap failed, skipped");
+        return;
+    }
+    SSMyApps_orig_viewForSupplementary = (UICollectionReusableView *(*)(id, SEL, UICollectionView *, NSString *, NSIndexPath *))orig;
+    // Header height: sizeForSupplementary wins when
+    // SideStore implements it; otherwise
+    // referenceSizeForHeaderInSection, wrapped when
+    // present and added (reproducing headerReferenceSize)
+    // when the storyboard flow layout carries the size.
+    NSString *heightStrategy = nil;
+    SEL sizeSel = @selector(collectionView:layout:sizeForSupplementaryViewOfKind:atIndexPath:);
+    SEL referenceSel = @selector(collectionView:layout:referenceSizeForHeaderInSection:);
+    // When SideStore implements sizeForSupplementary, the
+    // flow layout never consults referenceSize, so a
+    // failed size wrap must fail closed rather than fall
+    // through to an inert referenceSize wrap.
+    BOOL sizeImplemented = class_getInstanceMethod(myAppsClass, sizeSel) != NULL;
+    if (sizeImplemented &&
+        SSStripWrapMethod(myAppsClass, sizeSel, (IMP)SSMyApps_hook_sizeForSupplementary, &orig)) {
+        SSMyApps_orig_sizeForSupplementary = (CGSize (*)(id, SEL, UICollectionView *, UICollectionViewLayout *, NSString *, NSIndexPath *))orig;
+        heightStrategy = @"sizeForSupplementary";
+    }
+    if (!sizeImplemented && !heightStrategy && class_getInstanceMethod(myAppsClass, referenceSel) &&
+        SSStripWrapMethod(myAppsClass, referenceSel, (IMP)SSMyApps_hook_referenceSizeForHeader, &orig)) {
+        SSMyApps_orig_referenceSizeForHeader = (CGSize (*)(id, SEL, UICollectionView *, UICollectionViewLayout *, NSInteger))orig;
+        heightStrategy = @"referenceSize";
+    }
+    if (!sizeImplemented && !heightStrategy) {
+        struct objc_method_description description = protocol_getMethodDescription(@protocol(UICollectionViewDelegateFlowLayout), referenceSel, NO, YES);
+        const char *types = description.types ?: "{CGSize=dd}@:@@l";
+        if (class_addMethod(myAppsClass, referenceSel, (IMP)SSMyApps_hook_referenceSizeForHeader, types)) {
+            SSStripReferenceSizeAdded = YES;
+            heightStrategy = @"referenceSize-added";
+        }
+    }
+    if (!heightStrategy) {
+        Method supplementaryMethod = class_getInstanceMethod(myAppsClass, supplementarySel);
+        if (supplementaryMethod && SSMyApps_orig_viewForSupplementary) {
+            method_setImplementation(supplementaryMethod, (IMP)SSMyApps_orig_viewForSupplementary);
+        }
+        SSMyApps_orig_viewForSupplementary = NULL;
+        ZCSSLog(@"latency strip: no header height hook point, supplementary wrap rolled back, skipped");
+        return;
+    }
+    BOOL preferredOK = SSStripWrapMethod(SSStripHeaderClass, @selector(preferredLayoutAttributesFittingAttributes:), (IMP)SSStripHeader_hook_preferredAttributes, &orig);
+    if (preferredOK) {
+        SSStripHeader_orig_preferredAttributes = (UICollectionViewLayoutAttributes *(*)(UICollectionReusableView *, SEL, UICollectionViewLayoutAttributes *))orig;
+        SSStripCompositionalSupported = YES;
+    } else {
+        ZCSSLog(@"latency strip: preferred-attributes wrap failed, compositional layouts will fail closed");
+    }
+    BOOL layoutOK = SSStripWrapMethod(SSStripHeaderClass, @selector(layoutSubviews), (IMP)SSStripHeader_hook_layoutSubviews, &orig);
+    if (layoutOK) {
+        SSStripHeader_orig_layoutSubviews = (void (*)(UIView *, SEL))orig;
+    } else {
+        ZCSSLog(@"latency strip: header layoutSubviews wrap failed, title alignment falls back to configure-time passes");
+    }
+    if (SSStripWrapMethod(myAppsClass, @selector(viewDidAppear:), (IMP)SSMyApps_hook_viewDidAppear, &orig)) {
+        SSMyApps_orig_viewDidAppear = (void (*)(UIViewController *, SEL, BOOL))orig;
+    } else {
+        ZCSSLog(@"latency strip: viewDidAppear wrap failed, sweeps ride header configuration only");
+    }
+    SSStripViews = [NSHashTable weakObjectsHashTable];
+    SSStripLastSelectionSignature = SSStripSelectionSignature();
+    [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        NSString *signature = SSStripSelectionSignature();
+        if ([signature isEqualToString:SSStripLastSelectionSignature]) {
+            return;
+        }
+        SSStripLastSelectionSignature = signature;
+        SSLatencyStripRefreshAll();
+        SSLatencyStripSweep(YES, NO, @"selection");
+    }];
+    SSStripInstalled = YES;
+    ZCSSLog([NSString stringWithFormat:@"latency strip: hooks installed myApps=%@ header=%@ height=%@ preferred=%d layout=%d liveProcess=%d",
+        NSStringFromClass(myAppsClass), NSStringFromClass(SSStripHeaderClass), heightStrategy,
+        preferredOK ? 1 : 0, layoutOK ? 1 : 0, NSUserDefaults.isLiveProcess ? 1 : 0]);
 }
 
 #pragma mark - News tab removal
@@ -4229,6 +5338,7 @@ void installSideStoreHooks(void) {
     // 把分支结果写进日志。保活仍只在宿主进程装。
     ZCSSLog([NSString stringWithFormat:@"install branch liveProcess=%d sideStore=%d", NSUserDefaults.isLiveProcess, NSUserDefaults.isSideStore]);
     SSInstallAnisetteStatusHeader();
+    SSInstallLatencyStrip();
     SSInstallNewsTabRemoval();
     SSInstallIconFallback();
     SSInstallAlternateIcons();

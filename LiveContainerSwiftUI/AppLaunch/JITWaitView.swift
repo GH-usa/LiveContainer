@@ -19,7 +19,7 @@ struct JITWaitView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("lc.appBanner.waitForJitMsg".loc)
                     Text(log)
-                        .font(ZCFont.style(.caption).monospaced())
+                        .font(.system(.caption).monospaced())
                         .textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

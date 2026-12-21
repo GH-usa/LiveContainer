@@ -13,8 +13,10 @@
 //  urgent app over its own blurred icon), and the
 //  ring is its Countdown. AltWidget is by Riley
 //  Testut, AGPL-3.0, as this app is. Tapping the
-//  widget opens SideStore; in edit mode it jiggles,
-//  drags and removes like an icon.
+//  widget opens SideStore the way its desktop icon
+//  does — the LiveProcess window, no refresh asked
+//  for (2.0.0.73); in edit mode it jiggles, drags
+//  and removes like an icon.
 //
 
 import SwiftUI
@@ -54,14 +56,17 @@ struct HomeWidgetCell: View {
         }
         .accessibilityLabel(model.title(of: item))
         .homeIconMoveActions(for: item, isEnabled: true)
-        .contextMenu {
-            HomeIconMenu(item: item, app: nil)
-        }
+        // No menu in edit mode, as HomeIconCell
+        // (2.0.0.73).
+        .modifier(HomeIconContextMenu(isEnabled: !model.isEditing || model.isMenuDragging, item: item, app: nil, isRecent: false))
         .modifier(HomeIconMenuDrag(isEnabled: true, provider: menuDragItem))
-        // Normal priority, as HomeIconCell (2.0.0.72):
-        // high priority swallowed edit-mode page
-        // swipes that started on the widget.
-        .gesture(editGesture, including: model.isEditing ? .all : .subviews)
+        // Simultaneous with the paging scroll view,
+        // as HomeIconCell (2.0.0.73): an exclusive
+        // sequenced drag cancels the pan for its
+        // touch even when the hold fails, so swipes
+        // starting on the widget could not turn
+        // the page.
+        .simultaneousGesture(editGesture, including: model.isEditing ? .all : .subviews)
         .onChange(of: isHeld) { wasHeld, isHeld in
             if wasHeld && !isHeld {
                 model.iconReleased(item)
@@ -542,13 +547,13 @@ struct HomeSigningWidgetMark: View {
                 RoundedRectangle(cornerRadius: metrics.iconCornerRadius, style: .continuous)
                     .fill(.white.opacity(0.18))
                 Image(systemName: "calendar.badge.clock")
-                    .font(ZCFont.system(size: metrics.iconSize * 0.42, weight: .medium))
+                    .font(.system(size: metrics.iconSize * 0.42, weight: .medium))
                     .foregroundStyle(.white)
             }
             .frame(width: metrics.iconSize, height: metrics.iconSize)
             if showsLabel {
                 Text("zc.home.signingWidget".loc)
-                    .font(ZCFont.system(size: HomeDesign.labelFontSize))
+                    .font(.system(size: HomeDesign.labelFontSize))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .frame(height: HomeDesign.labelLineHeight)

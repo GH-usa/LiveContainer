@@ -128,7 +128,7 @@ private struct WallpaperCapsuleSegmented: View {
                     onSelect(option)
                 } label: {
                     Text(verbatim: label(option))
-                        .font(ZCFont.style(.subheadline))
+                        .font(.system(.subheadline))
                         .frame(maxWidth: .infinity)
                         .frame(height: 28)
                         .background(

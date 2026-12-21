@@ -478,6 +478,12 @@ final class WallpaperCoverageMonitor {
     @ObservationIgnored private var sustainWork: DispatchWorkItem?
     private static let sustain: TimeInterval = 1.2
 
+    /// Coverage recomputes run this process, and
+    /// probe reports the same-window dedup turned
+    /// away (2.0.0.73 heat sampler counters).
+    private(set) var refreshCount = 0
+    private(set) var skippedRegisterCount = 0
+
     /// The desktop window coverage is measured
     /// against, registered by the wallpaper views
     /// that live in it.
@@ -541,8 +547,21 @@ final class WallpaperCoverageMonitor {
     }
 
     /// The window a wallpaper consumer lives in,
-    /// reported when its view lands in one.
+    /// reported when its view lands in one. The
+    /// probe reports on every SwiftUI update of
+    /// the wallpaper view, not only when it moves
+    /// windows (2.0.0.73): a search pull re-renders
+    /// the wallpaper per frame, and each report
+    /// used to recompute coverage — scene and
+    /// window enumeration, rect unions — per
+    /// frame. The same window changes nothing the
+    /// window/scene observers and the slow poll
+    /// don't already recompute, so it skips.
     func register(window: UIWindow) {
+        if window === referenceWindow {
+            skippedRegisterCount += 1
+            return
+        }
         referenceWindow = window
         refresh()
     }
@@ -553,6 +572,7 @@ final class WallpaperCoverageMonitor {
     /// window change; the verdict only moves at
     /// the thresholds.
     func refresh() {
+        refreshCount += 1
         guard let reference = referenceWindow, reference.windowScene != nil else {
             return
         }

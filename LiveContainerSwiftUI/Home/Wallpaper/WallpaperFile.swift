@@ -237,9 +237,99 @@ enum WallpaperFile {
 
     /// The halo zContainer comes with, decoded for drawing: a square one for
     /// iPads, which fills their screens in both orientations, and a tall one
-    /// for iPhones. `Scripts/zc/art/wallpaper` renders both.
+    /// for iPhones. `Scripts/zc/art/wallpaper` renders both. It ships as a
+    /// loose HEIC at the bundle root (2.0.0.72) and is loaded by explicit
+    /// path: `UIImage(named:)` does not resolve it, and the desktop came
+    /// up black (2.0.0.73). The outcome lands in ZCSS.log either way, path
+    /// included, so the next black screen names its own cause. Decoded
+    /// once and kept: a contents-of-file load has no name cache behind
+    /// it, and the launch zoom asks every frame.
     static func loadDefault(isPad: Bool) -> UIImage? {
-        UIImage(named: isPad ? "DefaultWallpaperPad" : "DefaultWallpaperPhone")?.preparingForDisplay()
+        if let cached = DefaultCache.shared.image(isPad: isPad) {
+            return cached
+        }
+        // A failed load stays failed for this process
+        // (2.0.0.73 heat pass): the bundle doesn't
+        // change under a running process, so a missing
+        // or undecodable HEIC would only fail again —
+        // and the launch zoom asks every frame of its
+        // animation, which used to repeat the bundle
+        // lookup and the failure log per frame. The
+        // first failure logs its path; repeats count
+        // here and surface in the heat sampler's
+        // line instead.
+        if DefaultCache.shared.hasFailed(isPad: isPad) {
+            DefaultCache.shared.countSuppressedRetry()
+            return nil
+        }
+        let name = isPad ? "DefaultWallpaperPad" : "DefaultWallpaperPhone"
+        guard let path = Bundle.main.path(forResource: name, ofType: "heic") else {
+            ZCSideStoreSupport.log("default wallpaper load failed: \(name).heic not found in bundle \(Bundle.main.bundlePath)")
+            DefaultCache.shared.storeFailure(isPad: isPad)
+            return nil
+        }
+        guard let image = UIImage(contentsOfFile: path)?.preparingForDisplay() else {
+            ZCSideStoreSupport.log("default wallpaper load failed: \(path) did not decode")
+            DefaultCache.shared.storeFailure(isPad: isPad)
+            return nil
+        }
+        ZCSideStoreSupport.log("default wallpaper loaded \(path)")
+        DefaultCache.shared.store(image, isPad: isPad)
+        return image
+    }
+
+    /// Default-wallpaper loads the failure cache
+    /// turned away this process, for the heat
+    /// sampler's line (2.0.0.73).
+    static var defaultLoadSuppressedRetries: Int {
+        DefaultCache.shared.suppressedRetries
+    }
+
+    /// The decoded default wallpapers, by idiom, and
+    /// the idioms whose load already failed.
+    private final class DefaultCache: @unchecked Sendable {
+        static let shared = DefaultCache()
+
+        private let lock = NSLock()
+        private var images: [Bool: UIImage] = [:]
+        private var failures: Set<Bool> = []
+        private var suppressed = 0
+
+        func image(isPad: Bool) -> UIImage? {
+            lock.lock()
+            defer { lock.unlock() }
+            return images[isPad]
+        }
+
+        func store(_ image: UIImage, isPad: Bool) {
+            lock.lock()
+            defer { lock.unlock() }
+            images[isPad] = image
+        }
+
+        func hasFailed(isPad: Bool) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return failures.contains(isPad)
+        }
+
+        func storeFailure(isPad: Bool) {
+            lock.lock()
+            defer { lock.unlock() }
+            failures.insert(isPad)
+        }
+
+        func countSuppressedRetry() {
+            lock.lock()
+            defer { lock.unlock() }
+            suppressed += 1
+        }
+
+        var suppressedRetries: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return suppressed
+        }
     }
 
     /// Makes a wallpaper from a photo's data: the picture decoded for

@@ -127,7 +127,7 @@ struct LCTweakFolderView : View {
                                 settingsRoute = ModuleSettingsRoute(declaration: declaration, itemURL: tweakItem.fileUrl)
                             } label: {
                                 Image(systemName: "gearshape")
-                                    .font(ZCFont.style(.body))
+                                    .font(.system(.body))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 36, height: 36)
                                     .contentShape(.rect)
@@ -173,11 +173,11 @@ struct LCTweakFolderView : View {
                 if isRoot {
                     Text("lc.tweakView.globalFolderDesc".loc)
                         .foregroundStyle(.gray)
-                        .font(ZCFont.system(size: 12))
+                        .font(.system(size: 12))
                 } else {
                     Text("lc.tweakView.appFolderDesc".loc)
                         .foregroundStyle(.gray)
-                        .font(ZCFont.system(size: 12))
+                        .font(.system(size: 12))
                 }
             }
         }
@@ -377,7 +377,7 @@ struct LCTweakFolderView : View {
                     .truncationMode(.tail)
                 if let declaration {
                     Text(updateVersion.map { "版本 \(declaration.version) · 有新版本 \($0)" } ?? "版本 \(declaration.version)")
-                        .font(ZCFont.style(.caption))
+                        .font(.system(.caption))
                         .foregroundStyle(updateVersion == nil ? Color.secondary : Color.orange)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -407,7 +407,7 @@ struct LCTweakFolderView : View {
                             Text("更新")
                         }
                     }
-                    .font(ZCFont.style(.subheadline).weight(.semibold))
+                    .font(.system(.subheadline).weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
@@ -422,7 +422,7 @@ struct LCTweakFolderView : View {
             }
             if tweakItem.isFolder && !tweakItem.isFramework {
                 Image(systemName: "chevron.forward")
-                    .font(ZCFont.style(.footnote).weight(.semibold))
+                    .font(.system(.footnote).weight(.semibold))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }

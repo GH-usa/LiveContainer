@@ -11,7 +11,7 @@ import SwiftUI
 struct OnboardingSandboxNote: View {
     var body: some View {
         Text("zc.onboarding.sandboxNote".loc)
-            .font(ZCFont.style(.footnote))
+            .font(.system(.footnote))
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)

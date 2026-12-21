@@ -30,7 +30,7 @@ struct ZeusAttentionRow: View {
             if showsChevron {
                 // The weight of the chevron the list draws on rows that open a page.
                 Image(systemName: "chevron.forward")
-                    .font(ZCFont.style(.footnote).weight(.semibold))
+                    .font(.system(.footnote).weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }

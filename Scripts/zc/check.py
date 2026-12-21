@@ -787,6 +787,7 @@ class Checker:
             'zc.shortcutDarkIcons.v1', 'zc.shortcutsSeeded.v1',
             'zc.translatorEnabled', 'zc.zcsslog',
             'zc.androidRemoval2071.done', 'zc.zcdroid.',
+            'zc.fontRemoval2073.done', 'zc.ssLatencyStripEnabled',
         }
         used = set()
         for folder in ('LiveContainerSwiftUI', 'LiveContainer', 'SideStoreSupport', 'LaunchAppExtension'):

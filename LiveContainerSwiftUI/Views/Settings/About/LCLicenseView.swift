@@ -23,7 +23,7 @@ struct LCLicenseView: View {
             VStack(alignment: .leading) {
                 if let text {
                     Text(verbatim: text)
-                        .font(ZCFont.style(.footnote))
+                        .font(.system(.footnote))
                         .textSelection(.enabled)
                 } else if hasLoaded {
                     Link(destination: license.url) {

@@ -71,7 +71,7 @@ struct AppsSettingsView: View {
                             : "zc.settings.appInstall.default".loc)
                             .foregroundStyle(.secondary)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(ZCFont.style(.footnote))
+                            .font(.system(.footnote))
                             .foregroundStyle(.secondary)
                     }
                 }

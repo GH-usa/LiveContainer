@@ -782,11 +782,6 @@ extension HomeScreenModel {
         apps.values.contains { $0.bundleIdentifier == "com.jonny.widget" }
     }
 
-    /// The Widget app, for opening from its tile.
-    var widgetApp: LCAppModel? {
-        apps.values.first { $0.bundleIdentifier == "com.jonny.widget" }
-    }
-
     /// Puts a signing widget on the desktop (2.0.0.51): 2 by 2, or
     /// 4 by 2 across, at the first place it fits, turning to its page.
     func addSigningWidget(wide: Bool) {

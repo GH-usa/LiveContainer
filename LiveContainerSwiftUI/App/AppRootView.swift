@@ -33,16 +33,9 @@ struct AppRootView: View {
             }
 
         }
-        // The host interface font (2.0.0.62): applied
-        // through the environment font and ZCFont's
-        // text-style mapping, never through factory
-        // hooks — the hook route crashed SwiftUI text
-        // layout four times and is guest-only now.
-        .environment(\.font, ZCFont.defaultFont)
         // Icon preparation warms up behind the
         // desktop at utility priority on appear.
         .onAppear {
-            ZCFont.applyUIKitAppearance()
             Task(priority: .utility) { @MainActor in
                 await home.prepareLaunchIcons()
             }

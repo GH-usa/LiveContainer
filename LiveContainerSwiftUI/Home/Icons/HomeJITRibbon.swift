@@ -14,7 +14,7 @@ struct HomeJITRibbon: View {
 
     var body: some View {
         Text("JIT")
-            .font(ZCFont.system(size: iconSize * 0.15, weight: .heavy))
+            .font(.system(size: iconSize * 0.15, weight: .heavy))
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.3), radius: 0.5, y: 0.5)
             .frame(width: iconSize * 0.9, height: iconSize * 0.19)

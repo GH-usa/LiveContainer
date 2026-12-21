@@ -5658,6 +5658,28 @@
         }
       }
     },
+    "lc.storage.allocatedSizeNote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sizes use allocated file size and may differ from iOS Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按文件分配大小统计，与系统设置显示可能有差。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按檔案分配大小統計，與系統設定顯示可能有差。"
+          }
+        }
+      }
+    },
     "lc.storage.appBundle": {
       "extractionState": "stale",
       "localizations": {
@@ -5711,6 +5733,50 @@
         }
       }
     },
+    "lc.storage.cleanupRefused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup was refused for safety. Refresh and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出于安全已拒绝清理，请刷新后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "基於安全已拒絕清理，請重新整理後再試。"
+          }
+        }
+      }
+    },
+    "lc.storage.cleanupUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup is unavailable in a secondary instance."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非主实例时不可清理。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非主實例時不可清理。"
+          }
+        }
+      }
+    },
     "lc.storage.containers": {
       "extractionState": "stale",
       "localizations": {
@@ -5724,6 +5790,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "容器"
+          }
+        }
+      }
+    },
+    "lc.storage.ddiCache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DDI Cache"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DDI 缓存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DDI 快取"
+          }
+        }
+      }
+    },
+    "lc.storage.deleteItemConfirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanently delete “%@” (%@)? This cannot be undone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "永久删除「%@」（%@）？此操作无法撤销。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "永久刪除「%@」（%@）？此操作無法復原。"
+          }
+        }
+      }
+    },
+    "lc.storage.emptyTrash": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty Trash"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空回收站"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空回收筒"
+          }
+        }
+      }
+    },
+    "lc.storage.emptyTrashConfirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanently delete %lld item(s) (%@)? This cannot be undone.\n%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "永久删除 %lld 项（%@）？此操作无法撤销。\n%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "永久刪除 %lld 項（%@）？此操作無法復原。\n%@"
+          }
+        }
+      }
+    },
+    "lc.storage.groupRoot": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Group"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Group"
+          }
+        }
+      }
+    },
+    "lc.storage.hiddenAppsExcluded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidden apps are not included while locked."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏应用未计入（已锁定）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱藏應用未計入（已鎖定）。"
           }
         }
       }
@@ -5745,6 +5943,72 @@
         }
       }
     },
+    "lc.storage.installingNote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup is unavailable while installing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装进行中不可清理。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝進行中不可清理。"
+          }
+        }
+      }
+    },
+    "lc.storage.library": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Library"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Library"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Library"
+          }
+        }
+      }
+    },
+    "lc.storage.logs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日誌"
+          }
+        }
+      }
+    },
     "lc.storage.noAppStorageData": {
       "extractionState": "stale",
       "localizations": {
@@ -5758,6 +6022,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有应用存储数据"
+          }
+        }
+      }
+    },
+    "lc.storage.none": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無"
+          }
+        }
+      }
+    },
+    "lc.storage.orphanBundles": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orphan App Bundles"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "孤儿应用包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "孤兒應用包"
+          }
+        }
+      }
+    },
+    "lc.storage.orphanContainers": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orphan Containers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "孤儿容器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "孤兒容器"
+          }
+        }
+      }
+    },
+    "lc.storage.orphanNote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not registered to any installed app. Check each name before deleting."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未登记在任何已安装应用名下，删除前请逐项核对名称。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未登記在任何已安裝應用名下，刪除前請逐項核對名稱。"
           }
         }
       }
@@ -5776,6 +6128,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "其他"
+          }
+        }
+      }
+    },
+    "lc.storage.otherDetail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other Details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他明细"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他明細"
+          }
+        }
+      }
+    },
+    "lc.storage.privateRoot": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私有"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私有"
+          }
+        }
+      }
+    },
+    "lc.storage.signingData": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing App Data"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名应用数据"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "簽名應用資料"
           }
         }
       }
@@ -5814,6 +6232,50 @@
         }
       }
     },
+    "lc.storage.trash": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trash"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回收站"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回收筒"
+          }
+        }
+      }
+    },
+    "lc.storage.trashNote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files deleted in the Files app or by guest file managers land here. Emptying deletes them permanently."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「文件」App 或客体文件管理中删除的文件会进入这里，清空后无法恢复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「檔案」App 或客體檔案管理中刪除的檔案會進入這裡，清空後無法復原。"
+          }
+        }
+      }
+    },
     "lc.storage.tweaks": {
       "extractionState": "stale",
       "localizations": {
@@ -5827,6 +6289,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "插件"
+          }
+        }
+      }
+    },
+    "lc.storage.unattributed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unattributed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未归类"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未歸類"
+          }
+        }
+      }
+    },
+    "lc.storage.wallpaperTendies": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallpaper & Tendies"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壁纸与 Tendies"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "桌布與 Tendies"
+          }
+        }
+      }
+    },
+    "lc.storage.zcModules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZCModules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZCModules"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZCModules"
           }
         }
       }
@@ -12483,384 +13011,6 @@
         }
       }
     },
-    "zc.font.title": {
-      "comment": "Settings > Appearance > Fonts page title.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fonts"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "字体"
-          }
-        }
-      }
-    },
-    "zc.font.appearanceFooter": {
-      "comment": "Footer under the Fonts entry in Appearance settings.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replace the system font inside apps, per app, and zContainer's own interface font."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按应用替换应用内的系统字体，也可以换 zContainer 自己的界面字体。"
-          }
-        }
-      }
-    },
-    "zc.font.hostSection": {
-      "comment": "Section for the host interface font.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "zContainer Interface"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "zContainer 界面"
-          }
-        }
-      }
-    },
-    "zc.font.host": {
-      "comment": "Picker for the host interface font.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Interface Font"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "界面字体"
-          }
-        }
-      }
-    },
-    "zc.font.hostFooter": {
-      "comment": "Footer for the host interface font picker.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Applies to zContainer's desktop, settings and menus."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用于 zContainer 的桌面、设置和菜单。"
-          }
-        }
-      }
-    },
-    "zc.font.library": {
-      "comment": "Section listing imported font files.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Font Library"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "字体库"
-          }
-        }
-      }
-    },
-    "zc.font.libraryFooter": {
-      "comment": "Footer for the font library section.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap a font, then Apply. Takes effect after restart."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "点选字体后点「应用」，重启生效。"
-          }
-        }
-      }
-    },
-    "zc.font.import": {
-      "comment": "Button to import a font file.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Font"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入字体"
-          }
-        }
-      }
-    },
-    "zc.font.default": {
-      "comment": "Font picker option: keep the original font.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System Default"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统默认"
-          }
-        }
-      }
-    },
-    "zc.font.app": {
-      "comment": "Per-app font picker label.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App Font"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "应用字体"
-          }
-        }
-      }
-    },
-    "zc.font.appFooter": {
-      "comment": "Footer for the per-app font picker.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replaces this app's system font. Takes effect the next time the app opens. If the app fails to open with a font, zContainer turns it off for that app automatically."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "替换这个应用的系统字体，下次打开应用时生效。如果应用因字体打不开，zContainer 会自动为它关掉字体。"
-          }
-        }
-      }
-    },
-    "zc.font.noCJK": {
-      "comment": "Note under an imported font without CJK glyphs.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No Chinese glyphs — Chinese text keeps the system font"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无中文字符，中文仍用系统字体"
-          }
-        }
-      }
-    },
-    "zc.font.builtin.songti": {
-      "comment": "Built-in font name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Songti"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "宋体"
-          }
-        }
-      }
-    },
-    "zc.font.builtin.heiti": {
-      "comment": "Built-in font name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Heiti"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "黑体"
-          }
-        }
-      }
-    },
-    "zc.font.builtin.kaiti": {
-      "comment": "Built-in font name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kaiti"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "楷体"
-          }
-        }
-      }
-    },
-    "zc.font.builtin.yuanti": {
-      "comment": "Built-in font name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yuanti"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "圆体"
-          }
-        }
-      }
-    },
-    "zc.font.builtin.fangsong": {
-      "comment": "Built-in font name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fangsong"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "仿宋"
-          }
-        }
-      }
-    },
-    "zc.font.error.noLibrary": {
-      "comment": "Font import error.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The font library is unavailable."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "字体库不可用。"
-          }
-        }
-      }
-    },
-    "zc.font.error.badType": {
-      "comment": "Font import error.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only TTF, OTF or TTC font files can be imported."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "只能导入 TTF、OTF 或 TTC 字体文件。"
-          }
-        }
-      }
-    },
-    "zc.font.error.tooBig": {
-      "comment": "Font import error.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This font file is larger than 64 MB."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这个字体文件超过 64 MB。"
-          }
-        }
-      }
-    },
-    "zc.font.error.invalid": {
-      "comment": "Font import error.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file is not a usable font."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这个文件不是可用的字体。"
-          }
-        }
-      }
-    },
     "zc.home.signingNoApps": {
       "comment": "Signing widget: shown when SideStore has signed no apps.",
       "extractionState": "manual",
@@ -13095,168 +13245,6 @@
         }
       }
     },
-    "zc.font.preview": {
-      "comment": "Font settings: the preview section showing sample text in the selected font.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preview"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "字体预览"
-          }
-        }
-      }
-    },
-    "zc.font.restoreDefault": {
-      "comment": "Font settings: the button that returns the interface font to the system default.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restore Default"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "恢复默认"
-          }
-        }
-      }
-    },
-    "zc.font.apply": {
-      "comment": "Font settings: the bottom button that applies the selected font.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apply"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "应用"
-          }
-        }
-      }
-    },
-    "zc.font.applyTitle": {
-      "comment": "Font settings: the restart confirmation title.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apply Font"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "应用字体"
-          }
-        }
-      }
-    },
-    "zc.font.applyMessage": {
-      "comment": "Font settings: the restart confirmation message.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "zContainer will restart so the font takes effect."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将重启 zContainer 使字体生效。"
-          }
-        }
-      }
-    },
-    "zc.font.applyConfirm": {
-      "comment": "Font settings: the restart confirmation button.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OK"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "确定"
-          }
-        }
-      }
-    },
-    "zc.font.importFooter": {
-      "comment": "Font settings: the footer under the import entry.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import TTF, OTF or TTC font files."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入 TTF、OTF 或 TTC 字体文件。"
-          }
-        }
-      }
-    },
-    "zc.font.builtIn": {
-      "comment": "Font settings: the built-in system fonts section.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Built-in Fonts"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内置字体"
-          }
-        }
-      }
-    },
-    "zc.font.imported": {
-      "comment": "Font settings: the imported fonts section.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported Fonts"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已导入字体"
-          }
-        }
-      }
-    },
     "zc.keepAwake.title": {
       "extractionState": "manual",
       "localizations": {
@@ -13391,23 +13379,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "選擇應用"
-          }
-        }
-      }
-    },
-    "zc.font.error.selfCheck": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This font failed the safety check and was not applied. The interface font is unchanged."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "该字体未通过安全自检，未应用。界面字体保持不变。"
           }
         }
       }

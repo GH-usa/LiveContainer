@@ -18,7 +18,7 @@ struct LCAboutRowLabel: View {
                 .foregroundStyle(.primary)
             if let detail {
                 Text(detail)
-                    .font(ZCFont.style(.footnote))
+                    .font(.system(.footnote))
                     .foregroundStyle(.secondary)
             }
         }

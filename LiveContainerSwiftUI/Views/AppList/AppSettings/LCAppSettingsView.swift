@@ -299,7 +299,7 @@ struct LCAppSettingsView: View {
                                         VStack(alignment: .leading) {
                                             Text(Locale(identifier: language).localizedString(forIdentifier: language) ?? language)
                                             Text("\(Locale.current.localizedString(forIdentifier: language) ?? "") - \(language)")
-                                                .font(ZCFont.style(.footnote))
+                                                .font(.system(.footnote))
                                                 .foregroundStyle(.gray)
                                         }
                                         .tag(language)
@@ -357,22 +357,6 @@ struct LCAppSettingsView: View {
                 Text("lc.appSettings.useLCBundleIdDesc".loc)
             }
             
-            Section {
-                Picker(selection: $model.uiZCFont) {
-                    Text("zc.font.default".loc).tag("")
-                    ForEach(ZCFontLibrary.builtInChoices) { choice in
-                        Text(ZCFontLibrary.displayName(for: choice)).tag(choice.value)
-                    }
-                    ForEach(ZCFontLibrary.importedChoices) { choice in
-                        Text(choice.family).tag(choice.value)
-                    }
-                } label: {
-                    Text("zc.font.app".loc)
-                }
-            } footer: {
-                Text("zc.font.appFooter".loc)
-            }
-
             if SharedModel.isPhone {
                 Section {
                     Picker(selection: $model.uiOrientationLock) {

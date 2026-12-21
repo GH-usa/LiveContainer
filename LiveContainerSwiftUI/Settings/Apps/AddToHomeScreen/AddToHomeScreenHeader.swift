@@ -37,7 +37,7 @@ struct AddToHomeScreenHeader: View {
                 TextField("zc.shortcut.name".loc, text: $name, prompt: Text(appName))
                     .submitLabel(.done)
                 Text("zc.shortcut.opensIn %@".localizeWithFormat(appName))
-                    .font(ZCFont.style(.footnote))
+                    .font(.system(.footnote))
                     .foregroundStyle(.secondary)
             }
         }

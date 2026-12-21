@@ -265,17 +265,17 @@ struct DesktopUpdateBanner: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text("有更新可用")
-                            .font(ZCFont.style(.subheadline).weight(.semibold))
+                            .font(.system(.subheadline).weight(.semibold))
                             .foregroundStyle(.primary)
                         Spacer(minLength: 0)
                         Text("现在")
-                            .font(ZCFont.style(.footnote))
+                            .font(.system(.footnote))
                             .foregroundStyle(.secondary)
                         Button {
                             center.dismiss()
                         } label: {
                             Image(systemName: "xmark")
-                                .font(ZCFont.style(.caption2).weight(.bold))
+                                .font(.system(.caption2).weight(.bold))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 24, height: 24)
                                 .homeGlass(.circle, isInteractive: true)
@@ -285,7 +285,7 @@ struct DesktopUpdateBanner: View {
                         .accessibilityLabel("忽略本次更新提示")
                     }
                     Text(bodyText(center))
-                        .font(ZCFont.style(.subheadline))
+                        .font(.system(.subheadline))
                         .foregroundStyle(.primary)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -381,7 +381,7 @@ struct DesktopUpdateBanner: View {
                     .fill(.tint)
                     .overlay {
                         Image(systemName: "arrow.down.app.fill")
-                            .font(ZCFont.system(size: 20, weight: .semibold))
+                            .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(.white)
                     }
             }
@@ -435,17 +435,17 @@ struct AutoUpdateNoticeBanner: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(items.contains { $0.failed } ? "自动更新" : "已自动更新")
-                        .font(ZCFont.style(.subheadline).weight(.semibold))
+                        .font(.system(.subheadline).weight(.semibold))
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
                     Text("现在")
-                        .font(ZCFont.style(.footnote))
+                        .font(.system(.footnote))
                         .foregroundStyle(.secondary)
                     Button {
                         center.dismissAutoNotice()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(ZCFont.style(.caption2).weight(.bold))
+                            .font(.system(.caption2).weight(.bold))
                             .foregroundStyle(.secondary)
                             .frame(width: 24, height: 24)
                             .homeGlass(.circle, isInteractive: true)
@@ -462,7 +462,7 @@ struct AutoUpdateNoticeBanner: View {
                         showNotes = true
                     } label: {
                         Label("zc.update.showMore".loc, systemImage: "chevron.down")
-                            .font(ZCFont.style(.subheadline).weight(.semibold))
+                            .font(.system(.subheadline).weight(.semibold))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.tint)
@@ -511,11 +511,11 @@ struct AutoUpdateNoticeBanner: View {
             Text(item.failed
                  ? "\(item.name) 更新失败，下次打开重试"
                  : "\(item.name) \(item.version ?? "")")
-                .font(ZCFont.style(.subheadline).weight(.semibold))
+                .font(.system(.subheadline).weight(.semibold))
                 .foregroundStyle(item.failed ? Color.orange : Color.primary)
             if !item.failed, let preview = Self.notesPreview(item.notes) {
                 Text(preview)
-                    .font(ZCFont.style(.subheadline))
+                    .font(.system(.subheadline))
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -552,7 +552,7 @@ struct AutoUpdateNoticeBanner: View {
                     .fill(.tint)
                     .overlay {
                         Image(systemName: "arrow.down.app.fill")
-                            .font(ZCFont.system(size: 20, weight: .semibold))
+                            .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(.white)
                     }
             }
@@ -578,18 +578,18 @@ struct AutoUpdateNotesSheet: View {
                             Text(item.failed
                                  ? "\(item.name) 更新失败"
                                  : "\(item.name) \(item.version ?? "")")
-                                .font(ZCFont.style(.headline))
+                                .font(.system(.headline))
                             if item.failed {
                                 Text("这次没更新成，下次打开 zContainer 会再试。")
-                                    .font(ZCFont.style(.subheadline))
+                                    .font(.system(.subheadline))
                                     .foregroundStyle(.secondary)
                             } else if let notes = item.notes, !notes.isEmpty {
                                 Text(notes)
-                                    .font(ZCFont.style(.subheadline))
+                                    .font(.system(.subheadline))
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             } else {
                                 Text("已更新到最新版本。")
-                                    .font(ZCFont.style(.subheadline))
+                                    .font(.system(.subheadline))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -669,13 +669,13 @@ struct ZCUpdateSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 12) {
                         Image(systemName: "app.badge.fill")
-                            .font(ZCFont.style(.largeTitle))
+                            .font(.system(.largeTitle))
                             .foregroundStyle(.tint)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("zContainer \(update.version)")
-                                .font(ZCFont.style(.headline))
+                                .font(.system(.headline))
                             Text("当前版本 \(currentVersion)")
-                                .font(ZCFont.style(.subheadline))
+                                .font(.system(.subheadline))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -755,13 +755,13 @@ struct ZCUpdateSheet: View {
             if notesExpanded {
                 ScrollView {
                     Text(update.notes)
-                        .font(ZCFont.style(.subheadline))
+                        .font(.system(.subheadline))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 260)
             } else {
                 Text(update.notes)
-                    .font(ZCFont.style(.subheadline))
+                    .font(.system(.subheadline))
                     .lineLimit(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -775,7 +775,7 @@ struct ZCUpdateSheet: View {
                         notesExpanded ? "zc.update.showLess".loc : "zc.update.showMore".loc,
                         systemImage: notesExpanded ? "chevron.up" : "chevron.down"
                     )
-                    .font(ZCFont.style(.subheadline).weight(.semibold))
+                    .font(.system(.subheadline).weight(.semibold))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tint)
@@ -787,7 +787,7 @@ struct ZCUpdateSheet: View {
             // when the full text runs taller than the cap.
             ZStack {
                 Text(update.notes)
-                    .font(ZCFont.style(.subheadline))
+                    .font(.system(.subheadline))
                     .lineLimit(6)
                     .fixedSize(horizontal: false, vertical: true)
                     .background {
@@ -799,7 +799,7 @@ struct ZCUpdateSheet: View {
                         }
                     }
                 Text(update.notes)
-                    .font(ZCFont.style(.subheadline))
+                    .font(.system(.subheadline))
                     .fixedSize(horizontal: false, vertical: true)
                     .background {
                         GeometryReader { proxy in
@@ -851,7 +851,7 @@ struct ZCUpdateSheet: View {
             .buttonStyle(.bordered)
             .controlSize(.large)
             Text("更新通过所选商店覆盖安装，应用和数据都会保留。")
-                .font(ZCFont.style(.footnote))
+                .font(.system(.footnote))
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 20)

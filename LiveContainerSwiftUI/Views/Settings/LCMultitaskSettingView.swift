@@ -80,7 +80,7 @@ struct LCMultitaskSettingView: View {
                         Spacer()
                         Text("\(Int(dockWidth))px")
                             .foregroundColor(.secondary)
-                            .font(ZCFont.style(.caption))
+                            .font(.system(.caption))
                     }
                     Slider(value: $dockWidth, in: 20...120) {
                         Text("lc.settings.dockWidth".loc)
@@ -95,7 +95,7 @@ struct LCMultitaskSettingView: View {
                         Spacer()
                         Text("\(Int(dockOpacity * 100))%")
                             .foregroundColor(.secondary)
-                            .font(ZCFont.style(.caption))
+                            .font(.system(.caption))
                     }
                     Slider(value: $dockOpacity, in: 0.1...1) {
                         Text("lc.settings.dockOpacity".loc)

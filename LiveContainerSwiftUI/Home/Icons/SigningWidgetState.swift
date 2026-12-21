@@ -16,9 +16,10 @@
 import Foundation
 import Observation
 import SQLite3
+import UIKit
 
 /// One app SideStore signed, as the widget shows it.
-struct SignedApp: Identifiable, Equatable {
+struct SignedApp: Identifiable, Equatable, Sendable {
     /// Its bundle ID.
     let id: String
     /// Its name.
@@ -99,22 +100,44 @@ final class SigningWidgetState {
         }
     }
 
-    /// The store's stamp at the last read, so an
-    /// activation with no SideStore write since
-    /// skips the copy.
-    private var lastStoreStamp: Date?
+    /// Store reads actually run this process, and
+    /// reloads the stamp turned away (2.0.0.73
+    /// heat sampler counters).
+    private(set) var readCount = 0
+    private(set) var skippedCount = 0
+
+    /// The candidate stores the last discovery
+    /// found; rediscovered only when none of them
+    /// exists any more (2.0.0.73). Discovery walks
+    /// the guest container a few levels deep, and
+    /// the .72 device log showed it — with the
+    /// half-megabyte store copy and SQLite read
+    /// behind it — running three times inside one
+    /// second, on the main thread, at every
+    /// activation: the widget cell's task, the
+    /// channel's start, and the activation observer
+    /// each re-read the same unchanged store.
+    private var discoveredStores: [URL] = []
+    private var hasDiscoveredStores = false
+    private var lastEmptyDiscoveryAt: Date = .distantPast
+    /// The stores the last completed read used,
+    /// for the diagnostics diet below.
+    private var lastReadStores: [URL] = []
+    /// The stores' stamp at the last completed
+    /// read: path, size and modification time of
+    /// each store and its WAL sidecars, so a
+    /// SideStore write that lands only in the WAL
+    /// still moves it (2.0.0.73; the stamp before
+    /// read only the .sqlite file's date).
+    private var lastStamp: String?
+    private var isReading = false
+    private var pendingReloadForce: Bool?
 
     private func reloadIfStoreChanged() {
-        // Any candidate store's stamp moving counts
-        // (2.0.0.57): SideStore may write a different
-        // store than the one last read.
-        let stamp = Self.storeCandidates()
-            .compactMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
-            .max()
-        guard stamp != lastStoreStamp else {
-            return
-        }
-        lastStoreStamp = stamp
+        // The stamp dedup lives in reload now
+        // (2.0.0.73); an activation with no
+        // SideStore write since the last read
+        // costs a few file stats, not a re-read.
         reload()
     }
 
@@ -122,31 +145,174 @@ final class SigningWidgetState {
     /// app's channel to answer its request.
     var onRefreshFinished: ((String?) -> Void)?
 
+    /// Resolves a signed app's real icon for the
+    /// Widget app's snapshot (2.0.0.73), set by the
+    /// channel from the desktop's models: the state
+    /// holds no model of its own, and the Widget app
+    /// can't reach the icons zContainer holds.
+    var iconImageProvider: (@MainActor (String) -> UIImage?)?
+
     /// Reads the signed apps again, and writes them
     /// where the Widget app reads them (2.0.0.51):
     /// the host serves the data read-only, the app
-    /// never opens SideStore's store itself.
+    /// never opens SideStore's store itself. An
+    /// unchanged store skips the read (2.0.0.73),
+    /// and a read past the first runs off the main
+    /// thread: copying the store aside and opening
+    /// it with SQLite is main-thread hitch work
+    /// the desktop used to pay at every activation.
     func reload() {
-        let loaded = Self.readSignedApps()
-        apps = loaded
+        reload(force: false)
+    }
+
+    private func reload(force: Bool) {
+        if isReading {
+            pendingReloadForce = (pendingReloadForce ?? false) || force
+            return
+        }
+        let stores = currentStores()
+        let stamp = Self.stamp(of: stores)
+        if hasLoaded, !force, stamp == lastStamp {
+            skippedCount += 1
+            // The Widget app's copy could have been
+            // cleared under us; an unchanged store
+            // still owes it the file.
+            if !Self.appsFileExists() {
+                writeAppsFile(apps)
+            }
+            return
+        }
+        if !hasLoaded {
+            // The first read stays synchronous
+            // (2.0.0.73): the launch cover is up,
+            // the widget's first frame gets its
+            // data at once, and the read's cost
+            // lands where no frame is watched.
+            publish(Self.readSignedApps(stores: stores, verbose: true), stores: stores, stamp: stamp)
+            return
+        }
+        isReading = true
+        let verbose = stores != lastReadStores
+        Task { @MainActor in
+            let loaded = await Task.detached(priority: .userInitiated) {
+                Self.readSignedApps(stores: stores, verbose: verbose)
+            }.value
+            publish(loaded, stores: stores, stamp: stamp)
+            isReading = false
+            if let pending = pendingReloadForce {
+                pendingReloadForce = nil
+                reload(force: pending)
+            }
+        }
+    }
+
+    /// Lands a finished read: the stamp and stores
+    /// it read from, the apps when they moved, and
+    /// the Widget app's file when its contents
+    /// would change.
+    private func publish(_ loaded: [SignedApp], stores: [URL], stamp: String) {
+        readCount += 1
+        lastStamp = stamp
+        lastReadStores = stores
+        let changed = loaded != apps
+        if changed {
+            apps = loaded
+        }
         hasLoaded = true
-        Self.writeAppsFile(loaded)
+        // The icons folder's absence also writes
+        // (2.0.0.73): the first read after the
+        // update that added snapshot icons must
+        // land them even when the apps didn't move.
+        if changed || !Self.appsFileExists() || !Self.iconsDirectoryExists() {
+            writeAppsFile(loaded)
+        }
         LCUtils.zcLog("[ZC] signing widget read \(loaded.count) signed apps")
     }
 
+    /// The stores to read: the discovered ones
+    /// that still exist, rediscovered when none
+    /// does. An empty discovery (SideStore hasn't
+    /// run yet) retries at most every 30 seconds
+    /// instead of walking the container at every
+    /// activation.
+    private func currentStores() -> [URL] {
+        let existing = discoveredStores.filter { FileManager.default.fileExists(atPath: $0.path) }
+        if hasDiscoveredStores, !existing.isEmpty {
+            return existing
+        }
+        if hasDiscoveredStores, discoveredStores.isEmpty,
+           Date.now.timeIntervalSince(lastEmptyDiscoveryAt) < 30 {
+            return []
+        }
+        let found = Self.discoverStores()
+        discoveredStores = found
+        hasDiscoveredStores = true
+        if found.isEmpty {
+            lastEmptyDiscoveryAt = .now
+        }
+        return found
+    }
+
+    /// The stores' stamp: each store's path with
+    /// the size and modification time of the store
+    /// file and its WAL sidecars.
+    private static func stamp(of stores: [URL]) -> String {
+        stores.map { store in
+            [store.path, store.path + "-wal", store.path + "-shm"].map { path in
+                let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+                let size = attributes?[.size] as? Int ?? -1
+                let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+                return "\(size)@\(modified)"
+            }.joined(separator: ",")
+        }.joined(separator: ";")
+    }
+
+    /// Whether the Widget app's data file is
+    /// where it reads it.
+    private static func appsFileExists() -> Bool {
+        guard let root = ZeusGroup.root else {
+            return false
+        }
+        let file = root
+            .appending(path: "zContainer", directoryHint: .isDirectory)
+            .appending(path: "SigningWidget", directoryHint: .isDirectory)
+            .appending(path: "apps.json", directoryHint: .notDirectory)
+        return FileManager.default.fileExists(atPath: file.path)
+    }
+
+    private static func iconsDirectoryExists() -> Bool {
+        guard let root = ZeusGroup.root else {
+            return true
+        }
+        let directory = root
+            .appending(path: "zContainer", directoryHint: .isDirectory)
+            .appending(path: "SigningWidget", directoryHint: .isDirectory)
+            .appending(path: "icons", directoryHint: .isDirectory)
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
     /// The signed apps as the Widget app reads them:
-    /// `<group>/zContainer/SigningWidget/apps.json`.
-    private static func writeAppsFile(_ apps: [SignedApp]) {
+    /// `<group>/zContainer/SigningWidget/apps.json`,
+    /// with each app's real icon written beside it
+    /// under `icons/` (2.0.0.73): the Widget app
+    /// shows the PNG the snapshot names instead of
+    /// a placeholder, since SideStore's installed
+    /// table carries no icon link of its own.
+    private func writeAppsFile(_ apps: [SignedApp]) {
         guard let root = ZeusGroup.root else {
             return
         }
         let directory = root
             .appending(path: "zContainer", directoryHint: .isDirectory)
             .appending(path: "SigningWidget", directoryHint: .isDirectory)
+        let iconsDirectory = directory.appending(path: "icons", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: iconsDirectory, withIntermediateDirectories: true)
+        var writtenIcons: Set<String> = []
         let payload: [String: Any] = [
             "updatedAt": Date().timeIntervalSince1970,
             "apps": apps.map { app in
-                [
+                var entry: [String: Any] = [
                     "name": app.name,
                     "bundleId": app.id,
                     "daysRemaining": app.daysRemaining,
@@ -156,14 +322,94 @@ final class SigningWidgetState {
                     "refreshedAt": app.refreshedDate.timeIntervalSince1970,
                     "expiresAt": app.expirationDate.timeIntervalSince1970,
                     "iconURL": app.iconURL?.absoluteString ?? NSNull(),
-                ] as [String: Any]
+                ]
+                if let iconFile = writeIcon(for: app, in: iconsDirectory) {
+                    entry["iconFile"] = "icons/\(iconFile)"
+                    writtenIcons.insert(iconFile)
+                } else {
+                    entry["iconFile"] = NSNull()
+                }
+                return entry
             },
         ]
+        // Icons of apps no longer signed leave with them.
+        if let files = try? FileManager.default.contentsOfDirectory(atPath: iconsDirectory.path) {
+            for file in files where file.hasSuffix(".png") && !writtenIcons.contains(file) {
+                try? FileManager.default.removeItem(at: iconsDirectory.appending(path: file))
+            }
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else {
             return
         }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: directory.appending(path: "apps.json", directoryHint: .notDirectory), options: [.atomic])
+    }
+
+    /// One app's icon as a PNG in the snapshot's
+    /// icons folder, named for its bundle ID: the
+    /// desktop's own drawing where zContainer holds
+    /// the app, zContainer's own icon for itself,
+    /// nothing otherwise (the Widget app falls back
+    /// to the snapshot's icon link).
+    private func writeIcon(for app: SignedApp, in directory: URL) -> String? {
+        let image = iconImageProvider?(app.id)
+            ?? (app.id == Bundle.main.bundleIdentifier ? Self.hostIconImage() : nil)
+        guard let image, let data = Self.iconPNG(image) else {
+            return nil
+        }
+        let safe = app.id.unicodeScalars.map { scalar -> Character in
+            CharacterSet.alphanumerics.contains(scalar) || scalar == "." || scalar == "-" || scalar == "_"
+                ? Character(scalar) : "_"
+        }
+        let fileName = "\(String(safe)).png"
+        do {
+            try data.write(to: directory.appending(path: fileName), options: [.atomic])
+            return fileName
+        } catch {
+            LCUtils.zcLog("[ZC] signing widget icon write failed \(app.id): \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// zContainer's own icon from its bundle's icon
+    /// files, the largest loose PNG it carries.
+    private static func hostIconImage() -> UIImage? {
+        let bundle = Bundle.main
+        let icons = (bundle.infoDictionary?["CFBundleIcons"] as? [String: Any])?["CFBundlePrimaryIcon"] as? [String: Any]
+        let files = icons?["CFBundleIconFiles"] as? [String] ?? []
+        var best: (image: UIImage, pixels: CGFloat)?
+        for file in files {
+            for scale in ["@3x", "@2x", ""] {
+                guard let url = bundle.url(forResource: file + scale, withExtension: "png"),
+                      let image = UIImage(contentsOfFile: url.path) else {
+                    continue
+                }
+                let pixels = image.size.width * image.scale
+                if best == nil || pixels > best!.pixels {
+                    best = (image, pixels)
+                }
+            }
+        }
+        return best?.image
+    }
+
+    /// An icon at snapshot size: 144 pixels across
+    /// is three times the Widget app's 48-point row.
+    private static func iconPNG(_ image: UIImage) -> Data? {
+        let target: CGFloat = 144
+        let size = image.size
+        guard size.width > 0, size.height > 0 else {
+            return image.pngData()
+        }
+        let scale = target / max(size.width, size.height)
+        guard scale < 1 else {
+            return image.pngData()
+        }
+        let targetSize = CGSize(width: size.width * scale, height: size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }.pngData()
     }
 
     /// Asks SideStore to refresh every app, in the
@@ -194,7 +440,10 @@ final class SigningWidgetState {
         timeoutTask = nil
         isRefreshing = false
         refreshError = error
-        reload()
+        // The refresh just rewrote the store; read
+        // it even if the stamp somehow stands
+        // still (2.0.0.73).
+        reload(force: true)
         onRefreshFinished?(error)
         LCUtils.zcLog("[ZC] signing widget refresh finished error=\(error ?? "none")")
     }
@@ -219,13 +468,20 @@ final class SigningWidgetState {
     /// process is never locked out. A store that
     /// can't be read contributes nothing; the widget
     /// points at SideStore instead of inventing days.
-    private static func readSignedApps() -> [SignedApp] {
-        let stores = storeCandidates()
-        LCUtils.zcLog("[ZC] signing widget stores \(stores.map(\.path))")
+    /// The per-store diagnostics (paths, sizes,
+    /// tables) log only when the store set moved
+    /// or a read comes back empty (2.0.0.73): an
+    /// empty read still says where it looked,
+    /// which is what the lines were for, and a
+    /// steady read costs one summary line.
+    private nonisolated static func readSignedApps(stores: [URL], verbose: Bool) -> [SignedApp] {
+        if verbose {
+            LCUtils.zcLog("[ZC] signing widget stores \(stores.map(\.path))")
+        }
         var merged: [String: SignedApp] = [:]
         var refreshed: [String: Date] = [:]
         for store in stores {
-            for (app, stamp) in readStore(store) {
+            for (app, stamp) in readStore(store, verbose: verbose) {
                 if let known = refreshed[app.id], known >= stamp {
                     continue
                 }
@@ -238,7 +494,9 @@ final class SigningWidgetState {
                 ? $0.daysRemaining < $1.daysRemaining
                 : $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
-        LCUtils.zcLog("[ZC] signing widget merged apps=\(apps.count) from \(stores.count) stores")
+        if verbose || apps.isEmpty {
+            LCUtils.zcLog("[ZC] signing widget merged apps=\(apps.count) from \(stores.count) stores")
+        }
         return apps
     }
 
@@ -255,8 +513,12 @@ final class SigningWidgetState {
     /// existing ones only, each path once. Every
     /// path checked is logged with whether it
     /// exists, so an empty read on device says
-    /// which folders were actually looked in.
-    private static func storeCandidates() -> [URL] {
+    /// which folders were actually looked in. Run
+    /// at discovery only (2.0.0.73): the walk is
+    /// the read's priciest fixed cost, and where
+    /// SideStore keeps its store doesn't move
+    /// under a running process.
+    private static func discoverStores() -> [URL] {
         var candidates: [URL] = []
         func add(_ url: URL) {
             if !candidates.contains(url) {
@@ -335,7 +597,7 @@ final class SigningWidgetState {
     /// open cannot recover a WAL whose copied -shm
     /// no longer matches, and the rows SideStore just
     /// wrote live in that WAL. The copy is ours.
-    private static func readStore(_ store: URL) -> [(SignedApp, Date)] {
+    private nonisolated static func readStore(_ store: URL, verbose: Bool) -> [(SignedApp, Date)] {
         let scratch = FileManager.default.temporaryDirectory
             .appending(path: "zc-signing-widget-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer {
@@ -351,9 +613,11 @@ final class SigningWidgetState {
                     try? FileManager.default.copyItem(at: sidecar, to: URL(fileURLWithPath: copy.path + suffix))
                 }
             }
-            let size = (try? FileManager.default.attributesOfItem(atPath: store.path))?[.size] as? Int ?? 0
-            LCUtils.zcLog("[ZC] signing widget store \(store.path) size=\(size)")
-            return query(copy, source: store.path)
+            if verbose {
+                let size = (try? FileManager.default.attributesOfItem(atPath: store.path))?[.size] as? Int ?? 0
+                LCUtils.zcLog("[ZC] signing widget store \(store.path) size=\(size)")
+            }
+            return query(copy, source: store.path, verbose: verbose)
         } catch {
             LCUtils.zcLog("[ZC] signing widget store copy failed \(store.path): \(error.localizedDescription)")
             return []
@@ -364,7 +628,7 @@ final class SigningWidgetState {
     /// CoreData table holding name and bundle ID
     /// columns, found by shape rather than by name
     /// so a SideStore model rename still answers.
-    private static func installedAppsTable(_ db: OpaquePointer) -> (table: String, columns: Set<String>)? {
+    private nonisolated static func installedAppsTable(_ db: OpaquePointer) -> (table: String, columns: Set<String>)? {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(
             db, "SELECT name FROM sqlite_master WHERE type='table'", -1, &statement, nil
@@ -393,7 +657,7 @@ final class SigningWidgetState {
         return nil
     }
 
-    private static func query(_ url: URL, source: String) -> [(SignedApp, Date)] {
+    private nonisolated static func query(_ url: URL, source: String, verbose: Bool) -> [(SignedApp, Date)] {
         var db: OpaquePointer?
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
             let message = db.flatMap { sqlite3_errmsg($0) }.map { String(cString: $0) } ?? "unknown"
@@ -410,14 +674,23 @@ final class SigningWidgetState {
             LCUtils.zcLog("[ZC] signing widget store no installed-apps table \(source)")
             return []
         }
-        LCUtils.zcLog("[ZC] signing widget store \(source) table=\(table) columns \(columns.sorted())")
+        if verbose {
+            LCUtils.zcLog("[ZC] signing widget store \(source) table=\(table) columns \(columns.sorted())")
+        }
         func column(_ name: String) -> String {
             columns.contains(name) ? name : "NULL"
         }
+        // The icon link lives on the store app row the
+        // installed row points at, not on the installed
+        // row itself (2.0.0.73): the installed table
+        // has no ZICONURL column, so reading it there
+        // always came back empty and the Widget app
+        // showed placeholders.
+        let storeIcons = storeIconURLs(db)
         let sql = """
             SELECT \(column("ZNAME")), \(column("ZBUNDLEIDENTIFIER")), \
             \(column("ZEXPIRATIONDATE")), \(column("ZREFRESHEDDATE")), \
-            \(column("ZICONURL")), \(column("ZISACTIVE")) \
+            \(column("ZICONURL")), \(column("ZISACTIVE")), \(column("ZSTOREAPP")) \
             FROM \(table)
             """
         var statement: OpaquePointer?
@@ -474,19 +747,76 @@ final class SigningWidgetState {
             // no refresh stamp counts seven days back,
             // a free signature's span.
             let refreshedDate = refreshed ?? expiration.addingTimeInterval(-7 * 24 * 3600)
+            let storeKey = sqlite3_column_type(statement, 6) == SQLITE_NULL
+                ? nil : sqlite3_column_int64(statement, 6)
+            let iconText = text(4)
+                ?? storeKey.flatMap { storeIcons.byKey[$0] }
+                ?? storeIcons.byBundleID[bundleID]
             apps.append((SignedApp(
                 id: bundleID,
                 name: name,
                 refreshedDate: refreshedDate,
                 expirationDate: expiration,
-                iconURL: text(4).flatMap(URL.init(string:))
+                iconURL: iconText.flatMap(URL.init(string:))
             ), refreshed ?? expiration))
         }
-        LCUtils.zcLog("[ZC] signing widget store \(source) rows=\(rows) kept=\(apps.count) skippedNoName=\(skippedNoName) skippedNoDates=\(skippedNoDates)")
+        if verbose || apps.isEmpty {
+            LCUtils.zcLog("[ZC] signing widget store \(source) rows=\(rows) kept=\(apps.count) skippedNoName=\(skippedNoName) skippedNoDates=\(skippedNoDates)")
+        }
         return apps
     }
 
-    private static func tableColumns(_ db: OpaquePointer, table: String) -> Set<String> {
+    /// Icon links from the store app table (the one
+    /// carrying ZICONURL), keyed by its row key and
+    /// by bundle ID where it has one.
+    private nonisolated static func storeIconURLs(_ db: OpaquePointer) -> (byKey: [Int64: String], byBundleID: [String: String]) {
+        var byKey: [Int64: String] = [:]
+        var byBundleID: [String: String] = [:]
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(
+            db, "SELECT name FROM sqlite_master WHERE type='table'", -1, &statement, nil
+        ) == SQLITE_OK, let statement else {
+            return (byKey, byBundleID)
+        }
+        var tables: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let bytes = sqlite3_column_text(statement, 0) {
+                tables.append(String(cString: bytes))
+            }
+        }
+        sqlite3_finalize(statement)
+        for table in tables {
+            let columns = tableColumns(db, table: table)
+            guard columns.contains("ZICONURL") else {
+                continue
+            }
+            let bundleColumn = columns.contains("ZBUNDLEIDENTIFIER") ? "ZBUNDLEIDENTIFIER" : "NULL"
+            let keyColumn = columns.contains("Z_PK") ? "Z_PK" : "NULL"
+            var rowStatement: OpaquePointer?
+            guard sqlite3_prepare_v2(
+                db, "SELECT \(keyColumn), \(bundleColumn), ZICONURL FROM \(table)", -1, &rowStatement, nil
+            ) == SQLITE_OK, let rowStatement else {
+                continue
+            }
+            while sqlite3_step(rowStatement) == SQLITE_ROW {
+                guard let iconBytes = sqlite3_column_text(rowStatement, 2) else {
+                    continue
+                }
+                let icon = String(cString: iconBytes)
+                if sqlite3_column_type(rowStatement, 0) != SQLITE_NULL {
+                    byKey[sqlite3_column_int64(rowStatement, 0)] = icon
+                }
+                if let bundleBytes = sqlite3_column_text(rowStatement, 1) {
+                    byBundleID[String(cString: bundleBytes)] = icon
+                }
+            }
+            sqlite3_finalize(rowStatement)
+        }
+        LCUtils.zcLog("[ZC] signing widget store icons byKey=\(byKey.count) byBundleID=\(byBundleID.count)")
+        return (byKey, byBundleID)
+    }
+
+    private nonisolated static func tableColumns(_ db: OpaquePointer, table: String) -> Set<String> {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, "PRAGMA table_info(\(table))", -1, &statement, nil) == SQLITE_OK,
               let statement else {

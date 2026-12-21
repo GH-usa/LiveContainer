@@ -13,8 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^pressHandler)(void);
 @property (nonatomic, copy, nullable) void (^longPressHandler)(void);
 
-// Covers the app in black, as it closes to go back to zContainer, and calls
-// `completion` once the screen is black.
+// Covers the app with the desktop snapshot or wallpaper (the system
+// background when neither loads), as it closes to go back to zContainer,
+// and calls `completion` once the screen is covered.
 - (void)showButton;
 - (void)fadeOutWithCompletion:(void (^)(void))completion;
 

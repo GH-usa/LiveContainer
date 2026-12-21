@@ -36,6 +36,10 @@ final class SigningWidgetChannel {
     }
     /// The refresh request waiting on the refresh to finish.
     private var pendingRefreshID: String?
+    /// A slow re-check behind the file watch (2.0.0.73):
+    /// a missed vnode event must not leave the Widget
+    /// app waiting on a request nobody runs.
+    private var pollTimer: Timer?
 
     /// Starts watching for the Widget app's requests.
     /// Safe to call repeatedly.
@@ -44,9 +48,26 @@ final class SigningWidgetChannel {
         SigningWidgetState.shared.onRefreshFinished = { [weak self] error in
             self?.refreshFinished(error: error)
         }
+        // The Widget app's snapshot icons come from
+        // the desktop's own drawings (2.0.0.73).
+        SigningWidgetState.shared.iconImageProvider = { [weak model] bundleID in
+            model?.apps.values.first(where: { $0.bundleIdentifier == bundleID })?.homeScreenIcon(isDark: false)
+        }
         SigningWidgetState.shared.reload()
         checkForRequest()
         startWatching()
+        startPolling()
+    }
+
+    private func startPolling() {
+        guard pollTimer == nil else {
+            return
+        }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.checkForRequest()
+            }
+        }
     }
 
     // MARK: Requests

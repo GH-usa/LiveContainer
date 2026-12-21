@@ -33,7 +33,7 @@ struct HomeHiddenApps: View {
             if sharedModel.isHiddenAppUnlocked {
                 if sharedModel.hiddenApps.isEmpty {
                     Text("zc.home.noHiddenApps".loc)
-                        .font(ZCFont.system(size: HomeDesign.searchHeaderFontSize))
+                        .font(.system(size: HomeDesign.searchHeaderFontSize))
                         .foregroundStyle(.white.opacity(HomeDesign.searchHeaderOpacity))
                         .padding(.top, HomeDesign.searchRowPadding)
                 } else {

@@ -22,11 +22,27 @@ enum DesktopSnapshot {
     /// would render the identical desktop, so it
     /// skips the full-screen render and PNG encode.
     private static var lastSavedKey: String?
+    /// When the last saved snapshot rendered, for
+    /// the forced-capture dedup window below.
+    private static var lastSavedAt: Date = .distantPast
+    /// When a probe last came back black: black
+    /// renders cluster around scene transitions,
+    /// so non-forced captures rest a while after
+    /// one instead of re-rendering into the same
+    /// transition (2.0.0.73 heat pass).
+    private static var lastBlackAt: Date = .distantPast
     private static var frameWaiters: Set<FrameWaiter> = []
 
-    /// Captures taken this process (2.0.0.64 heat
-    /// sampler's wake counter).
+    /// Full renders taken this process (2.0.0.64
+    /// heat sampler's wake counter).
     private(set) static var captureCount = 0
+    /// Renders the probe turned away as black
+    /// before the full render (2.0.0.73).
+    private(set) static var blackCount = 0
+    /// Captures skipped without rendering: the
+    /// dedup key, the forced window, and the
+    /// black backoff (2.0.0.73).
+    private(set) static var skippedCount = 0
 
     /// Whether the desktop is mid-gesture (paging, a
     /// search pull, scrubbing): a capture then would
@@ -63,12 +79,58 @@ enum DesktopSnapshot {
         guard now.timeIntervalSince(lastCaptureAt) > (force ? 3 : 8) else { return }
         guard let window = MainWindow.window, window.bounds.width > 0, window.bounds.height > 0 else { return }
         let captureKey = "\(page ?? 0)|\(wallpaperID ?? "")|\(Int(window.bounds.width))x\(Int(window.bounds.height))|\(window.windowScene?.interfaceOrientation.rawValue ?? 0)"
-        if !force, captureKey == lastSavedKey {
+        if captureKey == lastSavedKey {
+            // A non-forced capture of the desktop the
+            // saved snapshot already shows renders
+            // the identical picture (2.0.0.65). A
+            // forced one does too when the save is
+            // seconds old (2.0.0.73): resign-active
+            // fires for banners and guest switches
+            // alike, and the device log showed forced
+            // saves of one page 3–9 seconds apart,
+            // each a full render and PNG encode of
+            // an unchanged desktop. Past the window
+            // a forced capture renders as before, so
+            // badges and the widget's ring never sit
+            // more than the window behind.
+            if !force || now.timeIntervalSince(lastSavedAt) < 20 {
+                skippedCount += 1
+                return
+            }
+        }
+        // Black backoff (2.0.0.73): after a black
+        // probe, non-forced captures rest 30
+        // seconds. Forced captures still probe —
+        // the probe is the cheap part — so a
+        // departure into a settled desktop saves.
+        if !force, now.timeIntervalSince(lastBlackAt) < 30 {
+            skippedCount += 1
             return
         }
         lastCaptureAt = now
-        captureCount += 1
         let bounds = window.bounds
+        // A capture taken after the scene left the render
+        // server comes back black (2.0.0.32): the .31
+        // background capture overwrote the good snapshot
+        // with a black frame, and every cold start's cover
+        // showed it. A near-uniform black render never
+        // replaces a saved snapshot. The verdict now
+        // comes from a thumbnail probe first (2.0.0.73):
+        // on the .72 device log 14 of 29 renders were
+        // black, each paying the full-screen render —
+        // the desktop's priciest main-thread work —
+        // for a picture thrown away. The probe renders
+        // the same hierarchy at 1/24 scale, a few
+        // percent of the pixels, and the same 4x4
+        // average decides; only a passing probe pays
+        // the full render.
+        if isNearBlack(probeRender(of: window, bounds: bounds)) {
+            blackCount += 1
+            lastBlackAt = now
+            LCUtils.zcLog("[ZC] desktop snapshot skipped: render is black")
+            return
+        }
+        captureCount += 1
         let format = UIGraphicsImageRendererFormat()
         format.scale = window.traitCollection.displayScale
         format.opaque = true
@@ -78,13 +140,9 @@ enum DesktopSnapshot {
             // whose icon artwork hadn't landed yet.
             window.drawHierarchy(in: bounds, afterScreenUpdates: true)
         }
-        // A capture taken after the scene left the render
-        // server comes back black (2.0.0.32): the .31
-        // background capture overwrote the good snapshot
-        // with a black frame, and every cold start's cover
-        // showed it. A near-uniform black render never
-        // replaces a saved snapshot.
         if isNearBlack(image) {
+            blackCount += 1
+            lastBlackAt = now
             LCUtils.zcLog("[ZC] desktop snapshot skipped: render is black")
             return
         }
@@ -120,7 +178,10 @@ enum DesktopSnapshot {
                 try png.write(to: groupURL.appending(path: imageName, directoryHint: .notDirectory), options: .atomic)
                 let metadataData = try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
                 try metadataData.write(to: groupURL.appending(path: metadataName, directoryHint: .notDirectory), options: .atomic)
-                await MainActor.run { lastSavedKey = captureKey }
+                await MainActor.run {
+                    lastSavedKey = captureKey
+                    lastSavedAt = now
+                }
                 LCUtils.zcLog("[ZC] desktop snapshot saved \(Int(bounds.width))x\(Int(bounds.height)) page=\(pageForLog)")
             } catch {
                 LCUtils.zcLog("[ZC] desktop snapshot save failed: \(error.localizedDescription)")
@@ -161,6 +222,27 @@ enum DesktopSnapshot {
             }
             idleRetry = nil
             capture(page: pending.page, wallpaperID: pending.wallpaperID, force: pending.force)
+        }
+    }
+
+    /// The window rendered at 1/24 scale, for the
+    /// black verdict before the full render
+    /// (2.0.0.73): the hierarchy is traversed and
+    /// committed the same way, but a few percent
+    /// of the pixels rasterize, and the 4x4
+    /// average `isNearBlack` takes of it is the
+    /// same average it took of the full render.
+    private static func probeRender(of window: UIWindow, bounds: CGRect) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let probeSize = CGSize(
+            width: max(bounds.width / 24, 4),
+            height: max(bounds.height / 24, 4)
+        )
+        return UIGraphicsImageRenderer(size: probeSize, format: format).image { context in
+            context.cgContext.scaleBy(x: probeSize.width / bounds.width, y: probeSize.height / bounds.height)
+            window.drawHierarchy(in: bounds, afterScreenUpdates: true)
         }
     }
 

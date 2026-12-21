@@ -19,7 +19,7 @@ struct HomeMinusBadge: View {
         Button(action: action) {
             Label("zc.home.removeNamedApp %@".localizeWithFormat(title), systemImage: "minus")
                 .labelStyle(.iconOnly)
-                .font(ZCFont.system(size: HomeDesign.minusBadgeSize * 0.5, weight: .bold))
+                .font(.system(size: HomeDesign.minusBadgeSize * 0.5, weight: .bold))
                 .foregroundStyle(.black)
                 .frame(width: HomeDesign.minusBadgeSize, height: HomeDesign.minusBadgeSize)
                 .background(Color(white: 0.85), in: .circle)

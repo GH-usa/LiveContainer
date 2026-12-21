@@ -47,7 +47,7 @@ private struct SettingsSearchRow: View {
                 Text(item.title)
                 if let location = item.location {
                     Text(location)
-                        .font(ZCFont.style(.subheadline))
+                        .font(.system(.subheadline))
                         .foregroundStyle(.secondary)
                 }
             }

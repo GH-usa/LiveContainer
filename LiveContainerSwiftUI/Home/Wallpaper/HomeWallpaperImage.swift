@@ -6,7 +6,8 @@
 import SwiftUI
 
 /// What the Home Screen shows behind everything: its wallpaper filling the
-/// screen, on black until it has loaded. A video wallpaper plays muted
+/// screen, on black until it has loaded — or on the system background
+/// when no wallpaper could load at all. A video wallpaper plays muted
 /// over its poster frame — a plain video on a loop, a Live Photo once,
 /// holding its last frame — and only while it can actually be seen: this
 /// view on screen, the scene active, `playsVideo` saying the caller isn't
@@ -66,7 +67,12 @@ struct HomeWallpaperImage: View {
         // the poster alone shows until playback starts.
         let buildsPlayer = buildsPlayerWhenPaused || isPlaying
 
-        Color.black
+        // Black under a loaded wallpaper, so a video's poster
+        // gaps stay black; with no wallpaper at all — the
+        // default failed to load — the system background,
+        // following light and dark, instead of a black
+        // desktop (2.0.0.73).
+        (wallpaper.image == nil ? Color(uiColor: .systemBackground) : Color.black)
             .overlay {
                 if let image = wallpaper.image {
                     ZStack {

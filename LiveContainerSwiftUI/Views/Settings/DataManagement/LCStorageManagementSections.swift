@@ -5,6 +5,7 @@ private enum LCStorageSummaryCategory {
     case containers
     case appGroup
     case tweaks
+    case sideStore
     case temporaryFiles
     case other
 }
@@ -25,6 +26,8 @@ private struct LCStorageSummaryDisplayItem: Identifiable {
             return "lc.storage.appGroupData".loc
         case .tweaks:
             return "lc.storage.tweaks".loc
+        case .sideStore:
+            return "lc.storage.signingData".loc
         case .temporaryFiles:
             return "lc.storage.temporaryFiles".loc
         case .other:
@@ -42,6 +45,8 @@ private struct LCStorageSummaryDisplayItem: Identifiable {
             return .purple
         case .tweaks:
             return .pink
+        case .sideStore:
+            return .teal
         case .temporaryFiles:
             return .orange
         case .other:
@@ -86,9 +91,11 @@ private struct LCStorageSummaryBarView: View {
 }
 
 struct LCStorageSummarySection: View {
+    @ObservedObject var model: LCStorageManagementModel
     let breakdown: LCStorageBreakdown?
     let isCalculating: Bool
     let errorInfo: String?
+    let onRefresh: () async -> Void
 
     var body: some View {
         Section("lc.storage.totalStorage".loc) {
@@ -104,13 +111,13 @@ struct LCStorageSummarySection: View {
 
                 if let breakdown {
                     Text(formatStorageSize(breakdown.totalSize))
-                        .font(ZCFont.style(.title2))
+                        .font(.system(.title2))
                         .fontWeight(.semibold)
                 }
 
                 if let errorInfo {
                     Text(errorInfo)
-                        .font(ZCFont.style(.footnote))
+                        .font(.system(.footnote))
                         .foregroundStyle(.red)
                 }
 
@@ -126,10 +133,30 @@ struct LCStorageSummarySection: View {
                     VStack(spacing: 0) {
                         // Hide zero-sized categories to keep the expanded summary readable even with the larger category set.
                         ForEach(displayItems) { item in
-                            storageRow(title: item.title, size: item.size, color: item.color)
+                            if item.category == .other {
+                                NavigationLink {
+                                    LCStorageOtherDetailView(model: model, onRefresh: onRefresh)
+                                } label: {
+                                    storageRow(title: item.title, size: item.size, color: item.color)
+                                }
+                            } else {
+                                storageRow(title: item.title, size: item.size, color: item.color)
+                            }
                         }
                     }
                     .padding(.top, 4)
+
+                    if breakdown.hiddenAppsExcluded {
+                        Text("lc.storage.hiddenAppsExcluded".loc)
+                            .font(.system(.footnote))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 6)
+                    }
+
+                    Text("lc.storage.allocatedSizeNote".loc)
+                        .font(.system(.footnote))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
                 }
             }
             .padding(.vertical, 2)
@@ -184,6 +211,15 @@ struct LCStorageSummarySection: View {
                 LCStorageSummaryDisplayItem(
                     category: .tweaks,
                     size: breakdown.tweaksSize
+                )
+            )
+        }
+
+        if breakdown.sideStoreDataSize > 0 {
+            items.append(
+                LCStorageSummaryDisplayItem(
+                    category: .sideStore,
+                    size: breakdown.sideStoreDataSize
                 )
             )
         }
@@ -265,7 +301,7 @@ struct LCInstalledAppsSection: View {
 
                     if let lastUsedAt = appItem.appModel.appInfo.lastLaunched {
                         Text("lc.appList.sort.lastLaunched".loc + ": \(formatStorageDate(lastUsedAt))")
-                            .font(ZCFont.style(.footnote))
+                            .font(.system(.footnote))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -298,19 +334,19 @@ private struct LCAppStorageSummaryHeaderView: View {
             VStack(alignment: .leading) {
                 HStack(spacing: 5) {
                     Text(appItem.appModel.displayName)
-                        .font(ZCFont.style(.headline))
+                        .font(.system(.headline))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Text(appItem.appModel.version)
-                    .font(ZCFont.style(.footnote))
+                    .font(.system(.footnote))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
                 if let bundleIdentifier = appItem.appModel.appInfo.bundleIdentifier() {
                     Text(bundleIdentifier)
-                        .font(ZCFont.style(.caption))
+                        .font(.system(.caption))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -398,4 +434,307 @@ private func formatStorageDate(_ date: Date) -> String {
 
 private func formatStorageSize(_ size: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+}
+
+// MARK: Other detail
+
+struct LCStorageOtherDetailView: View {
+    @ObservedObject var model: LCStorageManagementModel
+    let onRefresh: () async -> Void
+    @Environment(AppLaunchCoordinator.self) private var coordinator
+
+    @State private var pendingTrashItem: LCStorageTrashItem?
+    @State private var pendingOrphan: LCStorageOrphanItem?
+    @State private var showEmptyTrash = false
+    @State private var isDeleting = false
+    @State private var errorInfo: String?
+
+    private var detail: LCStorageOtherDetail? {
+        model.breakdown?.otherDetail
+    }
+
+    private var canDeleteOrphans: Bool {
+        (model.breakdown?.canDeleteOrphans ?? false) && !coordinator.isInstalling
+    }
+
+    var body: some View {
+        Form {
+            if let detail {
+                trashSection(detail)
+                orphanSection(title: "lc.storage.orphanContainers".loc, items: detail.orphanContainers)
+                orphanSection(title: "lc.storage.orphanBundles".loc, items: detail.orphanBundles)
+                zcModulesSection(detail)
+                librarySection(detail)
+                Section {
+                    detailRow(title: "lc.storage.logs".loc, size: detail.logsSize)
+                    if detail.remainderSize > 0 {
+                        detailRow(title: "lc.storage.unattributed".loc, size: detail.remainderSize)
+                    }
+                } footer: {
+                    if model.breakdown?.hiddenAppsExcluded == true {
+                        Text("lc.storage.hiddenAppsExcluded".loc)
+                    }
+                }
+            } else {
+                Section {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                }
+            }
+        }
+        .navigationTitle("lc.storage.otherDetail".loc)
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "lc.storage.trash".loc,
+            isPresented: Binding(
+                get: { pendingTrashItem != nil },
+                set: { if !$0 { pendingTrashItem = nil } }
+            ),
+            presenting: pendingTrashItem
+        ) { item in
+            Button("lc.common.delete".loc, role: .destructive) {
+                deleteTrash(item)
+            }
+            Button("lc.common.cancel".loc, role: .cancel) {}
+        } message: { item in
+            Text("lc.storage.deleteItemConfirm".localizeWithFormat(item.name, formatStorageSize(item.size)))
+        }
+        .confirmationDialog(
+            "lc.storage.emptyTrash".loc,
+            isPresented: $showEmptyTrash
+        ) {
+            Button("lc.common.delete".loc, role: .destructive) {
+                emptyTrash()
+            }
+            Button("lc.common.cancel".loc, role: .cancel) {}
+        } message: {
+            if let detail {
+                Text("lc.storage.emptyTrashConfirm".localizeWithFormat(
+                    detail.trashItems.count,
+                    formatStorageSize(detail.trashSize),
+                    detail.trashItems.map(\.name).joined(separator: "\n")
+                ))
+            }
+        }
+        .confirmationDialog(
+            "lc.storage.otherDetail".loc,
+            isPresented: Binding(
+                get: { pendingOrphan != nil },
+                set: { if !$0 { pendingOrphan = nil } }
+            ),
+            presenting: pendingOrphan
+        ) { item in
+            Button("lc.common.delete".loc, role: .destructive) {
+                deleteOrphan(item)
+            }
+            Button("lc.common.cancel".loc, role: .cancel) {}
+        } message: { item in
+            Text("lc.storage.deleteItemConfirm".localizeWithFormat(
+                item.ownerLabel ?? item.name,
+                formatStorageSize(item.size)
+            ))
+        }
+        .alert("lc.common.error".loc, isPresented: Binding(
+            get: { errorInfo != nil },
+            set: { if !$0 { errorInfo = nil } }
+        )) {
+        } message: {
+            Text(errorInfo ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private func trashSection(_ detail: LCStorageOtherDetail) -> some View {
+        Section {
+            detailRow(title: "lc.storage.trash".loc, size: detail.trashSize)
+            ForEach(detail.trashItems) { item in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(subtitle(modifiedAt: item.modifiedAt, isGroup: item.isGroupTrash))
+                            .font(.system(.footnote))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 12)
+                    Text(formatStorageSize(item.size))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Button(role: .destructive) {
+                        pendingTrashItem = item
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .disabled(isDeleting || (item.isGroupTrash && !(model.breakdown?.canDeleteOrphans ?? false)))
+                }
+            }
+            if !detail.trashItems.isEmpty {
+                Button(role: .destructive) {
+                    showEmptyTrash = true
+                } label: {
+                    Text("lc.storage.emptyTrash".loc)
+                }
+                .disabled(isDeleting)
+            }
+        } footer: {
+            if model.breakdown?.canDeleteOrphans == false {
+                Text("lc.storage.trashNote".loc + "\n" + "lc.storage.cleanupUnavailable".loc)
+            } else {
+                Text("lc.storage.trashNote".loc)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func orphanSection(title: String, items: [LCStorageOrphanItem]) -> some View {
+        Section {
+            if items.isEmpty {
+                Text("lc.storage.none".loc)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(items) { item in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.ownerLabel ?? item.name)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(orphanSubtitle(item))
+                                .font(.system(.footnote))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer(minLength: 12)
+                        Text(formatStorageSize(item.size))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if canDeleteOrphans {
+                            Button(role: .destructive) {
+                                pendingOrphan = item
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .disabled(isDeleting)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            if model.breakdown?.canDeleteOrphans == false {
+                Text("lc.storage.cleanupUnavailable".loc)
+            } else if coordinator.isInstalling {
+                Text("lc.storage.installingNote".loc)
+            } else {
+                Text("lc.storage.orphanNote".loc)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func zcModulesSection(_ detail: LCStorageOtherDetail) -> some View {
+        Section("lc.storage.zcModules".loc) {
+            if detail.zcModuleItems.isEmpty {
+                Text("lc.storage.none".loc)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(detail.zcModuleItems) { item in
+                    if item.name == "StikJIT", detail.ddiSize > 0 {
+                        detailRow(title: item.name, size: max(0, item.size - detail.ddiSize))
+                        detailRow(title: "lc.storage.ddiCache".loc, size: detail.ddiSize, indented: true)
+                    } else {
+                        detailRow(title: item.name, size: item.size)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func librarySection(_ detail: LCStorageOtherDetail) -> some View {
+        Section("lc.storage.library".loc) {
+            ForEach(detail.libraryItems) { item in
+                detailRow(title: item.name, size: item.size)
+            }
+            if detail.wallpaperTendiesSize > 0 {
+                detailRow(title: "lc.storage.wallpaperTendies".loc, size: detail.wallpaperTendiesSize)
+            }
+        }
+    }
+
+    private func detailRow(title: String, size: Int64, indented: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .foregroundStyle(indented ? .secondary : .primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.leading, indented ? 16 : 0)
+            Spacer(minLength: 12)
+            Text(formatStorageSize(size))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func subtitle(modifiedAt: Date?, isGroup: Bool) -> String {
+        var parts = [isGroup ? "lc.storage.groupRoot".loc : "lc.storage.privateRoot".loc]
+        if let modifiedAt {
+            parts.append(formatStorageDate(modifiedAt))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func orphanSubtitle(_ item: LCStorageOrphanItem) -> String {
+        var parts: [String] = []
+        if item.ownerLabel != nil {
+            parts.append(item.name)
+        }
+        parts.append(item.isSharedRoot ? "lc.storage.groupRoot".loc : "lc.storage.privateRoot".loc)
+        if let modifiedAt = item.modifiedAt {
+            parts.append(formatStorageDate(modifiedAt))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func deleteTrash(_ item: LCStorageTrashItem) {
+        pendingTrashItem = nil
+        Task {
+            await runDelete { await model.deleteTrashItem(item) }
+        }
+    }
+
+    private func emptyTrash() {
+        guard let items = detail?.trashItems else {
+            return
+        }
+        Task {
+            await runDelete { await model.emptyTrash(items: items) }
+        }
+    }
+
+    private func deleteOrphan(_ item: LCStorageOrphanItem) {
+        pendingOrphan = nil
+        Task {
+            await runDelete { await model.deleteOrphan(item) }
+        }
+    }
+
+    private func runDelete(_ operation: () async -> String?) async {
+        guard !isDeleting else {
+            return
+        }
+        isDeleting = true
+        let error = await operation()
+        isDeleting = false
+        if let error {
+            errorInfo = error
+        }
+        await onRefresh()
+    }
 }

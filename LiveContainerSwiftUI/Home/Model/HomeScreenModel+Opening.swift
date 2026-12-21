@@ -45,12 +45,22 @@ extension HomeScreenModel {
         case .folder:
             break
         case .widget:
-            // Tapping the signing widget opens the Widget
-            // app (2.0.0.51); its button refreshes in place.
-            if let widgetApp {
-                launch(widgetApp, from: item)
-            } else {
+            // Tapping the signing widget opens SideStore
+            // (2.0.0.73, Jonny): the desktop icon's own
+            // path, the LiveProcess window where window
+            // mode is on and the classic handoff where
+            // it is off, and nothing past opening — no
+            // refresh is asked for and no signing runs.
+            // The Widget app keeps its own icon and the
+            // refresh button on it. The standalone build
+            // carries no SideStore, so there the tap
+            // opens a SideStore installed beside
+            // zContainer, as the update prompt's
+            // SideStore button does.
+            if ZCSideStoreSupport.isAvailable {
                 launchSideStore(from: .sidestore)
+            } else {
+                openExternalSideStore()
             }
         }
     }
@@ -83,6 +93,24 @@ extension HomeScreenModel {
             // the beat between the launch returning and the
             // process dying. The zoom's own watchdog takes it
             // down if the switch never happens.
+        }
+    }
+
+    /// Opens a SideStore installed beside zContainer,
+    /// for the standalone build, which carries none
+    /// (2.0.0.73): the bare scheme only foregrounds
+    /// it — no source is added and no refresh is
+    /// asked for. Nothing answering leaves the tap
+    /// without effect, logged for the standalone
+    /// build's ZCSS.log.
+    private func openExternalSideStore() {
+        guard let url = URL(string: "sidestore://") else {
+            return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in
+            if !opened {
+                ZCSideStoreSupport.log("signing widget tap: no SideStore answered sidestore:// (standalone build)")
+            }
         }
     }
 

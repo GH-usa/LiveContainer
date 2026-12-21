@@ -571,7 +571,8 @@ def copy_resources(app):
                     if not os.path.exists(os.path.join(dst_dir, f)):
                         shutil.copyfile(os.path.join(root, f), os.path.join(dst_dir, f))
     # The default wallpapers as loose HEIC files at the bundle root
-    # (2.0.0.72); imageNamed resolves them by name. In the catalog
+    # (2.0.0.72); loaded by explicit bundle path — imageNamed: does
+    # not resolve loose HEIC files (2.0.0.73). In the catalog
     # actool re-encoded them and the car grew instead of shrinking.
     for wp in ('DefaultWallpaperPhone.heic', 'DefaultWallpaperPad.heic'):
         src = os.path.join(res, wp)

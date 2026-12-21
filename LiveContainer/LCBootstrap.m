@@ -938,6 +938,37 @@ static void ZCPollHostCover(void) {
     });
 }
 
+// The default wallpaper (2.0.0.73): since 2.0.0.72 it ships as
+// a loose HEIC at the bundle root, which imageNamed: does not
+// resolve — the .72 desktop and covers came up black. Load it
+// by explicit bundle path instead, and leave the path and the
+// outcome in ZCSS.log either way, so the next black screen
+// names its own cause.
+static id ZCDefaultWallpaperImage(void) {
+    Class imageClass = NSClassFromString(@"UIImage");
+    Class deviceClass = NSClassFromString(@"UIDevice");
+    if (!imageClass) {
+        ZCSSLog(@"[ZC] default wallpaper load failed: UIImage unavailable");
+        return nil;
+    }
+    id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
+    long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
+    NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+    NSBundle *bundle = lcMainBundle ?: NSBundle.mainBundle;
+    NSString *path = [bundle pathForResource:name ofType:@"heic"];
+    if (!path.length) {
+        ZCSSLog([NSString stringWithFormat:@"[ZC] default wallpaper load failed: %@.heic not found in bundle %@", name, bundle.bundlePath]);
+        return nil;
+    }
+    id image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), path);
+    if (!image) {
+        ZCSSLog([NSString stringWithFormat:@"[ZC] default wallpaper load failed: %@ did not decode", path]);
+        return nil;
+    }
+    ZCSSLog([NSString stringWithFormat:@"[ZC] default wallpaper loaded %@", path]);
+    return image;
+}
+
 __attribute__((unused)) static void ZCInstallGuestLaunchCover(void) {
     // LiveProcess guests render inside the host's scene; there is
     // no first frame of their own to cover.
@@ -977,14 +1008,8 @@ __attribute__((unused)) static void ZCInstallGuestLaunchCover(void) {
                 // launch screen, so every guest's cover is the
                 // wallpaper: launch screen, cover and guest meet
                 // without a seam (2.0.0.9; SideStore-only before).
-                Class imageClass = NSClassFromString(@"UIImage");
                 Class imageViewClass = NSClassFromString(@"UIImageView");
-                Class deviceClass = NSClassFromString(@"UIDevice");
-                id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
-                long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
-                NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
-                id image = imageClass ? ((id (*)(id, SEL, id, id, id))objc_msgSend)(
-                    imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, lcMainBundle, nil) : nil;
+                id image = ZCDefaultWallpaperImage();
                 if (image && imageViewClass) {
                     id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
                     // ScaleAspectFill, flexible width and height.
@@ -1000,6 +1025,12 @@ __attribute__((unused)) static void ZCInstallGuestLaunchCover(void) {
                     CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
                     ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
                 } else {
+                    // No wallpaper to show: the system
+                    // background, following light and dark,
+                    // instead of a black cover (2.0.0.73).
+                    id systemBackground = ((id (*)(id, SEL))objc_msgSend)(colorClass, @selector(systemBackgroundColor));
+                    ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setBackgroundColor:), systemBackground);
+                    ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setBackgroundColor:), systemBackground);
                     ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
                     ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
                 }
@@ -1076,7 +1107,6 @@ static void ZCInstallHostLaunchCover(void) {
             {
                 Class imageClass = NSClassFromString(@"UIImage");
                 Class imageViewClass = NSClassFromString(@"UIImageView");
-                Class deviceClass = NSClassFromString(@"UIDevice");
                 // The desktop as it was left, when a snapshot
                 // fits this scene (2.0.0.10); the wallpaper
                 // otherwise.
@@ -1100,21 +1130,12 @@ static void ZCInstallHostLaunchCover(void) {
                     }
                 }
                 if (!image) {
-                    id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
-                    long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
-                    NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
-                    image = imageClass ? ((id (*)(id, SEL, id, id, id))objc_msgSend)(
-                        imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, lcMainBundle, nil) : nil;
-                    if (!image && imageClass) {
-                        // Plain named lookup as the last word
-                        // (2.0.0.32): a black cover is the one
-                        // outcome every fallback exists to
-                        // prevent.
-                        image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageNamed:), name);
-                    }
-                    if (!image) {
-                        ZCSSLog(@"[ZC] host cover has no image at all");
-                    }
+                    // The default wallpaper by explicit
+                    // bundle path (2.0.0.73); the loader
+                    // logs the path and the outcome, so a
+                    // cover with no image names its cause
+                    // instead of just reporting black.
+                    image = ZCDefaultWallpaperImage();
                 }
                 if (image && imageViewClass) {
                     id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
@@ -1128,6 +1149,12 @@ static void ZCInstallHostLaunchCover(void) {
                     CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(view, @selector(bounds));
                     ((void (*)(id, SEL, CGRect))objc_msgSend)(imageView, @selector(setFrame:), bounds);
                 } else {
+                    // No image at all: the system
+                    // background, following light and dark,
+                    // instead of a black cover (2.0.0.73).
+                    id systemBackground = ((id (*)(id, SEL))objc_msgSend)(colorClass, @selector(systemBackgroundColor));
+                    ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setBackgroundColor:), systemBackground);
+                    ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setBackgroundColor:), systemBackground);
                     ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
                     ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
                 }

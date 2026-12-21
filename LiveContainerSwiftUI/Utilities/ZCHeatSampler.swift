@@ -85,6 +85,16 @@ final class ZCHeatSampler {
         link?.invalidate()
         link = nil
         let fps = Int((Double(frames) / elapsed).rounded())
-        LCUtils.zcLog("[ZC] heat sample fps=\(fps) thermal=\(Self.thermalName(ProcessInfo.processInfo.thermalState)) wakes=updateRounds:\(AutoUpdateCenter.shared.roundCount) snapshots:\(DesktopSnapshot.captureCount)")
+        // The counters behind the wakes (2.0.0.73
+        // heat pass): renders the snapshot probe
+        // turned away as black and captures skipped
+        // without rendering, signing-widget reads
+        // and stamp-skipped reloads, default-
+        // wallpaper retries the failure cache
+        // suppressed, and coverage recomputes and
+        // probe reports deduped — so a device log
+        // says whether each saving is actually
+        // saving. All cumulative this process.
+        LCUtils.zcLog("[ZC] heat sample fps=\(fps) thermal=\(Self.thermalName(ProcessInfo.processInfo.thermalState)) wakes=updateRounds:\(AutoUpdateCenter.shared.roundCount) snapshots:\(DesktopSnapshot.captureCount) snapBlack:\(DesktopSnapshot.blackCount) snapSkipped:\(DesktopSnapshot.skippedCount) signingReads:\(SigningWidgetState.shared.readCount) signingSkipped:\(SigningWidgetState.shared.skippedCount) wallpaperRetries:\(WallpaperFile.defaultLoadSuppressedRetries) coverage:\(WallpaperCoverageMonitor.shared.refreshCount) coverageSkipped:\(WallpaperCoverageMonitor.shared.skippedRegisterCount)")
     }
 }

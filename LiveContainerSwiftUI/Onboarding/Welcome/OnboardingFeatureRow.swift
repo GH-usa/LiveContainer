@@ -16,10 +16,10 @@ struct OnboardingFeatureRow: View {
 
             VStack(alignment: .leading, spacing: OnboardingDesign.rowTextSpacing) {
                 Text(feature.title)
-                    .font(ZCFont.style(.headline))
+                    .font(.system(.headline))
 
                 Text(feature.message)
-                    .font(ZCFont.style(.subheadline))
+                    .font(.system(.subheadline))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -9,9 +9,11 @@ struct LCStorageManagementView: View {
     var body: some View {
         Form {
             LCStorageSummarySection(
+                model: model,
                 breakdown: model.breakdown,
                 isCalculating: model.isCalculating,
-                errorInfo: model.errorInfo
+                errorInfo: model.errorInfo,
+                onRefresh: { await refresh() }
             )
             LCInstalledAppsSection(breakdown: model.breakdown)
         }

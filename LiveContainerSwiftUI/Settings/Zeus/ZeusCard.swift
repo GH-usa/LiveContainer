@@ -26,12 +26,12 @@ struct ZeusCard: View {
 
             VStack(alignment: .leading, spacing: SettingsDesign.subtitleSpacing) {
                 Text("zc.settings.zeus".loc)
-                    .font(ZCFont.style(.title2))
+                    .font(.system(.title2))
                     .bold()
                     .foregroundStyle(.primary)
 
                 Text(connection.summary)
-                    .font(ZCFont.style(.subheadline))
+                    .font(.system(.subheadline))
                     .foregroundStyle(connection.isExpired ? Color.red : Color.secondary)
             }
         }

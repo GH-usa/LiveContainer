@@ -75,7 +75,7 @@ struct WallpaperPreview: View {
                         isPlayingPreview.toggle()
                     } label: {
                         Image(systemName: isPlayingPreview ? "pause.fill" : "play.fill")
-                            .font(ZCFont.style(.caption))
+                            .font(.system(.caption))
                             .foregroundStyle(.white)
                             .padding(8)
                             .background(Circle().fill(Color.black.opacity(0.45)))
@@ -114,7 +114,7 @@ struct WallpaperPreview: View {
     /// black capsule, inset from its corner.
     private func badge(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(ZCFont.style(.caption2).weight(.semibold))
+            .font(.system(.caption2).weight(.semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)

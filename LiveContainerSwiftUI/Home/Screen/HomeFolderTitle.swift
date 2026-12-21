@@ -38,7 +38,7 @@ struct HomeFolderTitle: View {
     private var title: some View {
         if model.isEditing {
             TextField("zc.home.folderNameField".loc, text: nameBinding)
-                .font(ZCFont.system(size: HomeDesign.folderTitleSize, weight: .bold))
+                .font(.system(size: HomeDesign.folderTitleSize, weight: .bold))
                 .foregroundStyle(.white)
                 .submitLabel(.done)
                 .focused($isTyping)
@@ -51,7 +51,7 @@ struct HomeFolderTitle: View {
                     if !name.isEmpty {
                         Button("zc.home.clearFolderName".loc, systemImage: "xmark.circle.fill", action: clear)
                             .labelStyle(.iconOnly)
-                            .font(ZCFont.style(.title3))
+                            .font(.system(.title3))
                             .foregroundStyle(.white.opacity(0.6))
                             .frame(width: HomeDesign.minimumTouchSize, height: HomeDesign.minimumTouchSize)
                     }
@@ -67,7 +67,7 @@ struct HomeFolderTitle: View {
                 }
         } else {
             Text(verbatim: name)
-                .font(ZCFont.system(size: HomeDesign.folderTitleSize, weight: .bold))
+                .font(.system(size: HomeDesign.folderTitleSize, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)

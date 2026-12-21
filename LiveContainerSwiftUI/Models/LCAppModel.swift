@@ -112,16 +112,6 @@ class LCAppModel: ObservableObject, Hashable {
             appInfo.orientationLock = uiOrientationLock
         }
     }
-    /// The font this app's text is replaced with, as "family|file"
-    /// (empty = the app's own fonts). The file is empty for built-in
-    /// system fonts. ZCFontEngine reads the pair from guestAppInfo.
-    @Published var uiZCFont : String {
-        didSet {
-            let parts = uiZCFont.split(separator: "|", maxSplits: 1).map(String.init)
-            appInfo.zcFontName = parts.first ?? ""
-            appInfo.zcFontFile = parts.count > 1 ? parts[1] : ""
-        }
-    }
     @Published var uiSelectedLanguage : String {
         didSet {
             appInfo.selectedLanguage = uiSelectedLanguage
@@ -217,7 +207,6 @@ class LCAppModel: ObservableObject, Hashable {
         self.uiTweakFolder = appInfo.tweakFolder
         self.uiDoSymlinkInbox = appInfo.doSymlinkInbox
         self.uiOrientationLock = appInfo.orientationLock
-        self.uiZCFont = (appInfo.zcFontName ?? "").isEmpty ? "" : "\(appInfo.zcFontName ?? "")|\(appInfo.zcFontFile ?? "")"
         self.uiIsMultitaskModeSpecificed = appInfo.multitaskSpecified
         self.uiUseLCBundleId = appInfo.doUseLCBundleId
         self.uiFixFilePickerNew = appInfo.fixFilePickerNew

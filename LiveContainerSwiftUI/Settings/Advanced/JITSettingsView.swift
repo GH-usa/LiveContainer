@@ -88,7 +88,7 @@ struct JITSettingsView: View {
                                             .controlSize(.small)
                                     }
                                     Text(updating ? "更新中" : "更新到 \(updateVersion)")
-                                        .font(ZCFont.style(.body).weight(.semibold))
+                                        .font(.system(.body).weight(.semibold))
                                 }
                                 .frame(maxWidth: .infinity)
                             }
@@ -137,11 +137,11 @@ struct JITSettingsView: View {
                     LabeledContent("zc.jit.Status".loc, value: jitStatusText)
                     if case .failed(let reason, _) = jitStatus.state {
                         Text(reason)
-                            .font(ZCFont.style(.footnote))
+                            .font(.system(.footnote))
                             .foregroundStyle(.secondary)
                     } else if let line = jitStatus.lastProgressLine, isJITBusy {
                         Text(line)
-                            .font(ZCFont.style(.footnote))
+                            .font(.system(.footnote))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }

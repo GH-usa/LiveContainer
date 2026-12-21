@@ -877,24 +877,6 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
     [self save];
 }
 
-- (NSString*)zcFontName {
-    NSString* name = _info[@"ZCFontName"];
-    return [name isKindOfClass:NSString.class] ? name : @"";
-}
-- (void)setZcFontName:(NSString*)zcFontName {
-    _info[@"ZCFontName"] = zcFontName ?: @"";
-    [self save];
-}
-
-- (NSString*)zcFontFile {
-    NSString* file = _info[@"ZCFontFile"];
-    return [file isKindOfClass:NSString.class] ? file : @"";
-}
-- (void)setZcFontFile:(NSString*)zcFontFile {
-    _info[@"ZCFontFile"] = zcFontFile ?: @"";
-    [self save];
-}
-
 - (MultitaskSpecified)multitaskSpecified {
     return (LCOrientationLock) [((NSNumber*) _info[@"MultitaskSpecified"]) intValue];
 }

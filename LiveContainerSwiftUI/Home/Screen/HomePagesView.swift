@@ -51,6 +51,17 @@ struct HomePagesView: View {
             model.clampPage()
             settleScrollPosition()
         }
+        // Edit mode's paging, for the device log
+        // (2.0.0.73): a swipe that turns the page
+        // logs dragging=false, holding a dragged
+        // icon at an edge logs dragging=true, and
+        // a swipe the icons still swallow logs
+        // nothing.
+        .onChange(of: model.page) { _, newPage in
+            if model.isEditing {
+                LCUtils.zcLog("[ZC] edit paging page=\(newPage ?? -1) dragging=\(model.drag != nil)")
+            }
+        }
         // Cold start (2.0.0.65): the paging scroll
         // view can settle its first offset before
         // the icon layer's content size lands,

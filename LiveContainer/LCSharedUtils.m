@@ -340,6 +340,50 @@ static id ZCDesktopSnapshotImage(CGSize sceneSize) {
     }
 }
 
+// The default wallpaper by explicit bundle path (2.0.0.73):
+// since 2.0.0.72 it is a loose HEIC at the bundle root, which
+// imageNamed: does not resolve. `failed` says the failure is
+// the host's to answer for — the file missing from the host
+// bundle, or present but undecodable — as against a guest
+// process, whose main bundle is the guest's and holds no
+// wallpaper by design. The path and the outcome go to
+// ZCSS.log either way the host fails.
+static id ZCDefaultWallpaperImage(BOOL *failed) {
+    if (failed) {
+        *failed = NO;
+    }
+    Class imageClass = NSClassFromString(@"UIImage");
+    Class deviceClass = NSClassFromString(@"UIDevice");
+    id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
+    long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
+    NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
+    NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"heic"];
+    // lcMainBundle keeps the host's bundle after a guest takes
+    // over, so the main bundle being some other bundle is
+    // what marks a guest process here.
+    BOOL hostProcess = !lcMainBundle
+        || [NSBundle.mainBundle.bundlePath isEqualToString:lcMainBundle.bundlePath];
+    if (!path.length) {
+        if (hostProcess) {
+            if (failed) {
+                *failed = YES;
+            }
+            ZCClassicLaunchLog([NSString stringWithFormat:@"default wallpaper load failed: %@.heic not found in bundle %@", name, NSBundle.mainBundle.bundlePath]);
+        }
+        return nil;
+    }
+    id image = imageClass ? ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), path) : nil;
+    if (!image) {
+        if (failed) {
+            *failed = YES;
+        }
+        ZCClassicLaunchLog([NSString stringWithFormat:@"default wallpaper load failed: %@ did not decode", path]);
+        return nil;
+    }
+    ZCClassicLaunchLog([NSString stringWithFormat:@"default wallpaper loaded %@", path]);
+    return image;
+}
+
 static void ZCInstallPreLaunchCoverNow(void) {
     if (ZCPreLaunchCoverWindow || !ZCPreLaunchCoverWanted) {
         return;
@@ -350,8 +394,8 @@ static void ZCInstallPreLaunchCoverNow(void) {
         Class viewControllerClass = NSClassFromString(@"UIViewController");
         Class imageClass = NSClassFromString(@"UIImage");
         Class imageViewClass = NSClassFromString(@"UIImageView");
-        Class deviceClass = NSClassFromString(@"UIDevice");
-        if (!applicationClass || !windowClass || !viewControllerClass || !imageClass || !imageViewClass) {
+        Class colorClass = NSClassFromString(@"UIColor");
+        if (!applicationClass || !windowClass || !viewControllerClass || !imageClass || !imageViewClass || !colorClass) {
             return;
         }
         id application = ((id (*)(id, SEL))objc_msgSend)(applicationClass, @selector(sharedApplication));
@@ -371,25 +415,34 @@ static void ZCInstallPreLaunchCoverNow(void) {
         CGRect sceneBounds = ((CGRect (*)(id, SEL))objc_msgSend)(coordinateSpace, @selector(bounds));
         id image = ZCDesktopSnapshotImage(sceneBounds.size);
         BOOL fromSnapshot = image != nil;
+        BOOL wallpaperFailed = NO;
         if (!image) {
-            id device = deviceClass ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, @selector(currentDevice)) : nil;
-            long idiom = device ? ((long (*)(id, SEL))objc_msgSend)(device, @selector(userInterfaceIdiom)) : 0;
-            NSString *name = idiom == 1 ? @"DefaultWallpaperPad" : @"DefaultWallpaperPhone";
-            image = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
-                imageClass, @selector(imageNamed:inBundle:compatibleWithTraitCollection:), name, NSBundle.mainBundle, nil);
+            image = ZCDefaultWallpaperImage(&wallpaperFailed);
         }
-        if (!image) {
+        if (!image && !wallpaperFailed) {
+            // A guest process: no wallpaper here by design,
+            // and the guest's departure cover stands instead.
             return;
         }
         id window = ((id (*)(id, SEL, id))objc_msgSend)([windowClass alloc], @selector(initWithWindowScene:), scene);
         ((void (*)(id, SEL, double))objc_msgSend)(window, @selector(setWindowLevel:), 2001.0);
         id controller = ((id (*)(id, SEL))objc_msgSend)([viewControllerClass alloc], @selector(init));
         id view = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(view));
-        id imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
-        ((void (*)(id, SEL, long))objc_msgSend)(imageView, @selector(setContentMode:), 2);
-        ((void (*)(id, SEL, unsigned long))objc_msgSend)(imageView, @selector(setAutoresizingMask:), 18);
-        ((void (*)(id, SEL, BOOL))objc_msgSend)(imageView, @selector(setClipsToBounds:), YES);
-        ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(addSubview:), imageView);
+        id imageView = nil;
+        if (image) {
+            imageView = ((id (*)(id, SEL, id))objc_msgSend)([imageViewClass alloc], @selector(initWithImage:), image);
+            ((void (*)(id, SEL, long))objc_msgSend)(imageView, @selector(setContentMode:), 2);
+            ((void (*)(id, SEL, unsigned long))objc_msgSend)(imageView, @selector(setAutoresizingMask:), 18);
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(imageView, @selector(setClipsToBounds:), YES);
+            ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(addSubview:), imageView);
+        } else {
+            // The wallpaper failed to load (logged above):
+            // the system background, following light and
+            // dark, still covers the swap (2.0.0.73).
+            id systemBackground = ((id (*)(id, SEL))objc_msgSend)(colorClass, @selector(systemBackgroundColor));
+            ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setBackgroundColor:), systemBackground);
+            ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setBackgroundColor:), systemBackground);
+        }
         ((void (*)(id, SEL, id))objc_msgSend)(window, @selector(setRootViewController:), controller);
         ((void (*)(id, SEL, BOOL))objc_msgSend)(window, @selector(setHidden:), NO);
         // Pin the geometry only once the window is in its
