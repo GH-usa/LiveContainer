@@ -228,8 +228,20 @@ final class SigningWidgetState {
         return apps
     }
 
-    /// Every AltStore.sqlite this install may hold,
-    /// existing ones only, each path once.
+    /// The store file names SideStore uses: its
+    /// database is named SideStore (SideStore.sqlite),
+    /// AltStore.sqlite is the legacy name an older
+    /// SideStore migrated from (2.0.0.67). Reading
+    /// only the legacy name found no store at all on
+    /// device — the widget read zero apps while
+    /// SideStore showed them signed.
+    private static let storeFileNames = ["SideStore.sqlite", "AltStore.sqlite"]
+
+    /// Every SideStore store this install may hold,
+    /// existing ones only, each path once. Every
+    /// path checked is logged with whether it
+    /// exists, so an empty read on device says
+    /// which folders were actually looked in.
     private static func storeCandidates() -> [URL] {
         var candidates: [URL] = []
         func add(_ url: URL) {
@@ -237,19 +249,26 @@ final class SigningWidgetState {
                 candidates.append(url)
             }
         }
+        func addStores(in directory: URL) {
+            for name in storeFileNames {
+                add(directory.appending(path: name))
+            }
+        }
         // The app group's Database folder, the store's
         // main path; the host's own group whether or
         // not Zeus shares it (2.0.0.55).
         if let group = LCSharedUtils.appGroupPath() {
-            add(group.appending(path: "Database/AltStore.sqlite"))
+            addStores(in: group.appending(path: "Database", directoryHint: .isDirectory))
             // A store an older layout left at the group
             // root or one folder down.
             for found in findStores(under: group, depth: 2) {
                 add(found)
             }
+        } else {
+            LCUtils.zcLog("[ZC] signing widget app group path unavailable")
         }
         if let root = ZeusGroup.root {
-            add(root.appending(path: "Database/AltStore.sqlite"))
+            addStores(in: root.appending(path: "Database", directoryHint: .isDirectory))
         }
         // The guest's own container: Application
         // Support is where CoreData lands when the
@@ -257,15 +276,20 @@ final class SigningWidgetState {
         // the group layout, and the scan catches any
         // other folder a SideStore version chose.
         let container = ZCSideStoreSupport.containerURL
-        add(container.appending(path: "Library/Application Support/AltStore.sqlite"))
-        add(container.appending(path: "Database/AltStore.sqlite"))
+        addStores(in: container.appending(path: "Library/Application Support", directoryHint: .isDirectory))
+        addStores(in: container.appending(path: "Database", directoryHint: .isDirectory))
         for found in findStores(under: container, depth: 3) {
             add(found)
         }
-        return candidates.filter { FileManager.default.fileExists(atPath: $0.path) }
+        let existing = candidates.filter { FileManager.default.fileExists(atPath: $0.path) }
+        let checked = candidates.map { url in
+            "\(url.path)=\(FileManager.default.fileExists(atPath: url.path) ? "yes" : "no")"
+        }
+        LCUtils.zcLog("[ZC] signing widget store candidates checked \(checked)")
+        return existing
     }
 
-    /// AltStore.sqlite files under a folder, a few
+    /// SideStore store files under a folder, a few
     /// levels down, newest first.
     private static func findStores(under root: URL, depth: Int) -> [URL] {
         guard depth > 0,
@@ -279,7 +303,7 @@ final class SigningWidgetState {
             let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
             if isDirectory {
                 found += findStores(under: entry, depth: depth - 1)
-            } else if entry.lastPathComponent == "AltStore.sqlite" {
+            } else if storeFileNames.contains(entry.lastPathComponent) {
                 found.append(entry)
             }
         }
@@ -305,7 +329,7 @@ final class SigningWidgetState {
         }
         do {
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-            let copy = scratch.appending(path: "AltStore.sqlite")
+            let copy = scratch.appending(path: store.lastPathComponent)
             try FileManager.default.copyItem(at: store, to: copy)
             for suffix in ["-wal", "-shm"] {
                 let sidecar = URL(fileURLWithPath: store.path + suffix)
@@ -358,7 +382,11 @@ final class SigningWidgetState {
     private static func query(_ url: URL, source: String) -> [(SignedApp, Date)] {
         var db: OpaquePointer?
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
-            LCUtils.zcLog("[ZC] signing widget store open failed \(source)")
+            let message = db.flatMap { sqlite3_errmsg($0) }.map { String(cString: $0) } ?? "unknown"
+            LCUtils.zcLog("[ZC] signing widget store open failed \(source): \(message)")
+            if let db {
+                sqlite3_close(db)
+            }
             return []
         }
         defer {
@@ -380,7 +408,8 @@ final class SigningWidgetState {
             """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            LCUtils.zcLog("[ZC] signing widget store query failed \(source)")
+            let message = sqlite3_errmsg(db).map { String(cString: $0) } ?? "unknown"
+            LCUtils.zcLog("[ZC] signing widget store query failed \(source): \(message)")
             return []
         }
         defer {
@@ -389,6 +418,8 @@ final class SigningWidgetState {
         let now = Date()
         var apps: [(SignedApp, Date)] = []
         var rows = 0
+        var skippedNoName = 0
+        var skippedNoDates = 0
         while sqlite3_step(statement) == SQLITE_ROW {
             rows += 1
             func text(_ index: Int32) -> String? {
@@ -412,6 +443,7 @@ final class SigningWidgetState {
             // on the flag emptied the widget on device
             // while SideStore showed the apps signed.
             guard let name = text(0), !name.isEmpty else {
+                skippedNoName += 1
                 continue
             }
             let bundleID = text(1) ?? name
@@ -421,6 +453,7 @@ final class SigningWidgetState {
             let refreshed = date(3)
             let expiration = date(2) ?? refreshed?.addingTimeInterval(7 * 24 * 3600)
             guard let expiration else {
+                skippedNoDates += 1
                 continue
             }
             let days = Int(ceil(expiration.timeIntervalSince(now) / 86400))
@@ -431,7 +464,7 @@ final class SigningWidgetState {
                 iconURL: text(4).flatMap(URL.init(string:))
             ), refreshed ?? expiration))
         }
-        LCUtils.zcLog("[ZC] signing widget store \(source) rows=\(rows) kept=\(apps.count)")
+        LCUtils.zcLog("[ZC] signing widget store \(source) rows=\(rows) kept=\(apps.count) skippedNoName=\(skippedNoName) skippedNoDates=\(skippedNoDates)")
         return apps
     }
 

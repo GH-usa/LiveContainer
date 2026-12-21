@@ -1080,7 +1080,8 @@ static void SSInstallPairingKeepalive(void) {
 // 启动前检：确认框架 Info.plist 无 ALTAppGroups（构建期已剥离，
 // 这里留痕）、App Group 可达、预期存储文件状态；损坏的旧存储
 // 挪走，避免 loadPersistentStores 因坏库失败。存储主路径是
-// App Group 容器的 Database/AltStore.sqlite，客体 Application
+// App Group 容器的 Database/SideStore.sqlite（现行库名，
+// AltStore.sqlite 为旧库名一并检查），客体 Application
 // Support 下的同名文件一并检查（旧路径残留）。
 static void SSPreflightStoreCheck(void) {
     NSBundle *mainBundle = NSBundle.mainBundle;
@@ -1120,10 +1121,14 @@ static void SSPreflightStoreCheck(void) {
 
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableArray<NSString *> *candidates = [NSMutableArray array];
-    if (groupURL) {
-        [candidates addObject:[[groupURL.path stringByAppendingPathComponent:@"Database"] stringByAppendingPathComponent:@"AltStore.sqlite"]];
+    // 现行库名 SideStore.sqlite 在前，旧库名 AltStore.sqlite
+    // 在后（2.0.0.67：只查旧库名时真机日志 stores 为空）。
+    for (NSString *storeName in @[@"SideStore.sqlite", @"AltStore.sqlite"]) {
+        if (groupURL) {
+            [candidates addObject:[[groupURL.path stringByAppendingPathComponent:@"Database"] stringByAppendingPathComponent:storeName]];
+        }
+        [candidates addObject:[[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support"] stringByAppendingPathComponent:storeName]];
     }
-    [candidates addObject:[[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support"] stringByAppendingPathComponent:@"AltStore.sqlite"]];
 
     for (NSString *storePath in candidates) {
         if (![fm fileExistsAtPath:storePath]) {
