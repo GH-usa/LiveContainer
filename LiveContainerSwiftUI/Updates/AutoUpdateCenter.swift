@@ -39,6 +39,10 @@ final class AutoUpdateCenter {
 
     private(set) var isRunning = false
 
+    /// Rounds run this process (2.0.0.64 heat
+    /// sampler's wake counter).
+    private(set) var roundCount = 0
+
     @ObservationIgnored private var lastRunAt: Date?
     @ObservationIgnored private var coreDeferred = false
 
@@ -53,6 +57,7 @@ final class AutoUpdateCenter {
         }
         isRunning = true
         defer { isRunning = false }
+        roundCount += 1
         lastRunAt = Date()
         var items: [NoticeItem] = []
 
@@ -124,9 +129,15 @@ final class AutoUpdateCenter {
     /// Foreground returns count as opening zContainer
     /// too: a stale round (half an hour) or a core
     /// update deferred by a running guest runs again.
+    /// A ten-minute floor between rounds (2.0.0.64
+    /// heat audit): scene activations fire on every
+    /// guest open and close, and a deferred core
+    /// update used to re-run the whole round — three
+    /// manifest downloads — on each one.
     func runIfStale() {
-        let stale = lastRunAt.map { Date().timeIntervalSince($0) > 1800 } ?? true
-        guard stale || coreDeferred else {
+        let sinceLast = lastRunAt.map { Date().timeIntervalSince($0) } ?? .infinity
+        let stale = sinceLast > 1800
+        guard sinceLast > 600, stale || coreDeferred else {
             return
         }
         Task { await run() }

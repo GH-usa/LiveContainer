@@ -280,7 +280,11 @@ final class AndroidNavBarController {
     /// frame until things settle again.
     private func wakeDisplayLink() {
         stableTicks = 0
-        guard linkThrottled, let displayLink else { return }
+        guard let displayLink else { return }
+        if displayLink.isPaused {
+            displayLink.isPaused = false
+        }
+        guard linkThrottled else { return }
         linkThrottled = false
         displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
     }
@@ -292,9 +296,21 @@ final class AndroidNavBarController {
     /// window still gets its bar within a frame or
     /// two of settling, and the idle link wakes the
     /// main run loop half as often (2.0.0.49).
+    /// A hidden bar with no core window for a full
+    /// minute pauses the link outright (2.0.0.64
+    /// heat audit): the desktop at rest should not
+    /// wake the run loop four times a second for a
+    /// bar that is not there. Scene activation,
+    /// virtual-window changes and refreshSurface
+    /// all wake it.
     private func throttleDisplayLinkIfSettled() {
         stableTicks += 1
-        guard stableTicks >= 45, !linkThrottled, let displayLink else { return }
+        guard let displayLink else { return }
+        if stableTicks >= 285, !displayLink.isPaused, window?.isHidden != false {
+            displayLink.isPaused = true
+            return
+        }
+        guard stableTicks >= 45, !linkThrottled else { return }
         linkThrottled = true
         displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 2, maximum: 4, preferred: 4)
     }
@@ -1099,6 +1115,14 @@ final class AndroidNavBarController {
             forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.restoreCoreSurfaces() }
+        })
+        // A core window opening while the link is
+        // paused at rest (2.0.0.64) wakes it through
+        // the window host's change post.
+        sceneObservers.append(center.addObserver(
+            forName: .virtualWindowsDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshSurface() }
         })
     }
 

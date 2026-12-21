@@ -34106,6 +34106,23 @@
           }
         }
       }
+    },
+    "zc.font.error.selfCheck": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This font failed the safety check and was not applied. The interface font is unchanged."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该字体未通过安全自检，未应用。界面字体保持不变。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

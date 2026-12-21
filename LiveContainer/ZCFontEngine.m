@@ -570,6 +570,17 @@ static BOOL zcFontGuardAllows(NSString *configHash) {
         zcFontLog(@"font parked after repeated unproven deaths, disabled until setting changes");
         return NO;
     }
+    if ([state isEqualToString:@"apply"]) {
+        // Explicit user apply after the settings self-check
+        // (2.0.0.64): run the font for one probationary launch
+        // with the accumulated death count preserved — a death
+        // on this launch parks it again at once, a clean run
+        // clears the marker as usual.
+        zcFontGuardWrite(path, configHash, @"armed", failures);
+        zcFontGuardClearOnActive(path);
+        zcFontLog([NSString stringWithFormat:@"explicit apply, probationary launch (failures=%ld)", (long)failures]);
+        return YES;
+    }
     if ([state isEqualToString:@"armed"] || (sameConfig && !state)) {
         // The previous run armed the guard and never proved the
         // font (a pre-.59 marker has no state and counts the
@@ -590,6 +601,23 @@ static BOOL zcFontGuardAllows(NSString *configHash) {
     zcFontGuardWrite(path, configHash, @"armed", failures);
     zcFontGuardClearOnActive(path);
     return YES;
+}
+
+void ZCFontGuardPrepareApply(NSString *family, NSString *fileName) {
+    NSString *path = zcFontGuardPath();
+    if (!path) return;
+    if (!family.length) {
+        // Default restored: the marker belongs to a font that
+        // is no longer chosen.
+        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+        return;
+    }
+    NSString *hash = [NSString stringWithFormat:@"%@|%@|host-env", family, fileName ?: @""];
+    NSDictionary *marker = [NSDictionary dictionaryWithContentsOfFile:path];
+    NSInteger failures = (marker && [marker[@"hash"] isEqualToString:hash])
+        ? [marker[@"failures"] integerValue] : 0;
+    zcFontGuardWrite(path, hash, @"apply", failures);
+    zcFontLog([NSString stringWithFormat:@"apply prepared family=%@ failures=%ld", family, (long)failures]);
 }
 
 // MARK: - Entry points

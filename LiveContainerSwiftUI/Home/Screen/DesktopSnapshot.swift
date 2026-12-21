@@ -18,6 +18,10 @@ enum DesktopSnapshot {
     private static var lastCaptureAt: Date = .distantPast
     private static var frameWaiters: Set<FrameWaiter> = []
 
+    /// Captures taken this process (2.0.0.64 heat
+    /// sampler's wake counter).
+    private(set) static var captureCount = 0
+
     /// Whether the desktop is mid-gesture (paging, a
     /// search pull, scrubbing): a capture then would
     /// render a moving desktop and hitch the gesture
@@ -53,6 +57,7 @@ enum DesktopSnapshot {
         guard now.timeIntervalSince(lastCaptureAt) > (force ? 3 : 8) else { return }
         guard let window = MainWindow.window, window.bounds.width > 0, window.bounds.height > 0 else { return }
         lastCaptureAt = now
+        captureCount += 1
         let bounds = window.bounds
         let format = UIGraphicsImageRendererFormat()
         format.scale = window.traitCollection.displayScale

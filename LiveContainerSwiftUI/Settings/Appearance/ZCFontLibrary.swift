@@ -198,10 +198,35 @@ enum ZCFont {
     /// is the path the settings preview proved on
     /// device; a single-face family keeps its face
     /// at every style.
+    /// A text style's current Dynamic Type size,
+    /// without messaging a font object (2.0.0.64).
+    /// UIFont.preferredFont(forTextStyle:) handed back
+    /// a CTFont (__NSCFType) on device, and sending it
+    /// pointSize crashed the host on launch (.63,
+    /// symbolized: ZCFont.style's preferred.pointSize).
+    /// The descriptor carries the same size as a plain
+    /// CGFloat; CTFontGetSize is the fallback — it is
+    /// safe on UIFont and CTFont alike.
+    private static func stylePointSize(_ style: UIFont.TextStyle) -> CGFloat {
+        let descriptorSize = UIFontDescriptor.preferredFontDescriptor(withTextStyle: style).pointSize
+        if descriptorSize > 0 { return descriptorSize }
+        let ctSize = CTFontGetSize(UIFont.preferredFont(forTextStyle: style) as CTFont)
+        return ctSize > 0 ? ctSize : 17
+    }
+
+    /// Whether an object truly answers as a UIFont:
+    /// class membership plus the pointSize selector,
+    /// checked through the ObjC runtime so a CTFont
+    /// wearing a UIFont type cannot slip through.
+    private static func isUsableUIFont(_ font: UIFont) -> Bool {
+        font.isKind(of: UIFont.self)
+            && (font as AnyObject).responds(to: NSSelectorFromString("pointSize"))
+            && CTFontGetSize(font as CTFont) > 0
+    }
+
     static func style(_ style: Font.TextStyle) -> Font {
         guard let family else { return .system(style) }
-        let preferred = UIFont.preferredFont(forTextStyle: style.uiKitTextStyle)
-        return Font.custom(family, size: preferred.pointSize, relativeTo: style)
+        return Font.custom(family, size: stylePointSize(style.uiKitTextStyle), relativeTo: style)
     }
 
     /// A fixed-size font in the host family, mirroring
@@ -219,11 +244,30 @@ enum ZCFont {
     /// through a trait-bearing descriptor, for UIKit
     /// surfaces.
     private static func uiFont(forTextStyle style: UIFont.TextStyle) -> UIFont {
-        let preferred = UIFont.preferredFont(forTextStyle: style)
-        guard let family, let font = UIFont(name: family, size: preferred.pointSize) else {
-            return preferred
+        let size = stylePointSize(style)
+        if let family, let font = UIFont(name: family, size: size), isUsableUIFont(font) {
+            return font
         }
-        return font
+        let system = UIFont.systemFont(ofSize: size)
+        return isUsableUIFont(system) ? system : UIFont.systemFont(ofSize: 17)
+    }
+
+    /// Pre-apply self-check (2.0.0.64): proves every
+    /// font object the host route will touch answers
+    /// safely — style sizes resolve without messaging
+    /// a font, and the family creates a genuine
+    /// UIFont at several sizes. The settings apply
+    /// path runs this before restarting; a failure
+    /// keeps the current font and reports instead of
+    /// crashing the next launch.
+    static func selfCheck(family: String) -> Bool {
+        let styles: [UIFont.TextStyle] = [.largeTitle, .title1, .headline, .body, .footnote, .caption2]
+        for style in styles where stylePointSize(style) <= 0 { return false }
+        for size in [12.0, 17.0, 24.0] as [CGFloat] {
+            guard let font = UIFont(name: family, size: size), isUsableUIFont(font),
+                  abs(CTFontGetSize(font as CTFont) - size) < 0.5 else { return false }
+        }
+        return true
     }
 
     /// UIKit host controls (2.0.0.62): navigation
@@ -363,18 +407,35 @@ struct ZCFontSettingsView: View {
     /// pending and dropped to the Home Screen.
     private func applyAndRestart() {
         guard let pendingChoice else { return }
-        hostChoice = pendingChoice
         let parts = pendingChoice.split(separator: "|", maxSplits: 1).map(String.init)
-        LCUtils.appGroupUserDefault.set(parts.first ?? "", forKey: "ZCFontHostName")
-        LCUtils.appGroupUserDefault.set(parts.count > 1 ? parts[1] : "", forKey: "ZCFontHostFile")
+        let family = parts.first ?? ""
+        let file = parts.count > 1 ? parts[1] : ""
+        // Self-check before restarting (2.0.0.64): the
+        // host route's font objects must prove safe in
+        // this process first — a font that fails keeps
+        // the current interface font instead of
+        // crashing the next launch.
+        if !family.isEmpty {
+            if !file.isEmpty {
+                ZCFontLibrary.registerForPreview(ZCFontChoice(family: family, file: file, hasCJK: true))
+            }
+            guard ZCFont.selfCheck(family: family) else {
+                errorInfo = "zc.font.error.selfCheck".loc
+                errorShow = true
+                return
+            }
+        }
+        hostChoice = pendingChoice
+        LCUtils.appGroupUserDefault.set(family, forKey: "ZCFontHostName")
+        LCUtils.appGroupUserDefault.set(file, forKey: "ZCFontHostFile")
         LCUtils.appGroupUserDefault.synchronize()
-        // Clean restart (2.0.0.59): clear the font
-        // engine's crash-guard marker before exiting,
-        // so the intentional restart is never read as
-        // a crash that disables the font.
-        let guardPath = (NSHomeDirectory() as NSString)
-            .appendingPathComponent("Library/Caches/ZCFontGuard.plist")
-        try? FileManager.default.removeItem(atPath: guardPath)
+        // Crash guard (2.0.0.64): prepare an explicit
+        // apply that preserves the accumulated death
+        // count for this configuration — deleting the
+        // marker here reset the count, so a parked
+        // font crashed again on every re-apply. One
+        // probationary launch; a death re-parks it.
+        ZCFontGuardPrepareApply(family, file)
         LCSharedUtils.relaunchHostProcess()
     }
 

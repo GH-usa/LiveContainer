@@ -193,7 +193,7 @@ final class DesktopUpdateCenter {
             await TranslatorTableCenter.shared.check()
             tableUpdateVersion = TranslatorTableCenter.shared.available?.version
         }
-        await checkCoreUpdate()
+        await checkCoreUpdate(force: force)
         await checkZCUpdate()
         defaults.set(Date(), forKey: Self.lastCheckKey)
         appendZCUpdateToAutoNotice()
@@ -225,7 +225,17 @@ final class DesktopUpdateCenter {
     /// The ZCDroid core's channel, checked only while a
     /// core is installed: without one there is nothing
     /// to update, only an install to offer in settings.
-    private func checkCoreUpdate() async {
+    /// Throttled to ten minutes (2.0.0.64 heat audit):
+    /// every desktop activation used to re-download
+    /// the whole manifest past the half-hour round
+    /// throttle. A forced refresh (settings) bypasses.
+    @ObservationIgnored private var lastCoreCheckAt: Date?
+
+    private func checkCoreUpdate(force: Bool = false) async {
+        if !force, let lastCoreCheckAt, Date().timeIntervalSince(lastCoreCheckAt) < 600 {
+            return
+        }
+        lastCoreCheckAt = Date()
         if ZCDroidCoreManager.shared.coreInstalled {
             await ZCDroidCoreManager.shared.checkUpdate()
             coreUpdateVersion = ZCDroidCoreManager.shared.updateAvailable

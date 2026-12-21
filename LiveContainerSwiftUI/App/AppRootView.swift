@@ -138,6 +138,10 @@ struct AppRootView: View {
                 "com.kdt.livecontainer.udidPublished" as CFString, nil,
                 .deliverImmediately)
             ModuleUpdateCenter.shared.refreshKnown()
+            // Idle-heat sampling (2.0.0.64): a minute
+            // cadence frame/thermal log line so a hot
+            // phone leaves evidence in ZCSS.log.
+            ZCHeatSampler.shared.start()
             // The desktop prompt knows the same updates from
             // the first frame. A few seconds in (2.0.0.49
             // stagger), the automatic round runs first —

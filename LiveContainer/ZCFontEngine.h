@@ -31,3 +31,12 @@ NSString *ZCFontLibraryPath(void);
 // flows through the host's text layout. Factory hooks remain a
 // guest-only mechanism.
 NSString *ZCFontHostFamily(void);
+
+// Prepares the crash guard for an intentional apply-and-restart
+// (2.0.0.64): records an explicit apply for the chosen host font
+// while preserving the accumulated unproven-death count for the
+// same configuration, so re-applying a parked font earns exactly
+// one probationary launch — a death on it parks the font again
+// immediately instead of resetting the count. An empty family
+// (default restored) clears the marker.
+void ZCFontGuardPrepareApply(NSString *family, NSString *fileName);

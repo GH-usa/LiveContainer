@@ -1,0 +1,81 @@
+//
+//  ZCHeatSampler.swift
+//  LiveContainerSwiftUI
+//
+//  Idle-heat sampling (2.0.0.64): Jonny reported the
+//  phone running hot with zContainer open. Once a
+//  minute the sampler counts presented frames for
+//  one second and logs the rate beside the thermal
+//  state and the process's wake counters (update
+//  rounds, desktop snapshot captures), so a device
+//  log says whether the desktop at rest is actually
+//  presenting frames or waking for work. Thermal
+//  state changes log as they happen. The sampler's
+//  own display link runs only inside its one-second
+//  window; between samples it costs one timer wake
+//  a minute.
+//
+
+import Foundation
+import UIKit
+
+@MainActor
+final class ZCHeatSampler {
+    static let shared = ZCHeatSampler()
+
+    private var timer: Timer?
+    private var link: CADisplayLink?
+    private var frames = 0
+    private var windowStart: CFTimeInterval = 0
+    private var started = false
+
+    private init() {}
+
+    func start() {
+        guard !started else { return }
+        started = true
+        NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in
+                LCUtils.zcLog("[ZC] heat thermal state -> \(Self.thermalName(ProcessInfo.processInfo.thermalState))")
+            }
+        }
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.sample() }
+        }
+        timer.tolerance = 10
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        LCUtils.zcLog("[ZC] heat sampler started thermal=\(Self.thermalName(ProcessInfo.processInfo.thermalState))")
+    }
+
+    private static func thermalName(_ state: ProcessInfo.ThermalState) -> String {
+        switch state {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
+        }
+    }
+
+    private func sample() {
+        guard link == nil, UIApplication.shared.applicationState == .active else { return }
+        frames = 0
+        windowStart = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func tick() {
+        frames += 1
+        let elapsed = CACurrentMediaTime() - windowStart
+        guard elapsed >= 1.0 else { return }
+        link?.invalidate()
+        link = nil
+        let fps = Int((Double(frames) / elapsed).rounded())
+        LCUtils.zcLog("[ZC] heat sample fps=\(fps) thermal=\(Self.thermalName(ProcessInfo.processInfo.thermalState)) wakes=updateRounds:\(AutoUpdateCenter.shared.roundCount) snapshots:\(DesktopSnapshot.captureCount)")
+    }
+}

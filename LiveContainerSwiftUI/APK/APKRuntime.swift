@@ -393,7 +393,7 @@ enum APKRuntimeSupport {
     /// data folder Android/data/<package> — the
     /// pre-.57 in-container data migrates here on this
     /// open. launch.json carries absolute paths.
-    private static func stageFromAndroidShell(_ app: LCAppModel, package: String, apkFile: URL, documents: URL, container: LCContainer) -> Bool {
+    private static func stageFromAndroidShell(_ app: LCAppModel, package: String, apkFile: URL, documents: URL, container: LCContainer, coreVersion: String?) -> Bool {
         let fm = FileManager.default
         let zcdroidDir = documents
             .appending(path: "ZCModules", directoryHint: .isDirectory)
@@ -462,6 +462,20 @@ enum APKRuntimeSupport {
             ]
             if fm.fileExists(atPath: stagedIcon.path) {
                 launch["iconPath"] = "ZCModules/ZCDroid/Apps/\(package)/icon.png"
+            }
+            // Core 1.0.41+ (2.0.0.64): name the
+            // /sdcard shared root so the core uses
+            // the host layout directly instead of
+            // deriving it. The core probes the path
+            // for writability and falls back when
+            // the guest sandbox cannot reach it;
+            // older cores ignore the unknown field
+            // (their decoder is field-tolerant), and
+            // the version gate keeps it that way.
+            if let coreVersion, ZCDroidCoreManager.compareVersions(coreVersion, "1.0.41") >= 0 {
+                let hostRoot = container.isShared ? LCPath.lcGroupDocPath : LCPath.docPath
+                launch["sharedStorageDir"] = hostRoot
+                    .appending(path: "Android/Shared Storage", directoryHint: .isDirectory).path
             }
             let data = try JSONSerialization.data(withJSONObject: launch, options: [.sortedKeys])
             try data.write(
@@ -538,51 +552,85 @@ enum APKRuntimeSupport {
         try? text.write(to: androidSyncMarker(package: package, mirrorData: mirrorData), atomically: true, encoding: .utf8)
     }
 
-    /// Replaces `destination` with a verified copy
-    /// of `source` (2.0.0.59): copy to a sibling
-    /// temp folder, check file count and bytes
-    /// against the source, swap it in, check
-    /// again. Any failure leaves the destination
-    /// as it stood and returns false — the caller
-    /// keeps the old path.
+    /// Merges `source` into `destination` file by
+    /// file (2.0.0.64): a file copies when the
+    /// destination lacks it or the source copy is
+    /// newer; destination-only files are never
+    /// deleted. The core 1.0.41 contract requires
+    /// this copy-if-newer/absent semantics for the
+    /// staging writeback — a whole-tree replace
+    /// mirror-deletes home files whenever the
+    /// staging copy is partial. Each copied file
+    /// lands through a temp sibling and verifies
+    /// its size; any failure returns false and the
+    /// caller keeps the old path. Directories in
+    /// the source are created in the destination;
+    /// empty destination directories stay.
     @discardableResult
-    private static func verifiedReplaceDirectory(from source: URL, to destination: URL) -> Bool {
+    private static func mergeCopyDirectory(from source: URL, to destination: URL) -> Bool {
         let fm = FileManager.default
-        guard let sourceStats = androidDataStats(source) else { return false }
-        let parent = destination.deletingLastPathComponent()
-        let temp = parent.appending(path: ".\(destination.lastPathComponent).syncing", directoryHint: .isDirectory)
-        let aside = parent.appending(path: ".\(destination.lastPathComponent).old", directoryHint: .isDirectory)
+        guard fm.fileExists(atPath: source.path) else { return false }
         do {
-            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-            try? fm.removeItem(at: temp)
-            try fm.copyItem(at: source, to: temp)
-            guard let tempStats = androidDataStats(temp),
-                  tempStats.files == sourceStats.files, tempStats.bytes == sourceStats.bytes else {
-                try? fm.removeItem(at: temp)
-                return false
-            }
-            try? fm.removeItem(at: aside)
-            if fm.fileExists(atPath: destination.path) {
-                try fm.moveItem(at: destination, to: aside)
-            }
-            do {
-                try fm.moveItem(at: temp, to: destination)
-            } catch {
-                if fm.fileExists(atPath: aside.path), !fm.fileExists(atPath: destination.path) {
-                    try? fm.moveItem(at: aside, to: destination)
-                }
-                throw error
-            }
-            guard let finalStats = androidDataStats(destination),
-                  finalStats.files == sourceStats.files, finalStats.bytes == sourceStats.bytes else {
-                return false
-            }
-            try? fm.removeItem(at: aside)
-            return true
+            try fm.createDirectory(at: destination, withIntermediateDirectories: true)
         } catch {
-            try? fm.removeItem(at: temp)
             return false
         }
+        var failed = 0
+        guard let walk = fm.enumerator(at: source, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]) else {
+            return false
+        }
+        for case let file as URL in walk {
+            guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]) else {
+                failed += 1
+                continue
+            }
+            let relative = String(file.path.dropFirst(source.path.count + 1))
+            let target = destination.appending(path: relative, directoryHint: .notDirectory)
+            if values.isDirectory == true {
+                try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+                continue
+            }
+            guard values.isRegularFile == true else { continue }
+            let sourceSize = Int64(values.fileSize ?? 0)
+            let sourceMtime = values.contentModificationDate ?? .distantPast
+            if let targetValues = try? target.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+               fm.fileExists(atPath: target.path) {
+                let targetSize = Int64(targetValues.fileSize ?? 0)
+                let targetMtime = targetValues.contentModificationDate ?? .distantPast
+                if targetSize == sourceSize, abs(targetMtime.timeIntervalSince(sourceMtime)) <= 1 {
+                    continue
+                }
+                if sourceMtime.timeIntervalSince(targetMtime) <= 1 {
+                    // Destination copy is newer (or the
+                    // same age at a different size):
+                    // newer wins, keep it.
+                    continue
+                }
+            }
+            do {
+                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let temp = target.appendingPathExtension("zcmerge-tmp")
+                try? fm.removeItem(at: temp)
+                try fm.copyItem(at: file, to: temp)
+                let tempSize = (try? temp.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+                guard Int64(tempSize ?? -1) == sourceSize else {
+                    try? fm.removeItem(at: temp)
+                    failed += 1
+                    continue
+                }
+                if fm.fileExists(atPath: target.path) {
+                    _ = try fm.replaceItemAt(target, withItemAt: temp)
+                } else {
+                    try fm.moveItem(at: temp, to: target)
+                }
+                if let modified = values.contentModificationDate {
+                    try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: target.path)
+                }
+            } catch {
+                failed += 1
+            }
+        }
+        return failed == 0
     }
 
     /// Before launch (2.0.0.59): Android/data is
@@ -605,7 +653,7 @@ enum APKRuntimeSupport {
             let liveChanged = marker == nil
                 || marker!.files != liveStats.files || marker!.bytes != liveStats.bytes
             if liveChanged {
-                guard verifiedReplaceDirectory(from: liveData, to: mirrorData) else {
+                guard mergeCopyDirectory(from: liveData, to: mirrorData) else {
                     LCUtils.zcLog("[ZC] zcdroid data sync-back failed \(package); keeping staging data")
                     return false
                 }
@@ -619,7 +667,7 @@ enum APKRuntimeSupport {
             }
         }
         guard mirrorHas else { return true }
-        guard verifiedReplaceDirectory(from: mirrorData, to: liveData) else {
+        guard mergeCopyDirectory(from: mirrorData, to: liveData) else {
             LCUtils.zcLog("[ZC] zcdroid data restore failed \(package); keeping staging data")
             return false
         }
@@ -647,7 +695,7 @@ enum APKRuntimeSupport {
         let marker = readSyncMarker(package: package, mirrorData: mirrorData)
         let unchanged = marker.map { $0.files == liveStats.files && $0.bytes == liveStats.bytes } ?? false
         if !unchanged {
-            guard verifiedReplaceDirectory(from: liveData, to: mirrorData) else {
+            guard mergeCopyDirectory(from: liveData, to: mirrorData) else {
                 LCUtils.zcLog("[ZC] zcdroid data sync-back failed \(package); staging kept")
                 return
             }
@@ -1097,7 +1145,7 @@ enum APKRuntimeSupport {
         let shellInAndroid = migrateShellIfNeeded(app, package: package, isShared: container.isShared, coreVersion: coreVersion)
         let apkFile = app.appInfo.apkFileURL ?? apkFile
         if shellInAndroid {
-            return stageFromAndroidShell(app, package: package, apkFile: apkFile, documents: documents, container: container)
+            return stageFromAndroidShell(app, package: package, apkFile: apkFile, documents: documents, container: container, coreVersion: coreVersion)
         }
         let zcdroidDir = documents
             .appending(path: "ZCModules", directoryHint: .isDirectory)
