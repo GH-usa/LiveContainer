@@ -2,6 +2,7 @@ name: ZC carbuild
 # Rebuilds Scripts/zc/Assets.car + LaunchScreen.storyboardc on macOS when the asset catalog changes.
 
 on:
+  workflow_dispatch:
   push:
     branches: [zcontainer]
     paths:
