@@ -12,7 +12,10 @@
 //  square tile follows AppDetailWidget (the most
 //  urgent app over its own blurred icon), and the
 //  ring is its Countdown. AltWidget is by Riley
-//  Testut, AGPL-3.0, as this app is. Tapping the
+//  Testut, AGPL-3.0, as this app is. The tiles sit
+//  on clear system Liquid Glass on iOS 26 and later
+//  (2.0.0.74); before that, on SideStore's own
+//  backgrounds. Tapping the
 //  widget opens SideStore the way its desktop icon
 //  does — the LiveProcess window, no refresh asked
 //  for (2.0.0.73); in edit mode it jiggles, drags
@@ -20,6 +23,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// The signing widget on a page, and everything it does.
 struct HomeWidgetCell: View {
@@ -131,6 +135,34 @@ struct HomeWidgetCell: View {
     }
 }
 
+/// Clear system Liquid Glass behind the signing
+/// widget's tile (2.0.0.74), in the Home Screen's
+/// appearance, as the folder glass is drawn
+/// (HomeFolderGlass): UIKit's glass tilts with the
+/// tile as it jiggles, SwiftUI's would not.
+@available(iOS 26.0, *)
+private struct SigningWidgetGlass: UIViewRepresentable, Animatable {
+    var cornerRadius: Double
+    /// Whether the Home Screen is in Dark Mode, which the glass follows.
+    let isDark: Bool
+
+    var animatableData: Double {
+        get { cornerRadius }
+        set { cornerRadius = newValue }
+    }
+
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        let view = UIVisualEffectView(effect: UIGlassEffect(style: .clear))
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIVisualEffectView, context: Context) {
+        view.cornerConfiguration = .corners(radius: .fixed(cornerRadius))
+        view.overrideUserInterfaceStyle = isDark ? .dark : .light
+    }
+}
+
 /// SideStore's widget gradient (AltWidget's
 /// altGradient colors, display P3), light and dark.
 private extension Color {
@@ -140,7 +172,11 @@ private extension Color {
 }
 
 /// What the signing widget shows, sized to its frame:
-/// SideStore's AltWidget faces (2.0.0.72).
+/// SideStore's AltWidget faces (2.0.0.72) over system
+/// Liquid Glass on iOS 26 and later (2.0.0.74, Jonny
+/// approved the glass preview 2026-12-22); before
+/// iOS 26 the faces keep SideStore's own backgrounds
+/// (the teal gradient wide, the blurred icon small).
 struct SigningWidgetContent: View {
     /// The frame it draws in.
     let size: CGSize
@@ -155,6 +191,7 @@ struct SigningWidgetContent: View {
 
     @Environment(HomeScreenModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(SystemAppearance.self) private var system: SystemAppearance?
     private var state: SigningWidgetState { .shared }
 
     /// The wide widget's page, three apps to a page,
@@ -169,15 +206,42 @@ struct SigningWidgetContent: View {
         Group {
             if wide {
                 wideContent
-                    .background(gradient)
             } else {
                 smallContent
-                    .background(smallBackground)
             }
         }
         .frame(width: size.width, height: size.height)
+        .background { tileBackground }
+        .overlay(alignment: .topTrailing) {
+            // AppDetailWidget's badge (SideStore's mark
+            // where the source puts its badge), over
+            // either background (2.0.0.74).
+            if !wide {
+                HomeSideStoreArtwork(size: 26, cornerRadius: 26 / 5)
+                    .padding(16)
+            }
+        }
         .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+    }
+
+    /// The tile's background: clear system Liquid
+    /// Glass on iOS 26 and later (2.0.0.74), SideStore's
+    /// own backgrounds before that. The glass is
+    /// UIKit's, as the folder glass is
+    /// (HomeFolderGlass): SwiftUI's glassEffect draws
+    /// as the upright box around a tilted shape, so it
+    /// would swell and shrink as the tile jiggles in
+    /// edit mode, while UIKit's glass tilts with it.
+    @ViewBuilder
+    private var tileBackground: some View {
+        if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
+            SigningWidgetGlass(cornerRadius: cornerRadius, isDark: system?.isDark ?? true)
+        } else if wide {
+            gradient
+        } else {
+            smallBackground
+        }
     }
 
     /// ActiveAppsWidget's container background: the
@@ -340,26 +404,22 @@ struct SigningWidgetContent: View {
         .minimumScaleFactor(0.5)
     }
 
-    /// AppDetailWidget's background: the app's icon
-    /// blurred wide under its tint (SideStore takes
-    /// the store tint; zContainer holds none, so the
-    /// gray SideStore falls back to), SideStore's
-    /// mark at the top trailing corner where the
-    /// source puts its badge.
+    /// AppDetailWidget's background, before iOS 26:
+    /// the app's icon blurred wide under its tint
+    /// (SideStore takes the store tint; zContainer
+    /// holds none, so the gray SideStore falls back
+    /// to). The badge rides as an overlay in `body`
+    /// so it sits over the glass the same way.
     private var smallBackground: some View {
-        ZStack(alignment: .topTrailing) {
-            GeometryReader { geometry in
-                ZStack {
-                    blurredIcon
-                        .frame(width: 60, height: 60, alignment: .center)
-                        .saturation(1.8)
-                        .blur(radius: 5, opaque: true)
-                        .scaleEffect(geometry.size.width / 60, anchor: .center)
-                    Color.gray.opacity(0.45)
-                }
+        GeometryReader { geometry in
+            ZStack {
+                blurredIcon
+                    .frame(width: 60, height: 60, alignment: .center)
+                    .saturation(1.8)
+                    .blur(radius: 5, opaque: true)
+                    .scaleEffect(geometry.size.width / 60, anchor: .center)
+                Color.gray.opacity(0.45)
             }
-            HomeSideStoreArtwork(size: 26, cornerRadius: 26 / 5)
-                .padding(16)
         }
     }
 

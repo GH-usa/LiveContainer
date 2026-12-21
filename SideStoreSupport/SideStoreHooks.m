@@ -1855,7 +1855,13 @@ static void SSLatencyProbe(NSString *address, BOOL force) {
     [SSLatencyProbing addObject:address];
     NSUInteger generation = SSLatencyGeneration;
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval = 5;
+    // 20s, not 5s (2.0.0.74, defense audit item 6):
+    // this probe serves the server list and the My
+    // Apps strip, where a slow-but-usable server
+    // (6–20s) must show its real latency instead of a
+    // false "timeout". The status-header probe keeps
+    // its 5s immediate-feedback budget.
+    request.timeoutInterval = 20;
     request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     NSDate *started = [NSDate date];
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -2527,14 +2533,33 @@ static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SE
 /// Mount points, all verified at install and fail-closed
 /// (any miss logs to ZCSS.log and SideStore runs untouched;
 /// the SideStore framework binary is never modified):
-/// - MyAppsViewController's supplementary data source
-///   (collectionView:viewForSupplementaryElementOfKind:
-///   atIndexPath:) is wrapped; only section 1 headers of
-///   class InstalledAppsCollectionHeaderView whose title
-///   reads Active/Installed (已激活/已安装 after
-///   translation) get the strip, so section-index drift
-///   or a title set late (willDisplay) degrades to no
-///   strip, never a misplaced one.
+/// - The supplementary data source that actually serves
+///   My Apps is wrapped. 2.0.0.73 wrapped only
+///   MyAppsViewController's own
+///   collectionView:viewForSupplementaryElementOfKind:
+///   atIndexPath:, but on device the collection view's
+///   dataSource is SideStore's
+///   CompositeCollectionViewPrefetchingDataSource
+///   <InstalledApp, UIImage> (ZCSS.log 2026-12-22:
+///   "My Apps dataSource is _TtGC9SideStore44Composite…,
+///   not MyAppsViewController"), so that wrap never fired
+///   and the strip never mounted. 2.0.0.74 follows the
+///   real dataSource: the class found on the collection
+///   view at My Apps appear time is wrapped (once per
+///   class), visible headers are configured right after
+///   wrapping, and two independent backstops ride along —
+///   willDisplaySupplementaryView on MyAppsViewController
+///   (wrapped, or added when SideStore doesn't implement
+///   it) and the header's own didMoveToWindow/layout
+///   passes. Every trigger funnels into the same gated
+///   configure: only headers of class
+///   InstalledAppsCollectionHeaderView whose title reads
+///   Active/Installed (已激活/已安装 after translation)
+///   get the strip, in whichever section that header
+///   verifiably sits (the verified section is recorded
+///   and is the only section whose height grows), so
+///   section-index drift or a title set late degrades to
+///   no strip, never a misplaced one.
 /// - Header height grows by the strip's height through
 ///   the flow-layout delegate (sizeForSupplementary when
 ///   SideStore implements it, else
@@ -2553,8 +2578,9 @@ static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SE
 ///   header has actually grown enough to hold it.
 ///
 /// Probes reuse SSLatencyProbe wholesale (same
-/// /v3/client_info GET, 5s timeout, cache, grading and
-/// formatting as the server list): a concurrent sweep of
+/// /v3/client_info GET, 20s timeout since 2.0.0.74,
+/// cache, grading and formatting as the server list):
+/// a concurrent sweep of
 /// every visible server on My Apps appear, 300s auto
 /// throttle, cached results render first, tap re-probes
 /// past both throttles, a strip generation keeps stale
@@ -2577,7 +2603,11 @@ typedef NS_ENUM(NSInteger, SSStripLatencyState) {
 };
 
 static BOOL SSStripInstalled = NO;
-static BOOL SSStripSection1Verified = NO;
+/// The section whose Active header verified, or -1.
+/// Recorded by configure (2.0.0.74): the strip follows
+/// the verifiably-Active header instead of assuming
+/// section 1, and only this section's height grows.
+static NSInteger SSStripVerifiedSection = -1;
 static BOOL SSStripCompositionalSupported = NO;
 static BOOL SSStripReferenceSizeAdded = NO;
 static NSUInteger SSStripGeneration = 0;
@@ -2591,11 +2621,21 @@ static UICollectionReusableView *(*SSMyApps_orig_viewForSupplementary)(id self, 
 static CGSize (*SSMyApps_orig_referenceSizeForHeader)(id self, SEL cmd, UICollectionView *collectionView, UICollectionViewLayout *layout, NSInteger section) = NULL;
 static CGSize (*SSMyApps_orig_sizeForSupplementary)(id self, SEL cmd, UICollectionView *collectionView, UICollectionViewLayout *layout, NSString *kind, NSIndexPath *indexPath) = NULL;
 static void (*SSMyApps_orig_viewDidAppear)(UIViewController *self, SEL cmd, BOOL animated) = NULL;
+static void (*SSMyApps_orig_willDisplaySupplementary)(id self, SEL cmd, UICollectionView *collectionView, UICollectionReusableView *view, NSString *kind, NSIndexPath *indexPath) = NULL;
 static UICollectionViewLayoutAttributes *(*SSStripHeader_orig_preferredAttributes)(UICollectionReusableView *self, SEL cmd, UICollectionViewLayoutAttributes *layoutAttributes) = NULL;
 static void (*SSStripHeader_orig_layoutSubviews)(UIView *self, SEL cmd) = NULL;
+static void (*SSStripHeader_orig_didMoveToWindow)(UIView *self, SEL cmd) = NULL;
+/// Original IMPs of runtime-wrapped classes (the real
+/// My Apps dataSource, and the delegate when it isn't
+/// MyAppsViewController), keyed by class name (2.0.0.74).
+static NSMutableDictionary<NSString *, NSValue *> *SSStripDataSourceOrigIMPs = nil;
+static NSMutableDictionary<NSString *, NSValue *> *SSStripDelegateHeightOrigIMPs = nil;
+static const void *SSStripLayoutAttemptKey = &SSStripLayoutAttemptKey;
 
 static void SSLatencyStripSweep(BOOL bypassThrottle, BOOL forceProbes, NSString *reason);
 static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectionReusableView *header, NSString *kind, NSIndexPath *indexPath);
+static void SSStripWrapRuntimeMounts(UICollectionView *collectionView, UIViewController *viewController);
+static void SSStripConfigureVisibleHeaders(UICollectionView *collectionView);
 
 static void SSStripLogOnce(NSString *signature, NSString *message) {
     if ([signature isEqualToString:SSStripLastLogSignature]) {
@@ -2820,8 +2860,9 @@ static void SSLatencyStripSweep(BOOL bypassThrottle, BOOL forceProbes, NSString 
     SSLatencyStripRefreshAll();
     // A probe cancelled from the Anisette page finishes
     // through the probe's generation guard without a
-    // refresh; settle once so its spinner still clears.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    // refresh; settle once (past the 20s probe timeout)
+    // so its spinner still clears.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(21.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (generation == SSStripGeneration) {
             SSLatencyStripRefreshAll();
         }
@@ -3220,6 +3261,13 @@ static void SSStripFindTitleAndButton(UICollectionReusableView *header, UILabel 
     if (buttonOut) *buttonOut = bestButton;
 }
 
+static BOOL SSStripTitleIsInactive(NSString *text) {
+    if (!text.length) {
+        return NO;
+    }
+    return [text.lowercaseString containsString:@"inactive"] || [text containsString:@"未激活"];
+}
+
 static BOOL SSStripTitleIsActive(NSString *text) {
     if (!text.length) {
         return NO;
@@ -3227,7 +3275,7 @@ static BOOL SSStripTitleIsActive(NSString *text) {
     NSString *lower = text.lowercaseString;
     // "Inactive" contains "active": rule the inactive
     // section out first so index drift can never pass.
-    if ([lower containsString:@"inactive"] || [text containsString:@"未激活"]) {
+    if (SSStripTitleIsInactive(text)) {
         return NO;
     }
     return [lower containsString:@"active"] || [lower containsString:@"installed"] ||
@@ -3245,7 +3293,7 @@ static void SSStripRemoveFromHeader(UICollectionReusableView *header) {
 
 static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectionReusableView *header, NSString *kind, NSIndexPath *indexPath) {
     @try {
-        if (![kind isEqualToString:UICollectionElementKindSectionHeader] || indexPath.section != 1) {
+        if (![kind isEqualToString:UICollectionElementKindSectionHeader]) {
             SSStripRemoveFromHeader(header);
             return;
         }
@@ -3261,7 +3309,7 @@ static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectio
         if (SSStripHeaderClass && ![header isKindOfClass:SSStripHeaderClass]) {
             SSStripRemoveFromHeader(header);
             SSStripLogOnce([NSString stringWithFormat:@"headerclass|%@", NSStringFromClass(header.class)],
-                [NSString stringWithFormat:@"latency strip: section 1 header %@ is not InstalledAppsCollectionHeaderView, skipped", NSStringFromClass(header.class)]);
+                [NSString stringWithFormat:@"latency strip: section %ld header %@ is not InstalledAppsCollectionHeaderView, skipped", (long)indexPath.section, NSStringFromClass(header.class)]);
             return;
         }
         UILabel *title = nil;
@@ -3279,14 +3327,19 @@ static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectio
         }
         NSString *titleText = title.text ?: @"";
         if (!SSStripTitleIsActive(titleText)) {
-            BOOL deferred = [objc_getAssociatedObject(header, SSStripDeferredKey) boolValue];
+            // A verifiably Inactive header (a reused
+            // Active header scrolling into that section)
+            // loses the strip at once, no deferral: the
+            // title is final, not late (2.0.0.74).
+            BOOL deferred = SSStripTitleIsInactive(titleText) ||
+                [objc_getAssociatedObject(header, SSStripDeferredKey) boolValue];
             if (!deferred) {
                 // SideStore may set the title in willDisplay;
                 // re-check once the header is on screen
                 // before judging the section mapping.
                 objc_setAssociatedObject(header, SSStripDeferredKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                SSStripLogOnce([NSString stringWithFormat:@"defer|%@", titleText],
-                    [NSString stringWithFormat:@"latency strip: section 1 title '%@' not Active yet, re-checking after display", titleText]);
+                SSStripLogOnce([NSString stringWithFormat:@"defer|%ld|%@", (long)indexPath.section, titleText],
+                    [NSString stringWithFormat:@"latency strip: section %ld title '%@' not Active yet, re-checking after display", (long)indexPath.section, titleText]);
                 __weak UICollectionView *weakCollectionView = collectionView;
                 __weak UICollectionReusableView *weakHeader = header;
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -3302,19 +3355,21 @@ static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectio
                 });
                 return;
             }
-            BOOL wasVerified = SSStripSection1Verified;
-            SSStripSection1Verified = NO;
+            BOOL wasVerified = SSStripVerifiedSection == indexPath.section;
+            if (wasVerified) {
+                SSStripVerifiedSection = -1;
+            }
             SSStripRemoveFromHeader(header);
             if (wasVerified) {
                 [collectionView.collectionViewLayout invalidateLayout];
             }
-            SSStripLogOnce([NSString stringWithFormat:@"title|%@", titleText],
-                [NSString stringWithFormat:@"latency strip: section 1 title '%@' is not Active/Installed, skipped", titleText]);
+            SSStripLogOnce([NSString stringWithFormat:@"title|%ld|%@", (long)indexPath.section, titleText],
+                [NSString stringWithFormat:@"latency strip: section %ld title '%@' is not Active/Installed, skipped", (long)indexPath.section, titleText]);
             return;
         }
         objc_setAssociatedObject(header, SSStripDeferredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        BOOL wasVerified = SSStripSection1Verified;
-        SSStripSection1Verified = YES;
+        BOOL wasVerified = SSStripVerifiedSection == indexPath.section;
+        SSStripVerifiedSection = indexPath.section;
         UIView *host = [header respondsToSelector:@selector(contentView)] ? [(id)header contentView] : header;
         SSLatencyStripView *strip = nil;
         UIView *tagged = [header viewWithTag:SSLatencyStripTag];
@@ -3340,7 +3395,7 @@ static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectio
                 SSStripViews = [NSHashTable weakObjectsHashTable];
             }
             [SSStripViews addObject:strip];
-            ZCSSLog(@"latency strip: installed in Active header");
+            ZCSSLog([NSString stringWithFormat:@"latency strip: installed in Active header section=%ld", (long)indexPath.section]);
         }
         strip.collectionView = collectionView;
         strip.titleLabelRef = title;
@@ -3351,7 +3406,7 @@ static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectio
         [strip alignTitle];
         if (!wasVerified) {
             [collectionView.collectionViewLayout invalidateLayout];
-            ZCSSLog(@"latency strip: Active header verified, layout invalidated for strip height");
+            ZCSSLog([NSString stringWithFormat:@"latency strip: Active header verified section=%ld, layout invalidated for strip height", (long)indexPath.section]);
             __weak SSLatencyStripView *weakStrip = strip;
             __weak UICollectionReusableView *weakHeader = header;
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -3381,27 +3436,109 @@ static UICollectionReusableView *SSMyApps_hook_viewForSupplementary(id self, SEL
     return view;
 }
 
+/// The original IMP recorded for a runtime-wrapped
+/// class, walking up superclasses (2.0.0.74).
+static IMP SSStripOrigIMP(NSDictionary<NSString *, NSValue *> *imps, Class cls) {
+    for (Class c = cls; c; c = class_getSuperclass(c)) {
+        NSValue *value = imps[NSStringFromClass(c)];
+        if (value) {
+            return (IMP)[value pointerValue];
+        }
+    }
+    return NULL;
+}
+
 static CGSize SSMyApps_hook_referenceSizeForHeader(id self, SEL cmd, UICollectionView *collectionView, UICollectionViewLayout *layout, NSInteger section) {
     CGSize size = CGSizeZero;
-    if (SSMyApps_orig_referenceSizeForHeader) {
+    IMP delegateOrig = SSStripOrigIMP(SSStripDelegateHeightOrigIMPs, [self class]);
+    if (delegateOrig) {
+        size = ((CGSize (*)(id, SEL, UICollectionView *, UICollectionViewLayout *, NSInteger))delegateOrig)(self, cmd, collectionView, layout, section);
+    } else if (SSMyApps_orig_referenceSizeForHeader) {
         size = SSMyApps_orig_referenceSizeForHeader(self, cmd, collectionView, layout, section);
     } else if (SSStripReferenceSizeAdded && [layout isKindOfClass:UICollectionViewFlowLayout.class]) {
         size = ((UICollectionViewFlowLayout *)layout).headerReferenceSize;
     }
-    if (section == 1 && SSStripSection1Verified && size.height > 0) {
+    if (SSStripVerifiedSection >= 0 && section == SSStripVerifiedSection && size.height > 0) {
         size.height += SSLatencyStripExtraHeight;
     }
     return size;
 }
 
 static CGSize SSMyApps_hook_sizeForSupplementary(id self, SEL cmd, UICollectionView *collectionView, UICollectionViewLayout *layout, NSString *kind, NSIndexPath *indexPath) {
-    CGSize size = SSMyApps_orig_sizeForSupplementary
-        ? SSMyApps_orig_sizeForSupplementary(self, cmd, collectionView, layout, kind, indexPath) : CGSizeZero;
+    IMP delegateOrig = SSStripOrigIMP(SSStripDelegateHeightOrigIMPs, [self class]);
+    CGSize size = delegateOrig
+        ? ((CGSize (*)(id, SEL, UICollectionView *, UICollectionViewLayout *, NSString *, NSIndexPath *))delegateOrig)(self, cmd, collectionView, layout, kind, indexPath)
+        : (SSMyApps_orig_sizeForSupplementary
+            ? SSMyApps_orig_sizeForSupplementary(self, cmd, collectionView, layout, kind, indexPath) : CGSizeZero);
     if ([kind isEqualToString:UICollectionElementKindSectionHeader] &&
-        indexPath.section == 1 && SSStripSection1Verified && size.height > 0) {
+        SSStripVerifiedSection >= 0 && indexPath.section == SSStripVerifiedSection && size.height > 0) {
         size.height += SSLatencyStripExtraHeight;
     }
     return size;
+}
+
+/// The real dataSource's supplementary method, wrapped
+/// at runtime (2.0.0.74): SideStore serves My Apps
+/// through CompositeCollectionViewPrefetchingDataSource,
+/// not MyAppsViewController, so the mount follows the
+/// class actually on the collection view.
+static UICollectionReusableView *SSStripDataSource_hook_viewForSupplementary(id self, SEL cmd, UICollectionView *collectionView, NSString *kind, NSIndexPath *indexPath) {
+    IMP orig = SSStripOrigIMP(SSStripDataSourceOrigIMPs, [self class]);
+    UICollectionReusableView *view = orig
+        ? ((UICollectionReusableView *(*)(id, SEL, UICollectionView *, NSString *, NSIndexPath *))orig)(self, cmd, collectionView, kind, indexPath)
+        : nil;
+    if (view) {
+        SSStripConfigureHeader(collectionView, view, kind, indexPath);
+    }
+    return view;
+}
+
+/// willDisplay backstop (2.0.0.74): the delegate sees
+/// every header with its title already set, whatever
+/// object the dataSource is.
+static void SSMyApps_hook_willDisplaySupplementary(id self, SEL cmd, UICollectionView *collectionView, UICollectionReusableView *view, NSString *kind, NSIndexPath *indexPath) {
+    if (SSMyApps_orig_willDisplaySupplementary) {
+        SSMyApps_orig_willDisplaySupplementary(self, cmd, collectionView, view, kind, indexPath);
+    }
+    if (view) {
+        SSStripConfigureHeader(collectionView, view, kind, indexPath);
+    }
+}
+
+/// Configures a header found on screen, locating its
+/// collection view and section by identity (2.0.0.74).
+static void SSStripConfigureVisibleHeader(UICollectionReusableView *header) {
+    UIView *ancestor = header.superview;
+    while (ancestor && ![ancestor isKindOfClass:UICollectionView.class]) {
+        ancestor = ancestor.superview;
+    }
+    UICollectionView *collectionView = (UICollectionView *)ancestor;
+    if (!collectionView) {
+        return;
+    }
+    for (NSInteger section = 0; section < collectionView.numberOfSections; section++) {
+        NSIndexPath *indexPath = [NSIndexPath indexPathForItem:0 inSection:section];
+        if ([collectionView supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:indexPath] == header) {
+            SSStripConfigureHeader(collectionView, header, UICollectionElementKindSectionHeader, indexPath);
+            return;
+        }
+    }
+}
+
+/// Configures every header the collection view is
+/// currently showing (2.0.0.74): covers headers
+/// created before the runtime dataSource wrap landed.
+static void SSStripConfigureVisibleHeaders(UICollectionView *collectionView) {
+    if (!collectionView) {
+        return;
+    }
+    for (NSInteger section = 0; section < collectionView.numberOfSections; section++) {
+        NSIndexPath *indexPath = [NSIndexPath indexPathForItem:0 inSection:section];
+        UICollectionReusableView *header = [collectionView supplementaryViewForElementKind:UICollectionElementKindSectionHeader atIndexPath:indexPath];
+        if (header) {
+            SSStripConfigureHeader(collectionView, header, UICollectionElementKindSectionHeader, indexPath);
+        }
+    }
 }
 
 /// Compositional layouts size supplementary views through
@@ -3444,21 +3581,54 @@ static void SSStripHeader_hook_layoutSubviews(UIView *self, SEL cmd) {
     UIView *tagged = [self viewWithTag:SSLatencyStripTag];
     if ([tagged isKindOfClass:SSLatencyStripView.class]) {
         [(SSLatencyStripView *)tagged alignTitle];
+        return;
     }
+    // Backstop (2.0.0.74): a header on screen with no
+    // strip tries to mount once per distinct title, so
+    // a title set after creation (or a trigger that
+    // never fired) still lands, without retrying on
+    // every layout pass.
+    if (!self.window) {
+        return;
+    }
+    UILabel *title = nil;
+    SSStripFindTitleAndButton((UICollectionReusableView *)self, &title, NULL);
+    NSString *signature = title.text ?: @"";
+    if ([signature isEqualToString:objc_getAssociatedObject(self, SSStripLayoutAttemptKey)]) {
+        return;
+    }
+    objc_setAssociatedObject(self, SSStripLayoutAttemptKey, signature, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    SSStripConfigureVisibleHeader((UICollectionReusableView *)self);
+}
+
+static void SSStripHeader_hook_didMoveToWindow(UIView *self, SEL cmd) {
+    if (SSStripHeader_orig_didMoveToWindow) {
+        SSStripHeader_orig_didMoveToWindow(self, cmd);
+    }
+    if (!self.window) {
+        return;
+    }
+    __weak UICollectionReusableView *weakHeader = (UICollectionReusableView *)self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UICollectionReusableView *header = weakHeader;
+        if (header && header.window) {
+            SSStripConfigureVisibleHeader(header);
+        }
+    });
 }
 
 static void SSMyApps_hook_viewDidAppear(UIViewController *self, SEL cmd, BOOL animated) {
     if (SSMyApps_orig_viewDidAppear) {
         SSMyApps_orig_viewDidAppear(self, cmd, animated);
     }
-    // The supplementary wrap only fires when MyApps itself
-    // is the data source; leave a log trace if a future
-    // SideStore moves that role elsewhere.
+    // Follow the real dataSource/delegate (2.0.0.74):
+    // SideStore serves My Apps through a composite
+    // dataSource object, so the runtime classes found
+    // here are wrapped and the headers already on
+    // screen are configured immediately.
     UICollectionView *collectionView = [(UICollectionViewController *)self collectionView];
-    if (collectionView && collectionView.dataSource && collectionView.dataSource != (id)self) {
-        SSStripLogOnce([NSString stringWithFormat:@"datasource|%@", NSStringFromClass(collectionView.dataSource.class)],
-            [NSString stringWithFormat:@"latency strip: My Apps dataSource is %@, not MyAppsViewController, strip will not mount", NSStringFromClass(collectionView.dataSource.class)]);
-    }
+    SSStripWrapRuntimeMounts(collectionView, self);
+    SSStripConfigureVisibleHeaders(collectionView);
     SSLatencyStripRefreshAll();
     SSLatencyStripSweep(NO, NO, @"appear");
 }
@@ -3487,6 +3657,64 @@ static BOOL SSStripWrapMethod(Class cls, SEL sel, IMP newIMP, IMP *origOut) {
     *origOut = orig;
     method_setImplementation(method, newIMP);
     return YES;
+}
+
+/// Wraps the supplementary method of the class that
+/// actually serves My Apps headers, and the header
+/// height method of the delegate when the delegate
+/// isn't MyAppsViewController (2.0.0.74). Each class
+/// is wrapped once; the mount state is logged so a
+/// device log names the exact classes involved.
+static void SSStripWrapRuntimeMounts(UICollectionView *collectionView, UIViewController *viewController) {
+    if (!collectionView) {
+        return;
+    }
+    @try {
+        Class dataSourceClass = collectionView.dataSource ? [collectionView.dataSource class] : Nil;
+        Class delegateClass = collectionView.delegate ? [collectionView.delegate class] : Nil;
+        SSStripLogOnce([NSString stringWithFormat:@"mounts|%@|%@|%@",
+                            NSStringFromClass(dataSourceClass), NSStringFromClass(delegateClass),
+                            NSStringFromClass(collectionView.collectionViewLayout.class)],
+            [NSString stringWithFormat:@"latency strip: My Apps mounts dataSource=%@ delegate=%@ layout=%@ sections=%ld",
+                NSStringFromClass(dataSourceClass), NSStringFromClass(delegateClass),
+                NSStringFromClass(collectionView.collectionViewLayout.class), (long)collectionView.numberOfSections]);
+        SEL supplementarySel = @selector(collectionView:viewForSupplementaryElementOfKind:atIndexPath:);
+        if (dataSourceClass && !SSStripDataSourceOrigIMPs[NSStringFromClass(dataSourceClass)] &&
+            class_getInstanceMethod(dataSourceClass, supplementarySel)) {
+            IMP orig = NULL;
+            if (SSStripWrapMethod(dataSourceClass, supplementarySel, (IMP)SSStripDataSource_hook_viewForSupplementary, &orig)) {
+                if (!SSStripDataSourceOrigIMPs) {
+                    SSStripDataSourceOrigIMPs = [NSMutableDictionary dictionary];
+                }
+                SSStripDataSourceOrigIMPs[NSStringFromClass(dataSourceClass)] = [NSValue valueWithPointer:(void *)orig];
+                ZCSSLog([NSString stringWithFormat:@"latency strip: dataSource wrapped class=%@", NSStringFromClass(dataSourceClass)]);
+            } else {
+                SSStripLogOnce([NSString stringWithFormat:@"dswrapfail|%@", NSStringFromClass(dataSourceClass)],
+                    [NSString stringWithFormat:@"latency strip: dataSource wrap failed class=%@, willDisplay/header backstops remain", NSStringFromClass(dataSourceClass)]);
+            }
+        }
+        if (delegateClass && delegateClass != [viewController class] &&
+            !SSStripDelegateHeightOrigIMPs[NSStringFromClass(delegateClass)]) {
+            SEL sizeSel = @selector(collectionView:layout:sizeForSupplementaryViewOfKind:atIndexPath:);
+            SEL referenceSel = @selector(collectionView:layout:referenceSizeForHeaderInSection:);
+            IMP orig = NULL;
+            BOOL wrapped = NO;
+            if (class_getInstanceMethod(delegateClass, sizeSel)) {
+                wrapped = SSStripWrapMethod(delegateClass, sizeSel, (IMP)SSMyApps_hook_sizeForSupplementary, &orig);
+            } else if (class_getInstanceMethod(delegateClass, referenceSel)) {
+                wrapped = SSStripWrapMethod(delegateClass, referenceSel, (IMP)SSMyApps_hook_referenceSizeForHeader, &orig);
+            }
+            if (wrapped) {
+                if (!SSStripDelegateHeightOrigIMPs) {
+                    SSStripDelegateHeightOrigIMPs = [NSMutableDictionary dictionary];
+                }
+                SSStripDelegateHeightOrigIMPs[NSStringFromClass(delegateClass)] = [NSValue valueWithPointer:(void *)orig];
+                ZCSSLog([NSString stringWithFormat:@"latency strip: delegate height wrapped class=%@", NSStringFromClass(delegateClass)]);
+            }
+        }
+    } @catch (NSException *exception) {
+        ZCSSLog([NSString stringWithFormat:@"latency strip: runtime mount wrap failed %@, backstops remain", exception]);
+    }
 }
 
 static void SSInstallLatencyStrip(void) {
@@ -3576,6 +3804,32 @@ static void SSInstallLatencyStrip(void) {
     } else {
         ZCSSLog(@"latency strip: header layoutSubviews wrap failed, title alignment falls back to configure-time passes");
     }
+    BOOL moveOK = SSStripWrapMethod(SSStripHeaderClass, @selector(didMoveToWindow), (IMP)SSStripHeader_hook_didMoveToWindow, &orig);
+    if (moveOK) {
+        SSStripHeader_orig_didMoveToWindow = (void (*)(UIView *, SEL))orig;
+    } else {
+        ZCSSLog(@"latency strip: header didMoveToWindow wrap failed, other mount triggers remain");
+    }
+    // willDisplay backstop (2.0.0.74): wrap
+    // MyAppsViewController's willDisplaySupplementary
+    // when SideStore implements it, add it when it
+    // doesn't (the delegate is the view controller, so
+    // an added optional delegate method is called).
+    BOOL willDisplayOK = NO;
+    SEL willDisplaySel = @selector(collectionView:willDisplaySupplementaryView:forElementKind:atIndexPath:);
+    if (class_getInstanceMethod(myAppsClass, willDisplaySel)) {
+        willDisplayOK = SSStripWrapMethod(myAppsClass, willDisplaySel, (IMP)SSMyApps_hook_willDisplaySupplementary, &orig);
+        if (willDisplayOK) {
+            SSMyApps_orig_willDisplaySupplementary = (void (*)(id, SEL, UICollectionView *, UICollectionReusableView *, NSString *, NSIndexPath *))orig;
+        }
+    } else {
+        struct objc_method_description description = protocol_getMethodDescription(@protocol(UICollectionViewDelegate), willDisplaySel, NO, YES);
+        const char *types = description.types ?: "v@:@@@@" ;
+        willDisplayOK = class_addMethod(myAppsClass, willDisplaySel, (IMP)SSMyApps_hook_willDisplaySupplementary, types);
+    }
+    if (!willDisplayOK) {
+        ZCSSLog(@"latency strip: willDisplaySupplementary wrap failed, dataSource/header backstops remain");
+    }
     if (SSStripWrapMethod(myAppsClass, @selector(viewDidAppear:), (IMP)SSMyApps_hook_viewDidAppear, &orig)) {
         SSMyApps_orig_viewDidAppear = (void (*)(UIViewController *, SEL, BOOL))orig;
     } else {
@@ -3593,9 +3847,9 @@ static void SSInstallLatencyStrip(void) {
         SSLatencyStripSweep(YES, NO, @"selection");
     }];
     SSStripInstalled = YES;
-    ZCSSLog([NSString stringWithFormat:@"latency strip: hooks installed myApps=%@ header=%@ height=%@ preferred=%d layout=%d liveProcess=%d",
+    ZCSSLog([NSString stringWithFormat:@"latency strip: hooks installed myApps=%@ header=%@ height=%@ preferred=%d layout=%d move=%d willDisplay=%d liveProcess=%d",
         NSStringFromClass(myAppsClass), NSStringFromClass(SSStripHeaderClass), heightStrategy,
-        preferredOK ? 1 : 0, layoutOK ? 1 : 0, NSUserDefaults.isLiveProcess ? 1 : 0]);
+        preferredOK ? 1 : 0, layoutOK ? 1 : 0, moveOK ? 1 : 0, willDisplayOK ? 1 : 0, NSUserDefaults.isLiveProcess ? 1 : 0]);
 }
 
 #pragma mark - News tab removal

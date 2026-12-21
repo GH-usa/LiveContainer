@@ -134,12 +134,26 @@ extern void ZCSSLog(NSString *message);
 // or underflow straight out of the mapping.
 static void LCFixMachOCodeSignatureSize(NSURL *file) {
     LCParseMachO(file.fileSystemRepresentation, NO, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t sliceSize) {
-        const uint8_t *commandsEnd = (const uint8_t *)header + sizeof(struct mach_header_64) + header->sizeofcmds;
+        // 32-bit slices carry the 28-byte header
+        // (2.0.0.74; upstream #1805): starting their
+        // walk at the 64-bit size read commands four
+        // bytes late, so a malformed ARM+ARM64
+        // framework's signature size never got fixed
+        // and ZSign refused it. ARM64 slices walk
+        // exactly as before.
+        if (sliceSize < sizeof(struct mach_header)) {
+            return;
+        }
+        size_t headerSize = header->magic == MH_MAGIC ? sizeof(struct mach_header) : sizeof(struct mach_header_64);
+        if (sliceSize < headerSize) {
+            return;
+        }
+        const uint8_t *commandsEnd = (const uint8_t *)header + headerSize + header->sizeofcmds;
         const uint8_t *sliceEnd = (const uint8_t *)header + sliceSize;
         if (commandsEnd > sliceEnd) {
             commandsEnd = sliceEnd;
         }
-        struct load_command *command = (struct load_command *)((uint8_t*)header + sizeof(struct mach_header_64));
+        struct load_command *command = (struct load_command *)((uint8_t*)header + headerSize);
         for(int i = 0; i < header->ncmds && command; i++) {
             if ((const uint8_t *)command + sizeof(struct load_command) > commandsEnd ||
                 command->cmdsize < sizeof(struct load_command) ||

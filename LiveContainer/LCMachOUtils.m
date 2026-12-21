@@ -35,11 +35,23 @@ static uint32_t rnd32(uint32_t v, uint32_t r) {
 // helpers now; a malformed command ends the walk
 // instead of the process.
 
+/// A slice's header size: 32-bit slices (MH_MAGIC)
+/// carry the 28-byte header, everything else the
+/// 64-byte one (2.0.0.74; upstream #1805). Walks that
+/// assumed the 64-bit size read ARM slices' commands
+/// four bytes late.
+static size_t LCHeaderSize(const struct mach_header_64 *header) {
+    return header->magic == MH_MAGIC ? sizeof(struct mach_header) : sizeof(struct mach_header_64);
+}
+
 /// The end of a slice's load-command region: the
 /// header's sizeofcmds, clamped to the slice.
 static const uint8_t *LCCommandsEnd(const struct mach_header_64 *header, uint64_t sliceSize) {
-    const uint8_t *start = (const uint8_t *)header + sizeof(struct mach_header_64);
+    const uint8_t *start = (const uint8_t *)header + LCHeaderSize(header);
     const uint8_t *sliceEnd = (const uint8_t *)header + sliceSize;
+    if (sliceEnd < start) {
+        return sliceEnd;
+    }
     const uint8_t *end = start + header->sizeofcmds;
     return end < sliceEnd ? end : sliceEnd;
 }
@@ -335,8 +347,19 @@ int LCPatchExecSlice(const char *path, struct mach_header_64 *header, uint64_t s
     // https://github.com/apple-oss-distributions/dyld/blob/93bd81f9d7fcf004fcebcb66ec78983882b41e71/mach_o/Header.cpp#L678
     struct load_command *command2 = (struct load_command *)imageHeaderPtr;
     __block int   depCount = 0;
-    const char**  depPaths = malloc(header->ncmds * sizeof(char*));
-    for(int i = 0; i < header->ncmds && command2; i++) {
+    // Cap the dedup table by what the command region
+    // can hold (2.0.0.74): a malformed ncmds used to
+    // size this malloc unchecked, and a failed malloc
+    // turned the depPaths store below into a null
+    // write. Each command is at least 8 bytes, so
+    // sizeofcmds/8 bounds the dependency count; no
+    // table, no dedup pass (ans unchanged).
+    uint32_t depCapacity = header->sizeofcmds / 8 + 1;
+    if (depCapacity > header->ncmds) {
+        depCapacity = header->ncmds;
+    }
+    const char**  depPaths = depCapacity ? malloc(depCapacity * sizeof(char*)) : NULL;
+    for(int i = 0; depPaths && i < header->ncmds && command2; i++) {
         if (!LCCommandFits(command2, commandsEnd, sizeof(struct load_command))) {
             break;
         }
@@ -361,7 +384,7 @@ int LCPatchExecSlice(const char *path, struct mach_header_64 *header, uint64_t s
                         break;
                     }
                 }
-                if (!duplicated) {
+                if (!duplicated && depCount < (int)depCapacity) {
                     depPaths[depCount] = loadPath;
                     ++depCount;
                 }
@@ -651,33 +674,62 @@ struct ui_CS_blob {
 };
 
 
-struct code_signature_command* findSignatureCommand(struct mach_header_64* header) {
-    uint8_t *imageHeaderPtr = (uint8_t*)header + sizeof(struct mach_header_64);
-    struct load_command *command = (struct load_command *)imageHeaderPtr;
-    struct code_signature_command* codeSignCommand = 0;
-    for(int i = 0; i < header->ncmds; i++) {
-        if(command->cmd == LC_CODE_SIGNATURE) {
-            codeSignCommand = (struct code_signature_command*)command;
+/// The slice's LC_CODE_SIGNATURE command, found with
+/// the bounded walk every other command walk uses
+/// (2.0.0.74): this read-only path was the .46
+/// discipline's one escape — cmdsize 0 spun it
+/// forever and a garbage cmdsize walked it out of
+/// the mapping, on the signature-skip path a
+/// malformed ARM64 executable reaches at install
+/// time. A malformed command now ends the walk with
+/// no signature found, and the caller re-signs.
+struct code_signature_command* findSignatureCommand(struct mach_header_64* header, uint64_t sliceSize) {
+    if (!header || sliceSize < sizeof(struct mach_header)) {
+        return NULL;
+    }
+    const uint8_t *commandsEnd = LCCommandsEnd(header, sliceSize);
+    struct load_command *command = (struct load_command *)((uint8_t *)header + LCHeaderSize(header));
+    for(int i = 0; i < header->ncmds && command; i++) {
+        if (!LCCommandFits(command, commandsEnd, sizeof(struct load_command))) {
             break;
         }
-        command = (struct load_command *)((void *)command + command->cmdsize);
+        if(command->cmd == LC_CODE_SIGNATURE) {
+            return LCCommandFits(command, commandsEnd, sizeof(struct code_signature_command))
+                ? (struct code_signature_command*)command : NULL;
+        }
+        command = LCNextCommand(command, commandsEnd);
     }
-    return codeSignCommand;
+    return NULL;
 }
 
-NSString* getEntitlementXML(struct mach_header_64* header, void** entitlementXMLPtrOut) {
-    struct code_signature_command* codeSignCommand = findSignatureCommand(header);
+NSString* getEntitlementXML(struct mach_header_64* header, uint64_t sliceSize, void** entitlementXMLPtrOut) {
+    struct code_signature_command* codeSignCommand = findSignatureCommand(header, sliceSize);
 
     if(!codeSignCommand) {
         return @"Unable to find LC_CODE_SIGNATURE command.";
+    }
+    // Every offset and length below is checked against
+    // the slice before it is followed (2.0.0.74): a
+    // dataoff past the mapping used to crash here.
+    if (codeSignCommand->datasize < sizeof(struct ui_CS_SuperBlob) ||
+        (uint64_t)codeSignCommand->dataoff + codeSignCommand->datasize > sliceSize) {
+        return @"CodeSign blob out of bounds.";
     }
     struct ui_CS_SuperBlob* blob = (void*)header + codeSignCommand->dataoff;
     if(blob->magic != OSSwapInt32(0xfade0cc0)) {
         return [NSString stringWithFormat:@"CodeSign blob magic mismatch %8x.", blob->magic];
     }
+    uint32_t blobLength = OSSwapInt32(blob->length);
+    if (blobLength < sizeof(struct ui_CS_SuperBlob) || blobLength > codeSignCommand->datasize) {
+        return @"CodeSign blob out of bounds.";
+    }
+    uint32_t indexCount = OSSwapInt32(blob->count);
+    if (indexCount > (blobLength - sizeof(struct ui_CS_SuperBlob)) / sizeof(struct ui_CS_BlobIndex)) {
+        return @"CodeSign blob out of bounds.";
+    }
     struct ui_CS_BlobIndex* entitlementBlobIndex = 0;
     struct ui_CS_BlobIndex* nowIndex = (void*)blob + sizeof(struct ui_CS_SuperBlob);
-    for(int i = 0; i < OSSwapInt32(blob->count); i++) {
+    for(uint32_t i = 0; i < indexCount; i++) {
         if(OSSwapInt32(nowIndex->type) == 5) {
             entitlementBlobIndex = nowIndex;
             break;
@@ -687,19 +739,31 @@ NSString* getEntitlementXML(struct mach_header_64* header, void** entitlementXML
     if(entitlementBlobIndex == 0) {
         return @"[LC] entitlement blob index not found.";
     }
-    struct ui_CS_blob* entitlementBlob = (void*)blob + OSSwapInt32(entitlementBlobIndex->offset);
+    uint32_t entitlementOffset = OSSwapInt32(entitlementBlobIndex->offset);
+    if ((uint64_t)entitlementOffset + sizeof(struct ui_CS_blob) > blobLength) {
+        return @"CodeSign blob out of bounds.";
+    }
+    struct ui_CS_blob* entitlementBlob = (void*)blob + entitlementOffset;
     if(entitlementBlob->magic != OSSwapInt32(0xfade7171)) {
-        return [NSString stringWithFormat:@"EntitlementBlob magic mismatch %8x.", blob->magic];
+        return [NSString stringWithFormat:@"EntitlementBlob magic mismatch %8x.", entitlementBlob->magic];
     };
-    int32_t xmlLength = OSSwapInt32(entitlementBlob->length) - sizeof(struct ui_CS_blob);
+    uint32_t entitlementLength = OSSwapInt32(entitlementBlob->length);
+    if (entitlementLength < sizeof(struct ui_CS_blob) ||
+        (uint64_t)entitlementOffset + entitlementLength > blobLength) {
+        return @"CodeSign blob out of bounds.";
+    }
+    int32_t xmlLength = (int32_t)(entitlementLength - sizeof(struct ui_CS_blob));
     void* xmlPtr = (void*)entitlementBlob + sizeof(struct ui_CS_blob);
-    
+
     if(entitlementXMLPtrOut) {
         *entitlementXMLPtrOut = xmlPtr;
     }
 
     // entitlement xml in executable don't have \0 so we have to copy it first
-    char* xmlString = malloc(xmlLength + 1);
+    char* xmlString = malloc((size_t)xmlLength + 1);
+    if (!xmlString) {
+        return @"CodeSign blob out of bounds.";
+    }
     memcpy(xmlString, xmlPtr, xmlLength);
     xmlString[xmlLength] = 0;
 
@@ -717,8 +781,15 @@ bool checkCodeSignature(const char* path) {
         }
         checked = true;
         
-        struct code_signature_command* codeSignatureCommand = findSignatureCommand(header);
+        struct code_signature_command* codeSignatureCommand = findSignatureCommand(header, size);
         if(!codeSignatureCommand) {
+            return;
+        }
+        // A signature range past the slice end is not a
+        // signature to verify (2.0.0.74): fail closed
+        // here instead of handing the kernel a bogus
+        // blob range.
+        if ((uint64_t)codeSignatureCommand->dataoff + codeSignatureCommand->datasize > size) {
             return;
         }
         off_t sliceOffset = (void*)header - filePtr;
@@ -782,7 +853,7 @@ NSString* getExecutableEntitlementXML(NSString* path) {
     __block NSString* ans = @"Failed to find main executable?";
     // it seems the debug build messes the code signature region up, so we search the executable file on the disk instead.
     LCParseMachO(path.UTF8String, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr, uint64_t size) {
-        ans = getEntitlementXML(header, 0);
+        ans = getEntitlementXML(header, size, 0);
     });
     return ans;
 }

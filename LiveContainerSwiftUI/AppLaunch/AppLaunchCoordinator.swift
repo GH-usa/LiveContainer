@@ -3,6 +3,7 @@
 //  LiveContainerSwiftUI
 //
 
+import CryptoKit
 import SwiftUI
 
 /// Installs, launches, hides and removes the apps inside zContainer, whichever
@@ -473,31 +474,176 @@ final class AppLaunchCoordinator {
             return
         }
 
-        // A folder of its own for each download, whatever the address ends
-        // in, deleted however the install ends.
+        // A stable folder per address (2.0.0.74): the
+        // download engine keys resume on (url,
+        // destination), so the old per-attempt UUID
+        // folder made every retry start over and threw
+        // a finished package away when the install
+        // after it failed. The folder now survives a
+        // failure — chunks resume, a finished package
+        // is reused after revalidation — and goes away
+        // on success or when the person stops the
+        // install; the launch sweep ages out the rest.
         let fileManager = FileManager.default
-        let downloadFolder = fileManager.temporaryDirectory
-            .appending(path: Self.downloadFolderPrefix + UUID().uuidString, directoryHint: .isDirectory)
-        defer { try? fileManager.removeItem(at: downloadFolder) }
+        let downloadFolder = Self.installDownloadFolder(for: installUrl)
+        let destinationURL = downloadFolder.appending(path: "App.ipa", directoryHint: .notDirectory)
+        var keepDownload = false
+        defer {
+            if !keepDownload {
+                ZCDownloadEngine.shared.discard(destination: destinationURL)
+                try? fileManager.removeItem(at: downloadFolder)
+            }
+        }
         do {
             try fileManager.createDirectory(at: downloadFolder, withIntermediateDirectories: true)
-            let destinationURL = downloadFolder.appending(path: "App.ipa", directoryHint: .notDirectory)
             installDownloadURL = destinationURL
             noteInstallActivity()
-            try await downloadHelper.download(url: installUrl, to: destinationURL)
-            noteInstallActivity()
-            if downloadHelper.cancelled {
-                return
+            if await Self.reusableDownload(at: destinationURL, in: downloadFolder, for: installUrl) {
+                let bytes = (try? fileManager.attributesOfItem(atPath: destinationURL.path))?[.size] as? NSNumber
+                LCUtils.zcLog("[ZC] install download reused url=\(installUrl.absoluteString) bytes=\(bytes?.int64Value ?? 0)")
+                downloadHelper.downloadProgress = 1
+                downloadHelper.downloadedSize = bytes?.int64Value ?? 0
+                downloadHelper.totalSize = bytes?.int64Value ?? 0
+            } else {
+                try await downloadHelper.download(url: installUrl, to: destinationURL)
+                noteInstallActivity()
+                if downloadHelper.cancelled {
+                    return
+                }
+                await Self.recordDownloadMetadata(in: downloadFolder, for: installUrl, destination: destinationURL)
             }
-            try await installIpaFile(destinationURL, policy: policy)
+            let outcome = try await installIpaFile(destinationURL, policy: policy)
+            // Keeping the installed copy keeps the
+            // package too: changing one's mind within
+            // the retention window shouldn't re-download.
+            keepDownload = outcome.app == nil
+            if keepDownload {
+                Self.touchInstallFolder(downloadFolder)
+            }
         } catch is CancellationError {
-            // Stopped from the installing icon; nothing to report.
+            // Stopped from the installing icon; the
+            // download goes with it. Nothing to report.
         } catch {
+            keepDownload = true
+            Self.touchInstallFolder(downloadFolder)
             errorMessage = error.localizedDescription
         }
     }
 
-    /// What the folder each download goes in is named, before its UUID.
+    /// The stable download folder for an address: the
+    /// first 16 hex digits of its SHA-256 under the
+    /// install prefix, so retries of one address land
+    /// on the engine's resume key (2.0.0.74).
+    private static func installDownloadFolder(for url: URL) -> URL {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        let name = digest.map { String(format: "%02x", $0) }.joined().prefix(16)
+        return FileManager.default.temporaryDirectory
+            .appending(path: downloadFolderPrefix + name, directoryHint: .isDirectory)
+    }
+
+    /// What a finished install download remembers, so a
+    /// retry can tell the package on disk is still the
+    /// one its address serves (2.0.0.74).
+    private struct InstallDownloadMetadata: Codable {
+        var url: String
+        var total: Int64
+        var etag: String?
+        var lastModified: String?
+        var finishedAt: TimeInterval
+    }
+
+    private static let installDownloadRetention: TimeInterval = 24 * 3600
+
+    private static func installMetadataURL(in folder: URL) -> URL {
+        folder.appending(path: "InstallMeta.json", directoryHint: .notDirectory)
+    }
+
+    private static func loadDownloadMetadata(in folder: URL) -> InstallDownloadMetadata? {
+        guard let data = try? Data(contentsOf: installMetadataURL(in: folder)) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(InstallDownloadMetadata.self, from: data)
+    }
+
+    /// Records a finished download's size and the
+    /// server's validators, for the reuse check.
+    private static func recordDownloadMetadata(in folder: URL, for url: URL, destination: URL) async {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: destination.path))?[.size] as? NSNumber
+        guard let total = bytes?.int64Value, total > 0 else {
+            return
+        }
+        let head = await headInfo(for: url)
+        let metadata = InstallDownloadMetadata(
+            url: url.absoluteString, total: total,
+            etag: head?.etag, lastModified: head?.lastModified,
+            finishedAt: Date().timeIntervalSince1970)
+        if let data = try? JSONEncoder().encode(metadata) {
+            try? data.write(to: installMetadataURL(in: folder), options: .atomic)
+        }
+        touchInstallFolder(folder)
+    }
+
+    /// Whether the package already in the folder can
+    /// install without downloading again: it matches
+    /// its recorded size, is inside the retention
+    /// window, and still matches what its address
+    /// serves when the server answers a HEAD. A
+    /// mismatch discards the package and its engine
+    /// job, so the download that follows is fresh; a
+    /// server that doesn't answer leaves the package
+    /// reusable inside its window, logged as such.
+    private static func reusableDownload(at destination: URL, in folder: URL, for url: URL) async -> Bool {
+        guard let metadata = loadDownloadMetadata(in: folder),
+              metadata.url == url.absoluteString,
+              metadata.total > 0,
+              Date().timeIntervalSince1970 - metadata.finishedAt < installDownloadRetention,
+              let bytes = (try? FileManager.default.attributesOfItem(atPath: destination.path))?[.size] as? NSNumber,
+              bytes.int64Value == metadata.total else {
+            return false
+        }
+        guard let head = await headInfo(for: url) else {
+            LCUtils.zcLog("[ZC] install download reuse unvalidated (HEAD failed) url=\(url.absoluteString)")
+            return true
+        }
+        let mismatched = (head.total > 0 && head.total != metadata.total) ||
+            (head.etag != nil && metadata.etag != nil && head.etag != metadata.etag) ||
+            (head.lastModified != nil && metadata.lastModified != nil && head.lastModified != metadata.lastModified)
+        if mismatched {
+            LCUtils.zcLog("[ZC] install download stale, re-downloading url=\(url.absoluteString) recorded=\(metadata.total) served=\(head.total)")
+            ZCDownloadEngine.shared.discard(destination: destination)
+            try? FileManager.default.removeItem(at: destination)
+            try? FileManager.default.removeItem(at: installMetadataURL(in: folder))
+            return false
+        }
+        return true
+    }
+
+    /// A HEAD request's validators for an address, or
+    /// nil when the server doesn't answer one.
+    private static func headInfo(for url: URL) async -> (total: Int64, etag: String?, lastModified: String?)? {
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.timeoutInterval = 15
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            return nil
+        }
+        return (http.expectedContentLength,
+                http.value(forHTTPHeaderField: "ETag"),
+                http.value(forHTTPHeaderField: "Last-Modified"))
+    }
+
+    /// Marks a retained download folder as just used,
+    /// so the launch sweep's age check keeps it.
+    private static func touchInstallFolder(_ folder: URL) {
+        try? FileManager.default.setAttributes(
+            [.modificationDate: Date()], ofItemAtPath: folder.path)
+    }
+
+    /// What the folder each download goes in is named, before its
+    /// address digest (a UUID before 2.0.0.74).
     private static let downloadFolderPrefix = "Install-"
     /// What the folder each install unpacks its IPA in is named, before its
     /// UUID.
@@ -509,23 +655,41 @@ final class AppLaunchCoordinator {
     /// `moveToTmp(_:)` moved there and zContainer stopped before deleting:
     /// old apps a swap left behind, apps `AppBundleSwap.recover(in:)` cleared
     /// away at this launch, removed apps and their data, and containers
-    /// removed and data deleted in an app's settings. It runs before any
-    /// install can start, so none of the folders it finds is in use; only the
-    /// deleting happens in the background. Guest apps share tmp, so only
-    /// folders named the way installs name them go.
+    /// removed and data deleted in an app's settings. Retained install
+    /// downloads (2.0.0.74) are the exception: a stable per-address folder
+    /// inside its retention window stays, so a retry after zContainer was
+    /// stopped still resumes; past the window it goes, engine job and all.
+    /// It runs before any install can start, so none of the folders it finds
+    /// is in use; only the deleting happens in the background. Guest apps
+    /// share tmp, so only folders named the way installs name them go.
     private static func removeLeftoverInstallFolders() {
         let tmp = FileManager.default.temporaryDirectory
         let names = (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []
-        let leftovers = names.filter(isInstallFolderName).map {
-            tmp.appending(path: $0, directoryHint: .isDirectory)
+        var leftovers: [URL] = []
+        var agedDownloads: [URL] = []
+        for name in names {
+            let folder = tmp.appending(path: name, directoryHint: .isDirectory)
+            if isRetainedDownloadFolderName(name) {
+                let modified = (try? FileManager.default.attributesOfItem(atPath: folder.path))?[.modificationDate] as? Date
+                if let modified, Date().timeIntervalSince(modified) >= installDownloadRetention {
+                    agedDownloads.append(folder)
+                }
+            } else if isInstallFolderName(name) {
+                leftovers.append(folder)
+            }
         }
-        guard !leftovers.isEmpty else {
+        guard !leftovers.isEmpty || !agedDownloads.isEmpty else {
             return
         }
         Task.detached(priority: .utility) {
             let fileManager = FileManager()
             for url in leftovers {
                 try? fileManager.removeItem(at: url)
+            }
+            for folder in agedDownloads {
+                ZCDownloadEngine.shared.discard(
+                    destination: folder.appending(path: "App.ipa", directoryHint: .notDirectory))
+                try? fileManager.removeItem(at: folder)
             }
         }
     }
@@ -555,6 +719,17 @@ final class AppLaunchCoordinator {
         [downloadFolderPrefix, unpackFolderPrefix].contains { prefix in
             name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
         }
+    }
+
+    /// Whether a name in tmp is a retained install
+    /// download's stable folder (2.0.0.74): the
+    /// download prefix and 16 lowercase hex digits.
+    private static func isRetainedDownloadFolderName(_ name: String) -> Bool {
+        guard name.hasPrefix(downloadFolderPrefix) else {
+            return false
+        }
+        let suffix = name.dropFirst(downloadFolderPrefix.count)
+        return suffix.count == 16 && suffix.allSatisfy { $0.isHexDigit && !$0.isUppercase }
     }
 
     /// Whether a URL is a web address, the only kind zContainer downloads.
