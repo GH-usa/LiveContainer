@@ -78,7 +78,17 @@ struct HomeIconCell: View {
         // UIKit draws nothing under the finger: the Home Screen's own lifted
         // icon follows it, through HomeIconDropDelegate.
         .modifier(HomeIconMenuDrag(isEnabled: !isRecent, provider: menuDragItem))
-        .highPriorityGesture(editGesture, including: model.isEditing && !isRecent ? .all : .subviews)
+        // Normal priority, not high (2.0.0.72): at
+        // high priority the sequenced hold claimed
+        // every touch on an icon before the paging
+        // scroll view could see it, so edit mode
+        // could not swipe between pages at all. At
+        // normal priority a moving finger turns the
+        // page, a still finger still picks the icon
+        // up, and once a drag starts the pages stop
+        // scrolling (HomePagesView's scrollDisabled)
+        // while holding at an edge turns the page.
+        .gesture(editGesture, including: model.isEditing && !isRecent ? .all : .subviews)
         .onChange(of: isHeld) { wasHeld, isHeld in
             if wasHeld && !isHeld {
                 model.iconReleased(item)

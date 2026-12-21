@@ -54,7 +54,10 @@ struct HomeWidgetCell: View {
             HomeIconMenu(item: item, app: nil)
         }
         .modifier(HomeIconMenuDrag(isEnabled: true, provider: menuDragItem))
-        .highPriorityGesture(editGesture, including: model.isEditing ? .all : .subviews)
+        // Normal priority, as HomeIconCell (2.0.0.72):
+        // high priority swallowed edit-mode page
+        // swipes that started on the widget.
+        .gesture(editGesture, including: model.isEditing ? .all : .subviews)
         .onChange(of: isHeld) { wasHeld, isHeld in
             if wasHeld && !isHeld {
                 model.iconReleased(item)
