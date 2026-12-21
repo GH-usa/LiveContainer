@@ -874,20 +874,22 @@ final class AndroidNavBarController {
     }
 
     /// Whether a window is on stage: visible, its guest
-    /// launched, not closing, not tucked into a side.
-    /// Minimized and PiP windows hide their view, so
-    /// visibility covers them. Liveness is the guest's
-    /// pid being set, not isAppRunning's getpgid probe
-    /// (2.0.0.32): LiveProcess guests run in another
-    /// session, where getpgid can fail for a live process
-    /// and hid the bar for good. A dead guest's window
-    /// is torn down by termination cleanup either way.
+    /// launched and alive, not closing, not tucked into
+    /// a side. Minimized and PiP windows hide their
+    /// view, so visibility covers them. Liveness is
+    /// isAppRunning again (2.0.0.69): the probe is
+    /// kill(pid, 0) with ESRCH as the only death
+    /// verdict now, so the cross-session getpgid
+    /// failure that hid the bar for live guests
+    /// (2.0.0.32) no longer applies — and a dead
+    /// window stops holding the bar up.
     private func isOnStage(_ decorated: DecoratedAppSceneViewController) -> Bool {
         !decorated.view.isHidden
             && decorated.view.alpha > 0.1
             && !decorated.isStashed
             && !decorated.isAppTerminationRequested
             && decorated.appSceneVC.pid > 0
+            && decorated.appSceneVC.isAppRunning
     }
 
     /// The strip the bar occupies on the core window, in

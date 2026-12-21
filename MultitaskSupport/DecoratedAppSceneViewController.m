@@ -994,7 +994,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     BOOL skipTerminationScreen = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCSkipTerminatedScreen"];
     BOOL isManual = _isAppTerminationRequested;
     if(isManual || skipTerminationScreen) {
-        
+
+        // The dead window lets go of touches at once
+        // (2.0.0.69): a maximized corpse still hit-tests
+        // full-screen and swallows every desktop touch
+        // until its fade finishes — the desktop looked
+        // alive but answered nothing after a guest crash.
+        self.view.userInteractionEnabled = NO;
+
         MultitaskDockManager *dock = [MultitaskDockManager shared];
         // Identity-checked (2.0.0.27): this window's late exit
         // must not drop a relaunched window's entry for the
@@ -1014,18 +1021,39 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
             [self willMoveToParentViewController:nil];
             [self removeFromParentViewController];
         }];
+        // Fallback removal (2.0.0.69): if the fade is
+        // interrupted and its completion never lands,
+        // the corpse must not stay in the hierarchy.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (self.view.superview) {
+                [self.view removeFromSuperview];
+                [self stopObservingWindowBar];
+                [self willMoveToParentViewController:nil];
+                [self removeFromParentViewController];
+            }
+        });
         
         if(skipTerminationScreen) {
             [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];
         }
     } else {
+        // The terminated label goes on top, visible,
+        // and the dead guest surface stops taking
+        // touches (2.0.0.69): at index 0 the label sat
+        // under the corpse's scene view — invisible,
+        // and the window could not be closed.
+        self.contentView.userInteractionEnabled = NO;
         UILabel *label = [[UILabel alloc] initWithFrame:self.view.bounds];
         label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         label.lineBreakMode = NSLineBreakByWordWrapping;
         label.numberOfLines = 0;
         label.text = NSLocalizedString(@"lc.multitaskAppWindow.appTerminated", @"");
         label.textAlignment = NSTextAlignmentCenter;
-        [self.view insertSubview:label atIndex:0];
+        [self.view addSubview:label];
+        // The window controls come forward so the
+        // window can be closed by hand.
+        [self.view bringSubviewToFront:self.navigationBar];
+        [self revealWindowControls];
     }
 }
 

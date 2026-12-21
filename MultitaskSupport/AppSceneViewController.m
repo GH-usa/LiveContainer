@@ -381,7 +381,16 @@
 }
 
 - (BOOL)isAppRunning {
-    return _pid > 0 && getpgid(_pid) > 0;
+    // kill(pid, 0) with ESRCH as the only death verdict
+    // (2.0.0.69): getpgid fails for live guests in
+    // another session (.32), so it both hid live
+    // windows and let dead ones pass as running.
+    // EPERM (or any other answer) counts as alive —
+    // a wrong guess here must skip reclaiming, never
+    // kill a live window.
+    if (_pid <= 0) return NO;
+    if (kill(_pid, 0) == 0) return YES;
+    return errno != ESRCH;
 }
 
 - (void)appTerminationCleanUp {

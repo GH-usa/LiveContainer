@@ -725,6 +725,7 @@ class AppInfoProvider {
                 self.apps.removeAll { $0.appUUID == appUUID }
                 self.refreshShakeMonitor()
             }
+            self.refreshDeathWatchdog()
             
             if self.apps.isEmpty {
                 self.hideDock()
@@ -1043,6 +1044,7 @@ class AppInfoProvider {
             withAnimation(Constants.appsAnimation) {
                 self.apps.append(appModel)
             }
+            self.refreshDeathWatchdog()
 
             if self.apps.count == 1 {
                 self.showDock()
@@ -1133,14 +1135,108 @@ class AppInfoProvider {
     // while backgrounded is cleaned up immediately instead of sitting
     // on a stale, unresponsive presenter.
     @objc public func patrolDeadWindows() {
+        refreshDeathWatchdog()
+        var reclaimed = 0
         for app in apps {
             guard let view = app.view,
                   let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController else { continue }
             if !decoratedVC.appSceneVC.isAppRunning {
-                LCUtils.zcLog("[ZC] recovery: foreground patrol cleaned dead window \(app.appUUID)")
-                decoratedVC.appSceneVC.appTerminationCleanUp()
+                reclaimDeadWindow(app, decoratedVC: decoratedVC, reason: "patrol")
+                reclaimed += 1
             }
         }
+        if reclaimed > 0 {
+            desktopSelfCheck()
+        }
+    }
+
+    // Foreground death watchdog (2.0.0.69): a guest that
+    // dies in the foreground used to be reclaimed only
+    // if the extension interruption callback arrived —
+    // when it did not, the dead window stayed on stage
+    // swallowing every desktop touch and the desktop
+    // froze after a crash. While windows are up and
+    // the host is active, probe once a second; two
+    // consecutive dead probes reclaim (a launch race
+    // must never reclaim a live window), at most two
+    // windows a tick, snapshot traversal, no re-entry.
+    private var deathWatchdogTimer: Timer?
+    private var deathVotes: [String: Int] = [:]
+    private var deathSweepRunning = false
+
+    func refreshDeathWatchdog() {
+        if apps.isEmpty {
+            deathWatchdogTimer?.invalidate()
+            deathWatchdogTimer = nil
+            deathVotes = [:]
+            return
+        }
+        guard deathWatchdogTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.deathWatchdogTick()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        deathWatchdogTimer = timer
+    }
+
+    private func deathWatchdogTick() {
+        guard UIApplication.shared.applicationState == .active else { return }
+        guard !deathSweepRunning else { return }
+        deathSweepRunning = true
+        defer { deathSweepRunning = false }
+        var reclaimed = 0
+        for app in apps {
+            guard reclaimed < 2 else { break }
+            guard let view = app.view,
+                  let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController else { continue }
+            // A window still launching (no pid yet) or
+            // already closing is not the watchdog's to
+            // reclaim.
+            guard decoratedVC.appSceneVC.pid > 0, !decoratedVC.isAppTerminationRequested else {
+                deathVotes[app.appUUID] = nil
+                continue
+            }
+            if decoratedVC.appSceneVC.isAppRunning {
+                deathVotes[app.appUUID] = nil
+                continue
+            }
+            let votes = (deathVotes[app.appUUID] ?? 0) + 1
+            deathVotes[app.appUUID] = votes
+            guard votes >= 2 else { continue }
+            deathVotes[app.appUUID] = nil
+            reclaimDeadWindow(app, decoratedVC: decoratedVC, reason: "watchdog")
+            reclaimed += 1
+        }
+        if reclaimed > 0 {
+            desktopSelfCheck()
+        }
+    }
+
+    private func reclaimDeadWindow(_ app: DockAppModel, decoratedVC: DecoratedAppSceneViewController, reason: String) {
+        let pid = decoratedVC.appSceneVC.pid
+        decoratedVC.appSceneVC.appTerminationCleanUp()
+        LCUtils.zcLog("[ZC] window death reclaimed \(app.appUUID) pid=\(pid) reason=\(reason) desktop-check ok")
+    }
+
+    /// One bounded pass after a reclaim (2.0.0.69):
+    /// no dead entries left, the desktop window key
+    /// again when nothing runs, the floating button
+    /// revalidated, and surfaces told the window set
+    /// changed so bars reset. Never reclaims further.
+    private func desktopSelfCheck() {
+        pruneDeadWindows()
+        if !hasVisibleRunningWindows,
+           let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
+           let keyWindow = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first {
+            keyWindow.makeKeyAndVisible()
+        }
+        // The sweep runs on the main run loop (timer
+        // and patrol alike), so the main-actor
+        // revalidation can assume isolation.
+        MainActor.assumeIsolated {
+            HostHomeButtonController.shared.validateAndRestore()
+        }
+        NotificationCenter.default.post(name: Notification.Name("LCVirtualWindowsChangedNotification"), object: self)
     }
 
     /// Whether any multitask window is on stage now (not minimized

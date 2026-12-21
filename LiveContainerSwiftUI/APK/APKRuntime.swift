@@ -429,7 +429,7 @@ enum APKRuntimeSupport {
                 }
                 LCUtils.zcLog("[ZC] zcdroid staged reachable copy \(package) size=\(sourceStamp?.size ?? -1)")
             }
-            // Verify the staging landed whole (2.0.0.68): a launch.json
+            // Verify the staging landed whole (2.0.0.69): a launch.json
             // naming a base.apk that is not there is the core's
             // "找不到 APK 文件" dead end. One retry as a plain copy,
             // then staging fails and the open aborts here instead.
@@ -704,7 +704,7 @@ enum APKRuntimeSupport {
     static func syncBackAndRetireAndroidData(package: String, appDir: URL, mirrorData: URL) {
         let fm = FileManager.default
         let liveData = appDir.appending(path: "data", directoryHint: .isDirectory)
-        // Only the data working copy retires (2.0.0.68): base.apk and
+        // Only the data working copy retires (2.0.0.69): base.apk and
         // icon.png stay staged. Deleting the whole folder raced the
         // next launch's staging -- a retire landing between staging
         // and the core reading launch.json left the core naming a
@@ -1176,7 +1176,7 @@ enum APKRuntimeSupport {
             guard let folders = try? fm.contentsOfDirectory(atPath: dataRoot.path) else { continue }
             for folderName in folders.sorted() where !folderName.hasPrefix(".") {
                 // The core guest's own container is never a legacy APK
-                // container (2.0.0.68): its staging (ZCModules/ZCDroid)
+                // container (2.0.0.69): its staging (ZCModules/ZCDroid)
                 // lives inside, and no cleanup path may touch it.
                 if folderName == "com.jonny.zcdroid" { continue }
                 let folder = dataRoot.appending(path: folderName, directoryHint: .isDirectory)
@@ -1410,7 +1410,7 @@ enum APKRuntimeSupport {
                 }
                 LCUtils.zcLog("[ZC] zcdroid staged \(package) size=\(sourceStamp?.size ?? -1)")
             }
-            // Verify the staging landed whole (2.0.0.68), as the
+            // Verify the staging landed whole (2.0.0.69), as the
             // Android-shell path does: never write a launch.json
             // naming a base.apk that is not there.
             if fileStamp(of: destination)?.size != sourceStamp?.size {

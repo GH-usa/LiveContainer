@@ -152,30 +152,44 @@ struct SigningWidgetContent: View {
                 // Pure display (2.0.0.51): one row per
                 // app, three at most — no empty rows,
                 // no button; refreshing lives in the
-                // Widget app. The rows share the tile's
-                // height evenly and their icons scale
-                // with the count: one app large, two
-                // medium, three small. The group stands
-                // vertically centered; the 2 by 2 centers
-                // each row across, the wide widget keeps
-                // its rows' natural left alignment.
+                // Widget app. Sizes follow the official
+                // SideStore/AltStore signing widget
+                // (2.0.0.69): row height is the content
+                // height over the count minus 8, capped
+                // at half the content height, and the
+                // icon takes the row height; rows stand
+                // 12 apart, centered as a group. The
+                // 2 by 2's single app caps at 0.4 of
+                // the tile height, as the official
+                // small widget does.
                 let shown = Array(state.apps.prefix(3))
-                let rowHeight = max((size.height - 20) / CGFloat(max(shown.count, 1)), 1)
-                let iconSize = min(max(rowHeight * 0.64, 24), wide ? 40 : 56)
-                VStack(spacing: 0) {
+                let iconSize = officialIconSize(count: shown.count)
+                VStack(spacing: 12) {
                     ForEach(shown) { app in
                         SigningWidgetRow(app: app, darkModeIcon: darkModeIcon, showsName: wide, iconSize: iconSize)
-                            .frame(maxHeight: .infinity)
                     }
                 }
-                .frame(maxHeight: .infinity)
+                .frame(maxHeight: .infinity, alignment: .center)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(16)
         .frame(width: size.width, height: size.height)
         .modifier(SigningWidgetGlass(cornerRadius: size.height * 0.16))
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+    }
+
+    /// The official row-height formula (2.0.0.69):
+    /// content height over the count minus 8, capped
+    /// at half the content height; the 2 by 2's
+    /// single app caps at 0.4 of the tile height.
+    private func officialIconSize(count: Int) -> CGFloat {
+        let contentHeight = max(size.height - 32, 1)
+        let rowHeight = max(contentHeight / CGFloat(max(count, 1)) - 8, 1)
+        var iconSize = min(rowHeight, contentHeight / 2)
+        if !wide && count == 1 {
+            iconSize = min(iconSize, size.height * 0.4)
+        }
+        return max(iconSize, 24)
     }
 }
 
@@ -196,37 +210,40 @@ private struct SigningWidgetRow: View {
 
     var body: some View {
         if showsName {
-            HStack(spacing: 8) {
+            // Official layout (2.0.0.69): icon and
+            // text 10 apart, the ring trailing with
+            // its 8 of breathing room; the name block
+            // takes the middle so the row reads
+            // gathered, not pinned to both edges.
+            HStack(spacing: 10) {
                 icon
                     .frame(width: iconSize, height: iconSize)
-                    .clipShape(.rect(cornerRadius: iconSize * 0.24, style: .continuous))
+                    .clipShape(.rect(cornerRadius: iconSize * 0.20, style: .continuous))
+                    .padding(.leading, 8)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(app.name)
-                        .font(ZCFont.system(size: nameSize, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(daysText)
-                        .font(ZCFont.system(size: nameSize - 2))
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
                 }
-                Spacer(minLength: 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 ring
+                    .padding(.trailing, 8)
             }
         } else {
             // The 2 by 2 centers its icon and ring.
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 icon
                     .frame(width: iconSize, height: iconSize)
-                    .clipShape(.rect(cornerRadius: iconSize * 0.24, style: .continuous))
+                    .clipShape(.rect(cornerRadius: iconSize * 0.20, style: .continuous))
                 ring
             }
             .frame(maxWidth: .infinity, alignment: .center)
         }
-    }
-
-    private var nameSize: CGFloat {
-        min(max(iconSize * 0.42, 11), 15)
     }
 
     private var daysText: String {
@@ -263,19 +280,26 @@ private struct SigningWidgetRow: View {
 
     /// The days ring: a full ring at seven days,
     /// emptying as they run out, colored by urgency.
+    /// Official Countdown parameters (2.0.0.69):
+    /// 4.0 line width, track at 0.3, 16pt semibold
+    /// rounded digits, the ring sized by its text
+    /// plus h12/v6 padding (about 32 across) rather
+    /// than by the icon.
     private var ring: some View {
         ZStack {
             Circle()
-                .stroke(Color.white.opacity(0.25), lineWidth: 3)
+                .stroke(Color.white.opacity(0.3), lineWidth: 4)
             Circle()
                 .trim(from: 0, to: fraction)
-                .stroke(ringColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(ringColor, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                 .rotationEffect(.degrees(-90))
             Text("\(max(app.daysRemaining, 0))")
-                .font(ZCFont.system(size: min(max(iconSize * 0.36, 10), 16), weight: .bold))
+                .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
         }
-        .frame(width: iconSize, height: iconSize)
+        .frame(width: 34, height: 34)
     }
 
     private var fraction: Double {
