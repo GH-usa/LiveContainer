@@ -429,6 +429,22 @@ enum APKRuntimeSupport {
                 }
                 LCUtils.zcLog("[ZC] zcdroid staged reachable copy \(package) size=\(sourceStamp?.size ?? -1)")
             }
+            // Verify the staging landed whole (2.0.0.67): a launch.json
+            // naming a base.apk that is not there is the core's
+            // "找不到 APK 文件" dead end. One retry as a plain copy,
+            // then staging fails and the open aborts here instead.
+            if fileStamp(of: stagedAPK)?.size != sourceStamp?.size {
+                try? fm.removeItem(at: stagedAPK)
+                try fm.copyItem(at: apkFile, to: stagedAPK)
+                if let modified = sourceStamp?.modified {
+                    try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: stagedAPK.path)
+                }
+                LCUtils.zcLog("[ZC] zcdroid staging re-copied \(package) after verify mismatch")
+            }
+            guard let landed = fileStamp(of: stagedAPK), landed.size > 0, landed.size == sourceStamp?.size else {
+                LCUtils.zcLog("[ZC] zcdroid staging verify failed \(package): staged size=\(fileStamp(of: stagedAPK)?.size ?? -1) source size=\(sourceStamp?.size ?? -1)")
+                throw "staging verify failed"
+            }
             let shellIcon = URL(filePath: app.appInfo.bundlePath() ?? "")
                 .appending(path: "LCAppHomeScreenIconLight.png", directoryHint: .notDirectory)
             let stagedIcon = appDir.appending(path: "icon.png", directoryHint: .notDirectory)
@@ -688,8 +704,15 @@ enum APKRuntimeSupport {
     static func syncBackAndRetireAndroidData(package: String, appDir: URL, mirrorData: URL) {
         let fm = FileManager.default
         let liveData = appDir.appending(path: "data", directoryHint: .isDirectory)
+        // Only the data working copy retires (2.0.0.67): base.apk and
+        // icon.png stay staged. Deleting the whole folder raced the
+        // next launch's staging -- a retire landing between staging
+        // and the core reading launch.json left the core naming a
+        // base.apk that was no longer there ("找不到 APK 文件").
+        // The staged APK is a hardlink to the shell's, so keeping it
+        // costs no second copy, and the next open verifies its stamp.
         guard let liveStats = androidDataStats(liveData), !liveStats.isEmpty else {
-            try? fm.removeItem(at: appDir)
+            try? fm.removeItem(at: liveData)
             return
         }
         let marker = readSyncMarker(package: package, mirrorData: mirrorData)
@@ -702,8 +725,8 @@ enum APKRuntimeSupport {
             writeSyncMarker(package: package, mirrorData: mirrorData, stats: liveStats)
             LCUtils.zcLog("[ZC] zcdroid data synced \(package) staging -> Android/data (\(liveStats.files) files, \(liveStats.bytes) bytes)")
         }
-        try? fm.removeItem(at: appDir)
-        LCUtils.zcLog("[ZC] zcdroid staging retired \(package); data home is Android/data")
+        try? fm.removeItem(at: liveData)
+        LCUtils.zcLog("[ZC] zcdroid staging data retired \(package); data home is Android/data, base.apk stays staged")
     }
 
     /// Syncs every staged package's working copy
@@ -1152,6 +1175,10 @@ enum APKRuntimeSupport {
             }
             guard let folders = try? fm.contentsOfDirectory(atPath: dataRoot.path) else { continue }
             for folderName in folders.sorted() where !folderName.hasPrefix(".") {
+                // The core guest's own container is never a legacy APK
+                // container (2.0.0.67): its staging (ZCModules/ZCDroid)
+                // lives inside, and no cleanup path may touch it.
+                if folderName == "com.jonny.zcdroid" { continue }
                 let folder = dataRoot.appending(path: folderName, directoryHint: .isDirectory)
                 var isDirectory: ObjCBool = false
                 guard fm.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
@@ -1382,6 +1409,21 @@ enum APKRuntimeSupport {
                     }
                 }
                 LCUtils.zcLog("[ZC] zcdroid staged \(package) size=\(sourceStamp?.size ?? -1)")
+            }
+            // Verify the staging landed whole (2.0.0.67), as the
+            // Android-shell path does: never write a launch.json
+            // naming a base.apk that is not there.
+            if fileStamp(of: destination)?.size != sourceStamp?.size {
+                try? fm.removeItem(at: destination)
+                try fm.copyItem(at: apkFile, to: destination)
+                if let modified = sourceStamp?.modified {
+                    try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: destination.path)
+                }
+                LCUtils.zcLog("[ZC] zcdroid staging re-copied \(package) after verify mismatch")
+            }
+            guard let landed = fileStamp(of: destination), landed.size > 0, landed.size == sourceStamp?.size else {
+                LCUtils.zcLog("[ZC] zcdroid staging verify failed \(package): staged size=\(fileStamp(of: destination)?.size ?? -1) source size=\(sourceStamp?.size ?? -1)")
+                throw "staging verify failed"
             }
             // The app's own icon rides beside base.apk
             // (2.0.0.27), so the core's loading screen
