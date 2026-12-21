@@ -25,13 +25,13 @@ struct LCAboutHeader: View {
                     .accessibilityHidden(true)
             }
             Text("zContainer")
-                .font(.title2)
+                .font(ZCFont.style(.title2))
                 .bold()
             Text("lc.about.tagline".loc)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Text(LCUtils.getVersionInfo())
-                .font(.footnote)
+                .font(ZCFont.style(.footnote))
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
         }

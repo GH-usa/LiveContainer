@@ -26,7 +26,7 @@ struct LCSelectContainerView : View{
                     VStack(alignment: .leading) {
                         Text(container.name)
                         Text("\(container.folderName) - \(container.appIdentifier ?? "lc.container.selectUnused.unknownApp".loc)")
-                            .font(.footnote)
+                            .font(ZCFont.style(.footnote))
                             .foregroundStyle(.gray)
                     }
                 }

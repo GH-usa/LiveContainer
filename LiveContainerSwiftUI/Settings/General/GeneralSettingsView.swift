@@ -18,6 +18,8 @@ struct GeneralSettingsView: View {
     @State private var showTranslator = false
     @State private var showZCDroid = false
     @State private var showUpToDate = false
+    @State private var keepAwakeMasterOn = KeepScreenAwake.masterEnabled
+    @State private var showKeepAwakePage = false
     @State private var tableCenter = TranslatorTableCenter.shared
 
     var body: some View {
@@ -107,56 +109,40 @@ struct GeneralSettingsView: View {
                 }
             }
 
-            // 屏幕常亮 (2.0.0.58): the master switch, and
-            // under it one switch per app. With the master
-            // off the list is not shown.
+            // 屏幕常亮 (2.0.0.58; own page 2.0.0.62): the
+            // switch sits here; turning it on opens the
+            // page where apps are picked, turning it off
+            // is just off. Inline, the list never
+            // appeared: the master flag is a plain static
+            // the view does not observe, so flipping the
+            // toggle never re-ran the body that gates the
+            // list section — the page mirrors it in
+            // @State instead.
             Section {
-                Toggle(isOn: Binding(
-                    get: { KeepScreenAwake.masterEnabled },
-                    set: { KeepScreenAwake.masterEnabled = $0 }
-                )) {
-                    Text("zc.keepAwake.title".loc)
+                Toggle(isOn: $keepAwakeMasterOn) {
+                    Label {
+                        Text("zc.keepAwake.title".loc)
+                    } icon: {
+                        SettingsIcon(systemImage: "sun.max.fill", color: .orange, graphicIcon: nil)
+                    }
                 }
-            } footer: {
-                Text(KeepScreenAwake.masterEnabled
-                    ? "zc.keepAwake.footer".loc
-                    : "zc.keepAwake.footer".loc + "\n" + "zc.keepAwake.footerOff".loc)
+                if keepAwakeMasterOn {
+                    NavigationLink {
+                        KeepScreenAwakeSettingsView()
+                            .settingsPageMargins()
+                    } label: {
+                        Text("zc.keepAwake.selectApps".loc)
+                    }
+                }
             }
-
-            if KeepScreenAwake.masterEnabled {
-                Section {
-                    if ZCSideStoreSupport.isAvailable {
-                        Toggle(isOn: Binding(
-                            get: { KeepScreenAwake.sideStoreEnabled },
-                            set: { KeepScreenAwake.sideStoreEnabled = $0 }
-                        )) {
-                            HStack(spacing: 12) {
-                                if let icon = BuiltInSideStoreAppInfo.shared.homeScreenIconIsDarkIcon(false) {
-                                    Image(uiImage: icon)
-                                        .resizable()
-                                        .frame(width: 29, height: 29)
-                                        .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                                }
-                                Text("SideStore")
-                            }
-                        }
-                    }
-                    ForEach(keepAwakeApps, id: \.appInfo.relativeBundlePath) { app in
-                        Toggle(isOn: Binding(
-                            get: { app.uiKeepScreenAwake },
-                            set: { app.uiKeepScreenAwake = $0 }
-                        )) {
-                            HStack(spacing: 12) {
-                                Image(uiImage: app.appInfo.homeScreenIconIsDarkIcon(false))
-                                    .resizable()
-                                    .frame(width: 29, height: 29)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                                Text(app.appInfo.displayName())
-                            }
-                        }
-                    }
-                } footer: {
-                    Text("zc.keepAwake.listFooter".loc)
+            .navigationDestination(isPresented: $showKeepAwakePage) {
+                KeepScreenAwakeSettingsView()
+                    .settingsPageMargins()
+            }
+            .onChange(of: keepAwakeMasterOn) { _, newValue in
+                KeepScreenAwake.masterEnabled = newValue
+                if newValue {
+                    showKeepAwakePage = true
                 }
             }
 
@@ -207,6 +193,9 @@ struct GeneralSettingsView: View {
                     }
             }
         }
+        .onAppear {
+            keepAwakeMasterOn = KeepScreenAwake.masterEnabled
+        }
         .task {
             if ZCSideStoreSupport.isAvailable {
                 await tableCenter.check()
@@ -245,6 +234,89 @@ struct GeneralSettingsView: View {
         }
     }
 
+    /// zContainer's version, as About shows it in full.
+    private static var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
+}
+
+/// Settings > General > 屏幕常亮 (2.0.0.62): the master
+/// switch and, under it, one switch per app. The master
+/// and SideStore flags are plain statics backed by
+/// defaults, so the page mirrors them in @State — the
+/// inline version on the General page bound the toggles
+/// straight to the statics, the body never re-ran, and
+/// the app list never appeared. With the master off the
+/// list is not shown.
+struct KeepScreenAwakeSettingsView: View {
+    @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var masterOn = KeepScreenAwake.masterEnabled
+    @State private var sideStoreOn = KeepScreenAwake.sideStoreEnabled
+
+    var body: some View {
+        List {
+            Section {
+                Toggle(isOn: $masterOn) {
+                    Text("zc.keepAwake.title".loc)
+                }
+            } footer: {
+                Text(masterOn
+                    ? "zc.keepAwake.footer".loc
+                    : "zc.keepAwake.footer".loc + "\n" + "zc.keepAwake.footerOff".loc)
+            }
+
+            if masterOn {
+                Section {
+                    if ZCSideStoreSupport.isAvailable {
+                        Toggle(isOn: $sideStoreOn) {
+                            HStack(spacing: 12) {
+                                if let icon = BuiltInSideStoreAppInfo.shared.homeScreenIconIsDarkIcon(false) {
+                                    Image(uiImage: icon)
+                                        .resizable()
+                                        .frame(width: 29, height: 29)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                                }
+                                Text("SideStore")
+                            }
+                        }
+                    }
+                    ForEach(keepAwakeApps, id: \.appInfo.relativeBundlePath) { app in
+                        Toggle(isOn: Binding(
+                            get: { app.uiKeepScreenAwake },
+                            set: { app.uiKeepScreenAwake = $0 }
+                        )) {
+                            HStack(spacing: 12) {
+                                Image(uiImage: app.appInfo.homeScreenIconIsDarkIcon(false))
+                                    .resizable()
+                                    .frame(width: 29, height: 29)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                                Text(app.appInfo.displayName())
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("zc.keepAwake.listFooter".loc)
+                }
+            }
+        }
+        .navigationTitle("zc.keepAwake.title".loc)
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: masterOn) { _, newValue in
+            KeepScreenAwake.masterEnabled = newValue
+            // Off is off: the page's job is picking
+            // apps while the master is on, so turning
+            // it off here returns to General.
+            if !newValue {
+                dismiss()
+            }
+        }
+        .onChange(of: sideStoreOn) { _, newValue in
+            KeepScreenAwake.sideStoreEnabled = newValue
+        }
+    }
+
     /// The apps 屏幕常亮 can pick (2.0.0.58): every
     /// installed app but the ZCDroid core guest (its
     /// Android apps are listed instead) and shortcuts,
@@ -257,10 +329,5 @@ struct GeneralSettingsView: View {
                     && (app.appInfo.relativeBundlePath as NSString).deletingPathExtension != "com.jonny.zcdroid"
             }
             .sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
-    }
-
-    /// zContainer's version, as About shows it in full.
-    private static var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     }
 }

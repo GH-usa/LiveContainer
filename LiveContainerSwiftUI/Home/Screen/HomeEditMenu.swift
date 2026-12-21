@@ -73,7 +73,7 @@ struct HomeEditCapsule: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: HomeDesign.editCapsuleFontSize, weight: .semibold))
+            .font(ZCFont.system(size: HomeDesign.editCapsuleFontSize, weight: .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .padding(.horizontal, HomeDesign.editCapsulePadding)

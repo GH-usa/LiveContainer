@@ -15,7 +15,7 @@ struct SettingsBadge: View {
 
     var body: some View {
         Text(count, format: .number)
-            .font(.callout)
+            .font(ZCFont.style(.callout))
             .monospacedDigit()
             .foregroundStyle(.white)
             .padding(.horizontal, size * SettingsDesign.badgePaddingRatio)

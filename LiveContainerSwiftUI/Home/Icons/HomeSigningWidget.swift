@@ -145,7 +145,7 @@ struct SigningWidgetContent: View {
             } else if state.apps.isEmpty {
                 Spacer()
                 Text("zc.home.signingNoApps".loc)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(ZCFont.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.85))
                 Spacer()
             } else {
@@ -202,11 +202,11 @@ private struct SigningWidgetRow: View {
                     .clipShape(.rect(cornerRadius: iconSize * 0.24, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(app.name)
-                        .font(.system(size: nameSize, weight: .semibold))
+                        .font(ZCFont.system(size: nameSize, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(daysText)
-                        .font(.system(size: nameSize - 2))
+                        .font(ZCFont.system(size: nameSize - 2))
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
                 }
@@ -256,7 +256,7 @@ private struct SigningWidgetRow: View {
         ZStack {
             Color.white.opacity(0.25)
             Image(systemName: "app.fill")
-                .font(.system(size: 16))
+                .font(ZCFont.system(size: 16))
                 .foregroundStyle(.white.opacity(0.8))
         }
     }
@@ -272,7 +272,7 @@ private struct SigningWidgetRow: View {
                 .stroke(ringColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             Text("\(max(app.daysRemaining, 0))")
-                .font(.system(size: min(max(iconSize * 0.36, 10), 16), weight: .bold))
+                .font(ZCFont.system(size: min(max(iconSize * 0.36, 10), 16), weight: .bold))
                 .foregroundStyle(.white)
         }
         .frame(width: iconSize, height: iconSize)
@@ -307,13 +307,13 @@ struct HomeSigningWidgetMark: View {
                 RoundedRectangle(cornerRadius: metrics.iconCornerRadius, style: .continuous)
                     .fill(.white.opacity(0.18))
                 Image(systemName: "calendar.badge.clock")
-                    .font(.system(size: metrics.iconSize * 0.42, weight: .medium))
+                    .font(ZCFont.system(size: metrics.iconSize * 0.42, weight: .medium))
                     .foregroundStyle(.white)
             }
             .frame(width: metrics.iconSize, height: metrics.iconSize)
             if showsLabel {
                 Text("zc.home.signingWidget".loc)
-                    .font(.system(size: HomeDesign.labelFontSize))
+                    .font(ZCFont.system(size: HomeDesign.labelFontSize))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .frame(height: HomeDesign.labelLineHeight)

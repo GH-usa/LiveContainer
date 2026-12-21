@@ -23,7 +23,7 @@ struct SettingsPageHeader<Icon: View>: View {
                     .dynamicTypeSize(.large)
                     .padding(.bottom, SettingsDesign.pageHeaderIconSpacing)
                 Text(title)
-                    .font(.title2.bold())
+                    .font(ZCFont.style(.title2).bold())
                     .padding(.bottom, SettingsDesign.pageHeaderTitleSpacing)
                 Text(detail)
                     .foregroundStyle(.secondary)

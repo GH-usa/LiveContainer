@@ -15,7 +15,7 @@ struct OnboardingPrimaryButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.headline)
+                .font(ZCFont.style(.headline))
                 .frame(maxWidth: .infinity)
         }
         .onboardingProminentButtonStyle()

@@ -59,7 +59,7 @@ struct TendiesSettingsSection: View {
                             isEditing.toggle()
                         }
                     }
-                    .font(.body.weight(.semibold))
+                    .font(ZCFont.style(.body).weight(.semibold))
                     .textCase(nil)
                 }
             }
@@ -137,7 +137,7 @@ struct TendiesSettingsSection: View {
                     }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(ZCFont.system(size: 11, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(Color(UIColor.systemGray)))

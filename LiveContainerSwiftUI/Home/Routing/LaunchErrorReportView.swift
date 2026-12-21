@@ -17,7 +17,7 @@ struct LaunchErrorReportView: View {
         NavigationStack {
             ScrollView {
                 Text(report)
-                    .font(.caption.monospaced())
+                    .font(ZCFont.style(.caption).monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)

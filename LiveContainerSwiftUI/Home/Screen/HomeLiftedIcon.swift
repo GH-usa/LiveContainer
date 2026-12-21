@@ -134,7 +134,7 @@ struct HomeStackBadge: View {
 
     var body: some View {
         Text(count, format: .number)
-            .font(.system(size: HomeDesign.stackBadgeFontSize, weight: .medium))
+            .font(ZCFont.system(size: HomeDesign.stackBadgeFontSize, weight: .medium))
             .monospacedDigit()
             .foregroundStyle(.white)
             .padding(.horizontal, count > 9 ? 6 : 0)

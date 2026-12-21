@@ -30,7 +30,7 @@ struct ZeusDiscordRow: View {
                             .foregroundStyle(Color.primary)
 
                         Text("zc.settings.zeus.discordDetail".loc)
-                            .font(.subheadline)
+                            .font(ZCFont.style(.subheadline))
                             .foregroundStyle(Color.secondary)
                     }
                 } icon: {
@@ -46,7 +46,7 @@ struct ZeusDiscordRow: View {
                 Spacer(minLength: 8)
 
                 Image(systemName: "arrow.up.right")
-                    .font(.footnote)
+                    .font(ZCFont.style(.footnote))
                     .foregroundStyle(Color(uiColor: .tertiaryLabel))
                     .accessibilityHidden(true)
             }

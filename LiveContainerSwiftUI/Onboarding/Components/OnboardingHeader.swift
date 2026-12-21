@@ -20,7 +20,7 @@ struct OnboardingHeader<Symbol: View>: View {
 
             VStack(spacing: OnboardingDesign.titleSpacing) {
                 Text(title)
-                    .font(.largeTitle.bold())
+                    .font(ZCFont.style(.largeTitle).bold())
                     .accessibilityAddTraits(.isHeader)
 
                 Text(message)

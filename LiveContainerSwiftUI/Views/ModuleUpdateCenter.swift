@@ -21,7 +21,7 @@ struct ModuleUpdateBadge: View {
     var body: some View {
         if count > 0 {
             Text(count > 99 ? "99+" : "\(count)")
-                .font(.system(size: 16.3, weight: .semibold))
+                .font(ZCFont.system(size: 16.3, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .padding(.horizontal, 6.8)

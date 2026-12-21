@@ -273,7 +273,7 @@ struct TranslatorSettingsView: View {
                                     .controlSize(.small)
                             }
                             Text(center.isUpdating ? "更新中" : "更新到 \(center.available?.version ?? "")")
-                                .font(.body.weight(.semibold))
+                                .font(ZCFont.style(.body).weight(.semibold))
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -319,7 +319,7 @@ struct TranslatorSettingsView: View {
                         Image(systemName: "info.circle")
                             .foregroundStyle(.secondary)
                         Text(statusText)
-                            .font(.footnote)
+                            .font(ZCFont.style(.footnote))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -353,10 +353,10 @@ struct TranslatorSettingsView: View {
             SettingsIcon(systemImage: "character.book.closed.fill", color: .indigo, size: 44)
             VStack(alignment: .leading, spacing: 3) {
                 Text("汉化词表")
-                    .font(.headline)
+                    .font(ZCFont.style(.headline))
                     .lineLimit(2)
                 Text(statusLine)
-                    .font(.subheadline)
+                    .font(ZCFont.style(.subheadline))
                     .foregroundStyle(center.available == nil ? Color.secondary : Color.orange)
                     .lineLimit(2)
             }

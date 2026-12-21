@@ -156,6 +156,127 @@ enum ZCFontLibrary {
     }
 }
 
+/// The host interface font (2.0.0.62): applied with
+/// no hooks in the host process. The engine only
+/// registers the chosen font file at launch and
+/// reports its family; SwiftUI takes it through the
+/// environment font and this text-style mapping
+/// (Font.custom at each style's Dynamic Type size),
+/// and UIKit controls through appearance proxies.
+/// Every font object the host's layout sees is a
+/// genuine system-created UIFont — the factory-hook
+/// route crashed SwiftUI text layout four times
+/// (-[__NSCFType pointSize], .57–.61) and is now
+/// guest-only.
+enum ZCFont {
+    /// The registered host family, or nil for the
+    /// system default. Read once: the choice applies
+    /// at launch and changing it restarts zContainer.
+    static let family: String? = {
+        guard let family = ZCFontHostFamily(), !family.isEmpty,
+              UIFont(name: family, size: 12) != nil else { return nil }
+        return family
+    }()
+
+    /// The environment default: body text in the host
+    /// family, scaling with Dynamic Type.
+    static var defaultFont: Font {
+        style(.body)
+    }
+
+    /// A system text style in the host family, at the
+    /// style's current Dynamic Type size and scaling
+    /// with it. The system style itself when no host
+    /// font is chosen.
+    static func style(_ style: Font.TextStyle) -> Font {
+        guard let family else { return .system(style) }
+        let preferred = UIFont.preferredFont(forTextStyle: style.uiKitTextStyle)
+        var font = Font.custom(family, size: preferred.pointSize, relativeTo: style)
+        // The style's weight rides along (headline is
+        // semibold); a single-face family simply keeps
+        // its face.
+        let traits = preferred.fontDescriptor.fontAttributes[.traits] as? [UIFontDescriptor.TraitKey: Any]
+        if let weight = traits?[.weight] as? NSNumber, weight.doubleValue != 0 {
+            font = font.weight(Self.weight(fromTrait: weight.doubleValue))
+        }
+        return font
+    }
+
+    /// The Font.Weight nearest a UIFontDescriptor
+    /// weight trait value.
+    private static func weight(fromTrait value: Double) -> Font.Weight {
+        let steps: [(Double, Font.Weight)] = [
+            (-0.8, .ultraLight), (-0.6, .thin), (-0.4, .light),
+            (0, .regular), (0.23, .medium), (0.3, .semibold),
+            (0.4, .bold), (0.56, .heavy), (0.62, .black),
+        ]
+        return steps.min { abs($0.0 - value) < abs($1.0 - value) }?.1 ?? .regular
+    }
+
+    /// A fixed-size font in the host family, mirroring
+    /// Font.system(size:weight:). The system font when
+    /// no host font is chosen.
+    static func system(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        guard let family else { return .system(size: size, weight: weight) }
+        return .custom(family, size: size).weight(weight)
+    }
+
+    /// The host family as a UIFont at a text style's
+    /// size, keeping the style's weight and traits —
+    /// a genuine UIFont from UIFont's own factory,
+    /// for UIKit surfaces.
+    private static func uiFont(forTextStyle style: UIFont.TextStyle) -> UIFont {
+        let preferred = UIFont.preferredFont(forTextStyle: style)
+        guard let family else { return preferred }
+        var attributes = preferred.fontDescriptor.fontAttributes
+        attributes[.family] = family
+        attributes[.name] = nil
+        let descriptor = UIFontDescriptor(fontAttributes: attributes)
+        let font = UIFont(descriptor: descriptor, size: preferred.pointSize)
+        return font.familyName == family ? font : preferred
+    }
+
+    /// UIKit host controls (2.0.0.62): navigation
+    /// bars, bar items, labels and text fields take
+    /// the host family through appearance proxies.
+    /// SwiftUI surfaces use the environment font and
+    /// the mapping above; this covers the UIKit
+    /// chrome SwiftUI hosts.
+    static func applyUIKitAppearance() {
+        guard family != nil else { return }
+        let navBar = UINavigationBar.appearance()
+        navBar.titleTextAttributes = [.font: uiFont(forTextStyle: .headline)]
+        navBar.largeTitleTextAttributes = [.font: uiFont(forTextStyle: .largeTitle)]
+        UIBarButtonItem.appearance().setTitleTextAttributes(
+            [.font: uiFont(forTextStyle: .body)], for: .normal)
+        UITabBarItem.appearance().setTitleTextAttributes(
+            [.font: uiFont(forTextStyle: .caption2)], for: .normal)
+        UILabel.appearance().font = uiFont(forTextStyle: .body)
+        UITextField.appearance().font = uiFont(forTextStyle: .body)
+        UITextView.appearance().font = uiFont(forTextStyle: .body)
+        UIButton.appearance().titleLabel?.font = uiFont(forTextStyle: .body)
+    }
+}
+
+private extension Font.TextStyle {
+    var uiKitTextStyle: UIFont.TextStyle {
+        switch self {
+        case .largeTitle: return .largeTitle
+        case .title: return .title1
+        case .title2: return .title2
+        case .title3: return .title3
+        case .headline: return .headline
+        case .subheadline: return .subheadline
+        case .body: return .body
+        case .callout: return .callout
+        case .footnote: return .footnote
+        case .caption: return .caption1
+        case .caption2: return .caption2
+        @unknown default: return .body
+        }
+    }
+}
+
 /// The font preview (2.0.0.57): the selected font
 /// rendering sample text — Chinese, Latin and
 /// digits — at a few sizes and weights, updating
@@ -176,7 +297,7 @@ struct ZCFontPreview: View {
             HStack {
                 Spacer()
                 Text(choice.map { ZCFontLibrary.displayName(for: $0) } ?? "zc.font.default".loc)
-                    .font(.footnote)
+                    .font(ZCFont.style(.footnote))
                     .foregroundStyle(.secondary)
             }
         }
@@ -283,7 +404,7 @@ struct ZCFontSettingsView: View {
                 Spacer()
                 if let fileName {
                     Text(fileName)
-                        .font(.footnote)
+                        .font(ZCFont.style(.footnote))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

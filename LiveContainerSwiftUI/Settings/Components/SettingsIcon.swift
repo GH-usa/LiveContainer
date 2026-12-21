@@ -55,7 +55,7 @@ struct SettingsIcon: View {
         let tile = RoundedRectangle(cornerRadius: size * SettingsDesign.iconCornerRatio)
 
         Image(systemName: systemImage)
-            .font(.system(size: size * SettingsDesign.glyphRatio, weight: .medium))
+            .font(ZCFont.system(size: size * SettingsDesign.glyphRatio, weight: .medium))
             // Not the larger scale a list gives the icons of its labels.
             .imageScale(.medium)
             .foregroundStyle(.white)

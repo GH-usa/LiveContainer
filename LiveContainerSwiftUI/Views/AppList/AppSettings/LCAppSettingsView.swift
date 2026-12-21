@@ -301,7 +301,7 @@ struct LCAppSettingsView: View {
                                         VStack(alignment: .leading) {
                                             Text(Locale(identifier: language).localizedString(forIdentifier: language) ?? language)
                                             Text("\(Locale.current.localizedString(forIdentifier: language) ?? "") - \(language)")
-                                                .font(.footnote)
+                                                .font(ZCFont.style(.footnote))
                                                 .foregroundStyle(.gray)
                                         }
                                         .tag(language)

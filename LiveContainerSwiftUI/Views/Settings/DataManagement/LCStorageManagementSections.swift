@@ -128,13 +128,13 @@ struct LCStorageSummarySection: View {
 
                 if let breakdown {
                     Text(formatStorageSize(breakdown.totalSize))
-                        .font(.title2)
+                        .font(ZCFont.style(.title2))
                         .fontWeight(.semibold)
                 }
 
                 if let errorInfo {
                     Text(errorInfo)
-                        .font(.footnote)
+                        .font(ZCFont.style(.footnote))
                         .foregroundStyle(.red)
                 }
 
@@ -297,7 +297,7 @@ struct LCInstalledAppsSection: View {
 
                     if let lastUsedAt = appItem.appModel.appInfo.lastLaunched {
                         Text("lc.appList.sort.lastLaunched".loc + ": \(formatStorageDate(lastUsedAt))")
-                            .font(.footnote)
+                            .font(ZCFont.style(.footnote))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -330,7 +330,7 @@ private struct LCAppStorageSummaryHeaderView: View {
             VStack(alignment: .leading) {
                 HStack(spacing: 5) {
                     Text(appItem.appModel.displayName)
-                        .font(.headline)
+                        .font(ZCFont.style(.headline))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     if appItem.appModel.uiIsAPKApp {
@@ -339,13 +339,13 @@ private struct LCAppStorageSummaryHeaderView: View {
                 }
 
                 Text(appItem.appModel.version)
-                    .font(.footnote)
+                    .font(ZCFont.style(.footnote))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
                 if let bundleIdentifier = appItem.appModel.appInfo.bundleIdentifier() {
                     Text(bundleIdentifier)
-                        .font(.caption)
+                        .font(ZCFont.style(.caption))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)

@@ -19,7 +19,7 @@ struct LCAboutLinkRow: View {
                 LCAboutRowLabel(title: title, detail: detail)
                 Spacer()
                 Image(systemName: "arrow.up.right")
-                    .font(.footnote)
+                    .font(ZCFont.style(.footnote))
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }

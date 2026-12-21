@@ -23,7 +23,7 @@ struct ZeusSetupRow: View {
 
                     if let note {
                         Text(note)
-                            .font(.footnote)
+                            .font(ZCFont.style(.footnote))
                             .foregroundStyle(result.failure == nil ? Color.secondary : Color.red)
                     }
                 }

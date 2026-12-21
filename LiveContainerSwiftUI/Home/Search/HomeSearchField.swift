@@ -74,7 +74,7 @@ struct HomeSearchField: View {
 
     private func magnifyingGlass(size: Double, opacity: Double) -> some View {
         Image(systemName: "magnifyingglass")
-            .font(.system(size: size, weight: .medium))
+            .font(ZCFont.system(size: size, weight: .medium))
             .foregroundStyle(.white.opacity(opacity))
             .accessibilityHidden(true)
     }
@@ -83,7 +83,7 @@ struct HomeSearchField: View {
         TextField(text: $text, prompt: placeholder(opacity: placeholderOpacity)) {
             Text("zc.home.search".loc)
         }
-        .font(.system(size: fontSize, weight: .medium))
+        .font(ZCFont.system(size: fontSize, weight: .medium))
         .foregroundStyle(.white)
         .tint(.white)
         .focused(isFocused)
@@ -99,7 +99,7 @@ struct HomeSearchField: View {
         Button(action: clear) {
             Label("zc.home.clearSearch".loc, systemImage: "xmark.circle.fill")
                 .labelStyle(.iconOnly)
-                .font(.system(size: size, weight: weight))
+                .font(ZCFont.system(size: size, weight: weight))
                 .symbolRenderingMode(.monochrome)
                 .foregroundStyle(.white.opacity(opacity))
                 .frame(width: HomeDesign.minimumTouchSize, height: HomeDesign.minimumTouchSize)

@@ -16,7 +16,7 @@ struct OnboardingWelcomeHeader: View {
             OnboardingWelcomeIcon(isRevealed: isRevealed)
 
             Text(title)
-                .font(.largeTitle.bold())
+                .font(ZCFont.style(.largeTitle).bold())
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
                 .onboardingReveal(isRevealed, order: 0)

@@ -22,3 +22,12 @@ BOOL ZCFontValidateFile(NSString *path, NSString **outFamily, BOOL *outHasCJK, N
 
 // The app-group folder imported font files live in.
 NSString *ZCFontLibraryPath(void);
+
+// The host interface font's family (2.0.0.62), registered at launch
+// by the constructor below, or nil for the system default. The host
+// process installs no font hooks: its SwiftUI applies this family
+// through the environment font and text-style mapping, and its UIKit
+// controls through appearance proxies, so no replacement object ever
+// flows through the host's text layout. Factory hooks remain a
+// guest-only mechanism.
+NSString *ZCFontHostFamily(void);

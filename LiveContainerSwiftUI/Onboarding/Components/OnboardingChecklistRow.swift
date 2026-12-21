@@ -33,10 +33,10 @@ struct OnboardingChecklistRow<Detail: View, Accessory: View>: View {
 
                 VStack(alignment: .leading, spacing: OnboardingDesign.rowTextSpacing) {
                     Text(title)
-                        .font(.headline)
+                        .font(ZCFont.style(.headline))
 
                     detail
-                        .font(.subheadline)
+                        .font(ZCFont.style(.subheadline))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

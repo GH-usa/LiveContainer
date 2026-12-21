@@ -696,26 +696,43 @@ enum APKRuntimeSupport {
         try? fm.createDirectory(at: coreSide, withIntermediateDirectories: true)
         try? fm.createDirectory(at: hostSide, withIntermediateDirectories: true)
 
-        func snapshot(_ root: URL) -> [String: (size: Int64, mtime: Double)] {
-            var result: [String: (size: Int64, mtime: Double)] = [:]
-            guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]) else { return result }
+        func snapshot(_ root: URL) -> (files: [String: (size: Int64, mtime: Double)], dirs: Set<String>) {
+            var files: [String: (size: Int64, mtime: Double)] = [:]
+            var dirs: Set<String> = []
+            guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isDirectoryKey]) else { return (files, dirs) }
             for case let url as URL in walker {
-                guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]),
-                      values.isRegularFile == true else { continue }
+                guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isDirectoryKey]) else { continue }
                 let relative = String(url.path.dropFirst(root.path.count + 1))
-                result[relative] = (Int64(values.fileSize ?? 0), values.contentModificationDate?.timeIntervalSince1970 ?? 0)
+                if values.isDirectory == true {
+                    dirs.insert(relative)
+                } else if values.isRegularFile == true {
+                    files[relative] = (Int64(values.fileSize ?? 0), values.contentModificationDate?.timeIntervalSince1970 ?? 0)
+                }
             }
-            return result
+            return (files, dirs)
         }
         var manifest: [String: (size: Int64, mtime: Double)] = [:]
+        var manifestDirs: Set<String> = []
         if let data = try? Data(contentsOf: manifestURL),
-           let raw = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Double]] {
-            for (path, entry) in raw {
-                manifest[path] = (Int64(entry["size"] ?? 0), entry["mtime"] ?? 0)
+           let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let rawFiles = raw["files"] as? [String: [String: Double]] {
+                for (path, entry) in rawFiles {
+                    manifest[path] = (Int64(entry["size"] ?? 0), entry["mtime"] ?? 0)
+                }
+                manifestDirs = Set(raw["dirs"] as? [String] ?? [])
+            } else {
+                // 2.0.0.61 manifest: files only.
+                for (path, entry) in raw {
+                    if let entry = entry as? [String: Double] {
+                        manifest[path] = (Int64(entry["size"] ?? 0), entry["mtime"] ?? 0)
+                    }
+                }
             }
         }
-        let coreFiles = snapshot(coreSide)
-        let hostFiles = snapshot(hostSide)
+        let coreSnapshot = snapshot(coreSide)
+        let hostSnapshot = snapshot(hostSide)
+        let coreFiles = coreSnapshot.files
+        let hostFiles = hostSnapshot.files
         var changed = 0
         var failed = 0
         func copyFile(from source: URL, to destination: URL) -> Bool {
@@ -772,21 +789,59 @@ enum APKRuntimeSupport {
                 }
             }
         }
+        // Directories mirror too (2.0.0.62): the
+        // core's /sdcard is mostly standard empty
+        // folders (DCIM, Download, ...), which a
+        // files-only sync left invisible on the
+        // host side. A folder new on one side is
+        // created on the other; a known folder
+        // deleted on one side is removed from the
+        // other only while empty, so a deletion
+        // never takes files with it.
+        var dirsChanged = 0
+        let allDirs = coreSnapshot.dirs.union(hostSnapshot.dirs).union(manifestDirs)
+        for path in allDirs.sorted(by: { $0.components(separatedBy: "/").count < $1.components(separatedBy: "/").count }) {
+            let inCore = coreSnapshot.dirs.contains(path)
+            let inHost = hostSnapshot.dirs.contains(path)
+            let known = manifestDirs.contains(path)
+            if inCore && inHost { continue }
+            if !known {
+                let target = inCore
+                    ? hostSide.appending(path: path, directoryHint: .isDirectory)
+                    : coreSide.appending(path: path, directoryHint: .isDirectory)
+                if (try? fm.createDirectory(at: target, withIntermediateDirectories: true)) != nil {
+                    dirsChanged += 1
+                } else {
+                    failed += 1
+                }
+            } else {
+                let target = inCore
+                    ? coreSide.appending(path: path, directoryHint: .isDirectory)
+                    : hostSide.appending(path: path, directoryHint: .isDirectory)
+                let contents = (try? fm.contentsOfDirectory(atPath: target.path)) ?? []
+                if contents.isEmpty {
+                    if (try? fm.removeItem(at: target)) != nil {
+                        dirsChanged += 1
+                    } else {
+                        failed += 1
+                    }
+                }
+            }
+        }
         // Rebuild the manifest from the core side
         // (the two sides agree after a clean sync;
         // on failures the stale entries simply
         // re-sync next time).
         let after = snapshot(coreSide)
-        var rawOut: [String: [String: Double]] = [:]
-        for (path, entry) in after {
-            rawOut[path] = ["size": Double(entry.size), "mtime": entry.mtime]
+        var rawFilesOut: [String: [String: Double]] = [:]
+        for (path, entry) in after.files {
+            rawFilesOut[path] = ["size": Double(entry.size), "mtime": entry.mtime]
         }
+        let rawOut: [String: Any] = ["files": rawFilesOut, "dirs": after.dirs.sorted()]
         if let data = try? JSONSerialization.data(withJSONObject: rawOut) {
             try? data.write(to: manifestURL, options: .atomic)
         }
-        if changed > 0 || failed > 0 {
-            LCUtils.zcLog("[ZC] zcdroid shared storage sync: \(changed) synced, \(failed) failed (kept for next sync)")
-        }
+        LCUtils.zcLog("[ZC] zcdroid shared storage sync: \(changed) files, \(dirsChanged) dirs synced, \(failed) failed (kept for next sync)")
     }
 
     static func syncBackAndRetireAllAndroidData() {

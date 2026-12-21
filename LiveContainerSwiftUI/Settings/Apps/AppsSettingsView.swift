@@ -71,7 +71,7 @@ struct AppsSettingsView: View {
                             : "zc.settings.appInstall.default".loc)
                             .foregroundStyle(.secondary)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.footnote)
+                            .font(ZCFont.style(.footnote))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -116,7 +116,7 @@ struct AppsSettingsView: View {
                             }
                             Spacer()
                             Text("Android 核心")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(ZCFont.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Color.white)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)

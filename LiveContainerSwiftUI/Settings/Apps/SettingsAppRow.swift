@@ -23,7 +23,7 @@ struct SettingsAppRow: View {
             if app.uiIsAPKApp {
                 Spacer()
                 Text("Android")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(ZCFont.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.black.opacity(0.75))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)

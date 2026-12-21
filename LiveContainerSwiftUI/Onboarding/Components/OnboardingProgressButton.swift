@@ -34,7 +34,7 @@ struct OnboardingProgressButton: View {
                 .tint(OnboardingDesign.accent)
                 .opacity(isInProgress ? 1 : 0)
             }
-            .font(.headline)
+            .font(ZCFont.style(.headline))
             .frame(maxWidth: .infinity)
         }
         .onboardingProminentButtonStyle()

@@ -66,7 +66,7 @@ struct ZCDroidSettingsView: View {
                         Text("zc.zcdroid.androidSettings".loc)
                         Spacer()
                         Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
+                            .font(ZCFont.style(.footnote).weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -125,7 +125,7 @@ struct ZCDroidSettingsView: View {
                                 .foregroundStyle(Color.red)
                         }
                         Text(checkOutcomeText(outcome))
-                            .font(.footnote)
+                            .font(ZCFont.style(.footnote))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -166,7 +166,7 @@ struct ZCDroidSettingsView: View {
                             Image(systemName: recheckPassed ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .foregroundStyle(recheckPassed ? Color.green : Color.red)
                             Text(recheckOutcome)
-                                .font(.footnote)
+                                .font(ZCFont.style(.footnote))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -392,7 +392,7 @@ struct ZCDroidInstallProgressView: View {
     var body: some View {
         VStack(spacing: 16) {
             Text("zc.zcdroid.progressTitle".loc)
-                .font(.headline)
+                .font(ZCFont.style(.headline))
             Text(appName)
                 .foregroundStyle(.secondary)
 
@@ -412,7 +412,7 @@ struct ZCDroidInstallProgressView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .font(.subheadline)
+                .font(ZCFont.style(.subheadline))
                 Button("lc.common.cancel".loc, role: .cancel, action: onCancel)
             case .idle:
                 ProgressView()

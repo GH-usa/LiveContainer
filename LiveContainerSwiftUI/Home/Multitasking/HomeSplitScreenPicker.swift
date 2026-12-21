@@ -39,7 +39,7 @@ struct HomeSplitScreenPicker: View {
                     header
                     if candidates.isEmpty {
                         Text("zc.splitScreen.noApps".loc)
-                            .font(.subheadline)
+                            .font(ZCFont.style(.subheadline))
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, Self.margin)
@@ -70,7 +70,7 @@ struct HomeSplitScreenPicker: View {
     private var header: some View {
         ZStack {
             Text("zc.splitScreen.chooseApp".loc)
-                .font(.headline)
+                .font(ZCFont.style(.headline))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, 44)
             HStack {
@@ -86,7 +86,7 @@ struct HomeSplitScreenPicker: View {
     private var closeButton: some View {
         Button(action: model.cancelSplitScreenPicker) {
             Image(systemName: "xmark")
-                .font(.system(size: 15, weight: .semibold))
+                .font(ZCFont.system(size: 15, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 30, height: 30)
                 .background(.quaternary, in: Circle())

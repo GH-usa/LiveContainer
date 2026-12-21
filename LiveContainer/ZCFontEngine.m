@@ -141,6 +141,11 @@ static void zcTraitsFromFontName(NSString *name, CGFloat *outWeight, BOOL *outIt
 
 static NSString *zcReplacementFamily = nil;
 static BOOL zcFontActive = NO;
+static NSString *zcHostFamily = nil;
+
+NSString *ZCFontHostFamily(void) {
+    return zcHostFamily;
+}
 
 static id zcReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic);
 
@@ -633,6 +638,29 @@ static void ZCFontEngineInit(void) {
             if (guardPath) [NSFileManager.defaultManager removeItemAtPath:guardPath error:nil];
             return;
         }
-        zcFontActivate(family, fileName, @"host");
+        // 2.0.0.62: the host installs no font hooks.
+        // Four device crashes (-[__NSCFType pointSize]
+        // in SwiftUI ResolvedStyledText layout across
+        // .57–.61) survived every hook-side repair —
+        // true-UIFont returns, type proofs, dropping
+        // the CoreText hooks — because any object a
+        // factory hook hands out still flows through
+        // UIFoundation's layout as an assumed UIFont.
+        // The host now only registers the font file;
+        // its SwiftUI applies the family through the
+        // environment font and a text-style mapping
+        // (Font.custom), and its UIKit controls through
+        // appearance proxies — all genuine system font
+        // objects, zero hooks in this process. Factory
+        // hooks stay guest-only, with their class
+        // proofs and crash guard.
+        if (!zcFontResolveCoreText()) {
+            zcFontLog(@"CoreText symbols unavailable, host font skipped");
+            return;
+        }
+        NSString *prepared = zcFontPrepare(family, fileName);
+        if (!prepared) return;
+        zcHostFamily = [prepared copy];
+        zcFontLog([NSString stringWithFormat:@"host font registered family=%@ (no hooks)", prepared]);
     }
 }

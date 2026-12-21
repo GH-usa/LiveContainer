@@ -28,7 +28,7 @@ struct HomeSearchSectionHeader: View {
                     .buttonStyle(.plain)
             }
         }
-        .font(.system(size: HomeDesign.searchHeaderFontSize, weight: .medium))
+        .font(ZCFont.system(size: HomeDesign.searchHeaderFontSize, weight: .medium))
         .foregroundStyle(.white.opacity(HomeDesign.searchHeaderOpacity))
         .lineLimit(1)
         // The text's baseline its inset above the bottom: its descent sits
@@ -138,7 +138,7 @@ struct HomeSearchAppRow: View {
             HStack(spacing: HomeDesign.searchRowSpacing) {
                 HomeIconContent(item: .app(app.homeKey ?? ""), app: app, metrics: metrics, showsLabel: false, darkModeIcon: darkModeIcon)
                 Text(app.displayName)
-                    .font(.system(size: HomeDesign.searchRowFontSize, weight: .semibold))
+                    .font(ZCFont.system(size: HomeDesign.searchRowFontSize, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)

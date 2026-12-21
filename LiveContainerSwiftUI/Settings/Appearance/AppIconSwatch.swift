@@ -38,7 +38,7 @@ struct AppIconSwatch: View {
                     }
 
                 Text(choice.title)
-                    .font(.caption)
+                    .font(ZCFont.style(.caption))
                     .foregroundStyle(isSelected ? .primary : .secondary)
                     .lineLimit(1)
             }
