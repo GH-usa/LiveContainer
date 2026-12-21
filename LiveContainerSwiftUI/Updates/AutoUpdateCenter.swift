@@ -100,6 +100,21 @@ final class AutoUpdateCenter {
         // the round at once: what just updated no
         // longer counts as waiting.
         DesktopUpdateCenter.shared.syncFromCenters()
+        // zContainer's own update rides the same
+        // shared notice (2.0.0.58): four updates,
+        // one notice. It cannot install itself —
+        // the item says it is waiting and carries
+        // its notes; the update itself stays the
+        // manual Classic/SideStore/BariStore route.
+        if let zcUpdate = DesktopUpdateCenter.shared.zcUpdate {
+            items.append(NoticeItem(
+                id: "zc",
+                name: "zContainer（需手动更新）",
+                version: zcUpdate.version,
+                notes: zcUpdate.notes,
+                failed: false
+            ))
+        }
         if !items.isEmpty {
             DesktopUpdateCenter.shared.presentAutoNotice(items)
         }

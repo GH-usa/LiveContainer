@@ -240,6 +240,17 @@ struct LCAppSettingsView: View {
                 
             }
 
+            // 屏幕常亮 (2.0.0.58): the same pick as the
+            // list under Settings > General's master
+            // switch.
+            Section {
+                Toggle(isOn: $model.uiKeepScreenAwake) {
+                    Text("zc.keepAwake.title".loc)
+                }
+            } footer: {
+                Text("zc.keepAwake.appFooter".loc)
+            }
+
             Section {
                 Toggle(isOn: $model.uiIsLocked) {
                     Text("lc.appSettings.lockApp".loc)

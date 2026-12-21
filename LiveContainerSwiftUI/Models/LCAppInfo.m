@@ -666,6 +666,20 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
     
 }
 
+- (bool)zcKeepScreenAwake {
+    if(_info[@"zcKeepScreenAwake"] != nil) {
+        return [_info[@"zcKeepScreenAwake"] boolValue];
+    } else {
+        // Apps are selected one by one under the
+        // master switch (2.0.0.58): absent is off.
+        return NO;
+    }
+}
+- (void)setZcKeepScreenAwake:(bool)zcKeepScreenAwake {
+    _info[@"zcKeepScreenAwake"] = [NSNumber numberWithBool:zcKeepScreenAwake];
+    [self save];
+}
+
 - (bool)classicMode {
     return [_info[@"classicMode"] boolValue];
 }

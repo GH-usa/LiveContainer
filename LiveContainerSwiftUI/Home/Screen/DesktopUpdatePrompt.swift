@@ -196,6 +196,30 @@ final class DesktopUpdateCenter {
         await checkCoreUpdate()
         await checkZCUpdate()
         defaults.set(Date(), forKey: Self.lastCheckKey)
+        appendZCUpdateToAutoNotice()
+    }
+
+    /// zContainer's own update joins the shared
+    /// auto-update notice (2.0.0.58) once its check
+    /// lands: four updates, one notice. It cannot
+    /// install itself, so the item carries its
+    /// notes and says it waits for the manual
+    /// update route. No notice round this launch,
+    /// no item — the update banner still carries
+    /// it on its own.
+    private func appendZCUpdateToAutoNotice() {
+        guard let zcUpdate, !autoNoticeItems.isEmpty,
+              !autoNoticeItems.contains(where: { $0.id == "zc" }) else {
+            return
+        }
+        autoNoticeItems.append(AutoUpdateCenter.NoticeItem(
+            id: "zc",
+            name: "zContainer（需手动更新）",
+            version: zcUpdate.version,
+            notes: zcUpdate.notes,
+            failed: false
+        ))
+        autoNoticeAutoHidden = false
     }
 
     /// The ZCDroid core's channel, checked only while a

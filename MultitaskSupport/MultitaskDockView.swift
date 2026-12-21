@@ -683,6 +683,15 @@ class AppInfoProvider {
         }
     }
     
+    /// The visible window in front, for 屏幕常亮
+    /// (2.0.0.58): the most recently used dock app
+    /// whose window is showing.
+    func frontVisibleDockApp() -> DockAppModel? {
+        apps
+            .filter { $0.view != nil && !$0.view!.isHidden }
+            .max { (lastUsedAt[$0.appUUID] ?? 0) < (lastUsedAt[$1.appUUID] ?? 0) }
+    }
+
     @objc public func addRunningApp(_ appName: String, appUUID: String, view: UIView?) {
         let appInfo = AppInfoProvider.shared.findAppInfo(appName: appName, dataUUID: appUUID)
         addRunningAppWithInfo(appInfo, appUUID: appUUID, view: view)
@@ -709,6 +718,8 @@ class AppInfoProvider {
                 return
             }
             self.lastUsedAt[appUUID] = nil
+            // 屏幕常亮 follows the window in front (2.0.0.58).
+            KeepScreenAwake.refresh()
             self.taskSwitcher.taskDidLeave()
             withAnimation(Constants.appsAnimation) {
                 self.apps.removeAll { $0.appUUID == appUUID }
@@ -907,6 +918,8 @@ class AppInfoProvider {
             return true
         }
         animateViewAppearance(targetView, from: center, in: window)
+        // 屏幕常亮 follows the window in front (2.0.0.58).
+        KeepScreenAwake.refresh()
         // On iPad the dock's split-screen long press may have asked for
         // it in a half of the screen: it snaps there once it is back on
         // screen, so a window coming out of the dock snaps from where
@@ -976,17 +989,10 @@ class AppInfoProvider {
                 }
             )
         } else {
+            // Guests come forward directly (2.0.0.58):
+            // no scale pulse.
             bringViewToFront(view, in: window)
             decoratedVC?.revealWindowControls()
-            
-            UIView.animate(withDuration: Constants.shortAnimationDuration1, animations: {
-                let scale = Constants.bringToFrontScale
-                view.transform = CGAffineTransform(scaleX: scale, y: scale)
-            }) { _ in
-                UIView.animate(withDuration: Constants.shortAnimationDuration2) {
-                    view.transform = .identity
-                }
-            }
         }
     }
 

@@ -245,8 +245,10 @@ struct ZCFontSettingsView: View {
 
     /// Writes the pending choice for the engine, then
     /// restarts zContainer so the font applies at
-    /// launch: open our own URL scheme and exit — the
-    /// system relaunches the app to handle the link.
+    /// launch. The restart goes through the classic
+    /// launch's double LS open (2.0.0.58): opening our
+    /// own URL scheme and exiting left no launch
+    /// pending and dropped to the Home Screen.
     private func applyAndRestart() {
         guard let pendingChoice else { return }
         hostChoice = pendingChoice
@@ -254,12 +256,7 @@ struct ZCFontSettingsView: View {
         LCUtils.appGroupUserDefault.set(parts.first ?? "", forKey: "ZCFontHostName")
         LCUtils.appGroupUserDefault.set(parts.count > 1 ? parts[1] : "", forKey: "ZCFontHostFile")
         LCUtils.appGroupUserDefault.synchronize()
-        if let url = URL(string: "zcontainer://") {
-            UIApplication.shared.open(url)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            exit(0)
-        }
+        LCSharedUtils.relaunchHostProcess()
     }
 
     /// One library row: tapping selects the font for

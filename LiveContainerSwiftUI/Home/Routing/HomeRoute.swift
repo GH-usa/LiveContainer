@@ -45,6 +45,19 @@ enum HomeRoute: Equatable {
             self = .app(link)
             return
         }
+        // A guest's own scheme (2.0.0.58): a guest
+        // extension opening fluxgo:// lands here
+        // through the share launcher, and the URL
+        // goes to the guest that declares the
+        // scheme, exactly as an open-url link's
+        // payload does.
+        if let scheme = url.scheme?.lowercased(),
+           !scheme.isEmpty,
+           scheme != "http", scheme != "https",
+           Self.guestSchemes.contains(scheme) {
+            self = .app(.openURL(url.absoluteString))
+            return
+        }
         switch url.host?.lowercased() {
         case "livecontainer-launch", "install", "open-web-page", "open-url":
             self = .home
@@ -60,6 +73,12 @@ enum HomeRoute: Equatable {
         default:
             return nil
         }
+    }
+
+    /// The URL schemes guests declare, as launch
+    /// recorded them for the guest hooks.
+    private static var guestSchemes: Set<String> {
+        Set((UserDefaults.lcShared().array(forKey: "LCGuestURLSchemes") as? [String] ?? []).map { $0.lowercased() })
     }
 
     /// The extensions of the PKCS #12 files a certificate comes in.

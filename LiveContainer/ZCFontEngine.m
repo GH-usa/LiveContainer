@@ -25,6 +25,8 @@ typedef ZCCTFontRef (*ZCCTFontCreateWithFontDescriptorFn)(ZCCTFontDescriptorRef,
 typedef ZCCTFontDescriptorRef (*ZCCTFontDescriptorCreateWithAttributesFn)(CFDictionaryRef);
 typedef CFTypeRef (*ZCCTFontDescriptorCopyAttributeFn)(ZCCTFontDescriptorRef, CFStringRef);
 typedef CFStringRef (*ZCCTFontCopyFamilyNameFn)(ZCCTFontRef);
+typedef CFStringRef (*ZCCTFontCopyPostScriptNameFn)(ZCCTFontRef);
+typedef CFTypeID (*ZCCTFontGetTypeIDFn)(void);
 typedef Boolean (*ZCCTFontGetGlyphsForCharactersFn)(ZCCTFontRef, const UniChar *, uint16_t *, CFIndex);
 typedef Boolean (*ZCCTFontManagerRegisterFontsForURLFn)(CFURLRef, uint32_t, CFErrorRef *);
 typedef CFArrayRef (*ZCCTFontManagerCreateFontDescriptorsFromURLFn)(CFURLRef);
@@ -34,6 +36,8 @@ static ZCCTFontCreateWithFontDescriptorFn zcCTFontCreateWithFontDescriptor = NUL
 static ZCCTFontDescriptorCreateWithAttributesFn zcCTFontDescriptorCreateWithAttributes = NULL;
 static ZCCTFontDescriptorCopyAttributeFn zcCTFontDescriptorCopyAttribute = NULL;
 static ZCCTFontCopyFamilyNameFn zcCTFontCopyFamilyName = NULL;
+static ZCCTFontCopyPostScriptNameFn zcCTFontCopyPostScriptName = NULL;
+static ZCCTFontGetTypeIDFn zcCTFontGetTypeID = NULL;
 static ZCCTFontGetGlyphsForCharactersFn zcCTFontGetGlyphsForCharacters = NULL;
 static ZCCTFontManagerRegisterFontsForURLFn zcCTFontManagerRegisterFontsForURL = NULL;
 static ZCCTFontManagerCreateFontDescriptorsFromURLFn zcCTFontManagerCreateFontDescriptorsFromURL = NULL;
@@ -50,6 +54,8 @@ static BOOL zcFontResolveCoreText(void) {
     zcCTFontDescriptorCreateWithAttributes = (ZCCTFontDescriptorCreateWithAttributesFn)dlsym(ct, "CTFontDescriptorCreateWithAttributes");
     zcCTFontDescriptorCopyAttribute = (ZCCTFontDescriptorCopyAttributeFn)dlsym(ct, "CTFontDescriptorCopyAttribute");
     zcCTFontCopyFamilyName = (ZCCTFontCopyFamilyNameFn)dlsym(ct, "CTFontCopyFamilyName");
+    zcCTFontCopyPostScriptName = (ZCCTFontCopyPostScriptNameFn)dlsym(ct, "CTFontCopyPostScriptName");
+    zcCTFontGetTypeID = (ZCCTFontGetTypeIDFn)dlsym(ct, "CTFontGetTypeID");
     zcCTFontGetGlyphsForCharacters = (ZCCTFontGetGlyphsForCharactersFn)dlsym(ct, "CTFontGetGlyphsForCharacters");
     zcCTFontManagerRegisterFontsForURL = (ZCCTFontManagerRegisterFontsForURLFn)dlsym(ct, "CTFontManagerRegisterFontsForURL");
     zcCTFontManagerCreateFontDescriptorsFromURL = (ZCCTFontManagerCreateFontDescriptorsFromURLFn)dlsym(ct, "CTFontManagerCreateFontDescriptorsFromURL");
@@ -151,31 +157,107 @@ static ZCCTFontDescriptorRef zcReplacementDescriptor(CGFloat weight, BOOL italic
     return zcCTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attrs);
 }
 
+// Whether a created font really is the replacement
+// family, not CoreText's silent system fallback for a
+// name it could not resolve.
+static BOOL zcFontIsReplacement(ZCCTFontRef font) {
+    if (!font) return NO;
+    if (zcCTFontGetTypeID && CFGetTypeID(font) != zcCTFontGetTypeID()) return NO;
+    NSString *family = (__bridge_transfer NSString *)zcCTFontCopyFamilyName(font);
+    if (!family.length) return NO;
+    if ([family hasPrefix:@".SFUI"] || [family hasPrefix:@".AppleSystemUIFont"]
+        || [family isEqualToString:@"Helvetica"] || [family isEqualToString:@"Times New Roman"]) {
+        return NO;
+    }
+    return YES;
+}
+
 static ZCCTFontRef zcReplacementCTFont(CGFloat size, CGFloat weight, BOOL italic) {
     ZCCTFontDescriptorRef descriptor = zcReplacementDescriptor(weight, italic);
     if (!descriptor) return NULL;
     ZCCTFontRef font = zcCTFontCreateWithFontDescriptor(descriptor, size, NULL);
     CFRelease(descriptor);
-    if (font) {
-        // One log line the first time a replacement is
-        // actually handed out (2.0.0.57), so a device
-        // log can tell "hooks active but never hit"
-        // from "replacements flowing".
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            zcFontLog([NSString stringWithFormat:@"first replacement served family=%@", zcReplacementFamily ?: @"(null)"]);
-        });
+    if (!zcFontIsReplacement(font)) {
+        if (font) CFRelease(font);
+        return NULL;
     }
+    // Hand out a fully realized font (2.0.0.58): the
+    // descriptor-created font reached SwiftUI's text
+    // layout as a bare __NSCFType that does not answer
+    // -pointSize, crashing the host. Re-creating by
+    // PostScript name yields the same kind of font
+    // CoreText itself returns for a named font.
+    if (zcCTFontCopyPostScriptName) {
+        NSString *postScript = (__bridge_transfer NSString *)zcCTFontCopyPostScriptName(font);
+        if (postScript.length) {
+            ZCCTFontRef realized = zcCTFontCreateWithName((__bridge CFStringRef)postScript, size, NULL);
+            if (zcFontIsReplacement(realized)) {
+                CFRelease(font);
+                font = realized;
+            } else if (realized) {
+                CFRelease(realized);
+            }
+        }
+    }
+    // One log line the first time a replacement is
+    // actually handed out (2.0.0.57), so a device
+    // log can tell "hooks active but never hit"
+    // from "replacements flowing".
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        zcFontLog([NSString stringWithFormat:@"first replacement served family=%@", zcReplacementFamily ?: @"(null)"]);
+    });
     return font;
 }
 
-// A UIFont in the replacement family (CTFont and UIFont are toll-free
-// bridged), or nil when it cannot be made. Callers fall back to the
-// original font on nil — a system font factory must never hand back nil.
+// A true UIFont in the replacement family, made by
+// UIFont's own factory from a UIFontDescriptor
+// (2.0.0.58): returning the CTFont itself crashed
+// SwiftUI layout with -[__NSCFType pointSize]. The
+// result is proven to be a UIFont answering pointSize
+// at the asked size; anything else is nil and the
+// caller falls back to the original system font — a
+// bad font must never crash the host.
 static id zcReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic) {
-    ZCCTFontRef ctFont = zcReplacementCTFont(size, weight, italic);
-    if (!ctFont) return nil;
-    return (__bridge_transfer id)ctFont;
+    @try {
+        Class fontClass = objc_getClass("UIFont");
+        Class descriptorClass = objc_getClass("UIFontDescriptor");
+        if (!fontClass || !descriptorClass) return nil;
+        NSMutableDictionary *traits = [NSMutableDictionary dictionary];
+        traits[@"NSCTFontWeightTrait"] = @(weight);
+        if (italic) {
+            traits[@"NSCTFontSymbolicTrait"] = @(1u << 0);
+        }
+        NSDictionary *attrs = @{
+            @"NSFontFamilyAttribute": zcReplacementFamily,
+            @"NSCTFontTraitsAttribute": traits,
+        };
+        id descriptor = ((id (*)(id, SEL, id))objc_msgSend)(descriptorClass, @selector(fontDescriptorWithFontAttributes:), attrs);
+        if (!descriptor) return nil;
+        SEL factory = @selector(fontWithDescriptor:size:);
+        if ([fontClass respondsToSelector:@selector(zc_hook_fontWithDescriptor:size:)]) {
+            factory = @selector(zc_hook_fontWithDescriptor:size:);
+        }
+        id font = ((id (*)(id, SEL, id, CGFloat))objc_msgSend)(fontClass, factory, descriptor, size);
+        if (!font || ![font isKindOfClass:fontClass]) return nil;
+        if (![font respondsToSelector:@selector(pointSize)]) return nil;
+        CGFloat pointSize = ((CGFloat (*)(id, SEL))objc_msgSend)(font, @selector(pointSize));
+        if (pointSize <= 0) return nil;
+        if (size > 0 && fabs(pointSize - size) > 0.01) return nil;
+        NSString *family = ((NSString * (*)(id, SEL))objc_msgSend)(font, @selector(familyName));
+        if (!family.length || [family hasPrefix:@".SFUI"] || [family hasPrefix:@".AppleSystemUIFont"]
+            || [family isEqualToString:@"Helvetica"] || [family isEqualToString:@"Times New Roman"]) {
+            return nil;
+        }
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            zcFontLog([NSString stringWithFormat:@"first UIFont replacement served family=%@ class=%@", family, NSStringFromClass([font class])]);
+        });
+        return font;
+    } @catch (NSException *exception) {
+        zcFontLog([NSString stringWithFormat:@"UIFont replacement failed: %@", exception]);
+        return nil;
+    }
 }
 
 // MARK: - CoreText hooks
@@ -199,32 +281,39 @@ static ZCCTFontRef zcHookCTFontCreateWithName(CFStringRef name, CGFloat size, co
 
 static ZCCTFontRef zcHookCTFontCreateWithFontDescriptor(ZCCTFontDescriptorRef descriptor, CGFloat size, const void *matrix) {
     if (zcFontActive && descriptor) {
-        NSString *family = (__bridge_transfer NSString *)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSFontFamilyAttribute"));
-        NSString *postScript = nil;
-        if (!family) {
-            postScript = (__bridge_transfer NSString *)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSFontNameAttribute"));
-        }
-        // SwiftUI's system fonts arrive as descriptors
-        // carrying a UI usage instead of a family or
-        // name (2.0.0.57): without this, the host's
-        // SwiftUI interface kept the system font while
-        // UIKit factories were replaced.
-        NSString *usage = (__bridge_transfer NSString *)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSCTFontUIUsageAttribute"));
-        BOOL system = zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0;
-        if (system) {
-            CGFloat weight = 0;
-            BOOL italic = NO;
-            NSDictionary *traits = (__bridge_transfer NSDictionary *)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSCTFontTraitsAttribute"));
-            if ([traits isKindOfClass:NSDictionary.class]) {
-                NSNumber *weightValue = traits[@"NSCTFontWeightTrait"];
-                if ([weightValue isKindOfClass:NSNumber.class]) weight = weightValue.doubleValue;
-                NSNumber *symbolic = traits[@"NSCTFontSymbolicTrait"];
-                if ([symbolic isKindOfClass:NSNumber.class]) italic = (symbolic.unsignedIntValue & (1u << 0)) != 0;
-            } else if (postScript) {
-                zcTraitsFromFontName(postScript, &weight, &italic);
+        @try {
+            id familyValue = (__bridge_transfer id)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSFontFamilyAttribute"));
+            NSString *family = [familyValue isKindOfClass:NSString.class] ? familyValue : nil;
+            NSString *postScript = nil;
+            if (!family) {
+                id nameValue = (__bridge_transfer id)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSFontNameAttribute"));
+                postScript = [nameValue isKindOfClass:NSString.class] ? nameValue : nil;
             }
-            ZCCTFontRef font = zcReplacementCTFont(size, weight, italic);
-            if (font) return font;
+            // SwiftUI's system fonts arrive as descriptors
+            // carrying a UI usage instead of a family or
+            // name (2.0.0.57): without this, the host's
+            // SwiftUI interface kept the system font while
+            // UIKit factories were replaced.
+            id usageValue = (__bridge_transfer id)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSCTFontUIUsageAttribute"));
+            NSString *usage = [usageValue isKindOfClass:NSString.class] ? usageValue : nil;
+            BOOL system = zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0;
+            if (system) {
+                CGFloat weight = 0;
+                BOOL italic = NO;
+                NSDictionary *traits = (__bridge_transfer NSDictionary *)zcCTFontDescriptorCopyAttribute(descriptor, CFSTR("NSCTFontTraitsAttribute"));
+                if ([traits isKindOfClass:NSDictionary.class]) {
+                    NSNumber *weightValue = traits[@"NSCTFontWeightTrait"];
+                    if ([weightValue isKindOfClass:NSNumber.class]) weight = weightValue.doubleValue;
+                    NSNumber *symbolic = traits[@"NSCTFontSymbolicTrait"];
+                    if ([symbolic isKindOfClass:NSNumber.class]) italic = (symbolic.unsignedIntValue & (1u << 0)) != 0;
+                } else if (postScript) {
+                    zcTraitsFromFontName(postScript, &weight, &italic);
+                }
+                ZCCTFontRef font = zcReplacementCTFont(size, weight, italic);
+                if (font) return font;
+            }
+        } @catch (NSException *exception) {
+            zcFontLog([NSString stringWithFormat:@"CT descriptor hook failed: %@", exception]);
         }
     }
     return zcOrigCTFontCreateWithFontDescriptor(descriptor, size, matrix);
@@ -251,19 +340,29 @@ static id zcHookFontWithName(id self, SEL _cmd, NSString *fontName, CGFloat font
 
 static id zcHookFontWithDescriptor(id self, SEL _cmd, id descriptor, CGFloat fontSize) {
     if (zcFontActive && descriptor) {
-        NSDictionary *attrs = ((NSDictionary * (*)(id, SEL))objc_msgSend)(descriptor, @selector(fontAttributes));
-        NSString *family = attrs[@"NSFontFamilyAttribute"];
-        NSString *postScript = ((NSString * (*)(id, SEL))objc_msgSend)(descriptor, @selector(postscriptName));
-        NSString *usage = attrs[@"NSCTFontUIUsageAttribute"];
-        if (zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0) {
-            CGFloat weight = 0;
-            NSDictionary *traits = attrs[@"NSCTFontTraitsAttribute"];
-            NSNumber *weightValue = traits[@"NSCTFontWeightTrait"];
-            if ([weightValue isKindOfClass:NSNumber.class]) weight = weightValue.doubleValue;
-            uint32_t symbolic = ((uint32_t (*)(id, SEL))objc_msgSend)(descriptor, @selector(symbolicTraits));
-            BOOL italic = (symbolic & (1u << 0)) != 0;
-            id font = zcReplacementUIFont(fontSize, weight, italic);
-            if (font) return font;
+        @try {
+            NSDictionary *attrs = ((NSDictionary * (*)(id, SEL))objc_msgSend)(descriptor, @selector(fontAttributes));
+            if ([attrs isKindOfClass:NSDictionary.class]) {
+                id familyValue = attrs[@"NSFontFamilyAttribute"];
+                NSString *family = [familyValue isKindOfClass:NSString.class] ? familyValue : nil;
+                NSString *postScript = ((NSString * (*)(id, SEL))objc_msgSend)(descriptor, @selector(postscriptName));
+                id usageValue = attrs[@"NSCTFontUIUsageAttribute"];
+                NSString *usage = [usageValue isKindOfClass:NSString.class] ? usageValue : nil;
+                if (zcIsSystemFamily(family) || zcIsSystemFontName(postScript) || usage.length > 0) {
+                    CGFloat weight = 0;
+                    NSDictionary *traits = attrs[@"NSCTFontTraitsAttribute"];
+                    if ([traits isKindOfClass:NSDictionary.class]) {
+                        NSNumber *weightValue = traits[@"NSCTFontWeightTrait"];
+                        if ([weightValue isKindOfClass:NSNumber.class]) weight = weightValue.doubleValue;
+                    }
+                    uint32_t symbolic = ((uint32_t (*)(id, SEL))objc_msgSend)(descriptor, @selector(symbolicTraits));
+                    BOOL italic = (symbolic & (1u << 0)) != 0;
+                    id font = zcReplacementUIFont(fontSize, weight, italic);
+                    if (font) return font;
+                }
+            }
+        } @catch (NSException *exception) {
+            zcFontLog([NSString stringWithFormat:@"UIFont descriptor hook failed: %@", exception]);
         }
     }
     return ((id (*)(id, SEL, id, CGFloat))objc_msgSend)(self, @selector(zc_hook_fontWithDescriptor:size:), descriptor, fontSize);
@@ -313,18 +412,32 @@ static id zcHookRoundedSystemFontOfSizeWeight(id self, SEL _cmd, CGFloat fontSiz
 // family, so text styles keep scaling with the user's setting.
 static id zcReplacementForPreferredFont(id original) {
     if (!original) return nil;
-    CGFloat size = ((CGFloat (*)(id, SEL))objc_msgSend)(original, @selector(pointSize));
-    id descriptor = ((id (*)(id, SEL))objc_msgSend)(original, @selector(fontDescriptor));
-    CGFloat weight = 0;
-    BOOL italic = NO;
-    if (descriptor) {
-        NSDictionary *attrs = ((NSDictionary * (*)(id, SEL))objc_msgSend)(descriptor, @selector(fontAttributes));
-        NSNumber *weightValue = attrs[@"NSCTFontTraitsAttribute"][@"NSCTFontWeightTrait"];
-        if ([weightValue isKindOfClass:NSNumber.class]) weight = weightValue.doubleValue;
-        uint32_t symbolic = ((uint32_t (*)(id, SEL))objc_msgSend)(descriptor, @selector(symbolicTraits));
-        italic = (symbolic & (1u << 0)) != 0;
+    @try {
+        Class fontClass = objc_getClass("UIFont");
+        if (!fontClass || ![original isKindOfClass:fontClass]) return nil;
+        if (![original respondsToSelector:@selector(pointSize)]) return nil;
+        CGFloat size = ((CGFloat (*)(id, SEL))objc_msgSend)(original, @selector(pointSize));
+        if (size <= 0) return nil;
+        id descriptor = ((id (*)(id, SEL))objc_msgSend)(original, @selector(fontDescriptor));
+        CGFloat weight = 0;
+        BOOL italic = NO;
+        if (descriptor) {
+            NSDictionary *attrs = ((NSDictionary * (*)(id, SEL))objc_msgSend)(descriptor, @selector(fontAttributes));
+            if ([attrs isKindOfClass:NSDictionary.class]) {
+                NSDictionary *traits = attrs[@"NSCTFontTraitsAttribute"];
+                if ([traits isKindOfClass:NSDictionary.class]) {
+                    NSNumber *weightValue = traits[@"NSCTFontWeightTrait"];
+                    if ([weightValue isKindOfClass:NSNumber.class]) weight = weightValue.doubleValue;
+                }
+            }
+            uint32_t symbolic = ((uint32_t (*)(id, SEL))objc_msgSend)(descriptor, @selector(symbolicTraits));
+            italic = (symbolic & (1u << 0)) != 0;
+        }
+        return zcReplacementUIFont(size, weight, italic);
+    } @catch (NSException *exception) {
+        zcFontLog([NSString stringWithFormat:@"preferred font replacement failed: %@", exception]);
+        return nil;
     }
-    return zcReplacementUIFont(size, weight, italic);
 }
 
 static id zcHookPreferredFontForTextStyle(id self, SEL _cmd, NSString *style) {

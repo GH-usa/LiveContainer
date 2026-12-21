@@ -13,6 +13,7 @@ import SwiftUI
 
 struct ZCDroidSettingsView: View {
     @Environment(AppLaunchCoordinator.self) private var coordinator
+    @Environment(HomeScreenModel.self) private var model
     @ObservedObject private var manager = ZCDroidCoreManager.shared
     /// The Android navigation bar over APK windows
     /// (2.0.0.30), on unless turned off.
@@ -56,7 +57,10 @@ struct ZCDroidSettingsView: View {
             // opened from here.
             Section {
                 Button {
-                    Task { _ = await coordinator.openCoreSettings() }
+                    // Settings closes first; the core
+                    // guest opens once the cover is
+                    // down (2.0.0.58).
+                    model.openCoreSettingsFromSettings()
                 } label: {
                     HStack {
                         Text("zc.zcdroid.androidSettings".loc)

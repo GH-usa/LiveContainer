@@ -17,6 +17,12 @@
 + (void)migrateSharedDefaultsIfNeeded;
 + (NSString *)certificatePassword;
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode;
+// Restarts the host process in place (2.0.0.58): the same
+// double LS open + die the classic launch uses, so
+// FrontBoard relaunches a fresh host instead of dropping
+// to the Home Screen. Used when a setting only applies
+// at launch (the interface font).
++ (void)relaunchHostProcess;
 + (BOOL)launchToGuestAppWithURL:(NSURL *)url;
 + (void)setWebPageUrlForNextLaunch:(NSString*)urlString;
 + (BOOL)isLCSchemeInUse:(NSString*)lc;

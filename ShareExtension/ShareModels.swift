@@ -33,15 +33,63 @@ final class SharePayload: ObservableObject {
                 if let url = item as? URL {
                     return url.isFileURL ? .file(url) : .url(url)
                 }
-                if let data = item as? Data, let string = String(data: data, encoding: .utf8), let url = URL(string: string) {
+                if let data = item as? Data, let string = String(data: data, encoding: .utf8), let url = Self.url(from: string) {
                     return url.isFileURL ? .file(url) : .url(url)
                 }
-                if let string = item as? String, let url = URL(string: string) {
+                if let string = item as? String, let url = Self.url(from: string) {
                     return url.isFileURL ? .file(url) : .url(url)
                 }
             }
         }
+
+        // Most Chinese apps (Douyin above all) share plain text
+        // with the link inside it, not a URL attachment: the
+        // URL-only scan above came back empty and the guest
+        // opened with nothing to act on (2.0.0.58). Pull the
+        // link out of the text so the guest gets it as its
+        // open URL, the same as a URL share.
+        for provider in providers {
+            for type in [UTType.plainText, UTType.text, UTType.utf8PlainText] {
+                guard provider.hasItemConformingToTypeIdentifier(type.identifier) else {
+                    continue
+                }
+                let item = try await provider.loadItem(forTypeIdentifier: type.identifier)
+                let text: String?
+                if let string = item as? String {
+                    text = string
+                } else if let data = item as? Data {
+                    text = String(data: data, encoding: .utf8)
+                } else if let attributed = item as? NSAttributedString {
+                    text = attributed.string
+                } else {
+                    text = nil
+                }
+                if let text, let url = Self.url(from: text) {
+                    return .url(url)
+                }
+            }
+        }
         return .empty
+    }
+
+    /// The URL a shared string names: the string itself when
+    /// it is one, otherwise the first web link inside it.
+    private static func url(from string: String) -> URL? {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: trimmed), url.scheme != nil {
+            return url
+        }
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+            return nil
+        }
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        for match in detector.matches(in: trimmed, range: range) {
+            if let url = match.url, let scheme = url.scheme?.lowercased(),
+               scheme == "http" || scheme == "https" {
+                return url
+            }
+        }
+        return nil
     }
 }
 

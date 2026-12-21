@@ -924,7 +924,7 @@ static void ZCPollHostCover(void) {
     });
 }
 
-static void ZCInstallGuestLaunchCover(void) {
+__attribute__((unused)) static void ZCInstallGuestLaunchCover(void) {
     // LiveProcess guests render inside the host's scene; there is
     // no first frame of their own to cover.
     if (isLiveProcess) {
@@ -1775,21 +1775,30 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         ZCClearModuleAttemptMarkers();
     }];
 
-    // Cover the guest's first frames (2.0.0.8): the system launch
-    // screen (zContainer's wallpaper) lifts at the guest scene's
-    // first frame, which is often the guest's still-empty window —
-    // a black gap, with SpringBoard showing around it while the
-    // scene settles. A cover window put up as the scene connects
-    // is that first frame instead: black for guests, as their
-    // launch zooms end. It fades out just after the scene
-    // activates, and comes down on a hard cap whatever happens,
-    // so it can never stay over the guest. UIKit is reached only
-    // through the runtime: this framework must not link it.
-    // SideStore launches without the cover (2.0.0.17): window
-    // mode renders in the host's window, and the classic
-    // fallback hands over plainly.
-    if (!isSideStore) {
-        ZCInstallGuestLaunchCover();
+    // Guests open directly (2.0.0.58, Jonny): no
+    // launch cover over their first frames. The
+    // host return cover below stays — that is
+    // zContainer's own side of the swap.
+
+    // 屏幕常亮 (2.0.0.58): a classic guest is the app
+    // process, so it holds the screen awake itself
+    // when the master switch and its own pick are on.
+    // Window guests are the host's business (the host
+    // sets the same flag by the window in front).
+    if (!isLiveProcess) {
+        BOOL keepAwake = [NSUserDefaults.lcSharedDefaults boolForKey:@"ZCKeepScreenAwake"]
+            && (isSideStore
+                ? [NSUserDefaults.lcSharedDefaults boolForKey:@"ZCKeepAwake.sideStore"]
+                : [guestAppInfo[@"zcKeepScreenAwake"] boolValue]);
+        if (keepAwake) {
+            [NSNotificationCenter.defaultCenter addObserverForName:@"UISceneDidActivateNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+                Class applicationClass = NSClassFromString(@"UIApplication");
+                id application = applicationClass ? ((id (*)(id, SEL))objc_msgSend)(applicationClass, @selector(sharedApplication)) : nil;
+                if (application) {
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(application, @selector(setIdleTimerDisabled:), YES);
+                }
+            }];
+        }
     }
 
     // Go!

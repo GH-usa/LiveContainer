@@ -107,6 +107,59 @@ struct GeneralSettingsView: View {
                 }
             }
 
+            // 屏幕常亮 (2.0.0.58): the master switch, and
+            // under it one switch per app. With the master
+            // off the list is not shown.
+            Section {
+                Toggle(isOn: Binding(
+                    get: { KeepScreenAwake.masterEnabled },
+                    set: { KeepScreenAwake.masterEnabled = $0 }
+                )) {
+                    Text("zc.keepAwake.title".loc)
+                }
+            } footer: {
+                Text(KeepScreenAwake.masterEnabled
+                    ? "zc.keepAwake.footer".loc
+                    : "zc.keepAwake.footer".loc + "\n" + "zc.keepAwake.footerOff".loc)
+            }
+
+            if KeepScreenAwake.masterEnabled {
+                Section {
+                    if ZCSideStoreSupport.isAvailable {
+                        Toggle(isOn: Binding(
+                            get: { KeepScreenAwake.sideStoreEnabled },
+                            set: { KeepScreenAwake.sideStoreEnabled = $0 }
+                        )) {
+                            HStack(spacing: 12) {
+                                if let icon = BuiltInSideStoreAppInfo.shared.homeScreenIconIsDarkIcon(false) {
+                                    Image(uiImage: icon)
+                                        .resizable()
+                                        .frame(width: 29, height: 29)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                                }
+                                Text("SideStore")
+                            }
+                        }
+                    }
+                    ForEach(keepAwakeApps, id: \.appInfo.relativeBundlePath) { app in
+                        Toggle(isOn: Binding(
+                            get: { app.uiKeepScreenAwake },
+                            set: { app.uiKeepScreenAwake = $0 }
+                        )) {
+                            HStack(spacing: 12) {
+                                Image(uiImage: app.appInfo.homeScreenIconIsDarkIcon(false))
+                                    .resizable()
+                                    .frame(width: 29, height: 29)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                                Text(app.appInfo.displayName())
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("zc.keepAwake.listFooter".loc)
+                }
+            }
+
             Section {
                 NavigationLink {
                     ResetSettingsView()
@@ -190,6 +243,20 @@ struct GeneralSettingsView: View {
                 showUpToDate = true
             }
         }
+    }
+
+    /// The apps 屏幕常亮 can pick (2.0.0.58): every
+    /// installed app but the ZCDroid core guest (its
+    /// Android apps are listed instead) and shortcuts,
+    /// which open outside zContainer.
+    private var keepAwakeApps: [LCAppModel] {
+        (sharedModel.apps + sharedModel.hiddenApps)
+            .filter { app in
+                !app.uiIsShortcutApp
+                    && app.appInfo.bundleIdentifier() != "com.jonny.zcdroid"
+                    && (app.appInfo.relativeBundlePath as NSString).deletingPathExtension != "com.jonny.zcdroid"
+            }
+            .sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
     }
 
     /// zContainer's version, as About shows it in full.

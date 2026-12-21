@@ -441,6 +441,46 @@ static void ZCRemovePreLaunchCover(void) {
     ZCPreLaunchCoverScene = nil;
 }
 
++ (void)relaunchHostProcess {
+    // The font-apply restart (2.0.0.58): opening our own
+    // URL scheme and exiting left no launch pending —
+    // the single open was satisfied by this running
+    // process and the exit dropped to the Home Screen.
+    // The classic launch's shape is the proven one: the
+    // LS open fired twice, this process dying on the
+    // first completion, so the second launch stays
+    // pending and FrontBoard relaunches the host.
+    ZCClassicLaunchLog(@"relaunchHostProcess");
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"selected"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    _LSOpenConfiguration *configuration = [[PrivClass(_LSOpenConfiguration) alloc] init];
+    LSApplicationWorkspace* workspace = [PrivClass(LSApplicationWorkspace) defaultWorkspace];
+    NSString *bundleIdentifier = NSUserDefaults.lcMainBundle.bundleIdentifier;
+    void (^die)(void) = ^{
+#if defined(__arm64__)
+        __asm__ __volatile__ (
+                              "mov x0, #31\n"
+                              "mov x16, #26\n"
+                              "svc #0x80"
+                              );
+#endif
+        raise(SIGKILL);
+    };
+    for (int i = 0; i < 2; i++) {
+        ZCClassicLaunchLog([NSString stringWithFormat:@"relaunch LS open sent attempt=%d", i + 1]);
+        [workspace openApplicationWithBundleIdentifier:bundleIdentifier
+                                         configuration:configuration
+                                     completionHandler:^(BOOL success, NSError* error) {
+            ZCClassicLaunchLog([NSString stringWithFormat:@"relaunch LS open completion success=%d error=%@", success, error]);
+            die();
+        }];
+    }
+    // If FrontBoard never answers, still leave: the
+    // setting is saved and the next manual open applies
+    // it, rather than the tap appearing to do nothing.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), die);
+}
+
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {
     // Caller breadcrumb (2.0.0.14): a classic launch kills
     // this process by design, so an unexpected one must be

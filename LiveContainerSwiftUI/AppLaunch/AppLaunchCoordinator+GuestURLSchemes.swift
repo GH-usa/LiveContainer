@@ -21,5 +21,18 @@ extension AppLaunchCoordinator {
             schemes.formUnion(app.appInfo.urlSchemes() as? [String] ?? [])
         }
         UserDefaults.lcShared().set(Array(schemes), forKey: "LCGuestURLSchemes")
+        // The share extension's launcher finds the app
+        // to open for a guest scheme through
+        // LCBundleID.<scheme> (2.0.0.58): every guest
+        // scheme names this host, which then routes
+        // the URL to the guest that declares it.
+        // Without the record, a guest extension
+        // opening its own scheme (FluxGo's
+        // fluxgo://) launched nothing.
+        if let hostID = Bundle.main.bundleIdentifier {
+            for scheme in schemes {
+                LCUtils.appGroupUserDefault.set(hostID, forKey: "LCBundleID.\(scheme.lowercased())")
+            }
+        }
     }
 }

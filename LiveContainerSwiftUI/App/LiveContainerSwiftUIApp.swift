@@ -144,6 +144,14 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         }
         if let tempURLSchemes {
             UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
+            // The share extension's launcher opens the
+            // host for a guest scheme through
+            // LCBundleID.<scheme> (2.0.0.58).
+            if let hostID = Bundle.main.bundleIdentifier {
+                for scheme in tempURLSchemes {
+                    LCUtils.appGroupUserDefault.set(hostID, forKey: "LCBundleID.\(scheme.lowercased())")
+                }
+            }
         }
 
         // Zeus's pink in place of iOS's blue, in every window, before the

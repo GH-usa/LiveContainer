@@ -256,6 +256,7 @@ struct MultitaskAppWindow: View {
     /// them, as in the virtual window.
     @AppStorage("zc.zcdroid.navBar.appHidden", store: LCUtils.appGroupUserDefault) var navBarAppHidden = false
     @EnvironmentObject var sceneDelegate: SceneDelegate
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) var openWindow
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = true
@@ -390,6 +391,15 @@ struct MultitaskAppWindow: View {
                     }
                 }
             }
+        }
+        .onChange(of: scenePhase) { phase in
+            // 屏幕常亮 follows the window in front (2.0.0.58).
+            if phase == .active {
+                KeepScreenAwake.nativeFrontDataUUID = appInfo?.dataUUID
+            } else if KeepScreenAwake.nativeFrontDataUUID == appInfo?.dataUUID {
+                KeepScreenAwake.nativeFrontDataUUID = nil
+            }
+            KeepScreenAwake.refresh()
         }
         .onReceive(pub) { out in
             if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {

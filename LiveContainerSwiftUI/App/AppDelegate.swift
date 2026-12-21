@@ -97,6 +97,9 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        // 屏幕常亮 follows the window in front (2.0.0.58):
+        // back on the desktop, the screen sleeps again.
+        KeepScreenAwake.refresh()
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {

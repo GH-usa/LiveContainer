@@ -23,6 +23,11 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
 @property NSString* relativeBundlePath;
 @property bool isShared;
 @property bool isJITNeeded;
+// Whether the screen stays awake while this app is in front
+// (2.0.0.58): only counts under the master switch in
+// Settings > General. Absent means no — apps are picked
+// one by one.
+@property bool zcKeepScreenAwake;
 @property bool classicMode;
 @property (nonatomic, readonly) NSUInteger defaultClassicMode;
 @property bool isLocked;

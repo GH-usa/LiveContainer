@@ -34,6 +34,12 @@ class LCAppModel: ObservableObject, Hashable {
             appInfo.isJITNeeded = uiIsJITNeeded
         }
     }
+    @Published var uiKeepScreenAwake : Bool {
+        didSet {
+            appInfo.zcKeepScreenAwake = uiKeepScreenAwake
+            KeepScreenAwake.refresh()
+        }
+    }
     @Published var uiClassicMode : Bool {
         didSet {
             appInfo.classicMode = uiClassicMode
@@ -200,6 +206,7 @@ class LCAppModel: ObservableObject, Hashable {
         }
         
         self.uiIsJITNeeded = appInfo.isJITNeeded
+        self.uiKeepScreenAwake = appInfo.zcKeepScreenAwake
         self.uiClassicMode = appInfo.classicMode
         self.uiIsHidden = appInfo.isHidden
         self.uiIsLocked = appInfo.isLocked

@@ -159,6 +159,12 @@ final class HomeScreenModel {
     /// Whether Settings should open on its ZCDroid page once
     /// the screen over the Home Screen has closed.
     @ObservationIgnored var pendingZCDroidSettings = false
+    /// Whether the core's Android settings page should open
+    /// once Settings has closed (2.0.0.58): the page is the
+    /// core guest's window, and opening it under the
+    /// Settings cover left it hidden behind the cover —
+    /// the tap looked dead.
+    @ObservationIgnored var pendingCoreSettingsOpen = false
     /// Whether Customize is open, from edit mode's Edit menu.
     var isCustomizing = false
     /// Whether Files is open to pick an IPA to install.

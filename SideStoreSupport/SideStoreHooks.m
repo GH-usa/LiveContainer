@@ -1393,6 +1393,7 @@ static void (*SSUIViewController_orig_viewDidAppear)(UIViewController *self, SEL
 static NSHashTable<SSAnisetteStatusHeader *> *SSAnisetteHeaders = nil;
 static NSMutableSet<NSString *> *SSAnisetteDiagLogged = nil;
 static void SSAnisetteLatencySweep(UIViewController *vc, BOOL probe, BOOL force);
+static void SSInstallPopGestureOnNav(UINavigationController *nav);
 static void SSAnisetteLatencyStartRealignTimer(UIViewController *vc);
 static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SEL cmd, BOOL animated);
 static void (*SSUIViewController_orig_viewWillDisappear)(UIViewController *self, SEL cmd, BOOL animated);
@@ -1658,6 +1659,12 @@ static void SSUIViewController_hook_viewWillAppear(UIViewController *self, SEL c
 
 static void SSUIViewController_hook_viewDidAppear(UIViewController *self, SEL cmd, BOOL animated) {
     if (SSUIViewController_orig_viewDidAppear) SSUIViewController_orig_viewDidAppear(self, cmd, animated);
+    // Navigation stacks SwiftUI creates after the
+    // launch sweeps get their root swipe here
+    // (2.0.0.58); installation is once per nav.
+    if (self.navigationController) {
+        SSInstallPopGestureOnNav(self.navigationController);
+    }
     SSAnisetteInstallOrUpdate(self, YES);
     SSAnisetteLatencySweep(self, YES, NO);
     SSAnisetteLatencyStartRealignTimer(self);
@@ -2653,38 +2660,37 @@ static void SSSweepNewsTabs(void) {
 }
 
 
-#pragma mark - Native swipe back (2.0.0.57)
+#pragma mark - Native swipe back (2.0.0.57, reworked 2.0.0.58)
 
-/// Keeps SideStore's native interactive pop gesture
-/// alive and gives the last swipe somewhere to go:
+/// Gives SideStore's last swipe somewhere to go:
 /// pages pop level by level on UIKit's own
-/// recognizer, and a root-level swipe closes the
-/// guest window back to the desktop. Only the
-/// recognizer's enablement and delegate are
-/// touched; the pop itself stays UIKit's, and the
-/// signing chain is untouched.
-@interface SSPopGestureDelegate : NSObject <UIGestureRecognizerDelegate>
+/// interactive pop recognizer, untouched, and a
+/// root-level edge swipe closes the guest window
+/// back to the desktop. The root swipe is a
+/// separate edge recognizer that only begins at
+/// the root. The pop recognizer's delegate is
+/// UIKit's own and must never be replaced —
+/// replacing it breaks the pop transition itself
+/// (the .57 hook did, and swipe-back died with
+/// it). The signing chain is untouched.
+@interface SSRootSwipeHelper : NSObject <UIGestureRecognizerDelegate>
+@property (nonatomic, weak) UINavigationController *nav;
 @end
 
-@implementation SSPopGestureDelegate
+@implementation SSRootSwipeHelper
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    // Only at the root; with a page pushed the
+    // native pop recognizer owns the edge.
+    return self.nav.viewControllers.count <= 1;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
     return YES;
 }
-- (void)popGestureChanged:(UIScreenEdgePanGestureRecognizer *)gesture {
+- (void)rootSwipeChanged:(UIScreenEdgePanGestureRecognizer *)gesture {
     if (gesture.state != UIGestureRecognizerStateEnded) {
         return;
     }
-    UIViewController *root = gesture.view.window.rootViewController;
-    UINavigationController *nav = nil;
-    if ([root isKindOfClass:UINavigationController.class]) {
-        nav = (UINavigationController *)root;
-    } else if ([root isKindOfClass:UITabBarController.class]) {
-        UIViewController *selected = ((UITabBarController *)root).selectedViewController;
-        if ([selected isKindOfClass:UINavigationController.class]) {
-            nav = (UINavigationController *)selected;
-        }
-    }
-    if (!nav || nav.viewControllers.count > 1) {
+    if (!self.nav || self.nav.viewControllers.count > 1) {
         return;
     }
     if ([gesture translationInView:gesture.view].x > 60) {
@@ -2699,28 +2705,21 @@ static void SSSweepNewsTabs(void) {
 }
 @end
 
-static SSPopGestureDelegate *SSSharedPopDelegate(void) {
-    static SSPopGestureDelegate *delegate = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        delegate = [[SSPopGestureDelegate alloc] init];
-    });
-    return delegate;
-}
-
 static const void *SSPopInstalledKey = &SSPopInstalledKey;
 
 static void SSInstallPopGestureOnNav(UINavigationController *nav) {
-    UIGestureRecognizer *pop = nav.interactivePopGestureRecognizer;
-    if (!pop) {
+    nav.interactivePopGestureRecognizer.enabled = YES;
+    if (objc_getAssociatedObject(nav, SSPopInstalledKey)) {
         return;
     }
-    pop.enabled = YES;
-    pop.delegate = SSSharedPopDelegate();
-    if (!objc_getAssociatedObject(nav, SSPopInstalledKey)) {
-        [pop addTarget:SSSharedPopDelegate() action:@selector(popGestureChanged:)];
-        objc_setAssociatedObject(nav, SSPopInstalledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    SSRootSwipeHelper *helper = [[SSRootSwipeHelper alloc] init];
+    helper.nav = nav;
+    UIScreenEdgePanGestureRecognizer *swipe = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:helper action:@selector(rootSwipeChanged:)];
+    swipe.edges = UIRectEdgeLeft;
+    swipe.delegate = helper;
+    swipe.cancelsTouchesInView = NO;
+    [nav.view addGestureRecognizer:swipe];
+    objc_setAssociatedObject(nav, SSPopInstalledKey, helper, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static void SSCollectNavControllers(UIViewController *vc, NSMutableArray<UINavigationController *> *out, NSUInteger depth) {

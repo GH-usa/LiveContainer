@@ -1193,6 +1193,29 @@ extension AppLaunchCoordinator {
                 || MultitaskWindowManager.hasWindowRemains(dataUUID: container) {
                 LCUtils.zcLog("[ZC] core settings: stopping core guest")
                 await stopCoreGuest(container: container)
+                // The stop must land before the launch
+                // (2.0.0.58): a guest still settling
+                // makes runApp bring the old window
+                // forward and return, the core then
+                // exits cleanly on the switch and
+                // nobody relaunches it — the settings
+                // page never opens. Wait for every
+                // trace to clear, bounded.
+                for _ in 0..<100 {
+                    let remains = await MainActor.run {
+                        MultitaskManager.isUsing(container: container)
+                            || dock.hasWindow(container: container)
+                            || MultitaskWindowManager.hasWindowRemains(dataUUID: container)
+                    }
+                    if !remains { break }
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+                let stillRemains = await MainActor.run {
+                    MultitaskManager.isUsing(container: container)
+                        || dock.hasWindow(container: container)
+                        || MultitaskWindowManager.hasWindowRemains(dataUUID: container)
+                }
+                LCUtils.zcLog("[ZC] core settings: guest stopped remains=\(stillRemains)")
             }
         }
         guard APKRuntimeSupport.stageCoreSettings(for: runtimeApp) else {

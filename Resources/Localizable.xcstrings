@@ -33968,6 +33968,121 @@
           }
         }
       }
+    },
+    "zc.keepAwake.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Screen Awake"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕常亮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "螢幕常亮"
+          }
+        }
+      }
+    },
+    "zc.keepAwake.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When on, the apps selected below keep the screen awake while they are in front."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，下方选中的应用在前台时屏幕不会自动熄灭。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，下方選中的應用在前台時螢幕不會自動熄滅。"
+          }
+        }
+      }
+    },
+    "zc.keepAwake.footerOff": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app list is hidden while the master switch is off."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总开关关闭时不显示应用列表。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "總開關關閉時不顯示應用列表。"
+          }
+        }
+      }
+    },
+    "zc.keepAwake.listFooter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only applies to apps switched on; once an app leaves the front, the screen locks as usual."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅对打开开关的应用生效，退到后台照常锁屏。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅對打開開關的應用生效，退到後台照常鎖屏。"
+          }
+        }
+      }
+    },
+    "zc.keepAwake.appFooter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With the master switch on in Settings > General, this decides whether the screen stays awake while this app is in front."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在设置「通用」中打开「屏幕常亮」总开关后，此开关决定该应用在前台时是否保持屏幕常亮。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在設定「一般」中開啟「螢幕常亮」總開關後，此開關決定該應用在前台時是否保持螢幕常亮。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

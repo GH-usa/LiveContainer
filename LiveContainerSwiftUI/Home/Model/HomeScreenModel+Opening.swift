@@ -86,22 +86,16 @@ extension HomeScreenModel {
         }
     }
 
-    /// Launches an app through the coordinator. Just before
-    /// the launch goes ahead, the app's icon expands in
-    /// place from `startFrame`, or else from its icon, or
-    /// from the middle of the screen when its icon isn't
-    /// showing, its first frame fading in over the second
-    /// half (the C launch, 2.0.0.50). The page showing is
-    /// saved then, as zContainer quits on the way into the
-    /// app and comes back to it.
+    /// Launches an app through the coordinator. Guests
+    /// open directly (2.0.0.58): no launch zoom. The
+    /// page showing is saved as zContainer quits on
+    /// the way into the app and comes back to it.
     func launch(_ app: LCAppModel, from item: HomeItem? = nil, startingAt startFrame: CGRect? = nil) {
         if app.uiIsAPKApp, APKRuntimeSupport.runtimeApp(for: app, in: sharedModel) == nil {
             apkAppMissingRuntime = app
             return
         }
         let returnPage = page ?? 0
-        let zoomItem = item ?? .app(app.homeKey ?? "")
-        let frame = startFrame ?? item.flatMap(iconFrame(of:)) ?? centeredIconFrame()
         let opened = app.homeKey.map(HomeItem.app)
         // A shortcut opens its app outside zContainer, which
         // animates the switch itself: no zoom, and the page
@@ -127,11 +121,10 @@ extension HomeScreenModel {
                 if let opened {
                     self.noteOpened(opened)
                 }
-                // The C launch (2.0.0.50): the icon expands
-                // in place to the full screen, the app's
-                // first frame fading in over the second
-                // half, just before the launch goes ahead.
-                await self.playLaunchZoom(HomeLaunchZoom(item: zoomItem, app: app, iconFrame: frame))
+                // Guests open directly (2.0.0.58, Jonny):
+                // no C zoom for guest apps. SideStore
+                // keeps its launch zoom (launchSideStore)
+                // and zContainer keeps its native launch.
             }
             if didOpen, let opened {
                 noteOpened(opened)
@@ -169,6 +162,17 @@ extension HomeScreenModel {
     /// pushed (2.0.0.24).
     func openZCDroidSettings() {
         pendingZCDroidSettings = true
+        dismissPresentedScreen()
+    }
+
+    /// Opens the core's Android settings page from
+    /// Settings' ZCDroid page (2.0.0.58): Settings
+    /// closes first and the core guest opens once the
+    /// cover is down — opening it under the cover
+    /// left the guest window hidden behind Settings,
+    /// so the tap looked dead.
+    func openCoreSettingsFromSettings() {
+        pendingCoreSettingsOpen = true
         dismissPresentedScreen()
     }
 
@@ -331,6 +335,12 @@ extension HomeScreenModel {
             settingsInitialPage = .advanced
             present(.settings)
             noteOpenedBehindScreen(.settings)
+        }
+        if pendingCoreSettingsOpen {
+            pendingCoreSettingsOpen = false
+            Task {
+                _ = await coordinator.openCoreSettings()
+            }
         }
     }
 

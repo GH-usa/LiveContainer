@@ -29,14 +29,20 @@ struct SettingsView: View {
                 NavigationStack {
                     SettingsRootList()
                         .navigationTitle("lc.tabView.settings".loc)
+                        // The native edge-swipe back: pages
+                        // pop level by level on UIKit's own
+                        // recognizer, and the last swipe at
+                        // the root closes Settings to the
+                        // desktop. The bridge sits inside
+                        // the stack so it can reach the
+                        // stack's navigation controller
+                        // (2.0.0.58: outside the stack the
+                        // lookup never found it and the
+                        // bridge never installed).
+                        .background(SettingsPopGestureBridge {
+                            model.dismissPresentedScreen()
+                        })
                 }
-                // The native edge-swipe back (2.0.0.57):
-                // pages pop level by level, and the last
-                // swipe at the root closes Settings to
-                // the desktop.
-                .background(SettingsPopGestureBridge {
-                    model.dismissPresentedScreen()
-                })
             } else {
                 SettingsSplitView()
             }
@@ -51,13 +57,16 @@ struct SettingsView: View {
     }
 }
 
-/// Keeps Settings' native interactive pop gesture
-/// alive (2.0.0.57) and gives the last swipe
-/// somewhere to go: pages pop level by level on the
-/// system's own recognizer, and a root-level swipe
-/// closes Settings back to the desktop. The bridge
-/// only re-enables the recognizer and listens to it;
-/// the pop itself stays UIKit's.
+/// Gives Settings' last swipe somewhere to go
+/// (2.0.0.58): pages pop level by level on UIKit's
+/// own interactive pop recognizer, untouched, and a
+/// root-level edge swipe closes Settings back to
+/// the desktop. The root swipe is a separate edge
+/// recognizer that only begins at the root; the
+/// pop recognizer's delegate is UIKit's own and
+/// must never be replaced — replacing it breaks
+/// the pop transition itself (the .57 bridge did,
+/// and swipe-back died with it).
 struct SettingsPopGestureBridge: UIViewControllerRepresentable {
     let onRootSwipe: () -> Void
 
@@ -76,6 +85,7 @@ struct SettingsPopGestureBridge: UIViewControllerRepresentable {
 final class SettingsPopGestureHost: UIViewController, UIGestureRecognizerDelegate {
     var onRootSwipe: (() -> Void)?
     private weak var installedNav: UINavigationController?
+    private var rootSwipe: UIScreenEdgePanGestureRecognizer?
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -83,35 +93,30 @@ final class SettingsPopGestureHost: UIViewController, UIGestureRecognizerDelegat
     }
 
     func install() {
-        guard let nav = navigationController ?? findNavController() else { return }
-        guard let pop = nav.interactivePopGestureRecognizer else { return }
-        pop.isEnabled = true
-        pop.delegate = self
-        if installedNav !== nav {
-            pop.addTarget(self, action: #selector(popGestureChanged(_:)))
-            installedNav = nav
-        }
-    }
-
-    private func findNavController() -> UINavigationController? {
-        var responder: UIResponder? = self
-        while let current = responder {
-            if let nav = current as? UINavigationController { return nav }
-            if let vc = current as? UIViewController, let nav = vc.navigationController { return nav }
-            responder = current.next
-        }
-        return nil
+        guard let nav = navigationController else { return }
+        nav.interactivePopGestureRecognizer?.isEnabled = true
+        guard installedNav !== nav else { return }
+        installedNav = nav
+        let swipe = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(rootSwipeChanged(_:)))
+        swipe.edges = .left
+        swipe.delegate = self
+        swipe.cancelsTouchesInView = false
+        nav.view.addGestureRecognizer(swipe)
+        rootSwipe = swipe
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        // Always let the native recognizer run: with a
-        // page pushed it pops; at the root it tracks
-        // harmlessly and the target below closes
-        // Settings when the swipe completes.
+        // The root swipe only runs at the root; with a
+        // page pushed the native pop recognizer owns
+        // the edge.
+        (installedNav?.viewControllers.count ?? 0) <= 1
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         true
     }
 
-    @objc private func popGestureChanged(_ gesture: UIScreenEdgePanGestureRecognizer) {
+    @objc private func rootSwipeChanged(_ gesture: UIScreenEdgePanGestureRecognizer) {
         guard gesture.state == .ended,
               let nav = installedNav,
               nav.viewControllers.count <= 1 else { return }

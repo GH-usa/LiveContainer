@@ -750,6 +750,17 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 - (void)closeWindow {
     if (_isAppTerminationRequested) return;
     _isAppTerminationRequested = true;
+    // Guests close directly (2.0.0.58, Jonny): no
+    // shrink-into-icon animation. SideStore keeps
+    // the C close below.
+    if (![self.dataUUID isEqualToString:@"builtinSideStore"]) {
+        if ([_appSceneVC isAppRunning]) {
+            [_appSceneVC terminate];
+        } else {
+            [self appSceneVCAppDidExit:self.appSceneVC];
+        }
+        return;
+    }
     // The C close (2.0.0.50): the window shrinks back
     // into its desktop icon, fading as it lands, and
     // the guest ends once it has landed.
@@ -786,6 +797,15 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 
 - (void)minimizeWindow {
     if (self.view.hidden) return;
+    // Guests minimize directly (2.0.0.58): into the
+    // dock at once, no flyer. SideStore keeps the
+    // C close below.
+    if (![self.dataUUID isEqualToString:@"builtinSideStore"]) {
+        [self.view.layer removeAllAnimations];
+        self.view.transform = CGAffineTransformIdentity;
+        [self hideInDock];
+        return;
+    }
     // The C close (2.0.0.50): a picture of the window
     // shrinks back into its desktop icon, fading as
     // it lands; the window itself goes into the dock
@@ -854,6 +874,8 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
             settings.foreground = NO;
         }];
     }
+    // 屏幕常亮 follows the window in front (2.0.0.58).
+    [NSNotificationCenter.defaultCenter postNotificationName:@"ZCKeepScreenAwakeRefresh" object:nil];
 }
 
 - (void)restoreFromDock {
@@ -865,6 +887,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self.dockFlyer removeFromSuperview];
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
+    // Guests restore directly (2.0.0.58): shown as
+    // they were, no grow-out-of-icon animation.
+    // SideStore keeps the C open below.
+    if (![self.dataUUID isEqualToString:@"builtinSideStore"]) {
+        self.view.alpha = 1;
+        self.view.hidden = NO;
+        return;
+    }
     // The C open (2.0.0.50): the window grows out of
     // its desktop icon to where it was, its content
     // fading in over the second half.

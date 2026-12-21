@@ -1403,7 +1403,7 @@ final class AppLaunchCoordinator {
             }
             let appToLaunch = appListsToConsider.joined().first { app in
                 let schemes = app.appInfo.urlSchemes().map { Array($0) } ?? []
-                return schemes.contains { $0 as? String == scheme }
+                return schemes.contains { ($0 as? String)?.lowercased() == scheme.lowercased() }
             }
             guard let appToLaunch else {
                 errorMessage = "lc.appList.schemeCannotOpenError %@".localizeWithFormat(scheme)
