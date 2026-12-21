@@ -11,6 +11,10 @@ on:
         description: Only publish versioned releases, leave rolling zc/zc-ss untouched
         required: false
         default: "false"
+      only:
+        description: Publish only one variant (both, zcss, or zc); zcss first, then zc
+        required: false
+        default: "both"
 
 jobs:
   upload:
@@ -74,10 +78,19 @@ jobs:
             gh release upload "$tag" "$ipa" "$json" --clobber
           }
           VERSION=$(jq -r '.apps[0].version' assets/zc/apps.json)
-          echo "version $VERSION"
-          publish "zc-$VERSION" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
-          publish "zc-ss-$VERSION" "zContainer+SideStore $VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+          SS_VERSION=$(jq -r '.apps[0].version' assets/zcss/apps.json)
+          echo "version $VERSION (zcss $SS_VERSION), only=${{ inputs.only }}"
+          if [ "${{ inputs.only }}" != "zcss" ]; then
+            publish "zc-$VERSION" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
+          fi
+          if [ "${{ inputs.only }}" != "zc" ]; then
+            publish "zc-ss-$SS_VERSION" "zContainer+SideStore $SS_VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+          fi
           if [ "${{ inputs.skip_rolling }}" != "true" ]; then
-            publish "zc" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
-            publish "zc-ss" "zContainer+SideStore $VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+            if [ "${{ inputs.only }}" != "zcss" ]; then
+              publish "zc" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
+            fi
+            if [ "${{ inputs.only }}" != "zc" ]; then
+              publish "zc-ss" "zContainer+SideStore $SS_VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+            fi
           fi
