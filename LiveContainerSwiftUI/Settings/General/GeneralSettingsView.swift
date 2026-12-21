@@ -292,7 +292,16 @@ struct KeepScreenAwakeSettingsView: View {
                                     .resizable()
                                     .frame(width: 29, height: 29)
                                     .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                                Text(app.appInfo.displayName())
+                                HStack(spacing: 5) {
+                                    Text(app.appInfo.displayName())
+                                    // Android apps carry the
+                                    // robot mark after the
+                                    // name (2.0.0.65), as in
+                                    // storage management.
+                                    if app.uiIsAPKApp {
+                                        AndroidRobotMark()
+                                    }
+                                }
                             }
                         }
                     }

@@ -4,7 +4,7 @@ import SwiftUI
 /// (2.0.0.58): the Material "android" glyph the
 /// desktop badge draws, at a touch under the text
 /// height so it marks without shouting.
-private struct AndroidRobotMark: View {
+struct AndroidRobotMark: View {
     var body: some View {
         Canvas { context, size in
             let scale = size.width / 24

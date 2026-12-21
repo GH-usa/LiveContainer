@@ -26,6 +26,7 @@ final class ZCHeatSampler {
     private var timer: Timer?
     private var link: CADisplayLink?
     private var frames = 0
+    private var tickCount = 0
     private var windowStart: CFTimeInterval = 0
     private var started = false
 
@@ -61,6 +62,14 @@ final class ZCHeatSampler {
     }
 
     private func sample() {
+        // Adaptive cadence (2.0.0.65): while the
+        // thermal state is nominal the sampler
+        // measures every other minute; any heat
+        // brings the one-minute cadence back.
+        tickCount += 1
+        if ProcessInfo.processInfo.thermalState == .nominal, tickCount % 2 == 0 {
+            return
+        }
         guard link == nil, UIApplication.shared.applicationState == .active else { return }
         frames = 0
         windowStart = CACurrentMediaTime()

@@ -176,7 +176,11 @@ extension AppLaunchCoordinator {
             UnopenedApps.shared.mark(newAppModel)
             return .replaced(newAppModel)
         }
-        Self.makeAPKContainer(for: newAppModel)
+        // No iOS data container for an APK app
+        // (2.0.0.65): its data home is
+        // Android/data/<package>; the container
+        // install used to make only littered
+        // Data/Application with empty folders.
         sharedModel.apps.append(newAppModel)
         LCUtils.zcLog("[ZC] APK installed \(bundleIdentifier) \(metadata.versionName)")
         // A new app announces itself (2.0.0.47), as
@@ -249,24 +253,6 @@ extension AppLaunchCoordinator {
         }
     }
 
-    /// Makes an APK app's data container at install, so its
-    /// settings and removal work before it's ever opened.
-    private static func makeAPKContainer(for app: LCAppModel) {
-        let folderName = ContainerNaming.uniqueFolderName(bundleIdentifier: app.bundleIdentifier, isShared: app.uiIsShared)
-        let container = LCContainer(folderName: folderName, name: folderName, isShared: app.uiIsShared)
-        container.makeLCContainerInfoPlist(
-            appIdentifier: app.bundleIdentifier,
-            keychainGroupId: Int.random(in: 0..<SharedModel.keychainAccessGroupCount)
-        )
-        try? FileManager.default.createDirectory(
-            at: container.containerURL.appending(path: "Documents", directoryHint: .isDirectory),
-            withIntermediateDirectories: true
-        )
-        app.uiContainers = [container]
-        app.uiSelectedContainer = container
-        app.appInfo.containers = app.uiContainers
-        app.appInfo.dataUUID = folderName
-    }
 
     /// Writes an APK app's bundle folder: the Info.plist that
     /// names it, the settings file that marks it an APK app,

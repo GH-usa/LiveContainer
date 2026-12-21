@@ -1089,6 +1089,193 @@ enum APKRuntimeSupport {
         if migrated > 0 || kept > 0 {
             LCUtils.zcLog("[ZC] zcdroid launch data migration: \(migrated) migrated to Android/data, \(kept) kept on staging (retry next launch)")
         }
+        cleanupLegacyAPKContainersAtLaunch()
+    }
+
+    /// Launch-time cleanup of the legacy per-APK
+    /// containers (2.0.0.65): installing an APK used
+    /// to make it an iOS data container under
+    /// Data/Application/<package>, but an Android
+    /// app's data lives at Android/data/<package> —
+    /// the container only ever held its info plist
+    /// and empty scaffolding, and the folders sat in
+    /// Files as litter beside the real containers.
+    /// Each installed APK app's containers retire
+    /// here: real files (anything past the plist)
+    /// first merge-copy into Android/data/<package>/
+    /// legacy-container/, verified by file count
+    /// and bytes, then the folder goes — its
+    /// registration and keychain items with it, so
+    /// nothing recreates it. A folder whose shell
+    /// is gone retires the same way only when
+    /// Android/data/<package> proves it was an
+    /// Android app's; a wholly empty folder no app
+    /// claims is litter and goes. Everything else
+    /// is untouched. A tree whose core guest is
+    /// running is skipped whole, and any failed
+    /// copy keeps its folder for the next launch.
+    static func cleanupLegacyAPKContainersAtLaunch() {
+        let fm = FileManager.default
+        var removed = 0
+        var kept = 0
+        var removedNames: [String] = []
+        for isShared in [false, true] {
+            if let container = coreContainer(isShared: isShared),
+               MultitaskManager.isUsing(container: container.lastPathComponent) {
+                continue
+            }
+            let dataRoot = isShared ? LCPath.lcGroupDataPath : LCPath.dataPath
+            // The installed shells, read off disk like
+            // the other launch batches: APK packages
+            // with their shell paths (for the
+            // deregistration), and every installed
+            // bundle ID, so an iOS guest's container
+            // is never mistaken for an Android one.
+            var apkShells: [String: URL] = [:]
+            var installedBIDs = Set<String>()
+            let shellRoots = isShared
+                ? [LCPath.lcGroupAndroidAppsPath, LCPath.lcGroupBundlePath]
+                : [LCPath.androidAppsPath, LCPath.bundlePath]
+            for root in shellRoots {
+                guard let entries = try? fm.contentsOfDirectory(atPath: root.path) else { continue }
+                for entry in entries where entry.hasSuffix(".app") {
+                    let shell = root.appending(path: entry, directoryHint: .isDirectory)
+                    if let info = NSDictionary(contentsOf: shell.appending(path: "Info.plist", directoryHint: .notDirectory)),
+                       let bid = info["CFBundleIdentifier"] as? String {
+                        installedBIDs.insert(bid)
+                    }
+                    if let info = NSDictionary(contentsOf: shell.appending(path: "LCAppInfo.plist", directoryHint: .notDirectory)),
+                       let package = info["apkPackage"] as? String, !package.isEmpty {
+                        apkShells[package] = shell
+                    }
+                }
+            }
+            guard let folders = try? fm.contentsOfDirectory(atPath: dataRoot.path) else { continue }
+            for folderName in folders.sorted() where !folderName.hasPrefix(".") {
+                let folder = dataRoot.appending(path: folderName, directoryHint: .isDirectory)
+                var isDirectory: ObjCBool = false
+                guard fm.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
+                let plist = NSDictionary(contentsOf: folder.appending(path: "LCContainerInfo.plist", directoryHint: .notDirectory))
+                let owner = plist?["appIdentifier"] as? String
+                // Whose folder this is: the plist's
+                // owner first, the folder name second
+                // (a folder the container loader made
+                // before any plist landed).
+                let package: String?
+                if let owner, apkShells[owner] != nil {
+                    package = owner
+                } else if apkShells[folderName] != nil {
+                    package = folderName
+                } else if let owner, !installedBIDs.contains(owner),
+                          fm.fileExists(atPath: androidDataDir(package: owner, isShared: isShared).path) {
+                    package = owner
+                } else if !installedBIDs.contains(folderName),
+                          fm.fileExists(atPath: androidDataDir(package: folderName, isShared: isShared).path) {
+                    package = folderName
+                } else {
+                    package = nil
+                }
+                guard let package else {
+                    // No Android claim on it: only a
+                    // wholly empty folder no installed
+                    // app owns is litter; anything with
+                    // contents or an owner stays.
+                    let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? ["?"]
+                    if names.isEmpty, owner == nil, !installedBIDs.contains(folderName) {
+                        if (try? fm.removeItem(at: folder)) != nil {
+                            removed += 1
+                            LCUtils.zcLog("[ZC] zcdroid legacy container cleanup: removed empty folder \(folderName)")
+                        } else {
+                            kept += 1
+                        }
+                    }
+                    continue
+                }
+                guard !package.contains("/"), package != ".", package != ".." else { continue }
+                // Real files first: anything past the
+                // container's own plist migrates home
+                // before the folder goes.
+                let realStats = legacyContainerStats(folder)
+                if let realStats, !realStats.isEmpty {
+                    let home = androidDataDir(package: package, isShared: isShared)
+                        .appending(path: "legacy-container", directoryHint: .isDirectory)
+                    guard mergeCopyDirectory(from: folder, to: home) else {
+                        kept += 1
+                        LCUtils.zcLog("[ZC] zcdroid legacy container cleanup: migration failed \(package) (\(folderName)); keeping folder")
+                        continue
+                    }
+                    try? fm.removeItem(at: home.appending(path: "LCContainerInfo.plist", directoryHint: .notDirectory))
+                    let homeStats = legacyContainerStats(home)
+                    guard let homeStats, homeStats.files >= realStats.files, homeStats.bytes >= realStats.bytes else {
+                        kept += 1
+                        LCUtils.zcLog("[ZC] zcdroid legacy container cleanup: migration verify failed \(package) (\(folderName)); keeping folder")
+                        continue
+                    }
+                    LCUtils.zcLog("[ZC] zcdroid legacy container cleanup: migrated \(package) (\(folderName)) \(realStats.files) files, \(realStats.bytes) bytes -> Android/data/\(package)/legacy-container")
+                }
+                do {
+                    try fm.removeItem(at: folder)
+                } catch {
+                    kept += 1
+                    LCUtils.zcLog("[ZC] zcdroid legacy container cleanup: remove failed \(package) (\(folderName)): \(error.localizedDescription); keeping folder")
+                    continue
+                }
+                removed += 1
+                removedNames.append(folderName)
+                LCUtils.zcLog("[ZC] zcdroid legacy container cleanup: removed \(package) container \(folderName)")
+                // The registration goes with the
+                // folder, or the container loader
+                // recreates the folder on next access.
+                // Written through containerInfo
+                // directly: the containers getter
+                // would rebuild the folder it names.
+                if let shell = apkShells[package], let appInfo = LCAppInfo(bundlePath: shell.path) {
+                    if var info = appInfo.containerInfo as? [[String: Any]] {
+                        info.removeAll { ($0["folderName"] as? String) == folderName }
+                        appInfo.containerInfo = info
+                    }
+                    if appInfo.dataUUID == folderName {
+                        appInfo.dataUUID = nil
+                    }
+                }
+                LCUtils.removeAppKeychain(dataUUID: folderName)
+            }
+        }
+        if !removedNames.isEmpty {
+            DispatchQueue.main.async {
+                DataManager.shared.model.appDataFolderNames.removeAll { removedNames.contains($0) }
+            }
+        }
+        if removed > 0 || kept > 0 {
+            LCUtils.zcLog("[ZC] zcdroid legacy container cleanup: \(removed) removed, \(kept) kept (retry next launch)")
+        }
+    }
+
+    /// A legacy container folder's real contents
+    /// (2.0.0.65): file count and bytes past the
+    /// container's own LCContainerInfo.plist —
+    /// empty scaffolding folders count for nothing.
+    private static func legacyContainerStats(_ url: URL) -> AndroidDataStats? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        var stats = AndroidDataStats(files: 0, bytes: 0, newest: .distantPast)
+        guard let walk = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]) else {
+            return nil
+        }
+        for case let file as URL in walk {
+            if file.lastPathComponent == "LCContainerInfo.plist",
+               file.deletingLastPathComponent().path == url.path {
+                continue
+            }
+            guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
+                  values.isRegularFile == true else { continue }
+            stats.files += 1
+            stats.bytes += Int64(values.fileSize ?? 0)
+            if let modified = values.contentModificationDate, modified > stats.newest {
+                stats.newest = modified
+            }
+        }
+        return stats
     }
 
     /// The core guest's container root for the

@@ -16,6 +16,12 @@ import UIKit
 @MainActor
 enum DesktopSnapshot {
     private static var lastCaptureAt: Date = .distantPast
+    /// What the last saved snapshot shows (2.0.0.65
+    /// heat pass): a non-forced capture with the
+    /// same page, wallpaper, size and orientation
+    /// would render the identical desktop, so it
+    /// skips the full-screen render and PNG encode.
+    private static var lastSavedKey: String?
     private static var frameWaiters: Set<FrameWaiter> = []
 
     /// Captures taken this process (2.0.0.64 heat
@@ -56,6 +62,10 @@ enum DesktopSnapshot {
         let now = Date.now
         guard now.timeIntervalSince(lastCaptureAt) > (force ? 3 : 8) else { return }
         guard let window = MainWindow.window, window.bounds.width > 0, window.bounds.height > 0 else { return }
+        let captureKey = "\(page ?? 0)|\(wallpaperID ?? "")|\(Int(window.bounds.width))x\(Int(window.bounds.height))|\(window.windowScene?.interfaceOrientation.rawValue ?? 0)"
+        if !force, captureKey == lastSavedKey {
+            return
+        }
         lastCaptureAt = now
         captureCount += 1
         let bounds = window.bounds
@@ -110,6 +120,7 @@ enum DesktopSnapshot {
                 try png.write(to: groupURL.appending(path: imageName, directoryHint: .notDirectory), options: .atomic)
                 let metadataData = try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
                 try metadataData.write(to: groupURL.appending(path: metadataName, directoryHint: .notDirectory), options: .atomic)
+                await MainActor.run { lastSavedKey = captureKey }
                 LCUtils.zcLog("[ZC] desktop snapshot saved \(Int(bounds.width))x\(Int(bounds.height)) page=\(pageForLog)")
             } catch {
                 LCUtils.zcLog("[ZC] desktop snapshot save failed: \(error.localizedDescription)")

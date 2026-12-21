@@ -101,7 +101,7 @@ struct APKSettingsView: View {
             zcdroid.refreshState()
         }
         .task {
-            dataSize = await Self.formattedDataSize(of: model)
+            dataSize = await Self.formattedDataSize(of: model, sharedModel: home.sharedModel)
             cacheSize = await Self.formattedCacheSize(of: model, sharedModel: home.sharedModel)
         }
         .confirmationDialog(
@@ -147,8 +147,12 @@ struct APKSettingsView: View {
     /// run yet. Empty while no core guest is installed
     /// to anchor the paths.
     private var apkDataFolders: [URL] {
+        Self.dataFolders(of: model, sharedModel: home.sharedModel)
+    }
+
+    private static func dataFolders(of model: LCAppModel, sharedModel: SharedModel) -> [URL] {
         guard let package = model.appInfo.apkPackage,
-              let core = ZCDroidCoreManager.guestApp(in: home.sharedModel),
+              let core = ZCDroidCoreManager.guestApp(in: sharedModel),
               let container = APKRuntimeSupport.container(of: core) else {
             return []
         }
@@ -201,17 +205,6 @@ struct APKSettingsView: View {
     /// keeps it.
     private func clearData() {
         let fm = FileManager.default
-        for container in model.uiContainers {
-            let url = container.containerURL
-            let names = (try? fm.contentsOfDirectory(atPath: url.path)) ?? []
-            for name in names where name != "LCContainerInfo.plist" {
-                try? fm.removeItem(at: url.appending(path: name, directoryHint: .isDirectory))
-            }
-            try? fm.createDirectory(
-                at: url.appending(path: "Documents", directoryHint: .isDirectory),
-                withIntermediateDirectories: true
-            )
-        }
         if let package = model.appInfo.apkPackage {
             // All layouts (2.0.0.57): Android/data plus
             // the old in-container folders, so clearing
@@ -222,7 +215,7 @@ struct APKSettingsView: View {
             LCUtils.zcLog("[ZC] zcdroid cleared data for \(package)")
         }
         Task {
-            dataSize = await Self.formattedDataSize(of: model)
+            dataSize = await Self.formattedDataSize(of: model, sharedModel: home.sharedModel)
         }
     }
 
@@ -235,10 +228,6 @@ struct APKSettingsView: View {
     /// app's data.
     private static func cacheFolders(of model: LCAppModel, sharedModel: SharedModel) -> [URL] {
         var folders: [URL] = []
-        for container in model.uiContainers {
-            folders.append(container.containerURL.appending(path: "Library/Caches", directoryHint: .isDirectory))
-            folders.append(container.containerURL.appending(path: "tmp", directoryHint: .isDirectory))
-        }
         if let package = model.appInfo.apkPackage,
            let core = ZCDroidCoreManager.guestApp(in: sharedModel),
            let container = APKRuntimeSupport.container(of: core) {
@@ -285,7 +274,7 @@ struct APKSettingsView: View {
             LCUtils.zcLog("[ZC] zcdroid cleared cache for \(package)")
         }
         Task {
-            dataSize = await Self.formattedDataSize(of: model)
+            dataSize = await Self.formattedDataSize(of: model, sharedModel: home.sharedModel)
             cacheSize = await Self.formattedCacheSize(of: model, sharedModel: home.sharedModel)
         }
     }
@@ -300,8 +289,8 @@ struct APKSettingsView: View {
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
-    private static func formattedDataSize(of model: LCAppModel) async -> String {
-        let urls = model.uiContainers.map { $0.containerURL }
+    private static func formattedDataSize(of model: LCAppModel, sharedModel: SharedModel) async -> String {
+        let urls = dataFolders(of: model, sharedModel: sharedModel)
         let bytes = await Task.detached(priority: .utility) {
             urls.reduce(Int64(0)) { total, url in
                 total + directorySize(url)

@@ -68,7 +68,12 @@ func homeMaskedIcon(_ icon: UIImage) -> UIImage {
         }
     }
     if HomeIconMaskCache.masked.count > 256 {
-        HomeIconMaskCache.masked.removeAll()
+        // Drop half, not all (2.0.0.65 heat pass):
+        // clearing the whole cache re-renders every
+        // visible icon on the next frame.
+        for key in Array(HomeIconMaskCache.masked.keys.prefix(128)) {
+            HomeIconMaskCache.masked.removeValue(forKey: key)
+        }
     }
     HomeIconMaskCache.masked[key] = (source: icon, masked: masked)
     return masked

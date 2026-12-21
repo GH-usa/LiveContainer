@@ -41,6 +41,7 @@ struct HomePagesView: View {
         }
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.paging)
+        .defaultScrollAnchor(.leading)
         .scrollPosition(id: $model.page)
         .scrollDisabled(model.drag != nil)
         .modifier(HomeScrollPhaseTracking(model: model))
@@ -48,6 +49,17 @@ struct HomePagesView: View {
         // fails, and the last page shows instead, as when other pages go.
         .onChange(of: pageCount) {
             model.clampPage()
+            settleScrollPosition()
+        }
+        // Cold start (2.0.0.65): the paging scroll
+        // view can settle its first offset before
+        // the icon layer's content size lands,
+        // leaving the desktop area blank until a
+        // swipe re-targets it. Re-asserting the
+        // page after the first layout puts the
+        // first page's icons on screen at once.
+        .onAppear {
+            settleScrollPosition()
         }
         // On the scroll view, which holds the icons as well as the wallpaper,
         // so a pull that starts on an icon counts too. Edit mode leaves the
@@ -57,6 +69,24 @@ struct HomePagesView: View {
         // HomeMetrics places the icons from the screen's top left corner, so
         // the pages fill the screen without the usual safe area margins.
         .ignoresSafeArea()
+    }
+
+    /// Re-targets the paging scroll view at the
+    /// current page once layout has landed: the
+    /// binding is cleared and restored on the next
+    /// runloop turn, which makes scrollPosition
+    /// scroll to the page's stop again.
+    private func settleScrollPosition() {
+        guard model.drag == nil else { return }
+        DispatchQueue.main.async {
+            let target = model.page ?? 0
+            model.page = nil
+            DispatchQueue.main.async {
+                if model.page == nil {
+                    model.page = target
+                }
+            }
+        }
     }
 
     /// Search follows the finger down, as on iOS, and opens if the pull went

@@ -503,12 +503,13 @@ final class WallpaperCoverageMonitor {
             return
         }
         registerObservers()
-        // 5s, not 2s (2.0.0.21 power audit): the poll
-        // only catches what events miss (a dragged
-        // window settling), and events cover the rest,
-        // so a slower cadence costs nothing visible
-        // and wakes the run loop less.
-        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+        // 10s, not 5s (2.0.0.65 heat pass; 5s since
+        // the 2.0.0.21 power audit): the poll only
+        // catches what events miss (a dragged window
+        // settling), and events cover the rest, so a
+        // slower cadence costs nothing visible and
+        // wakes the run loop less.
+        let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
             // While the app isn't active the scene gate
             // pauses playback anyway. The timer runs on
             // the main run loop, so the main actor holds.
@@ -519,7 +520,7 @@ final class WallpaperCoverageMonitor {
                 self.refresh()
             }
         }
-        timer.tolerance = 1
+        timer.tolerance = 2
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
         refresh()
