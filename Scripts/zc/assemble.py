@@ -458,7 +458,7 @@ def app_icon_source(appiconset):
 
 def copy_prebuilt_assets_car(app):
     """Copies the prebuilt Assets.car holding the icon sets (ZCAppIcon with its
-    dark and tinted variants, and AppIconGrey) into the app, where
+    dark and tinted variants) into the app, where
     main_app_plist then names it. The car is rebuilt by make-assets-car.sh
     when the icon sets change; without it the icon would keep its light
     variant in Dark Mode, so its absence stops the build instead."""

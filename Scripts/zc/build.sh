@@ -37,8 +37,8 @@ if [[ "$ZC_EXTENSIONS" == 1 ]] && ! sha256sum LaunchAppExtension/*.swift | diff 
     echo "error: LaunchAppExtension's Swift sources changed since gen/LaunchAppExtension/Metadata.appintents was" \
         "written. Update it to match (or copy it from an Xcode build of this commit), then run" \
         "sha256sum LaunchAppExtension/*.swift > Scripts/zc/gen/LaunchAppExtension/sources.sha256" >&2
-    [[ "${ZC_ALLOW_PBXPROJ_DRIFT:-0}" == 1 ]] || exit 1
-    echo "warning: building anyway because ZC_ALLOW_PBXPROJ_DRIFT=1" >&2
+    [[ "${ZC_ALLOW_INTENT_DRIFT:-0}" == 1 ]] || exit 1
+    echo "warning: building anyway because ZC_ALLOW_INTENT_DRIFT=1" >&2
 fi
 
 NAME="${ZC_IPA_NAME%.ipa}"
@@ -441,6 +441,15 @@ echo "  stripped"
 export ZC_VERSION_INFO="Release ($GIT_BRANCH/$GIT_COMMIT)"
 "$PYTHON" "$ZC_SCRIPTS/assemble.py" "$APP"
 
+# 5b. Strip the host prebuilt frameworks assemble just copied (the step-4
+# strip ran before they existed in the app): local symbols only, like the
+# other dylibs. SideStoreApp.framework is not stripped — its bytes stay
+# exactly as shipped.
+for bin in "$APP/Frameworks/OpenSSL.framework/OpenSSL" "$APP/Frameworks/CydiaSubstrate.framework/CydiaSubstrate"; do
+    [[ -f "$bin" ]] && llvm-strip -x "$bin" || zc_die "llvm-strip failed on $bin"
+done
+echo "  stripped prebuilts"
+
 # 6. Ad-hoc sign like Xcode's archive, so the entitlements travel with the IPA.
 if [[ "$ZC_ADHOC_SIGN" == 1 ]]; then
     "$PYTHON" "$ZC_SCRIPTS/codesign.py" "$APP"
@@ -453,7 +462,7 @@ if [[ "$ZC_ADHOC_SIGN" == 1 ]]; then
 fi
 
 # 8. Package.
-(cd "$WORK" && zip -qrX -y "$ZC_BUILD_DIR/$ZC_IPA_NAME" Payload)
+(cd "$WORK" && zip -qrX9 -y "$ZC_BUILD_DIR/$ZC_IPA_NAME" Payload)
 
 # Size caps (Jonny, 2026-12-20): standalone at most
 # 15 MB, +SideStore at most 30 MB — over the cap the

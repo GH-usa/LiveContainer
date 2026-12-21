@@ -156,6 +156,12 @@ public struct TextFieldAlertModifier: ViewModifier {
             $0.placeholder = self.placeholder
             $0.text = self.text.wrappedValue
             $0.clearButtonMode = .always
+            // Explicit validated font, no content-size
+            // derivation (2.0.0.72): the alert layout
+            // crashed sending pointSize to a CTFont
+            // derived from the appearance font.
+            $0.font = ZCFont.alertFieldFont
+            $0.adjustsFontForContentSizeCategory = false
         }
         controller.addAction(UIAlertAction(title: "lc.common.cancel".loc, style: .cancel) { _ in
             self.actionCancel(nil)

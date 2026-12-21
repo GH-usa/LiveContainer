@@ -3142,7 +3142,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Please provide an IPA or APK file to install."
+            "value": "Please provide an IPA file to install."
           }
         },
         "es": {
@@ -3214,7 +3214,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请提供 IPA 或 APK 文件用于安装。"
+            "value": "请提供 IPA 文件用于安装。"
           }
         },
         "zh-Hant": {
@@ -12809,107 +12809,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "與App解除綁定"
-          }
-        }
-      }
-    },
-    "lc.download.downloading": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يتم التنزيل"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wird heruntergeladen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloading"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Descargando"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Téléchargement"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scarico"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ダウンロード中"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다운로드 중"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pobieranie"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Baixando"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Скачивание"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hämtar"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İndiriliyor"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tải"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载中"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下載中"
           }
         }
       }
@@ -25644,7 +25543,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自定"
+            "value": "自定义"
           }
         }
       }
@@ -25842,7 +25741,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "编辑壁纸"
+            "value": "编辑墙纸"
           }
         }
       }
@@ -26629,24 +26528,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭所有应用"
-          }
-        }
-      }
-    },
-    "zc.multitask.closeApp %@": {
-      "comment": "Multitask dock: VoiceOver name of a window's close badge. %@ is the app's name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭 %@"
           }
         }
       }
@@ -28703,78 +28584,6 @@
         }
       }
     },
-    "zc.settings.reset.homeScreen": {
-      "comment": "Settings > General > Reset: button.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset Home Screen Layout"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还原主屏幕布局"
-          }
-        }
-      }
-    },
-    "zc.settings.reset.homeScreenConfirm": {
-      "comment": "Settings > General > Reset: destructive button in the question before resetting the Home Screen layout.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset Home Screen"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还原主屏幕"
-          }
-        }
-      }
-    },
-    "zc.settings.reset.homeScreenMessage": {
-      "comment": "Settings > General > Reset: message of the question before resetting the Home Screen layout.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Settings goes back in the dock, and the apps go back on the pages in the order you added them."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“设置”会回到程序坞，App 会按你添加的顺序回到各页面。"
-          }
-        }
-      }
-    },
-    "zc.settings.reset.homeScreenTitle": {
-      "comment": "Settings > General > Reset: title of the question before resetting the Home Screen layout.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset Home Screen Layout?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还原主屏幕布局？"
-          }
-        }
-      }
-    },
     "zc.settings.reset.notificationsFooter": {
       "comment": "Settings > General > Reset: footer under Clear Notifications.",
       "extractionState": "manual",
@@ -29016,13 +28825,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The core modules stay (the translation table, StikJIT and ZCDroid), so signing and renewal keep working. Everything else goes."
+            "value": "The core modules stay (the translation table and StikJIT), so signing and renewal keep working. Everything else goes."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "核心模块会保留（汉化词表、StikJIT、ZCDroid），签名与续签不受影响。其余全部删除。"
+            "value": "核心模块会保留（汉化词表、StikJIT），签名与续签不受影响。其余全部删除。"
           }
         }
       }
@@ -31281,25 +31090,25 @@
       }
     },
     "zc.jit.Footer": {
-      "comment": "ZCDroid settings: built-in JIT footer.",
+      "comment": "JIT settings: built-in JIT footer.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "APK apps need JIT to run. If an APK opens to a black screen, check the status here and reattach; a dead loopback/VPN tunnel is the usual cause on cellular data."
+            "value": "Some apps need JIT to run. If an app opens to a black screen, check the status here and reattach; a dead loopback/VPN tunnel is the usual cause on cellular data."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "安卓应用靠 JIT 运行。打开安卓应用黑屏时先看这里的状态，可重新附着；移动数据下回环/VPN 隧道未通是常见原因。"
+            "value": "部分应用靠 JIT 运行。打开应用黑屏时先看这里的状态，可重新附着；移动数据下回环/VPN 隧道未通是常见原因。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "安卓应用靠 JIT 运行。打开安卓应用黑屏时先看这里的状态，可重新附着；移动数据下回环/VPN 隧道未通是常见原因。"
+            "value": "部分應用靠 JIT 運行。打開應用黑屏時先看這裡的狀態，可重新附著；行動數據下回環/VPN 隧道未通是常見原因。"
           }
         }
       }

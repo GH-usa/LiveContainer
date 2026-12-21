@@ -35,11 +35,11 @@ enum ZCFontLibrary {
         ("STFangsong", "zc.font.builtin.fangsong"),
     ]
 
-    static var builtInChoices: [ZCFontChoice] {
-        builtInCandidates.compactMap { candidate in
-            guard UIFont(name: candidate.family, size: 12) != nil else { return nil }
-            return ZCFontChoice(family: candidate.family, file: "", hasCJK: true)
-        }
+    /// Probed once (2.0.0.72): the candidate probe
+    /// created five fonts per access.
+    static let builtInChoices: [ZCFontChoice] = builtInCandidates.compactMap { candidate in
+        guard UIFont(name: candidate.family, size: 12) != nil else { return nil }
+        return ZCFontChoice(family: candidate.family, file: "", hasCJK: true)
     }
 
     static func builtInLabelKey(for family: String) -> String? {
@@ -54,9 +54,21 @@ enum ZCFontLibrary {
     /// Imported fonts, as recorded in the library index. The index
     /// keeps each file's family and CJK coverage from import time, so
     /// listing never has to register fonts again.
+    /// Cached by index mtime (2.0.0.72): listing read
+    /// and decoded the JSON on every access.
+    private static var importedCache: (mtime: Date, choices: [ZCFontChoice])?
+
     static var importedChoices: [ZCFontChoice] {
-        readIndex().map { ZCFontChoice(family: $0.family, file: $0.file, hasCJK: $0.hasCJK) }
+        let mtime = indexURL.flatMap {
+            (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date
+        }
+        if let mtime, let importedCache, importedCache.mtime == mtime {
+            return importedCache.choices
+        }
+        let choices = readIndex().map { ZCFontChoice(family: $0.family, file: $0.file, hasCJK: $0.hasCJK) }
             .sorted { $0.family < $1.family }
+        if let mtime { importedCache = (mtime, choices) }
+        return choices
     }
 
     private struct IndexEntry: Codable {
@@ -207,12 +219,38 @@ enum ZCFont {
     /// The descriptor carries the same size as a plain
     /// CGFloat; CTFontGetSize is the fallback — it is
     /// safe on UIFont and CTFont alike.
+    /// Cached style sizes (2.0.0.72): the descriptor
+    /// lookup ran on every style() call, and SwiftUI
+    /// asks per text view. Keyed by style and the
+    /// current content-size category, so a Dynamic
+    /// Type change still takes effect.
+    private static var styleSizeCache: [String: CGFloat] = [:]
+
     private static func stylePointSize(_ style: UIFont.TextStyle) -> CGFloat {
+        let key = "\(style.rawValue)|\(UIApplication.shared.preferredContentSizeCategory.rawValue)"
+        if let cached = styleSizeCache[key] { return cached }
         let descriptorSize = UIFontDescriptor.preferredFontDescriptor(withTextStyle: style).pointSize
-        if descriptorSize > 0 { return descriptorSize }
-        let ctSize = CTFontGetSize(UIFont.preferredFont(forTextStyle: style) as CTFont)
-        return ctSize > 0 ? ctSize : 17
+        let size: CGFloat
+        if descriptorSize > 0 {
+            size = descriptorSize
+        } else {
+            let ctSize = CTFontGetSize(UIFont.preferredFont(forTextStyle: style) as CTFont)
+            size = ctSize > 0 ? ctSize : 17
+        }
+        styleSizeCache[key] = size
+        return size
     }
+
+    /// Whether the host family may be applied at all
+    /// (2.0.0.72): family present and the full
+    /// self-check — derivation matrix included —
+    /// passing. Computed once; a failing family
+    /// falls back to the system font everywhere
+    /// instead of crashing inside system layout.
+    static let hostFontUsable: Bool = {
+        guard let family else { return false }
+        return selfCheck(family: family)
+    }()
 
     /// Whether an object truly answers as a UIFont:
     /// class membership plus the pointSize selector,
@@ -225,7 +263,7 @@ enum ZCFont {
     }
 
     static func style(_ style: Font.TextStyle) -> Font {
-        guard let family else { return .system(style) }
+        guard hostFontUsable, let family else { return .system(style) }
         return Font.custom(family, size: stylePointSize(style.uiKitTextStyle), relativeTo: style)
     }
 
@@ -235,7 +273,7 @@ enum ZCFont {
     /// the weight is not synthesized through traits —
     /// see style(_:).
     static func system(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        guard let family else { return .system(size: size, weight: weight) }
+        guard hostFontUsable, let family else { return .system(size: size, weight: weight) }
         return .custom(family, size: size)
     }
 
@@ -243,13 +281,26 @@ enum ZCFont {
     /// size — created by name only (2.0.0.63), never
     /// through a trait-bearing descriptor, for UIKit
     /// surfaces.
+    /// Cached UIKit fonts per style (2.0.0.72): each
+    /// creation re-resolves the family through
+    /// CoreText; the appearance route and alert
+    /// fields ask repeatedly. Keyed like the size
+    /// cache, so Dynamic Type changes still apply.
+    private static var uiFontCache: [String: UIFont] = [:]
+
     private static func uiFont(forTextStyle style: UIFont.TextStyle) -> UIFont {
+        let key = "\(style.rawValue)|\(UIApplication.shared.preferredContentSizeCategory.rawValue)"
+        if let cached = uiFontCache[key] { return cached }
         let size = stylePointSize(style)
-        if let family, let font = UIFont(name: family, size: size), isUsableUIFont(font) {
-            return font
+        let font: UIFont
+        if hostFontUsable, let family, let created = UIFont(name: family, size: size), isUsableUIFont(created) {
+            font = created
+        } else {
+            let system = UIFont.systemFont(ofSize: size)
+            font = isUsableUIFont(system) ? system : UIFont.systemFont(ofSize: 17)
         }
-        let system = UIFont.systemFont(ofSize: size)
-        return isUsableUIFont(system) ? system : UIFont.systemFont(ofSize: 17)
+        uiFontCache[key] = font
+        return font
     }
 
     /// Pre-apply self-check (2.0.0.64): proves every
@@ -267,7 +318,45 @@ enum ZCFont {
             guard let font = UIFont(name: family, size: size), isUsableUIFont(font),
                   abs(CTFontGetSize(font as CTFont) - size) < 0.5 else { return false }
         }
+        // Derivation matrix (2.0.0.72): the crash family
+        // returned through system derivation, not our own
+        // pointSize sends — an alert text field's layout
+        // sent pointSize to a CTFont the system derived
+        // from the appearance font (symbolized:
+        // TextFieldAlertModifier). Every derivation the
+        // system performs on a font we hand it must
+        // answer as a genuine UIFont: symbolic-trait
+        // variants (alert titles go semibold), Dynamic
+        // Type scaling, and preferred-descriptor family
+        // matching. Any unusable derivation fails the
+        // check, and the UIKit appearance route stays
+        // off for that family.
+        guard let base = UIFont(name: family, size: 17), isUsableUIFont(base) else { return false }
+        let traitSets: [UIFontDescriptor.SymbolicTraits] = [[.traitBold], [.traitItalic], [.traitBold, .traitItalic]]
+        for traits in traitSets {
+            guard let descriptor = base.fontDescriptor.withSymbolicTraits(traits) else { continue }
+            let derived = UIFont(descriptor: descriptor, size: 17)
+            guard isUsableUIFont(derived) else { return false }
+        }
+        for style in styles {
+            let scaled = UIFontMetrics(forTextStyle: style).scaledFont(for: base)
+            guard isUsableUIFont(scaled) else { return false }
+            let matched = UIFont(
+                descriptor: UIFontDescriptor.preferredFontDescriptor(withTextStyle: style).withFamily(family),
+                size: 0)
+            guard isUsableUIFont(matched) else { return false }
+        }
         return true
+    }
+
+    /// The font for a system-managed text field (the
+    /// alert text field path): the validated host font
+    /// at body size, or the system font. Set explicitly
+    /// per field with content-size adjustment off, so
+    /// the system never derives variants from an
+    /// appearance font inside its own layout.
+    static var alertFieldFont: UIFont {
+        uiFont(forTextStyle: .body)
     }
 
     /// UIKit host controls (2.0.0.62): navigation
@@ -277,7 +366,14 @@ enum ZCFont {
     /// the mapping above; this covers the UIKit
     /// chrome SwiftUI hosts.
     static func applyUIKitAppearance() {
-        guard family != nil else { return }
+        guard let family else { return }
+        // Launch gate (2.0.0.72): the apply path ran the
+        // self-check, but launch applied blindly. A
+        // family whose derivations are unusable keeps
+        // the SwiftUI environment font and leaves UIKit
+        // chrome on the system font instead of crashing
+        // inside system layout.
+        guard hostFontUsable else { return }
         let navBar = UINavigationBar.appearance()
         navBar.titleTextAttributes = [.font: uiFont(forTextStyle: .headline)]
         navBar.largeTitleTextAttributes = [.font: uiFont(forTextStyle: .largeTitle)]
@@ -286,8 +382,12 @@ enum ZCFont {
         UITabBarItem.appearance().setTitleTextAttributes(
             [.font: uiFont(forTextStyle: .caption2)], for: .normal)
         UILabel.appearance().font = uiFont(forTextStyle: .body)
-        UITextField.appearance().font = uiFont(forTextStyle: .body)
-        UITextView.appearance().font = uiFont(forTextStyle: .body)
+        // No UITextField/UITextView appearance font
+        // (2.0.0.72): system-managed fields (alert text
+        // fields) derive font variants inside their own
+        // layout, which is where the CTFont pointSize
+        // crash landed. Fields we create set the
+        // validated font explicitly instead.
         UIButton.appearance().titleLabel?.font = uiFont(forTextStyle: .body)
     }
 }

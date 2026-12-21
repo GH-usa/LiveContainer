@@ -153,6 +153,7 @@ NSString *ZCFontHostFamily(void) {
 }
 
 static id zcReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic);
+static id zcBuildReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic);
 
 // 2.0.0.61 route change: the CoreText hooks are
 // gone. Three device crashes (-[__NSCFType
@@ -181,7 +182,32 @@ static id zcReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic);
 // at the asked size; anything else is nil and the
 // caller falls back to the original system font — a
 // bad font must never crash the host.
+// Replacement cache (2.0.0.72): guest layout calls the
+// factories in loops; rebuilding the descriptor and
+// font per call is pure overhead. Bounded, cleared
+// whole when full; the family is fixed per activation.
+static NSMutableDictionary *zcReplacementCache = nil;
+static NSLock *zcReplacementCacheLock = nil;
+
 static id zcReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic) {
+    NSString *cacheKey = [NSString stringWithFormat:@"%.2f|%.3f|%d", size, weight, italic ? 1 : 0];
+    if (zcReplacementCacheLock) {
+        [zcReplacementCacheLock lock];
+        id cached = zcReplacementCache[cacheKey];
+        [zcReplacementCacheLock unlock];
+        if (cached) return cached;
+    }
+    id built = zcBuildReplacementUIFont(size, weight, italic);
+    if (built && zcReplacementCacheLock) {
+        [zcReplacementCacheLock lock];
+        if (zcReplacementCache.count >= 96) [zcReplacementCache removeAllObjects];
+        zcReplacementCache[cacheKey] = built;
+        [zcReplacementCacheLock unlock];
+    }
+    return built;
+}
+
+static id zcBuildReplacementUIFont(CGFloat size, CGFloat weight, BOOL italic) {
     @try {
         Class fontClass = objc_getClass("UIFont");
         Class descriptorClass = objc_getClass("UIFontDescriptor");
@@ -344,11 +370,55 @@ static id zcReplacementForPreferredFont(id original) {
     }
 }
 
+// Whether an object truly answers as a UIFont (the
+// host route's isUsableUIFont, mirrored): class proof
+// plus the pointSize selector, so a CTFont wearing a
+// UIFont type cannot slip through.
+static BOOL zcFontObjectUsable(id font) {
+    Class fontClass = objc_getClass("UIFont");
+    if (!fontClass || !font || ![font isKindOfClass:fontClass]) return NO;
+    if (![font respondsToSelector:@selector(pointSize)]) return NO;
+    CGFloat pointSize = ((CGFloat (*)(id, SEL))objc_msgSend)(font, @selector(pointSize));
+    return pointSize > 0;
+}
+
+// A safe answer for preferredFont when the original is
+// unusable (2.0.0.72): preferredFont can hand back a
+// CTFont, and passing it through is exactly what
+// crashed layout with -[__NSCFType pointSize]. The
+// size comes from the preferred descriptor (a plain
+// CGFloat, no font messaging), then the replacement
+// or the original system factory — never the
+// unusable object itself.
+static id zcSafePreferredFont(id self, NSString *style, id original) {
+    if (zcFontObjectUsable(original)) return original;
+    CGFloat size = 17;
+    @try {
+        Class descriptorClass = objc_getClass("UIFontDescriptor");
+        SEL preferred = @selector(preferredFontDescriptorWithTextStyle:);
+        if (descriptorClass && [descriptorClass respondsToSelector:preferred]) {
+            id descriptor = ((id (*)(id, SEL, NSString *))objc_msgSend)(descriptorClass, preferred, style);
+            if (descriptor && [descriptor respondsToSelector:@selector(pointSize)]) {
+                CGFloat descriptorSize = ((CGFloat (*)(id, SEL))objc_msgSend)(descriptor, @selector(pointSize));
+                if (descriptorSize > 0) size = descriptorSize;
+            }
+        }
+    } @catch (NSException *exception) {
+        zcFontLog([NSString stringWithFormat:@"preferred descriptor size failed: %@", exception]);
+    }
+    id font = zcReplacementUIFont(size, 0, NO);
+    if (font) return font;
+    id system = ((id (*)(id, SEL, CGFloat))objc_msgSend)(self, @selector(zc_hook_systemFontOfSize:), size);
+    if (zcFontObjectUsable(system)) return system;
+    return original;
+}
+
 static id zcHookPreferredFontForTextStyle(id self, SEL _cmd, NSString *style) {
     id original = ((id (*)(id, SEL, NSString *))objc_msgSend)(self, @selector(zc_hook_preferredFontForTextStyle:), style);
     if (zcFontActive) {
         id font = zcReplacementForPreferredFont(original);
         if (font) return font;
+        return zcSafePreferredFont(self, style, original);
     }
     return original;
 }
@@ -358,6 +428,7 @@ static id zcHookPreferredFontForTextStyleTraits(id self, SEL _cmd, NSString *sty
     if (zcFontActive) {
         id font = zcReplacementForPreferredFont(original);
         if (font) return font;
+        return zcSafePreferredFont(self, style, original);
     }
     return original;
 }
@@ -632,6 +703,27 @@ static void zcFontActivate(NSString *family, NSString *fileName, NSString *scope
     NSString *prepared = zcFontPrepare(family, fileName);
     if (!prepared) return;
     zcReplacementFamily = [prepared copy];
+    // Derivation probe (2.0.0.72): proving a replacement
+    // can be created is not enough — the system derives
+    // trait variants from the fonts we hand out, and an
+    // unusable derivation crashes layout. Probe the
+    // bold/italic derivations before any hook goes in;
+    // a failure keeps the hooks off entirely.
+    id probe = zcBuildReplacementUIFont(17, 0, NO);
+    BOOL derivationsUsable = zcFontObjectUsable(probe);
+    if (derivationsUsable) {
+        derivationsUsable = zcFontObjectUsable(zcBuildReplacementUIFont(17, 0.4, NO))
+            && zcFontObjectUsable(zcBuildReplacementUIFont(17, 0, YES));
+    }
+    if (!derivationsUsable) {
+        zcFontLog(@"derivation probe failed, hooks stay off");
+        zcReplacementFamily = nil;
+        return;
+    }
+    if (!zcReplacementCache) {
+        zcReplacementCache = [NSMutableDictionary dictionary];
+        zcReplacementCacheLock = [[NSLock alloc] init];
+    }
     zcFontInstallHooks();
     zcFontActive = YES;
     zcFontLog([NSString stringWithFormat:@"active scope=%@ family=%@", scope, prepared]);

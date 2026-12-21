@@ -9,3 +9,6 @@ Resources/Frameworks/OpenSSL.framework
 
 # Linux build (Scripts/zc)
 /build/
+
+__pycache__/
+*.pyc

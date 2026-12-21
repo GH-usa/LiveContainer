@@ -5,8 +5,6 @@
 #   Scripts/zc/art/render-icon.sh
 #
 # Writes:
-# - Resources/Assets.xcassets/AppIconGrey.appiconset and Resources/AppIconGrey*.png:
-#   the grey icon LiveContainer gives a second copy of the app, in grey.
 # - Resources/AppIcons/AppIcon<Name><size>.png: the icons Settings > Home Screen
 #   offers instead, OG (AppIconOG.svg) and the grid on other colors.
 # - Scripts/zc/art/icon-preview.png: the icon masked the way iOS shows it, for review.
@@ -29,7 +27,6 @@ ART="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$ART/../../.." && pwd)"
 SVG="$ART/AppIcon.svg"
 ICONS="$REPO/Resources/Assets.xcassets/ZCAppIcon.appiconset"
-GREY="$REPO/Resources/Assets.xcassets/AppIconGrey.appiconset"
 MAGICK="$(command -v magick || command -v convert || echo "$HOME/workspace/toolchains/bin/magick")"
 # SVG rasterizer: rsvg-convert when present, else cairosvg via python3.
 svg2png() { # <size> <output>: SVG on stdin
@@ -63,11 +60,9 @@ GREYED="s/$LIGHT/#8E8E93/g; s/$DARK/#5A5A5E/g"
 # ZCAppIcon.appiconset is upstream original artwork (see header) — never
 # render into it from the SVG. The lines that used to write it are gone on
 # purpose; restoring them would reintroduce the 2.0.0.3 re-render.
-render 1024 "$GREY/AppIconGrey1024.png" "$GREYED"
-render 1024 "$GREY/AppIconGreyDark1024.png" "$GREYED"
-render 1024 "$GREY/AppIconGreyTinted1024.png" "$TINTED"
-render 120 "$REPO/Resources/AppIconGrey60x60@2x.png" "$GREYED"
-render 152 "$REPO/Resources/AppIconGrey76x76@2x~ipad.png" "$GREYED"
+# The grey second-copy icon set (AppIconGrey) was removed in 2.0.0.72:
+# nothing referenced it — AppIconChoice has no grey case and no code
+# sets it as an alternate icon.
 
 # The icons Settings > Home Screen offers instead, at the sizes iOS asks for, in
 # Resources/AppIcons, which the Linux build copies into the app and lists in

@@ -824,6 +824,18 @@ class Checker:
         placeholders = [s for s in shots if s.endswith('screenshots/1.png')]
         self.expect(not placeholders, 'source has no placeholder screenshots',
                     f'placeholder: {placeholders}')
+        # Size must be a number (the .62 incident: a string size made
+        # AltStore reject the whole source). The release workflow
+        # checks this too; the local gate must not be weaker.
+        bad_sizes = []
+        for app in source.get('apps', []):
+            for section in ('versions', 'releaseChannels'):
+                for ver in app.get(section) or []:
+                    size = ver.get('size')
+                    if size is not None and not isinstance(size, (int, float)):
+                        bad_sizes.append(f"{app.get('bundleIdentifier')} {section} {ver.get('version')}: {size!r}")
+        self.expect(not bad_sizes, 'source sizes are numeric',
+                    f'non-numeric sizes: {bad_sizes}')
         missing_ent = [e for e in need['entitlements'] if e not in declared.get('entitlements', [])]
         missing_priv = [k for k in need['privacy'] if k not in declared.get('privacy', {})]
         self.expect(not missing_ent, f'source declares all {len(need["entitlements"])} entitlements',

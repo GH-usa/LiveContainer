@@ -6,7 +6,7 @@ on:
       staging_ref:
         description: Branch holding release assets under assets/
         required: true
-        default: zc-2039-assets
+        default: zc-2064-assets
       skip_rolling:
         description: Only publish versioned releases, leave rolling zc/zc-ss untouched
         required: false
