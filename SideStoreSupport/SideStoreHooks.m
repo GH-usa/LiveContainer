@@ -2523,12 +2523,15 @@ static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SE
 
 /// An Anisette latency strip in SideStore's My Apps page
 /// (2.0.0.73, Jonny approved the v2 preview 2026-12-21):
-/// under the Active section title, a dark rounded strip
-/// that scrolls with the list — top row "● current server ·
-/// latency" with "lowest-latency 3" on the right, bottom
-/// row three equal capsules for the three fastest servers
-/// (the selected one green-edged). Display only: tapping
-/// the strip re-probes, nothing ever switches servers.
+/// under the Active section title, a slim horizontal
+/// strip that scrolls with the list — top row "● current
+/// server · latency", bottom row three equal capsules
+/// for the three fastest servers, latency first and
+/// grade-coloured (2.0.0.76, the D layout Jonny picked:
+/// no "最低延迟 3 台" caption, panel shaped like the app
+/// cards under it, selected capsule green-edged and
+/// marked 当前). Display only: tapping the strip
+/// re-probes, nothing ever switches servers.
 ///
 /// Mount points, all verified at install and fail-closed
 /// (any miss logs to ZCSS.log and SideStore runs untouched;
@@ -2591,9 +2594,9 @@ static void SSUIViewController_hook_viewWillDisappear(UIViewController *self, SE
 /// off) gates hook installation entirely.
 
 static const NSInteger SSLatencyStripTag = 0x5A434C53; // "ZCLS"
-static const CGFloat SSLatencyStripHeight = 80;
+static const CGFloat SSLatencyStripHeight = 72; // D: slim horizontal strip (2.0.0.76)
 static const CGFloat SSLatencyStripTopGap = 8;
-static const CGFloat SSLatencyStripExtraHeight = 88; // strip height + top gap
+static const CGFloat SSLatencyStripExtraHeight = 80; // strip height + top gap
 
 typedef NS_ENUM(NSInteger, SSStripLatencyState) {
     SSStripLatencyUnknown = 0,
@@ -2903,7 +2906,6 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
 @property (nonatomic) UIView *dot;
 @property (nonatomic) UIActivityIndicatorView *spinner;
 @property (nonatomic) UILabel *currentLabel;
-@property (nonatomic) UILabel *rightLabel;
 @property (nonatomic) NSArray<UIView *> *capsules;
 @property (nonatomic) NSArray<UILabel *> *capsuleLabels;
 @property (nonatomic) NSMutableArray<UIView *> *shiftedViews;
@@ -2920,7 +2922,10 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
 - (instancetype)init {
     self = [super initWithFrame:CGRectZero];
     if (!self) return nil;
-    self.backgroundColor = UIColor.systemGray5Color;
+    // Panel shaped like the app cards under it
+    // (2.0.0.76): grouped-card background, same
+    // continuous corner, hairline edge.
+    self.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
     self.layer.cornerRadius = 16;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.layer.borderWidth = 0.5;
@@ -2955,15 +2960,6 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
     [self.currentLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [self addSubview:self.currentLabel];
 
-    self.rightLabel = [[UILabel alloc] init];
-    self.rightLabel.text = @"最低延迟 3 台";
-    self.rightLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
-    self.rightLabel.textColor = UIColor.secondaryLabelColor;
-    self.rightLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.rightLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [self.rightLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [self addSubview:self.rightLabel];
-
     UIStackView *capsuleStack = [[UIStackView alloc] init];
     capsuleStack.axis = UILayoutConstraintAxisHorizontal;
     capsuleStack.spacing = 8;
@@ -2975,8 +2971,8 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
     NSMutableArray<UILabel *> *capsuleLabels = [NSMutableArray array];
     for (NSInteger i = 0; i < 3; i++) {
         UIView *capsule = [[UIView alloc] init];
-        capsule.backgroundColor = UIColor.systemGray4Color;
-        capsule.layer.cornerRadius = 16;
+        capsule.backgroundColor = UIColor.systemGray5Color;
+        capsule.layer.cornerRadius = 14;
         capsule.layer.cornerCurve = kCACornerCurveContinuous;
         capsule.layer.borderWidth = 0.5;
         capsule.layer.borderColor = UIColor.separatorColor.CGColor;
@@ -3003,20 +2999,18 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
         [self.dot.widthAnchor constraintEqualToConstant:8],
         [self.dot.heightAnchor constraintEqualToConstant:8],
         [self.dot.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],
-        [self.dot.centerYAnchor constraintEqualToAnchor:self.topAnchor constant:20],
+        [self.dot.centerYAnchor constraintEqualToAnchor:self.topAnchor constant:18],
         [self.spinner.centerXAnchor constraintEqualToAnchor:self.dot.centerXAnchor],
         [self.spinner.centerYAnchor constraintEqualToAnchor:self.dot.centerYAnchor],
         [prefixLabel.leadingAnchor constraintEqualToAnchor:self.dot.trailingAnchor constant:6],
         [prefixLabel.centerYAnchor constraintEqualToAnchor:self.dot.centerYAnchor],
         [self.currentLabel.leadingAnchor constraintEqualToAnchor:prefixLabel.trailingAnchor constant:6],
         [self.currentLabel.centerYAnchor constraintEqualToAnchor:self.dot.centerYAnchor],
-        [self.currentLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.rightLabel.leadingAnchor constant:-8],
-        [self.rightLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
-        [self.rightLabel.centerYAnchor constraintEqualToAnchor:self.dot.centerYAnchor],
+        [self.currentLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-12],
         [capsuleStack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],
         [capsuleStack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
-        [capsuleStack.topAnchor constraintEqualToAnchor:self.topAnchor constant:38],
-        [capsuleStack.heightAnchor constraintEqualToConstant:32],
+        [capsuleStack.topAnchor constraintEqualToAnchor:self.topAnchor constant:34],
+        [capsuleStack.heightAnchor constraintEqualToConstant:28],
     ]];
 
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(stripTapped)];
@@ -3028,7 +3022,6 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
     self.spinner.isAccessibilityElement = NO;
     prefixLabel.isAccessibilityElement = NO;
     self.currentLabel.isAccessibilityElement = NO;
-    self.rightLabel.isAccessibilityElement = NO;
     for (UIView *capsule in self.capsules) {
         capsule.isAccessibilityElement = NO;
     }
@@ -3178,7 +3171,7 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
         NSDictionary *entry = i < (NSInteger)top3.count ? top3[i] : nil;
         if (!entry) {
             label.attributedText = SSStripCapsuleText(@"", @"—", UIColor.secondaryLabelColor);
-            capsule.backgroundColor = UIColor.systemGray4Color;
+            capsule.backgroundColor = UIColor.systemGray5Color;
             capsule.layer.borderWidth = 0.5;
             capsule.layer.borderColor = UIColor.separatorColor.CGColor;
             capsule.alpha = 0.5;
@@ -3212,13 +3205,13 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
             capsule.layer.borderWidth = 1.5;
             capsule.layer.borderColor = UIColor.systemGreenColor.CGColor;
         } else {
-            capsule.backgroundColor = UIColor.systemGray4Color;
+            capsule.backgroundColor = UIColor.systemGray5Color;
             capsule.layer.borderWidth = 0.5;
             capsule.layer.borderColor = UIColor.separatorColor.CGColor;
         }
         [capsuleSummaries addObject:[NSString stringWithFormat:@"%@ %@", entry[@"name"], latency]];
     }
-    self.accessibilityLabel = [NSString stringWithFormat:@"当前服务器 %@，最低延迟 3 台：%@",
+    self.accessibilityLabel = [NSString stringWithFormat:@"当前服务器 %@，延迟：%@",
         currentSummary ?: @"", [capsuleSummaries componentsJoinedByString:@"、"]];
 }
 
