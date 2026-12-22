@@ -16,7 +16,6 @@ struct HomeEditMenu: View {
 
     @Environment(HomeScreenModel.self) private var model
     @Environment(AppLaunchCoordinator.self) private var coordinator
-    @State private var isChoosingWallpaper = false
 
     var body: some View {
         Menu {
@@ -62,7 +61,6 @@ struct HomeEditMenu: View {
         }
         // Its items' symbols white, as iOS's are, not in the accent.
         .tint(.primary)
-        .wallpaperPicker(isPresented: $isChoosingWallpaper)
     }
 
     private func customize() {
@@ -70,7 +68,14 @@ struct HomeEditMenu: View {
     }
 
     private func chooseWallpaper() {
-        isChoosingWallpaper = true
+        // The picker lives on the desktop's presentations
+        // (2.0.0.78), not on this capsule: presented from
+        // edit mode's own view, picking a video left the
+        // desktop stuck behind the closing picker while
+        // the transcode ran. Edit mode ends first, as
+        // the wallpaper changes under a still desktop.
+        model.endEditing()
+        model.chooseWallpaper()
     }
 }
 

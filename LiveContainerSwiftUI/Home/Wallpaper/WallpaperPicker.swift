@@ -53,7 +53,7 @@ struct WallpaperPicker: ViewModifier {
         selection = nil
         Task {
             do {
-                guard let pick = await WallpaperPickLoader.load(item) else {
+                guard let pick = await Task.detached(priority: .userInitiated) { await WallpaperPickLoader.load(item) }.value else {
                     throw WallpaperError.unreadableMedia
                 }
                 switch pick {
