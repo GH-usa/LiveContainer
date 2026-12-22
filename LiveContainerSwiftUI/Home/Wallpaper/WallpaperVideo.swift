@@ -129,7 +129,12 @@ enum WallpaperVideo {
         }
         var count = 0
         var lastPTS = 0.0
-        while count < 600, let sample = output.copyNextSampleBuffer() {
+        // Bounded (2.0.0.80): counting samples for a
+        // badge number must never hold a video pick
+        // hostage; past the deadline the header rates
+        // alone decide.
+        let deadline = Date().addingTimeInterval(10)
+        while count < 600, Date() < deadline, let sample = output.copyNextSampleBuffer() {
             count += 1
             lastPTS = CMSampleBufferGetPresentationTimeStamp(sample).seconds
         }
@@ -228,6 +233,13 @@ enum WallpaperVideo {
                 return try checkedSize(output)
             }
             try? FileManager.default.removeItem(at: output)
+            if session.status == .cancelled {
+                // Stalled and cancelled by the watchdog:
+                // a second export would only stall the
+                // same way, so keep the original now.
+                progress(1)
+                return try keepOriginal(source)
+            }
         }
 
         guard let session = AVAssetExportSession(asset: asset, presetName: settings.preset) else {
@@ -249,16 +261,34 @@ enum WallpaperVideo {
         session.shouldOptimizeForNetworkUse = false
 
         // The export reports no progress of its own, so
-        // poll it while it runs.
+        // poll it while it runs. A wedged export must
+        // not spin the settings preview forever
+        // (2.0.0.80): 45 seconds without progress
+        // cancels it, and the caller falls back to
+        // keeping the original instead of waiting on
+        // AVFoundation indefinitely.
+        ZCSideStoreSupport.log("wallpaper video export start preset=\(session.presetName)")
         let polling = Task {
+            var lastProgress = -1.0
+            var lastAdvance = Date()
             while !Task.isCancelled {
-                progress(Double(session.progress))
+                let current = Double(session.progress)
+                progress(current)
+                if current > lastProgress + 0.001 {
+                    lastProgress = current
+                    lastAdvance = Date()
+                } else if Date().timeIntervalSince(lastAdvance) > 45 {
+                    ZCSideStoreSupport.log("wallpaper video export stalled at progress=\(current), cancelling")
+                    session.cancelExport()
+                    break
+                }
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
         }
         await session.runExport()
         polling.cancel()
         progress(1)
+        ZCSideStoreSupport.log("wallpaper video export end status=\(session.status.rawValue) error=\(session.error?.localizedDescription ?? "none")")
         return session.status == .completed
     }
 
@@ -427,11 +457,40 @@ enum WallpaperVideo {
 
 private extension AVAssetExportSession {
     /// Runs the export and waits for it to finish.
+    /// A hard cap (2.0.0.80) resumes the wait even
+    /// if AVFoundation never calls back, so the
+    /// wallpaper settings can never spin forever;
+    /// the status check afterwards still decides
+    /// success, and a capped export reads as failed.
     func runExport() async {
         await withCheckedContinuation { continuation in
+            let once = ResumeOnce(continuation)
             exportAsynchronously {
-                continuation.resume()
+                once.resume()
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 600) {
+                self.cancelExport()
+                once.resume()
             }
         }
+    }
+}
+
+/// Resumes a continuation at most once, from
+/// whichever thread gets there first.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(_ continuation: CheckedContinuation<Void, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume() {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume()
     }
 }

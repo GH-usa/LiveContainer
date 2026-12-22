@@ -32,16 +32,40 @@
 import Foundation
 
 enum ContainerBIDMigration {
+    /// Renames only this app's container folders
+    /// whose names end in a package suffix (.app
+    /// and kin, 2.0.0.80), so Files shows them as
+    /// the data folders they are. UUID folders are
+    /// untouched here: their automatic rename stays
+    /// off (2.0.0.53).
+    static func migratePackageSuffixFolders(_ appInfo: LCAppInfo) {
+        migrate(appInfo, packageSuffixOnly: true)
+    }
+
     /// Migrates one app's containers. Runs at launch,
     /// before the app's model is made, so nothing
-    /// holds the old folder names yet.
-    static func migrate(_ appInfo: LCAppInfo) {
+    /// holds the old folder names yet. With
+    /// `packageSuffixOnly`, only folders Files would
+    /// show as a package are renamed.
+    static func migrate(_ appInfo: LCAppInfo, packageSuffixOnly: Bool = false) {
         guard !(appInfo is BuiltInSideStoreAppInfo) else {
             return
         }
         let bundleIdentifier = appInfo.bundleIdentifier() ?? ""
         guard !bundleIdentifier.isEmpty, bundleIdentifier != "Unknown" else {
             return
+        }
+        // Fast path (2.0.0.80): an app with no
+        // package-suffix folder — nearly every app,
+        // every launch — returns before anything is
+        // materialized, so this costs launch nothing.
+        if packageSuffixOnly {
+            let rawNames = (appInfo.containerInfo as? [[String: Any]])?
+                .compactMap { $0["folderName"] as? String } ?? []
+            let names = rawNames.isEmpty ? [appInfo.dataUUID ?? ""] : rawNames
+            guard names.contains(where: ContainerNaming.hasPackageSuffix) else {
+                return
+            }
         }
         // Materialize the container list the way the
         // getter does (the old dataUUID upgrade), then
@@ -59,7 +83,10 @@ enum ContainerBIDMigration {
         for index in dicts.indices {
             let folderName = dicts[index]["folderName"] as? String ?? ""
             let shownName = dicts[index]["name"] as? String ?? folderName
-            guard ContainerNaming.isUUIDName(folderName) else {
+            let needsRename = packageSuffixOnly
+                ? ContainerNaming.hasPackageSuffix(folderName)
+                : ContainerNaming.isUUIDName(folderName)
+            guard needsRename else {
                 reserved.insert(folderName)
                 continue
             }

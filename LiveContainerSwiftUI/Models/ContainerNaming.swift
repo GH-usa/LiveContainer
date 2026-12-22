@@ -21,16 +21,36 @@ enum ContainerNaming {
         UUID(uuidString: name) != nil
     }
 
+    /// Suffixes Files treats as a package, so a data
+    /// folder carrying one shows as an app instead
+    /// of a folder (2.0.0.80: a bundle ID ending in
+    /// ".app" named its container folder exactly
+    /// that, and Files showed guest data as a
+    /// 1.2 MB app).
+    static let packageSuffixes = [".app", ".appex", ".framework", ".bundle", ".ipa", ".tipa"]
+
+    /// Whether a folder name ends in a package
+    /// suffix, so Files would show it as a package
+    /// rather than a folder.
+    static func hasPackageSuffix(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return packageSuffixes.contains { lower.hasSuffix($0) }
+    }
+
     /// The folder stem for a bundle ID: its ASCII
     /// characters, as app bundle folders are named,
-    /// never empty and never a path step.
+    /// never empty and never a path step. A bundle
+    /// ID ending in a package suffix gains "-data"
+    /// (com.example.app -> com.example.app-data),
+    /// so the container folder reads as data in
+    /// Files, never as an app package.
     static func stem(for bundleIdentifier: String) -> String {
         let cleaned = bundleIdentifier.sanitizeNonACSII()
             .replacingOccurrences(of: "/", with: "-")
         if cleaned.isEmpty || cleaned == "." || cleaned == ".." {
-            return "app"
+            return "app-data"
         }
-        return cleaned
+        return hasPackageSuffix(cleaned) ? cleaned + "-data" : cleaned
     }
 
     /// A folder name for a new container of this app

@@ -343,6 +343,7 @@ final class WallpaperStore {
         let setting = generation
         isPreparing = true
         prepareProgress = 0
+        ZCSideStoreSupport.log("wallpaper video pick start livePhoto=\(isLivePhoto)")
         var stagedOriginal: URL?
         do {
             // The default selection for a new video is
@@ -360,6 +361,7 @@ final class WallpaperStore {
                 try? FileManager.default.removeItem(at: source)
                 return
             }
+            ZCSideStoreSupport.log("wallpaper video pick probed sourceFPS=\(sourceFPS.map(String.init) ?? "unknown")")
             applyNewVideoDefaults(sourceFPS: sourceFPS)
             let prepared = try await WallpaperVideo.prepare(source: source, stillData: stillData) { progress in
                 Task { @MainActor in
@@ -375,6 +377,7 @@ final class WallpaperStore {
             // rate change can re-transcode from it instead
             // of from the already-bounded copy. Nil when
             // the original is too big to keep.
+            ZCSideStoreSupport.log("wallpaper video pick prepared, staging original")
             stagedOriginal = await Task.detached(priority: .userInitiated) {
                 WallpaperFile.stageOriginal(source)
             }.value
@@ -426,6 +429,7 @@ final class WallpaperStore {
             hasVideoOriginal = WallpaperFile.savedOriginalURL != nil
             videoRetranscodeFailed = false
         } catch {
+            ZCSideStoreSupport.log("wallpaper video pick failed: \(error.localizedDescription)")
             if setting == generation {
                 isPreparing = false
                 prepareProgress = nil
@@ -441,6 +445,7 @@ final class WallpaperStore {
             isPreparing = false
             prepareProgress = nil
         }
+        ZCSideStoreSupport.log("wallpaper video pick done")
     }
 
     /// Chooses the resolution video wallpapers are

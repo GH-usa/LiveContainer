@@ -38,7 +38,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         // The built-in shortcuts are made before the apps are
         // loaded, so the Home Screen finds them installed.
         ShortcutSeeder.seedIfNeeded()
-        LCPath.hideGuestDataFromFiles()
+        LCPath.showGuestDataInFiles()
 
         do {
             // load apps
@@ -58,6 +58,11 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                 // new containers take the bundle ID
                 // name, old ones keep theirs until a
                 // manual, interruptible migration.
+                // Only a container folder whose name
+                // ends in a package suffix (.app and
+                // kin, 2.0.0.80) is renamed, so Files
+                // stops showing guest data as an app.
+                ContainerBIDMigration.migratePackageSuffixFolders(newApp)
                 let model = LCAppModel(appInfo: newApp)
                 if newApp.isHidden {
                     tempHiddenApps.append(model)
@@ -85,6 +90,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     let newApp = LCAppInfo(bundlePath: "\(LCPath.lcGroupBundlePath.path)/\(appDir)")!
                     newApp.relativeBundlePath = appDir
                     newApp.isShared = true
+                    ContainerBIDMigration.migratePackageSuffixFolders(newApp)
                     let model = LCAppModel(appInfo: newApp)
                     if newApp.isHidden {
                         tempHiddenApps.append(model)
