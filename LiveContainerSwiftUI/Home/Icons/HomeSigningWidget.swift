@@ -213,17 +213,11 @@ struct SigningWidgetContent: View {
         .frame(width: size.width, height: size.height)
         .background { tileBackground }
         .overlay(alignment: .topTrailing) {
-            // AppDetailWidget's badge position, over
-            // either background (2.0.0.74), showing the
-            // app the tile itself shows — the most
-            // urgent signed app, its real icon through
-            // the same lookup the wide rows use — not
-            // SideStore's mark (2.0.0.75). No signed
-            // app, no badge.
-            if !wide, let app = state.apps.first {
-                appIcon(app, height: 26)
-                    .clipShape(.rect(cornerRadius: 26 / 5, style: .continuous))
-                    .accessibilityHidden(true)
+            // AppDetailWidget's badge (SideStore's mark
+            // where the source puts its badge), over
+            // either background (2.0.0.74).
+            if !wide {
+                HomeSideStoreArtwork(size: 26, cornerRadius: 26 / 5)
                     .padding(16)
             }
         }
