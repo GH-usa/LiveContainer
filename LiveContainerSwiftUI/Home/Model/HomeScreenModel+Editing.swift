@@ -707,6 +707,20 @@ extension HomeScreenModel {
         pageTurnDirection = 0
     }
 
+    /// Two-handed page turn (2.0.0.75, Jonny): one
+    /// finger holds the dragged icon, the other
+    /// swipes to turn the page, as on iOS. The swipe
+    /// gesture lives in HomePagesView; the turn itself
+    /// is the same turnPage the edge hold uses, so the
+    /// drop lands on the new page.
+    func secondFingerTurnPage(by direction: Int) {
+        guard isEditing, drag != nil, !isDropping, !isFolderShown, !isMenuDragging else {
+            return
+        }
+        turnPage(by: direction)
+        LCUtils.zcLog("[ZC] edit paging second-finger direction=\(direction) page=\(page ?? -1)")
+    }
+
     /// Turns to the next or previous page with the dragged icon. Past the last
     /// page a new one opens, unless the last page holds only the dragged icon.
     private func turnPage(by direction: Int) {

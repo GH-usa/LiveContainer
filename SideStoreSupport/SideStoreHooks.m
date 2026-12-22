@@ -3084,8 +3084,18 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
         return;
     }
     if (titleTop - overlap < 0) {
-        self.hidden = YES;
-        return;
+        // 2.0.0.75: never hide the strip waiting for a
+        // header growth that may never land (the .74
+        // device failure: strip mounted, header height
+        // unchanged, alignTitle hid it forever). Clamp
+        // the title shift to the header's top edge and
+        // show the strip; the height hooks below grow
+        // the header on the next layout pass.
+        overlap = MAX(titleTop, 0);
+        if (overlap <= 0.5) {
+            self.hidden = NO;
+            return;
+        }
     }
     NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:self.titleLabelRef];
     if (self.buttonRef) {
@@ -3409,6 +3419,7 @@ static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectio
             ZCSSLog([NSString stringWithFormat:@"latency strip: Active header verified section=%ld, layout invalidated for strip height", (long)indexPath.section]);
             __weak SSLatencyStripView *weakStrip = strip;
             __weak UICollectionReusableView *weakHeader = header;
+            __weak UICollectionView *weakCollectionView = collectionView;
             dispatch_async(dispatch_get_main_queue(), ^{
                 UICollectionReusableView *h = weakHeader;
                 SSLatencyStripView *s = weakStrip;
@@ -3418,6 +3429,25 @@ static void SSStripConfigureHeader(UICollectionView *collectionView, UICollectio
                 [h layoutIfNeeded];
                 [s render];
                 [s alignTitle];
+            });
+            // 2.0.0.75: an invalidate issued from inside
+            // willDisplay/dequeue can be dropped by the
+            // in-flight layout pass, so the header never
+            // grew on device. Re-invalidate once the
+            // pass has settled and log the result.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                UICollectionView *cv = weakCollectionView;
+                UICollectionReusableView *h = weakHeader;
+                SSLatencyStripView *s = weakStrip;
+                if (!cv || !h || !s || !h.window) {
+                    return;
+                }
+                [cv.collectionViewLayout invalidateLayout];
+                [cv layoutIfNeeded];
+                [s render];
+                [s alignTitle];
+                ZCSSLog([NSString stringWithFormat:@"latency strip: settle headerHeight=%.0f stripHidden=%d stripFrame=%@",
+                    CGRectGetHeight(h.bounds), s.hidden ? 1 : 0, NSStringFromCGRect(s.frame)]);
             });
         }
         SSLatencyStripSweep(NO, NO, @"configure");
@@ -3458,7 +3488,18 @@ static CGSize SSMyApps_hook_referenceSizeForHeader(id self, SEL cmd, UICollectio
     } else if (SSStripReferenceSizeAdded && [layout isKindOfClass:UICollectionViewFlowLayout.class]) {
         size = ((UICollectionViewFlowLayout *)layout).headerReferenceSize;
     }
-    if (SSStripVerifiedSection >= 0 && section == SSStripVerifiedSection && size.height > 0) {
+    if (SSStripVerifiedSection >= 0 && section == SSStripVerifiedSection) {
+        // 2.0.0.75: a zero reference height (header
+        // self-sized by constraints) used to skip the
+        // growth entirely, leaving the strip no room.
+        // Fall back to a title-row height so the grown
+        // header always holds title + strip.
+        if (size.height <= 0) {
+            size.height = 52;
+        }
+        if (size.width <= 0 && collectionView) {
+            size.width = CGRectGetWidth(collectionView.bounds);
+        }
         size.height += SSLatencyStripExtraHeight;
     }
     return size;
@@ -3471,7 +3512,10 @@ static CGSize SSMyApps_hook_sizeForSupplementary(id self, SEL cmd, UICollectionV
         : (SSMyApps_orig_sizeForSupplementary
             ? SSMyApps_orig_sizeForSupplementary(self, cmd, collectionView, layout, kind, indexPath) : CGSizeZero);
     if ([kind isEqualToString:UICollectionElementKindSectionHeader] &&
-        SSStripVerifiedSection >= 0 && indexPath.section == SSStripVerifiedSection && size.height > 0) {
+        SSStripVerifiedSection >= 0 && indexPath.section == SSStripVerifiedSection) {
+        if (size.height <= 0) {
+            size.height = 52;
+        }
         size.height += SSLatencyStripExtraHeight;
     }
     return size;
@@ -3558,10 +3602,16 @@ static UICollectionViewLayoutAttributes *SSStripHeader_hook_preferredAttributes(
             return attributes;
         }
         UICollectionView *collectionView = [(SSLatencyStripView *)tagged collectionView];
-        if (![collectionView.collectionViewLayout isKindOfClass:UICollectionViewCompositionalLayout.class]) {
+        BOOL compositional = [collectionView.collectionViewLayout isKindOfClass:UICollectionViewCompositionalLayout.class];
+        if (attributes.size.height <= 0) {
             return attributes;
         }
-        if (attributes.size.height <= 0) {
+        // 2.0.0.75: flow layouts that self-size headers
+        // also consult fitting attributes; grow there
+        // too, but only while the header is still
+        // title-row sized, so a header already grown by
+        // the delegate hooks never grows twice.
+        if (!compositional && attributes.size.height > 70) {
             return attributes;
         }
         UICollectionViewLayoutAttributes *grown = [attributes copy];

@@ -379,14 +379,24 @@ static void LCHomeButtonCloseAllAck(CFNotificationCenterRef center, void *observ
 // SideStore always keeps its button (2.0.0.9): the switch governs
 // the desktop, Settings and other apps, but SideStore needs the
 // exit path regardless — without the button there is no way back
-// from it. The per-app hide flag still applies.
+// from it. The per-app hide flag still applies. The one exception
+// is SideStore in a multitasking window (2.0.0.75): the window's
+// own controls and the dock are the way back there, so the button
+// only floats over the signing UI. Classic (single-window)
+// SideStore keeps it, as does every other guest either way.
 __attribute__((constructor))
 static void LCHomeButtonInit(void) {
     if (!NSUserDefaults.lcGuestAppId) {
         return;
     }
-    BOOL isSideStore = [NSUserDefaults.lcGuestAppId isEqualToString:@"builtinSideStore"] ||
+    BOOL isSideStore = NSUserDefaults.isSideStore ||
+        [NSUserDefaults.lcGuestAppId isEqualToString:@"builtinSideStore"] ||
         [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.SideStore.SideStore"];
+    // Multitasking guests run in a LiveProcess; classic guests
+    // take over the host process. That is the whole signal.
+    if (isSideStore && NSUserDefaults.isLiveProcess) {
+        return;
+    }
     NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
     BOOL showsButton = isSideStore ||
         ([shared objectForKey:@"LCShowHomeButtonInApps"]
