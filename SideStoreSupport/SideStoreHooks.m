@@ -2923,9 +2923,9 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
     self = [super initWithFrame:CGRectZero];
     if (!self) return nil;
     // Panel shaped like the app cards under it
-    // (2.0.0.76): grouped-card background, same
-    // continuous corner, hairline edge.
-    self.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    // (2.0.0.76): same continuous corner and hairline
+    // edge, colours untouched from the original strip.
+    self.backgroundColor = UIColor.systemGray5Color;
     self.layer.cornerRadius = 16;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.layer.borderWidth = 0.5;
@@ -2971,7 +2971,7 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
     NSMutableArray<UILabel *> *capsuleLabels = [NSMutableArray array];
     for (NSInteger i = 0; i < 3; i++) {
         UIView *capsule = [[UIView alloc] init];
-        capsule.backgroundColor = UIColor.systemGray5Color;
+        capsule.backgroundColor = UIColor.systemGray4Color;
         capsule.layer.cornerRadius = 14;
         capsule.layer.cornerCurve = kCACornerCurveContinuous;
         capsule.layer.borderWidth = 0.5;
@@ -3171,7 +3171,7 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
         NSDictionary *entry = i < (NSInteger)top3.count ? top3[i] : nil;
         if (!entry) {
             label.attributedText = SSStripCapsuleText(@"", @"—", UIColor.secondaryLabelColor);
-            capsule.backgroundColor = UIColor.systemGray5Color;
+            capsule.backgroundColor = UIColor.systemGray4Color;
             capsule.layer.borderWidth = 0.5;
             capsule.layer.borderColor = UIColor.separatorColor.CGColor;
             capsule.alpha = 0.5;
@@ -3205,7 +3205,7 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
             capsule.layer.borderWidth = 1.5;
             capsule.layer.borderColor = UIColor.systemGreenColor.CGColor;
         } else {
-            capsule.backgroundColor = UIColor.systemGray5Color;
+            capsule.backgroundColor = UIColor.systemGray4Color;
             capsule.layer.borderWidth = 0.5;
             capsule.layer.borderColor = UIColor.separatorColor.CGColor;
         }
