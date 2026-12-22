@@ -223,16 +223,133 @@ enum WallpaperFile {
             return WallpaperLoaded(image: image, videoURL: nil)
         }
         // Badge specs describe the SOURCE video, not
-        // the transcoded file: the ones saved when it
-        // was picked, or, when none were, the kept
-        // original's (falling back to the stored video).
-        let specsURL = savedOriginalURL ?? video
+        // the transcoded file: only the ones saved when
+        // it was picked. Reading them off the file here
+        // (2.0.0.79) ran AVURLAsset's synchronous track
+        // load on the main thread during launch, and a
+        // half-written video from an interrupted pick
+        // could hold it there before the desktop's
+        // first frame — every launch, since the state
+        // persists. Missing specs are probed off the
+        // main thread by the store after load instead.
+        ZCSideStoreSupport.log("wallpaper load mediaType=video videoBytes=\(fileSize(video) ?? -1) originalBytes=\(savedOriginalURL.flatMap(fileSize) ?? -1) sourceFPS=\(savedVideoSourceFPS.map(String.init) ?? "unknown")")
         return WallpaperLoaded(
             image: image,
             videoURL: video,
-            sourceFPS: savedVideoSourceFPS ?? WallpaperVideo.sourceFrameRate(of: specsURL),
-            sourcePixelSize: savedSourcePixelSize ?? WallpaperVideo.pixelSize(of: specsURL)
+            sourceFPS: savedVideoSourceFPS,
+            sourcePixelSize: savedSourcePixelSize
         )
+    }
+
+    /// The launch-recovery state file (2.0.0.79): the
+    /// last launch writes "unpresented" here before the
+    /// wallpaper loads and "presented" once the
+    /// desktop's first frame lands. A file is used
+    /// instead of defaults so the write is on disk
+    /// before anything can wedge — a stuck process
+    /// killed by hand never flushes defaults.
+    private static var launchStateURL: URL {
+        URL.applicationSupportDirectory.appending(path: "ZCLaunchDesktopState.txt")
+    }
+
+    /// Whether this process already ran the launch
+    /// check, so later loads (Use Default) don't
+    /// re-arm it.
+    private static var launchRecoveryChecked = false
+
+    /// Launch recovery (2.0.0.79): when the previous
+    /// launch never presented the desktop — it wedged
+    /// or crashed before the first frame, and killing
+    /// it only reloaded the same state — the risky
+    /// wallpaper state is quarantined before this
+    /// launch loads it: the video and its kept
+    /// original are renamed aside (never deleted),
+    /// the media type falls back to the poster, and a
+    /// tendies selection is dropped. A second
+    /// consecutive unpresented launch also quarantines
+    /// the poster itself, leaving the halo. The
+    /// desktop then comes up on a picture, and the
+    /// person can pick the video again. Runs once per
+    /// process, at the first wallpaper load; the state
+    /// file is re-armed to unpresented until
+    /// `markDesktopPresented` lands.
+    static func recoverFromUnpresentedLaunchIfNeeded() {
+        guard !launchRecoveryChecked else {
+            return
+        }
+        launchRecoveryChecked = true
+        let previous = (try? String(contentsOf: launchStateURL, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        writeLaunchState("unpresented")
+        guard let previous, previous.hasPrefix("unpresented") else {
+            return
+        }
+        // "unpresented" or "unpresented:<count>": how
+        // many launches in a row never presented,
+        // counting the one that just ended.
+        let count = Int(previous.split(separator: ":").last ?? "") ?? 1
+        let stamp = Int(Date().timeIntervalSince1970)
+        var quarantined: [String] = []
+        for ext in videoExtensions {
+            for candidate in [videoURL(extension: ext), originalURL(extension: ext)] {
+                if quarantine(candidate, stamp: stamp) {
+                    quarantined.append(candidate.lastPathComponent)
+                }
+            }
+        }
+        let savedType = UserDefaults.standard.string(forKey: mediaTypeKey)
+        if savedType == WallpaperMediaType.video.rawValue
+            || savedType == WallpaperMediaType.tendies.rawValue {
+            UserDefaults.standard.set(WallpaperMediaType.image.rawValue, forKey: mediaTypeKey)
+            UserDefaults.standard.removeObject(forKey: tendiesIDKey)
+            UserDefaults.standard.removeObject(forKey: videoSourceFPSKey)
+            UserDefaults.standard.removeObject(forKey: sourcePixelWidthKey)
+            UserDefaults.standard.removeObject(forKey: sourcePixelHeightKey)
+        }
+        if count >= 2, quarantine(url, stamp: stamp) {
+            quarantined.append(url.lastPathComponent)
+        }
+        // Keep the count climbing while launches keep
+        // failing to present, so the poster tier can
+        // trigger; a presented desktop resets it.
+        writeLaunchState("unpresented:\(count + 1)")
+        ZCSideStoreSupport.log("launch recovery: previous launch never presented (count=\(count)), quarantined=\(quarantined.isEmpty ? "none" : quarantined.joined(separator: ",")) mediaTypeWas=\(savedType ?? "none")")
+    }
+
+    /// The desktop's first frame presented: this
+    /// launch is healthy, so the next one needs no
+    /// recovery.
+    static func markDesktopPresented() {
+        writeLaunchState("presented")
+    }
+
+    private static func writeLaunchState(_ state: String) {
+        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        guard let handle = try? FileHandle(forWritingTo: launchStateURL) else {
+            try? state.write(to: launchStateURL, atomically: false, encoding: .utf8)
+            return
+        }
+        defer { try? handle.close() }
+        try? handle.truncate(atOffset: 0)
+        try? handle.write(contentsOf: Data(state.utf8))
+        try? handle.synchronize()
+    }
+
+    /// Renames a wallpaper file aside with a
+    /// quarantine suffix, keeping it recoverable by
+    /// hand. True when the file was there and moved.
+    private static func quarantine(_ file: URL, stamp: Int) -> Bool {
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+            return false
+        }
+        let aside = file.appendingPathExtension("quarantined-\(stamp)")
+        do {
+            try FileManager.default.moveItem(at: file, to: aside)
+            return true
+        } catch {
+            ZCSideStoreSupport.log("launch recovery: could not quarantine \(file.lastPathComponent): \(error)")
+            return false
+        }
     }
 
     /// The halo zContainer comes with, decoded for drawing: a square one for

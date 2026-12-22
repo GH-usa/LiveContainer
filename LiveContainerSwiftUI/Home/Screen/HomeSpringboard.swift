@@ -140,6 +140,10 @@ struct HomeSpringboard: View {
             DesktopSnapshot.afterPresentedFrames(2) {
                 guard MainWindow.isMain(MainWindow.window?.windowScene) else { return }
                 model.firstFramePresented = true
+                // This launch presented (2.0.0.79): the
+                // next launch needs no wallpaper
+                // recovery.
+                WallpaperFile.markDesktopPresented()
                 NotificationCenter.default.post(name: Notification.Name("ZCDesktopFirstFrame"), object: nil)
             }
             // The snapshot for the next launch's cover is

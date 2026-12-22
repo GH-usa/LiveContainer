@@ -579,6 +579,13 @@ final class WallpaperStore {
     private func load() {
         let loading = generation
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        // Launch recovery (2.0.0.79) runs before the
+        // saved wallpaper is touched: if the previous
+        // launch never presented the desktop, the
+        // video wallpaper state is quarantined first,
+        // so this launch loads the poster instead of
+        // wedging on the same state again.
+        WallpaperFile.recoverFromUnpresentedLaunchIfNeeded()
         // Decode the saved wallpaper synchronously so the first
         // frame after a relaunch (returning from a guest kills and
         // restarts this process) already has it; the async path
@@ -644,6 +651,36 @@ final class WallpaperStore {
                 return
             }
             blurredImage = blurred
+        }
+        // Badge specs that weren't saved when the
+        // video was picked are probed off the main
+        // thread (2.0.0.79): the synchronous AV read
+        // used to run inside loadSaved on the launch
+        // path, where a half-written video could hold
+        // the main thread before the first frame. A
+        // probe that wedges now only wedges its own
+        // detached thread; the desktop is already up.
+        if let video = videoURL, videoSourceFPS == nil || sourcePixelSize == nil {
+            let specsURL = WallpaperFile.savedOriginalURL ?? video
+            Task {
+                let probed = await Task.detached(priority: .utility) {
+                    (WallpaperVideo.sourceFrameRate(of: specsURL), WallpaperVideo.pixelSize(of: specsURL))
+                }.value
+                guard loading == generation, videoURL == video else {
+                    return
+                }
+                if videoSourceFPS == nil, let fps = probed.0 {
+                    videoSourceFPS = fps
+                    UserDefaults.standard.set(fps, forKey: WallpaperFile.videoSourceFPSKey)
+                    clampVideoFPSSelection()
+                }
+                if sourcePixelSize == nil, let size = probed.1 {
+                    sourcePixelSize = size
+                    UserDefaults.standard.set(Int(size.width), forKey: WallpaperFile.sourcePixelWidthKey)
+                    UserDefaults.standard.set(Int(size.height), forKey: WallpaperFile.sourcePixelHeightKey)
+                }
+                ZCSideStoreSupport.log("wallpaper specs probed off-main sourceFPS=\(probed.0.map(String.init) ?? "unknown")")
+            }
         }
     }
 }
