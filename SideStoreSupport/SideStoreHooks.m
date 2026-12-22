@@ -2869,16 +2869,30 @@ static void SSLatencyStripSweep(BOOL bypassThrottle, BOOL forceProbes, NSString 
     });
 }
 
+/// One capsule's line (2.0.0.76): the latency first, big
+/// and grade-coloured, the server name after it in small
+/// secondary type. Name-first truncated the latency away
+/// behind long server names, which read as three
+/// unexplained capsules; latency-first keeps the number
+/// — the thing the row is for — always whole, and the
+/// name truncates instead. One horizontal line, as
+/// before: no taller strip.
 static NSAttributedString *SSStripCapsuleText(NSString *name, NSString *latency, UIColor *latencyColor) {
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc] init];
-    [text appendAttributedString:[[NSAttributedString alloc] initWithString:name attributes:@{
-        NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
-        NSForegroundColorAttributeName: UIColor.labelColor,
-    }]];
-    [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:latency] attributes:@{
-        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular],
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"● " attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:9 weight:UIFontWeightRegular],
         NSForegroundColorAttributeName: latencyColor,
     }]];
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:latency attributes:@{
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightSemibold],
+        NSForegroundColorAttributeName: latencyColor,
+    }]];
+    if (name.length) {
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:name] attributes:@{
+            NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightRegular],
+            NSForegroundColorAttributeName: UIColor.secondaryLabelColor,
+        }]];
+    }
     return text;
 }
 
@@ -3163,7 +3177,7 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
         UILabel *label = self.capsuleLabels[i];
         NSDictionary *entry = i < (NSInteger)top3.count ? top3[i] : nil;
         if (!entry) {
-            label.attributedText = SSStripCapsuleText(@"—", @"", UIColor.secondaryLabelColor);
+            label.attributedText = SSStripCapsuleText(@"", @"—", UIColor.secondaryLabelColor);
             capsule.backgroundColor = UIColor.systemGray4Color;
             capsule.layer.borderWidth = 0.5;
             capsule.layer.borderColor = UIColor.separatorColor.CGColor;
@@ -3176,15 +3190,23 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
         NSString *latency = nil;
         UIColor *latencyColor = UIColor.secondaryLabelColor;
         if (state == SSStripLatencyOK) {
-            latency = SSFormatLatency([entry[@"ms"] integerValue]);
-            latencyColor = selected ? UIColor.systemGreenColor : UIColor.secondaryLabelColor;
+            // Grade colour on every capsule (2.0.0.76),
+            // the server list's own grading: green to
+            // 2s, yellow past it. The selected server
+            // keeps its green edge below.
+            NSInteger ms = [entry[@"ms"] integerValue];
+            latency = SSFormatLatency(ms);
+            latencyColor = ms <= 2000 ? UIColor.systemGreenColor : UIColor.systemYellowColor;
         } else if (state == SSStripLatencyTimeout) {
             latency = @"超时";
             latencyColor = UIColor.systemRedColor;
         } else {
-            latency = onDevice ? @"—" : @"…";
+            latency = onDevice ? @"—" : @"测速中";
         }
-        label.attributedText = SSStripCapsuleText(entry[@"name"], latency, latencyColor);
+        // The selected capsule says 当前 instead of the
+        // name (2.0.0.76): the top row already names it,
+        // and the green edge alone didn't say why.
+        label.attributedText = SSStripCapsuleText(selected ? @"当前" : entry[@"name"], latency, latencyColor);
         if (selected) {
             capsule.backgroundColor = [UIColor.systemGreenColor colorWithAlphaComponent:0.15];
             capsule.layer.borderWidth = 1.5;

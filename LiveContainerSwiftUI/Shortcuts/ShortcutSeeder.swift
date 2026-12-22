@@ -26,7 +26,7 @@ enum ShortcutSeeder {
     /// seeded. Runs before the apps are loaded, so the Home
     /// Screen finds them installed.
     static func seedIfNeeded() {
-        refreshDarkIconsIfNeeded()
+        refreshDarkIcons()
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: seededKey) else {
             return
@@ -144,23 +144,19 @@ enum ShortcutSeeder {
         writeDarkIcon(definition, to: folder)
     }
 
-    /// The defaults key that says the carried dark icons
-    /// were written into shortcut folders seeded before
-    /// they existed (2.0.0.23).
-    private static let darkIconsKey = "zc.shortcutDarkIcons.v1"
-
-    /// Writes the carried dark icons into shortcut folders
-    /// seeded before they existed, once. The files replace
-    /// whatever dark icon IconServices drew and saved there,
-    /// which for Muse's white artwork is the light icon
-    /// again. Runs before the apps load, like seeding, so
-    /// no in-memory icon cache holds the old drawing.
-    private static func refreshDarkIconsIfNeeded() {
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: darkIconsKey) else {
-            return
-        }
-        defaults.set(true, forKey: darkIconsKey)
+    /// Writes the carried dark icons into the shortcut
+    /// folders, on every launch (2.0.0.76; once only in
+    /// 2.0.0.23). The files replace whatever dark icon
+    /// IconServices drew and saved there, which for
+    /// Muse's white artwork is the light icon again:
+    /// clearing the icon cache deletes the carried files
+    /// and the redraw saves that light drawing over the
+    /// dark one, so a once-only write left Muse white
+    /// in the dock for good. Runs before the apps load,
+    /// like seeding, so no in-memory icon cache holds
+    /// the old drawing; Settings calls it again after
+    /// clearing the icon cache.
+    static func refreshDarkIcons() {
         for definition in ShortcutDefinition.dockOrder where definition.darkIconResource != nil {
             let folder = LCPath.bundlePath.appending(path: "\(definition.bundleID).app", directoryHint: .isDirectory)
             guard FileManager.default.fileExists(atPath: folder.path) else {

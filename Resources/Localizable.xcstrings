@@ -13090,13 +13090,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Signing Widget 2×2"
+            "value": "App IDs Widget 2×2"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "签名小组件 2×2"
+            "value": "App IDs 小组件 2×2"
           }
         }
       }
@@ -13108,13 +13108,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Signing Widget 4×2"
+            "value": "App IDs Widget 4×2"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "签名小组件 4×2"
+            "value": "App IDs 小组件 4×2"
           }
         }
       }
@@ -13126,13 +13126,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add Signing Widget"
+            "value": "Add Widget"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "添加签名小组件"
+            "value": "添加小组件"
           }
         }
       }

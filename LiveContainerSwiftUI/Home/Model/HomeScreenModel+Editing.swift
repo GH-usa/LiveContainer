@@ -789,17 +789,19 @@ extension HomeScreenModel {
         LCUtils.zcLog("[ZC] signing widget removed")
     }
 
-    /// Whether the Widget app is installed: the signing
-    /// widget is its own app (2.0.0.51), and its tile
-    /// belongs on the desktop only while it is.
-    var hasWidgetApp: Bool {
-        apps.values.contains { $0.bundleIdentifier == "com.jonny.widget" }
+    /// Whether the App IDs widget can be added: the tile
+    /// is the combined build's own (2.0.0.76) and reads
+    /// SideStore's store itself, so it needs SideStore
+    /// built in, not the Widget app installed. The
+    /// standalone build offers no widget.
+    var canAddSigningWidget: Bool {
+        ZCSideStoreSupport.isAvailable
     }
 
     /// Puts a signing widget on the desktop (2.0.0.51): 2 by 2, or
     /// 4 by 2 across, at the first place it fits, turning to its page.
     func addSigningWidget(wide: Bool) {
-        guard hasWidgetApp else {
+        guard canAddSigningWidget else {
             return
         }
         let item = HomeItem.widget((wide ? "signing4x2-" : "signing2x2-") + UUID().uuidString.lowercased())

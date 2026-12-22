@@ -531,6 +531,11 @@ struct LCDataManagementView : View {
     func clearIconCache() async {
         for app in sharedModel.apps {
             app.appInfo.clearIconCache()
+            // The clear deletes the shortcuts' carried
+            // dark icons too; write them back before the
+            // redraw saves a light drawing over them
+            // (2.0.0.76).
+            ShortcutSeeder.refreshDarkIcons()
             // The views showing the app draw its icons again.
             app.iconGeneration += 1
         }

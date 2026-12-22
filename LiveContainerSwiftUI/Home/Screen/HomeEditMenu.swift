@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// Edit, the glass capsule edit mode shows at the top left, as iOS's does,
 /// and its menu: Customize, which picks the app theme, and Edit Wallpaper,
@@ -23,10 +24,13 @@ struct HomeEditMenu: View {
                 Button("zc.home.customize".loc, systemImage: "paintbrush", action: customize)
                 Button("zc.home.editWallpaper".loc, systemImage: "camera.macro", action: chooseWallpaper)
             }
-            // The signing widget (2.0.0.51): two sizes,
-            // the wide one across four places, offered
-            // while the Widget app is installed.
-            if model.hasWidgetApp {
+            // The App IDs widget (2.0.0.51): two sizes,
+            // the wide one across four places. It is the
+            // combined build's own tile (2.0.0.76), so the
+            // entry stands whenever SideStore is built in,
+            // Widget app or no Widget app; the standalone
+            // build has no signing data and offers none.
+            if model.canAddSigningWidget {
                 Section {
                     Menu {
                         Button("zc.home.signingWidget2x2".loc, systemImage: "square.grid.2x2") {
@@ -36,7 +40,14 @@ struct HomeEditMenu: View {
                             model.addSigningWidget(wide: true)
                         }
                     } label: {
-                        Label("zc.home.addSigningWidget".loc, systemImage: "calendar.badge.clock")
+                        // iOS's own Add Widget symbol where
+                        // the system has it (2.0.0.76).
+                        Label {
+                            Text("zc.home.addSigningWidget".loc)
+                        } icon: {
+                            Image(systemName: UIImage(systemName: "widget.small.badge.plus") != nil
+                                  ? "widget.small.badge.plus" : "plus.square")
+                        }
                     }
                 }
             }
