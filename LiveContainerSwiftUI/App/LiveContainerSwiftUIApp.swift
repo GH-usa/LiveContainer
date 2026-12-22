@@ -38,6 +38,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         // The built-in shortcuts are made before the apps are
         // loaded, so the Home Screen finds them installed.
         ShortcutSeeder.seedIfNeeded()
+        LCPath.hideGuestDataFromFiles()
 
         do {
             // load apps

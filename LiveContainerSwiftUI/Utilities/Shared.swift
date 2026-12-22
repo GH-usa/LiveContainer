@@ -54,6 +54,19 @@ struct LCPath {
         return (isShared ? lcGroupBundlePath : bundlePath).appending(path: relativePath, directoryHint: .isDirectory)
     }
     
+    /// Guest data folders stay out of the Files app
+    /// (2.0.0.78): Documents is file-shared for Logs
+    /// and IPAs, but Data/Application and Data/AppGroup
+    /// are the guests' containers, not user files. The
+    /// hidden flag keeps them out of Files without
+    /// moving a byte of guest data.
+    public static func hideGuestDataFromFiles() {
+        for base in [docPath, lcGroupDocPath] {
+            var data = base.appendingPathComponent("Data")
+            try? data.setResourceValue(true, forKey: .isHiddenKey)
+        }
+    }
+
     public static func ensureAppGroupPaths() throws {
         let fm = FileManager()
         if !fm.fileExists(atPath: LCPath.lcGroupBundlePath.path) {
