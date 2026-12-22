@@ -1011,7 +1011,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         [self stopListeningForAppTouches];
         
         // Closing shrinks and fades the window away, as iPadOS does.
-        [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
             self.view.transform = CGAffineTransformMakeScale(0.85, 0.85);
             self.view.alpha = 0;
         } completion:^(BOOL b){

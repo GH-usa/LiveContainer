@@ -83,19 +83,15 @@ struct HomeLaunchZoomView: View {
     /// has faded in. SideStore's launch keeps its old
     /// timing.
     private var iconOpacity: Double {
-        if zoom.item == .sidestore {
-            return 1 - progress
-        }
-        return 1 - smoothstep(0.35, 0.7, progress)
+        // SideStore opens the Settings way (2.0.0.77):
+        // same icon fade as the Settings tile.
+        1 - smoothstep(0.35, 0.7, progress)
     }
 
     /// The first frame's fade: nothing in the first
     /// half, fully there at the end.
     private var firstFrameOpacity: Double {
-        if zoom.item == .sidestore {
-            return 0
-        }
-        return smoothstep(0.5, 1, progress)
+        smoothstep(0.5, 1, progress)
     }
 
     /// What backs the tile and the finished cover:
@@ -105,22 +101,10 @@ struct HomeLaunchZoomView: View {
     /// ground.
     @ViewBuilder
     private var cover: some View {
-        if zoom.item == .sidestore {
-            // The default wallpaper by explicit bundle path
-            // (2.0.0.73): Image(name) cannot resolve the
-            // loose HEIC it ships as since 2.0.0.72. The
-            // system background stands in when it can't
-            // load.
-            if let wallpaper = WallpaperFile.loadDefault(isPad: !SharedModel.isPhone) {
-                Image(uiImage: wallpaper)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Color(uiColor: .systemBackground)
-            }
-        } else {
-            Color(uiColor: .systemBackground)
-        }
+        // SideStore lands on its first frame over the
+        // grouped ground, as Settings does (2.0.0.77),
+        // not the wallpaper cover.
+        Color(uiColor: .systemGroupedBackground)
     }
 
     /// The app's first frame as iOS shows it: the icon
