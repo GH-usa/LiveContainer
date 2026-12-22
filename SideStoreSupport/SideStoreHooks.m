@@ -2887,12 +2887,12 @@ static NSAttributedString *SSStripCapsuleText(NSString *name, NSString *latency,
         NSForegroundColorAttributeName: latencyColor,
     }]];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:latency attributes:@{
-        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightSemibold],
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold],
         NSForegroundColorAttributeName: latencyColor,
     }]];
     if (name.length) {
         [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:name] attributes:@{
-            NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightRegular],
+            NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
             NSForegroundColorAttributeName: UIColor.secondaryLabelColor,
         }]];
     }
@@ -2925,11 +2925,10 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
     // Panel shaped like the app cards under it
     // (2.0.0.76): same continuous corner and hairline
     // edge, colours untouched from the original strip.
-    self.backgroundColor = UIColor.systemGray5Color;
-    self.layer.cornerRadius = 16;
+    self.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    self.layer.cornerRadius = 24;
     self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.layer.borderWidth = 0.5;
-    self.layer.borderColor = UIColor.separatorColor.CGColor;
+    self.layer.borderWidth = 0;
     self.shiftedViews = [NSMutableArray array];
 
     self.dot = [[UIView alloc] init];
@@ -3153,8 +3152,27 @@ static const void *SSStripDeferredKey = &SSStripDeferredKey;
         NSString *name = current[@"name"];
         if (state == SSStripLatencyOK) {
             NSInteger ms = [current[@"ms"] integerValue];
-            self.dot.backgroundColor = ms <= 2000 ? UIColor.systemGreenColor : UIColor.systemYellowColor;
-            self.currentLabel.text = [NSString stringWithFormat:@"%@ · %@", name, SSFormatLatency(ms)];
+            // Rate colour = is the current server the
+            // fastest measured (2.0.0.77): green when
+            // optimal, yellow when a faster server
+            // exists. Display only, no switching.
+            NSInteger fastest = NSIntegerMax;
+            for (NSDictionary *entry in top3) {
+                if ([entry[@"state"] integerValue] == SSStripLatencyOK) {
+                    fastest = MIN(fastest, [entry[@"ms"] integerValue]);
+                }
+            }
+            UIColor *rateColor = ms <= fastest ? UIColor.systemGreenColor : UIColor.systemYellowColor;
+            self.dot.backgroundColor = rateColor;
+            NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:[name stringByAppendingString:@" · "] attributes:@{
+                NSFontAttributeName: self.currentLabel.font,
+                NSForegroundColorAttributeName: UIColor.labelColor,
+            }];
+            [text appendAttributedString:[[NSAttributedString alloc] initWithString:SSFormatLatency(ms) attributes:@{
+                NSFontAttributeName: self.currentLabel.font,
+                NSForegroundColorAttributeName: rateColor,
+            }]];
+            self.currentLabel.attributedText = text;
         } else if (state == SSStripLatencyTimeout) {
             self.dot.backgroundColor = UIColor.systemRedColor;
             self.currentLabel.text = [NSString stringWithFormat:@"%@ · 超时", name];
