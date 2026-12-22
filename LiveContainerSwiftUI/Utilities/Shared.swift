@@ -62,7 +62,7 @@ struct LCPath {
     /// moving a byte of guest data.
     public static func hideGuestDataFromFiles() {
         for base in [docPath, lcGroupDocPath] {
-            var data = base.appendingPathComponent("Data")
+            let data = base.appendingPathComponent("Data") as NSURL
             try? data.setResourceValue(true, forKey: .isHiddenKey)
         }
     }

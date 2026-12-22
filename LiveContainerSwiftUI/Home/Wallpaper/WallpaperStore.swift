@@ -168,7 +168,7 @@ final class WallpaperStore {
             videoResolution = 720
         }
         if !fpsExplicit {
-            videoFPS = (sourceFPS ?? 60) < 60 ? 30 : 60
+            videoFPS = 60 // default 720P / 60Hz (2.0.0.78)
         }
         UserDefaults.standard.set(resolutionExplicit, forKey: WallpaperFile.videoResolutionExplicitKey)
         UserDefaults.standard.set(fpsExplicit, forKey: WallpaperFile.videoFPSExplicitKey)
