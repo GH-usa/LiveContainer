@@ -70,6 +70,23 @@ extension HomeScreenModel {
         }
     }
 
+    /// The hidden apps the dock's plus can offer once
+    /// they're revealed (2.0.0.96): the same terms as
+    /// the visible candidates, from the hidden list
+    /// the desktop keeps off its pages.
+    var hiddenMultitaskAddCandidates: [LCAppModel] {
+        let inDock = Set(MultitaskDockManager.hasWindows ? MultitaskDockManager.shared.apps.map(\.appUUID) : [])
+        return sharedModel.hiddenApps.filter { app in
+            guard canRunWithMultitasking(app) else {
+                return false
+            }
+            guard let folderName = app.uiSelectedContainer?.folderName else {
+                return true
+            }
+            return !inDock.contains(folderName) && !MultitaskManager.isUsing(container: folderName)
+        }
+    }
+
     /// Shows the apps the dock's plus offers, to open one with
     /// multitasking on its own.
     func beginAddingMultitaskApp() {
