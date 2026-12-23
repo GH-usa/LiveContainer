@@ -105,7 +105,23 @@ extension HomeScreenModel {
         switch mode {
         case .plain:
             Task {
-                await coordinator.open(app, multitask: true)
+                // The new app takes the stage and the
+                // one that was in front goes into the
+                // dock as it opens (2.0.0.97, Jonny):
+                // a fresh window never passed through
+                // the bring-to-front path that
+                // minimized the others, so both stayed
+                // visible with both dock icons lit.
+                // Only on a plain pick — the split
+                // picks below keep two windows up on
+                // purpose — and only once the open
+                // has actually happened, so a
+                // cancelled Face ID or a failed launch
+                // leaves the front app where it was.
+                if await coordinator.open(app, multitask: true),
+                   let container = app.uiSelectedContainer?.folderName {
+                    MultitaskDockManager.shared.minimizeOtherWindows(forNewApp: container)
+                }
             }
         case .splitFirst:
             openForSplitScreen(app, into: .first)

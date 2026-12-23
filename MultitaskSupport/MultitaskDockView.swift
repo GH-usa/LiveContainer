@@ -967,8 +967,11 @@ class AppInfoProvider {
 
     
     
-    // Find and bring corresponding multitask view to front
-    func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil) -> Bool {
+    // Find and bring corresponding multitask view to front.
+    // `fromSwitcher` is the card switcher switching apps:
+    // the card already expanded into the window's place, so
+    // no anchor animation stacks on it (2.0.0.97, Jonny).
+    func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil, fromSwitcher: Bool = false) -> Bool {
         // The switcher gives its windows back before one comes forward,
         // so it comes forward from the state it was in, not from a card.
         if taskSwitcher.isOpen {
@@ -997,6 +1000,24 @@ class AppInfoProvider {
             decoratedVC.appSceneVC.appTerminationCleanUp()
             return false
         }
+        // The app already in front, tapped in the dock:
+        // only its window controls show (2.0.0.97,
+        // Jonny) — no anchor change, no minimize of
+        // the others, no animation of any kind. The
+        // front window is the topmost visible one in
+        // the host view.
+        if center != nil, !targetView.isHidden, targetView.alpha >= 0.1,
+           let decoratedVC = targetView._viewDelegate() as? DecoratedAppSceneViewController,
+           hostView.subviews.last(where: {
+               !$0.isHidden && $0.alpha >= 0.1
+                   && $0._viewDelegate() is DecoratedAppSceneViewController
+           }) === targetView {
+            passURLSchemeToView(targetView)
+            lastUsedAt[uuid] = Date().timeIntervalSince1970
+            scheduleAutoTuck()
+            decoratedVC.revealWindowControls()
+            return true
+        }
         // Tapped in the dock, the window flies out of its
         // dock icon (2.0.0.96); brought forward any other
         // way — desktop tap, switcher — the anchor the
@@ -1013,7 +1034,7 @@ class AppInfoProvider {
            LCWindowSnapManager.shared.claimPhoneSplitRequest(forWindow: decoratedVC) {
             return true
         }
-        animateViewAppearance(targetView, from: center, in: window)
+        animateViewAppearance(targetView, from: center, in: window, fromSwitcher: fromSwitcher)
         // 屏幕常亮 follows the window in front (2.0.0.58).
         KeepScreenAwake.refresh()
         // On iPad the dock's split-screen long press may have asked for
@@ -1035,11 +1056,27 @@ class AppInfoProvider {
         }
     }
 
-    private func animateViewAppearance(_ view: UIView, from center: CGPoint?, in window: UIWindow) {
+    private func animateViewAppearance(_ view: UIView, from center: CGPoint?, in window: UIWindow, fromSwitcher: Bool = false) {
         let isHidden = view.isHidden || view.alpha < 0.1
         let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController
         let isMaximized = decoratedVC?.isMaximized ?? false
-        
+
+        // From the card switcher (2.0.0.97, Jonny):
+        // the card already expanded into place, so
+        // the window simply stands there and the
+        // others go into the dock silently — no
+        // anchor grow or shrink stacked on the
+        // card's own animation.
+        if fromSwitcher, let decoratedVC {
+            if UserDefaults.lcShared().bool(forKey: "LCMaxOneAppOnStage") && isMaximized {
+                minimizeAllWindowsWithoutAnimation(except: decoratedVC)
+            }
+            bringViewToFront(view, in: window)
+            decoratedVC.restoreWithoutAnimation()
+            decoratedVC.revealWindowControls()
+            return
+        }
+
         // when a fullscreen multitask app is brought to front, optionally hide other windows
         if UserDefaults.lcShared().bool(forKey: "LCMaxOneAppOnStage") && isMaximized {
             MultitaskDockManager.shared.minimizeAllWindows(except: decoratedVC)
@@ -1404,6 +1441,57 @@ class AppInfoProvider {
                 }
             }
         }
+    }
+
+    /// The same, with no shrink picture after each
+    /// window (2.0.0.97): the card switcher switching
+    /// apps has already animated the cards.
+    func minimizeAllWindowsWithoutAnimation(except: DecoratedAppSceneViewController? = nil) {
+        apps.forEach { app in
+            if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
+               vc != except {
+                vc.minimizeWindowWithoutAnimation()
+            }
+        }
+    }
+
+    /// A new app opened from the dock's plus takes the
+    /// stage (2.0.0.97, Jonny): the app that was in
+    /// front goes into the dock at that moment, under
+    /// the same one-app-on-stage setting a dock tap
+    /// obeys, instead of staying visible under the
+    /// new window with both dock icons lit until a
+    /// dock tap minimized it. The new window's entry
+    /// is looked up inside the async block, after the
+    /// entry its opening queued has landed.
+    func minimizeOtherWindows(forNewApp container: String) {
+        guard UserDefaults.lcShared().bool(forKey: "LCMaxOneAppOnStage") else {
+            return
+        }
+        DispatchQueue.main.async {
+            guard let newApp = self.apps.first(where: { $0.appUUID == container }),
+                  let newVC = newApp.view?._viewDelegate() as? DecoratedAppSceneViewController,
+                  newVC.isMaximized else {
+                return
+            }
+            self.apps.forEach { app in
+                if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
+                   vc != newVC {
+                    app.view?.layer.removeAllAnimations()
+                    vc.minimizeWindow()
+                }
+            }
+        }
+    }
+
+    /// While the card switcher is up the dock is out
+    /// of sight (2.0.0.97, Jonny), and it comes back
+    /// as it was when the switcher closes: only the
+    /// hosting view's hidden flag moves, so the
+    /// dock's own visible, tucked and shake-hidden
+    /// state is exactly what it was before.
+    func setDockHiddenForSwitcher(_ hidden: Bool) {
+        hostingController?.view.isHidden = hidden
     }
 
     // MARK: - Home Button Actions

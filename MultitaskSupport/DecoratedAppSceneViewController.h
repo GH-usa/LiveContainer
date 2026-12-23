@@ -41,9 +41,18 @@ API_AVAILABLE(ios(16.0))
 /// window before snapping it into a half on iPad.
 - (void)maximizeWindow;
 - (void)minimizeWindow;
+/// Minimizes into the dock with no shrink picture: the card
+/// switcher already moved the windows itself, so switching
+/// from a card must not stack the anchor animation on top
+/// of the card's own expansion (2.0.0.97).
+- (void)minimizeWindowWithoutAnimation;
 /// Brings a minimized window back out of its anchor icon, the way it
 /// went in.
 - (void)restoreFromDock;
+/// Shows the window where it stands, with no grow out of
+/// its anchor icon: its card already expanded into place
+/// (2.0.0.97).
+- (void)restoreWithoutAnimation;
 /// The same, over a given duration: switching from another window
 /// grows faster so it covers that window sooner (2.0.0.96).
 - (void)restoreFromDockWithDuration:(NSTimeInterval)duration;

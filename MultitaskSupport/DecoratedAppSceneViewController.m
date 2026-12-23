@@ -764,6 +764,21 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         NSLog(@"[ZC] anchor desktop icon frame container=%@ frame=%@", container, NSStringFromCGRect(live));
         return [superview convertRect:live fromView:nil];
     }
+    // A desktop anchor whose live frame can't be read
+    // right now still flies from the desktop icon an
+    // earlier desktop open recorded (2.0.0.97,
+    // Jonny): the quick bar is the fallback only
+    // when no desktop frame is known at all, never
+    // ahead of the recorded one — that order sent a
+    // desktop reopen out of the quick bar whenever
+    // the live lookup missed.
+    if (!anchorDock && superview) {
+        CGRect recorded = [MultitaskDockManager iconFrameForContainer:container];
+        if (!CGRectIsEmpty(recorded)) {
+            NSLog(@"[ZC] anchor recorded desktop icon frame container=%@ frame=%@", container, NSStringFromCGRect(recorded));
+            return [superview convertRect:recorded fromView:nil];
+        }
+    }
     if (superview) {
         CGRect dockFrame = [MultitaskDockManager.shared iconFrameForAppUUID:container in:superview];
         NSLog(@"[ZC] anchor dock icon frame container=%@ frame=%@", container, NSStringFromCGRect(dockFrame));
@@ -868,6 +883,25 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self zcShrinkFlyer:flyer generation:generation completion:nil];
 }
 
+- (void)minimizeWindowWithoutAnimation {
+    if (self.view.hidden) return;
+    // Into the dock as minimizeWindow goes, anchor and
+    // all, but with no picture shrinking after it
+    // (2.0.0.97): the card switcher switching apps
+    // already animated the cards, and the anchor
+    // shrink stacked on it read as a second animation
+    // out of the quick bar's corner.
+    [MultitaskDockManager recordAnchorIsDock:YES forContainer:self.dataUUID ?: @""];
+    ++self.zcAnimationGeneration;
+    if (self.dockFlyer) {
+        [self.dockFlyer removeFromSuperview];
+        self.dockFlyer = nil;
+    }
+    [self.view.layer removeAllAnimations];
+    self.view.transform = CGAffineTransformIdentity;
+    [self hideInDock];
+}
+
 /// A picture of the window where it is, with its corners and shadow, to go
 /// into the dock in its place. Nil when there's nothing to picture.
 - (UIView *)pictureOfWindow {
@@ -926,6 +960,27 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 
 - (void)restoreFromDock {
     [self restoreFromDockWithDuration:ZCWindowAnimationParams.openDuration];
+}
+
+- (void)restoreWithoutAnimation {
+    // The card already expanded into this window's
+    // place (2.0.0.97): showing it is all that is
+    // left, with no second grow out of the anchor
+    // icon stacked on the card's expansion. The
+    // scene returns to the foreground with its
+    // window, as restoreFromDock's does.
+    [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
+        settings.foreground = YES;
+    }];
+    ++self.zcAnimationGeneration;
+    if (self.dockFlyer) {
+        [self.dockFlyer removeFromSuperview];
+        self.dockFlyer = nil;
+    }
+    [self.view.layer removeAllAnimations];
+    self.view.transform = CGAffineTransformIdentity;
+    self.view.alpha = 1;
+    self.view.hidden = NO;
 }
 
 - (void)restoreFromDockWithDuration:(NSTimeInterval)duration {

@@ -44,8 +44,9 @@ extension SettingsPage {
         case .animation:
             // The Settings app has no animation page, and IconServices
             // has no graphic icon for one either (asking for one draws a
-            // blank), so the tile is drawn: a meteor on indigo.
-            ("meteorGlyph", .indigo, nil)
+            // blank), so the tile is drawn: a meteor on indigo, as the
+            // effects' own symbols are.
+            ("zc.meteor", .indigo, nil)
         case .apps:
             // The Settings app's Apps row: a grid of colored squares, which
             // IconServices names after the Home Screen.

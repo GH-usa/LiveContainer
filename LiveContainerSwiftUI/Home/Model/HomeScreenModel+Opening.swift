@@ -164,6 +164,21 @@ extension HomeScreenModel {
         if let zoomItem, foundFrame != nil {
             recordLaunchIconFrame(frame, for: zoomItem,
                                   containers: app.uiContainers.map(\.folderName))
+        } else if item != nil {
+            // Tapped on the desktop — a page, the dock
+            // row, or inside a folder — so the desktop
+            // icon is the anchor (2.0.0.97, Jonny),
+            // even when its frame couldn't be read
+            // just now: the window layer then takes
+            // the icon's live frame, or the frame an
+            // earlier desktop open recorded, before
+            // it ever falls to the quick bar. The
+            // last minimize into the quick bar must
+            // not decide where a desktop tap flies
+            // from.
+            for container in app.uiContainers.map(\.folderName) {
+                MultitaskDockManager.recordAnchorIsDock(false, forContainer: container)
+            }
         } else if foundFrame == nil {
             // Opened from search, or its icon isn't on
             // the page showing: no desktop anchor, so

@@ -204,15 +204,14 @@ final class ZCTaskSwitcherController: NSObject {
         isTransitioning = true
         dockManager.isDockInUse = true
         dockManager.cancelAutoTuck()
-        // The home button stays reachable while the deck is up — its
-        // long press closes every app, the deck included — so the dock
-        // comes out of its side if it was tucked away or hidden.
-        if !dockManager.isVisible {
-            dockManager.showDock()
-        }
-        if dockManager.isDockHidden {
-            dockManager.showDockFromHidden()
-        }
+        // The dock hides while the deck is up
+        // (2.0.0.97, Jonny) and comes back as it was
+        // when the deck closes, in teardown. Every
+        // way into the deck — the dock home button's
+        // double tap today — lands here, and every
+        // way out ends in teardown, so the pair
+        // covers the whole visit.
+        dockManager.setDockHiddenForSwitcher(true)
         presentedBounds = hostView.bounds
         originalSubviewOrder = hostView.subviews
         savedFirstResponder = window.firstResponder(in: hostView)
@@ -1088,7 +1087,10 @@ final class ZCTaskSwitcherController: NSObject {
                 && dockManager?.apps.contains { $0.appUUID == uuid && $0.view === placement.view } == true
             teardown(reason: "tap card \(placement.appName)")
             if valid {
-                dockManager?.bringMultitaskViewToFront(uuid: uuid)
+                // The card already expanded into place:
+                // no anchor animation on top of it
+                // (2.0.0.97, Jonny).
+                dockManager?.bringMultitaskViewToFront(uuid: uuid, fromSwitcher: true)
             }
         }
         animator.startAnimation()
@@ -1287,6 +1289,9 @@ final class ZCTaskSwitcherController: NSObject {
         isOpen = false
         isTransitioning = false
         dockManager?.isDockInUse = false
+        // The dock comes back as it was before the
+        // deck hid it (2.0.0.97).
+        dockManager?.setDockHiddenForSwitcher(false)
         dockManager?.scheduleAutoTuck()
         if let responder = savedFirstResponder, (responder as? UIView)?.window != nil {
             responder.becomeFirstResponder()

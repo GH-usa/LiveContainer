@@ -55,7 +55,7 @@ struct SettingsIcon: View {
         let tile = RoundedRectangle(cornerRadius: size * SettingsDesign.iconCornerRatio)
 
         Group {
-            if systemImage == "meteorGlyph" {
+            if systemImage == "zc.meteor" {
                 MeteorGlyph()
                     .frame(width: size * SettingsDesign.glyphRatio,
                            height: size * SettingsDesign.glyphRatio)
@@ -87,47 +87,69 @@ struct SettingsIcon: View {
 }
 
 /// A meteor for the Animation row's tile, drawn as SF Symbols has none:
-/// a four-point star at the lower left with three trails running up to
-/// the right, the middle one longest.
+/// a four-point star head low at the left, a tapering tail streaking up
+/// to the right with a thinner streak under it, and two small sparkles
+/// where the tail fades. The tail is a filled, narrowing shape rather
+/// than strokes, so it reads as a meteor's wake and not a broom.
 private struct MeteorGlyph: View {
     var body: some View {
         Canvas { context, size in
             let w = size.width
             let h = size.height
-            // The star's head.
-            let cx = w * 0.3
-            let cy = h * 0.7
-            let r = w * 0.3
-            let waist = r * 0.22
-            var star = Path()
-            star.move(to: CGPoint(x: cx, y: cy - r))
-            star.addQuadCurve(to: CGPoint(x: cx + r, y: cy),
-                              control: CGPoint(x: cx + waist, y: cy - waist))
-            star.addQuadCurve(to: CGPoint(x: cx, y: cy + r),
-                              control: CGPoint(x: cx + waist, y: cy + waist))
-            star.addQuadCurve(to: CGPoint(x: cx - r, y: cy),
-                              control: CGPoint(x: cx - waist, y: cy + waist))
-            star.addQuadCurve(to: CGPoint(x: cx, y: cy - r),
-                              control: CGPoint(x: cx - waist, y: cy - waist))
-            star.closeSubpath()
-            context.fill(star, with: .color(.white))
-            // The trails: three strokes up and to the right, the middle
-            // longest, each tapering by being drawn thinner.
-            let trails: [(from: CGPoint, to: CGPoint, width: CGFloat)] = [
-                (CGPoint(x: cx + r * 0.35, y: cy - r * 0.55),
-                 CGPoint(x: w * 0.97, y: h * 0.06), w * 0.11),
-                (CGPoint(x: cx + r * 0.75, y: cy - r * 0.15),
-                 CGPoint(x: w * 0.94, y: h * 0.3), w * 0.09),
-                (CGPoint(x: cx + r * 0.3, y: cy - r * 0.95),
-                 CGPoint(x: w * 0.72, y: h * 0.05), w * 0.09),
-            ]
-            for trail in trails {
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * w, y: y * h) }
+
+            // A four-point star: points on the axes, sides pinched in
+            // by quadratic curves through the waist.
+            func star(center: CGPoint, radius: CGFloat) -> Path {
+                let waist = radius * 0.2
                 var path = Path()
-                path.move(to: trail.from)
-                path.addLine(to: trail.to)
-                context.stroke(path, with: .color(.white),
-                               style: StrokeStyle(lineWidth: trail.width, lineCap: .round))
+                path.move(to: CGPoint(x: center.x, y: center.y - radius))
+                path.addQuadCurve(to: CGPoint(x: center.x + radius, y: center.y),
+                                  control: CGPoint(x: center.x + waist, y: center.y - waist))
+                path.addQuadCurve(to: CGPoint(x: center.x, y: center.y + radius),
+                                  control: CGPoint(x: center.x + waist, y: center.y + waist))
+                path.addQuadCurve(to: CGPoint(x: center.x - radius, y: center.y),
+                                  control: CGPoint(x: center.x - waist, y: center.y + waist))
+                path.addQuadCurve(to: CGPoint(x: center.x, y: center.y - radius),
+                                  control: CGPoint(x: center.x - waist, y: center.y - waist))
+                path.closeSubpath()
+                return path
             }
+
+            // A tapering streak: wide where it leaves the head, narrowing
+            // to a point, its sides bowed a touch so it sweeps.
+            func streak(base: CGPoint, tip: CGPoint, halfWidth: CGFloat) -> Path {
+                let dx = tip.x - base.x
+                let dy = tip.y - base.y
+                let length = max(hypot(dx, dy), 0.001)
+                let px = -dy / length
+                let py = dx / length
+                let b1 = CGPoint(x: base.x + px * halfWidth, y: base.y + py * halfWidth)
+                let b2 = CGPoint(x: base.x - px * halfWidth, y: base.y - py * halfWidth)
+                let mid1 = CGPoint(x: (b1.x + tip.x) / 2 + px * halfWidth * 0.35,
+                                   y: (b1.y + tip.y) / 2 + py * halfWidth * 0.35)
+                let mid2 = CGPoint(x: (b2.x + tip.x) / 2 - px * halfWidth * 0.1,
+                                   y: (b2.y + tip.y) / 2 - py * halfWidth * 0.1)
+                var path = Path()
+                path.move(to: b1)
+                path.addQuadCurve(to: tip, control: mid1)
+                path.addQuadCurve(to: b2, control: mid2)
+                path.closeSubpath()
+                return path
+            }
+
+            let head = pt(0.32, 0.68)
+            // The wake first, the head over it.
+            context.fill(streak(base: pt(0.40, 0.61), tip: pt(0.97, 0.05),
+                                halfWidth: w * 0.085), with: .color(.white))
+            context.fill(streak(base: pt(0.50, 0.55), tip: pt(0.84, 0.19),
+                                halfWidth: w * 0.034), with: .color(.white.opacity(0.85)))
+            context.fill(star(center: head, radius: w * 0.30), with: .color(.white))
+            // Sparkles where the tail fades out.
+            context.fill(star(center: pt(0.87, 0.40), radius: w * 0.07),
+                         with: .color(.white.opacity(0.9)))
+            context.fill(star(center: pt(0.63, 0.14), radius: w * 0.05),
+                         with: .color(.white.opacity(0.75)))
         }
     }
 }

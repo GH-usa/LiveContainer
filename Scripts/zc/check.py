@@ -788,6 +788,7 @@ class Checker:
             'zc.translatorEnabled', 'zc.zcsslog',
             'zc.androidRemoval2071.done', 'zc.zcdroid.',
             'zc.fontRemoval2073.done', 'zc.ssLatencyStripEnabled',
+            'zc.meteor',
         }
         used = set()
         for folder in ('LiveContainerSwiftUI', 'LiveContainer', 'SideStoreSupport', 'LaunchAppExtension'):
