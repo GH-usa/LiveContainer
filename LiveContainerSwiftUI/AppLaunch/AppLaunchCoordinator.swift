@@ -1475,10 +1475,17 @@ final class AppLaunchCoordinator {
             await openSideStore(urlStr: urlStr)
             return
         }
-        var appFound = sharedModel.apps.first { $0.appInfo.relativeBundlePath == bundleId }
+        // The key is normally the folder (relativeBundlePath);
+        // SourceBox's hidden/locked open sends the bundle ID
+        // instead, since the manifest withholds the folder.
+        func matches(_ app: LCAppModel) -> Bool {
+            app.appInfo.relativeBundlePath == bundleId
+                || app.appInfo.bundleIdentifier() == bundleId
+        }
+        var appFound = sharedModel.apps.first(where: matches)
         var isFoundAppLocked = appFound?.appInfo.isLocked ?? false
         if appFound == nil {
-            appFound = sharedModel.hiddenApps.first { $0.appInfo.relativeBundlePath == bundleId }
+            appFound = sharedModel.hiddenApps.first(where: matches)
             isFoundAppLocked = appFound != nil
         }
 

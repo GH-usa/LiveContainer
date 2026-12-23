@@ -70,3 +70,10 @@ jobs:
           fi
           gh release upload latest /tmp/zc.json "/tmp/zc-ss.json" assets/zc/zContainer.ipa "assets/zcss/zContainer+SideStore.ipa" --clobber
           gh release delete-asset latest 'zc+ss.json' --yes || true
+          # Pointer releases (Jonny, 2026-12-24): zc / zc-ss
+          # each hold only apps.json, downloadURL pointing at
+          # the latest IPAs; old source addresses keep working.
+          gh release edit zc --title "zContainer" --notes-file /tmp/notes-zc.md
+          gh release upload zc assets/zc/apps.json --clobber
+          gh release edit zc-ss --title "zContainer+SideStore" --notes-file /tmp/notes-one.md
+          gh release upload zc-ss assets/zcss/apps.json --clobber

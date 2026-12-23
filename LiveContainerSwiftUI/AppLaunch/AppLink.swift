@@ -66,6 +66,7 @@ enum AppLink: Equatable {
             self = .openURL(target)
         case "livecontainer-launch":
             var bundleName: String?
+            var bundleId: String?
             var containerFolderName: String?
             var target: String?
             var forceJIT: Bool?
@@ -73,6 +74,8 @@ enum AppLink: Equatable {
                 switch item.name {
                 case "bundle-name":
                     bundleName = item.value ?? bundleName
+                case "bundle-id":
+                    bundleId = item.value ?? bundleId
                 case "container-folder-name":
                     containerFolderName = item.value ?? containerFolderName
                 case "jit":
@@ -87,10 +90,16 @@ enum AppLink: Equatable {
                     break
                 }
             }
-            guard let bundleName, !bundleName.isEmpty, bundleName != "ui" else {
+            // SourceBox opens hidden/locked guests by bundle-id
+            // alone: the manifest withholds their folder, so no
+            // bundle-name exists to send (2026-12-24).
+            let launchKey = [bundleName, bundleId]
+                .compactMap { $0 }
+                .first { !$0.isEmpty && $0 != "ui" }
+            guard let launchKey else {
                 return nil
             }
-            self = .launch(bundleName: bundleName, containerFolderName: containerFolderName, url: target, forceJIT: forceJIT)
+            self = .launch(bundleName: launchKey, containerFolderName: containerFolderName, url: target, forceJIT: forceJIT)
         case "install":
             guard let address = queryItems.last(where: { $0.name == "url" && $0.value != nil })?.value,
                   InstallLinkPolicy.accepts(linkAddress: address) else {
