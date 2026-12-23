@@ -82,6 +82,18 @@ struct LCPath {
 
 class SharedModel: ObservableObject {
     @Published var isHiddenAppUnlocked = false
+
+    /// Locks the hidden apps again (2.0.0.98, Jonny): one
+    /// Face ID shows them once — leaving search, going to
+    /// the background, locking the phone, or opening one
+    /// ends the showing, and the next look asks again.
+    /// Only the showing locks; a hidden guest already in
+    /// front keeps running untouched.
+    func relockHiddenApps(reason: String) {
+        guard isHiddenAppUnlocked else { return }
+        isHiddenAppUnlocked = false
+        LCUtils.zcLog("[ZC] hidden apps relocked: \(reason)")
+    }
     @Published var developerMode = false
     // 0 = current liveContainer is the primary one,
     // 2 = current liveContainer is not the primary one

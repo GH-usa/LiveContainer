@@ -138,7 +138,7 @@ extension HomeScreenModel {
     /// Settings open. The page showing is saved as
     /// zContainer quits on the way into the app and
     /// comes back to it.
-    func launch(_ app: LCAppModel, from item: HomeItem? = nil, startingAt startFrame: CGRect? = nil) {
+    func launch(_ app: LCAppModel, from item: HomeItem? = nil, startingAt startFrame: CGRect? = nil, alreadyAuthenticated: Bool = false) {
         let returnPage = page ?? 0
         let opened = app.homeKey.map(HomeItem.app)
         // A shortcut opens its app outside zContainer, which
@@ -147,7 +147,7 @@ extension HomeScreenModel {
         if app.uiIsShortcutApp {
             HomeLayoutStorage.saveReturnPage(returnPage)
             Task {
-                if await coordinator.open(app), let opened {
+                if await coordinator.open(app, alreadyAuthenticated: alreadyAuthenticated), let opened {
                     noteOpened(opened)
                 }
             }
@@ -189,7 +189,7 @@ extension HomeScreenModel {
             }
         }
         Task {
-            let didOpen = await coordinator.open(app) {
+            let didOpen = await coordinator.open(app, alreadyAuthenticated: alreadyAuthenticated) {
                 HomeLayoutStorage.saveReturnPage(returnPage)
                 DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
                 if let opened {
@@ -464,10 +464,12 @@ extension HomeScreenModel {
             coordinator.errorMessage = error.localizedDescription
             return
         }
+        let wasUnlocked = sharedModel.isHiddenAppUnlocked
         if isSearching {
             closeSearch()
         }
-        launch(app, from: app.homeKey.map(HomeItem.app))
+        launch(app, from: app.homeKey.map(HomeItem.app),
+               alreadyAuthenticated: wasUnlocked && (app.appInfo.isLocked || app.appInfo.isHidden))
     }
 
     /// Locks an app behind Face ID, Touch ID or the passcode, after asking for

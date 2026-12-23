@@ -440,7 +440,11 @@ extension LCUtils {
         if !success {
             return false
         }
-        DispatchQueue.main.async {
+        // Set before returning, not queued (2.0.0.98):
+        // a relock racing in right after the ask — the
+        // sheet dismissed, search closed — must not be
+        // overwritten by a late unlock landing after it.
+        await MainActor.run {
             DataManager.shared.model.isHiddenAppUnlocked = true
         }
         return true

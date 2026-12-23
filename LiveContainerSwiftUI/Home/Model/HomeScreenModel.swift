@@ -278,6 +278,16 @@ final class HomeScreenModel {
             }
             return nil
         }
+        // The dock's Home button closes search on its
+        // way home (2.0.0.98): the dock lives in the
+        // window layer and can't see search, so the
+        // host lends it this half of going home.
+        MultitaskDockManager.goHomeHostHandler = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isSearching else { return }
+                self.closeSearch()
+            }
+        }
         // A finished install of a new app turns the
         // desktop to its page (2.0.0.47).
         NotificationCenter.default.addObserver(

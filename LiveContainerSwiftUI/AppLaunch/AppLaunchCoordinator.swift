@@ -1381,7 +1381,38 @@ final class AppLaunchCoordinator {
     /// opened or came forward, which it doesn't when Face ID is cancelled or
     /// running it fails.
     @discardableResult
-    func open(_ app: LCAppModel, forceJIT: Bool? = nil, multitask: Bool? = nil, willLaunch: (@MainActor () async -> Void)? = nil) async -> Bool {
+    func open(_ app: LCAppModel, forceJIT: Bool? = nil, multitask: Bool? = nil, alreadyAuthenticated: Bool = false, willLaunch: (@MainActor () async -> Void)? = nil) async -> Bool {
+        // A locked or hidden app asks for Face ID before
+        // anything else (2.0.0.98, Jonny): bringing its
+        // running window forward used to skip the ask, so
+        // a hidden app already in the dock opened from
+        // anywhere — SourceBox included — with no check.
+        // `alreadyAuthenticated` is the one showing that
+        // just passed Face ID (search's Hidden section):
+        // opening from it doesn't ask twice, and the
+        // showing still ends as the app opens.
+        let needsAuthentication = (app.appInfo.isLocked || app.appInfo.isHidden)
+            && !sharedModel.isHiddenAppUnlocked && !alreadyAuthenticated
+        if needsAuthentication {
+            do {
+                guard try await LCUtils.authenticateUser() else {
+                    errorMessage = "zc.hidden.openAuthFailed".loc
+                    return false
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+                return false
+            }
+        }
+        // The showing ends as the app opens (2.0.0.98):
+        // the guest in front is untouched, but search
+        // and the other entries ask again next time.
+        defer {
+            if app.appInfo.isLocked || app.appInfo.isHidden {
+                sharedModel.relockHiddenApps(reason: "opened locked/hidden app")
+            }
+        }
+
         if #available(iOS 16.0, *),
            let folderName = app.uiSelectedContainer?.folderName,
            MultitaskManager.isUsing(container: folderName) {
@@ -1402,17 +1433,6 @@ final class AppLaunchCoordinator {
         guard !isInstalling else {
             errorMessage = "zc.install.busy".loc
             return false
-        }
-
-        if app.appInfo.isLocked && !sharedModel.isHiddenAppUnlocked {
-            do {
-                guard try await LCUtils.authenticateUser() else {
-                    return false
-                }
-            } catch {
-                errorMessage = error.localizedDescription
-                return false
-            }
         }
 
         if app.uiIsShortcutApp {
@@ -1439,8 +1459,14 @@ final class AppLaunchCoordinator {
     }
 
     /// Launches the app installed in the folder `bundleId`, as launch links and
-    /// web clips ask. A locked or hidden app needs Face ID first, and hidden
-    /// apps aren't found while Strict Hiding is on.
+    /// web clips ask — SourceBox's Open button among them, whether the box
+    /// runs as a guest or beside zContainer. A locked or hidden app needs
+    /// Face ID first. Hidden apps are always looked up (2.0.0.98, Jonny):
+    /// Strict Hiding used to keep them out of the lookup altogether, so the
+    /// box's Open failed with "app not found" even right after search had
+    /// unlocked them. Now the shared unlock state decides: already unlocked
+    /// opens at once, locked asks for Face ID here, and cancelling says so
+    /// instead of failing as if the app weren't installed.
     func launchAppWithBundleId(bundleId: String, container: String?, urlStr: String? = nil, forceJIT: Bool? = nil) async {
         if bundleId.isEmpty {
             return
@@ -1451,20 +1477,9 @@ final class AppLaunchCoordinator {
         }
         var appFound = sharedModel.apps.first { $0.appInfo.relativeBundlePath == bundleId }
         var isFoundAppLocked = appFound?.appInfo.isLocked ?? false
-        if appFound == nil && !LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
+        if appFound == nil {
             appFound = sharedModel.hiddenApps.first { $0.appInfo.relativeBundlePath == bundleId }
             isFoundAppLocked = appFound != nil
-        }
-
-        if isFoundAppLocked && !sharedModel.isHiddenAppUnlocked {
-            do {
-                guard try await LCUtils.authenticateUser() else {
-                    return
-                }
-            } catch {
-                errorMessage = error.localizedDescription
-                return
-            }
         }
 
         guard let appFound else {
@@ -1472,8 +1487,28 @@ final class AppLaunchCoordinator {
             return
         }
 
+        if isFoundAppLocked && !sharedModel.isHiddenAppUnlocked {
+            do {
+                guard try await LCUtils.authenticateUser() else {
+                    errorMessage = "zc.hidden.openAuthFailed".loc
+                    return
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
+        // The showing ends as the app opens (2.0.0.98),
+        // as in `open`: the guest is untouched, the
+        // entries ask again next time.
+        defer {
+            if isFoundAppLocked {
+                sharedModel.relockHiddenApps(reason: "external open of locked/hidden app")
+            }
+        }
+
         if appFound.uiIsShortcutApp {
-            _ = await open(appFound)
+            _ = await open(appFound, alreadyAuthenticated: true)
             return
         }
 
@@ -1507,10 +1542,10 @@ final class AppLaunchCoordinator {
         }
 
         if scheme != "https" && scheme != "http" {
-            var appListsToConsider = [sharedModel.apps]
-            if sharedModel.isHiddenAppUnlocked || !LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
-                appListsToConsider.append(sharedModel.hiddenApps)
-            }
+            // Hidden apps count here too (2.0.0.98): the
+            // Face ID ask below is the gate, not being
+            // left out of the lookup under Strict Hiding.
+            let appListsToConsider = [sharedModel.apps, sharedModel.hiddenApps]
             let appToLaunch = appListsToConsider.joined().first { app in
                 let schemes = app.appInfo.urlSchemes().map { Array($0) } ?? []
                 return schemes.contains { ($0 as? String)?.lowercased() == scheme.lowercased() }
@@ -1520,14 +1555,20 @@ final class AppLaunchCoordinator {
                 return
             }
 
-            if appToLaunch.appInfo.isLocked && !sharedModel.isHiddenAppUnlocked {
+            if (appToLaunch.appInfo.isLocked || appToLaunch.appInfo.isHidden) && !sharedModel.isHiddenAppUnlocked {
                 do {
                     guard try await LCUtils.authenticateUser() else {
+                        errorMessage = "zc.hidden.openAuthFailed".loc
                         return
                     }
                 } catch {
                     errorMessage = error.localizedDescription
                     return
+                }
+            }
+            defer {
+                if appToLaunch.appInfo.isLocked || appToLaunch.appInfo.isHidden {
+                    sharedModel.relockHiddenApps(reason: "scheme open of locked/hidden app")
                 }
             }
 

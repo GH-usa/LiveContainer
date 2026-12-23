@@ -62,12 +62,17 @@ extension HomeScreenModel {
         }
     }
 
-    /// Closes search and forgets what was typed.
+    /// Closes search and forgets what was typed. The
+    /// hidden apps lock again as search goes
+    /// (2.0.0.98, Jonny): one Face ID shows them for
+    /// this visit to search, and the next visit asks
+    /// again instead of finding them still showing.
     func closeSearch() {
         withAnimation(HomeDesign.modeChange) {
             isSearching = false
         }
         searchText = ""
+        sharedModel.relockHiddenApps(reason: "left search")
     }
 
     /// The text searched for, without spaces at either end.
@@ -102,9 +107,14 @@ extension HomeScreenModel {
     }
 
     /// Opens an app found by search, closing search first.
+    /// A hidden app opened from its unlocked showing
+    /// doesn't ask for Face ID a second time
+    /// (2.0.0.98): the showing is handed to the open,
+    /// and closing search still locks it behind us.
     func openSearchResult(_ app: LCAppModel) {
+        let wasUnlocked = sharedModel.isHiddenAppUnlocked
         closeSearch()
-        launch(app)
+        launch(app, alreadyAuthenticated: wasUnlocked && (app.appInfo.isLocked || app.appInfo.isHidden))
     }
 
     /// Opens the best match, as the keyboard's Go key does.

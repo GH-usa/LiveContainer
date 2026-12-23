@@ -22,9 +22,13 @@ extension HomeScreenModel {
             MultitaskDockManager.shared.minimizeAllWindows()
             if presentedScreen != nil {
                 dismissPresentedScreen()
-                if isSearching {
-                    closeSearch()
-                }
+            }
+            // Search closes on the way home too
+            // (2.0.0.98, Jonny): with windows in the
+            // dock it used to stay up over the desktop,
+            // so Home from search landed back in search.
+            if isSearching {
+                closeSearch()
             }
             validateFloatingButton()
             return

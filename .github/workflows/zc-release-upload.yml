@@ -81,16 +81,16 @@ jobs:
           SS_VERSION=$(jq -r '.apps[0].version' assets/zcss/apps.json)
           echo "version $VERSION (zcss $SS_VERSION), only=${{ inputs.only }}"
           if [ "${{ inputs.only }}" != "zcss" ]; then
-            publish "zc-$VERSION" "zContainer / zContainer+SideStore $VERSION（独立版）" assets/zc/zContainer.ipa assets/zc/apps.json
+            publish "zc-$VERSION" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
           fi
           if [ "${{ inputs.only }}" != "zc" ]; then
-            publish "zc-ss-$SS_VERSION" "zContainer / zContainer+SideStore $SS_VERSION（二合一）" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+            publish "zc-ss-$SS_VERSION" "zContainer+SideStore $SS_VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
           fi
           if [ "${{ inputs.skip_rolling }}" != "true" ]; then
             if [ "${{ inputs.only }}" != "zcss" ]; then
-              publish "zc" "zContainer / zContainer+SideStore $VERSION（独立版）" assets/zc/zContainer.ipa assets/zc/apps.json
+              publish "zc" "zContainer $VERSION" assets/zc/zContainer.ipa assets/zc/apps.json
             fi
             if [ "${{ inputs.only }}" != "zc" ]; then
-              publish "zc-ss" "zContainer / zContainer+SideStore $SS_VERSION（二合一）" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
+              publish "zc-ss" "zContainer+SideStore $SS_VERSION" "assets/zcss/zContainer+SideStore.ipa" assets/zcss/apps.json
             fi
           fi

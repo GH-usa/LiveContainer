@@ -16,6 +16,7 @@ struct AppRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var sceneDelegate: SceneDelegate
+    @EnvironmentObject private var sharedModel: SharedModel
 
     var body: some View {
         ZStack {
@@ -145,6 +146,15 @@ struct AppRootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
+            // Going to the background locks the hidden
+            // apps again (2.0.0.98, Jonny): whoever
+            // picks the phone up next finds them hidden,
+            // not still showing from the last unlock.
+            // Only the showing locks — a hidden guest
+            // in front keeps running.
+            if phase == .background {
+                sharedModel.relockHiddenApps(reason: "entered background")
+            }
             if phase == .active {
                 HomeBadgeCenter.shared.refresh()
                 // SideStore may have re-paired while covered;
@@ -164,6 +174,14 @@ struct AppRootView: View {
                 // apps re-read (2.0.0.51).
                 SigningWidgetChannel.shared.start(model: home)
             }
+        }
+        // Locking the phone locks the hidden apps too
+        // (2.0.0.98): protected data going unavailable
+        // is the lock itself, which can land before the
+        // scene reaches the background.
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+            sharedModel.relockHiddenApps(reason: "device locked")
         }
         // Where the Home button goes, on the Home Screen and every screen
         // over it: beside an iPad's Home button, as the iPad is turned.

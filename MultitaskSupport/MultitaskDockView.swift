@@ -113,7 +113,7 @@ class AppInfoProvider {
     @objc public static var openDuration: TimeInterval = 0.18
     /// A window shrinking back into its anchor icon,
     /// closing or minimizing.
-    @objc public static var closeDuration: TimeInterval = 0.18
+    @objc public static var closeDuration: TimeInterval = 0.16
     /// Switching A to B: B grows faster than a plain
     /// restore, so it covers A sooner while A shrinks
     /// into the dock underneath it.
@@ -248,6 +248,17 @@ class AppInfoProvider {
     /// provider; the container's folder name keys it,
     /// with "builtinSideStore" for SideStore.
     public static var iconFrameProvider: ((String) -> CGRect?)?
+
+    /// The host's half of the dock's Home button
+    /// (2.0.0.98, Jonny): search stands over the
+    /// desktop in the host, where the dock can't see
+    /// it, so Home from search minimized the windows
+    /// and left search up — pressing it never reached
+    /// the desktop. The host registers this to close
+    /// search (and lock the hidden apps behind it) on
+    /// the way home; the windows still go into the
+    /// dock as they always have.
+    public static var goHomeHostHandler: (() -> Void)?
 
     /// Where each guest was opened from, recorded at
     /// launch (2.0.0.91, Jonny: 哪来的回哪去): closing
@@ -1587,6 +1598,9 @@ class AppInfoProvider {
             taskSwitcher.dismiss(goHome: true)
             return
         }
+        // Search closes first (2.0.0.98), so Home from
+        // search lands on the desktop.
+        Self.goHomeHostHandler?()
         minimizeAllWindows()
         scheduleAutoTuck()
     }

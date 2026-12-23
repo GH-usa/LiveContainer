@@ -13682,6 +13682,24 @@
           }
         }
       }
+    },
+    "zc.hidden.openAuthFailed": {
+      "comment": "A locked or hidden app was asked to open from outside search (SourceBox, a link, the add-app sheet) and Face ID didn't pass, so it wasn't opened.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app is locked or hidden, and authentication didn't pass, so it wasn't opened."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该应用已锁定或隐藏，验证未通过，未打开。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

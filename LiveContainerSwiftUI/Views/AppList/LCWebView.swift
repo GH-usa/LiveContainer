@@ -174,9 +174,10 @@ struct LCWebView: View {
             return
         }
         
-        if sharedModel.isHiddenAppUnlocked || !LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
-            appListsToConsider.append(sharedModel.hiddenApps)
-        }
+        // Hidden apps count here too (2.0.0.98): the Face
+        // ID ask below is the gate, not being left out of
+        // the lookup under Strict Hiding.
+        appListsToConsider.append(sharedModel.hiddenApps)
         appLoop:
         for appList in appListsToConsider {
             for app in appList {
@@ -198,16 +199,22 @@ struct LCWebView: View {
             return
         }
         
-        if appToLaunch.appInfo.isLocked && !sharedModel.isHiddenAppUnlocked {
-            
+        if (appToLaunch.appInfo.isLocked || appToLaunch.appInfo.isHidden) && !sharedModel.isHiddenAppUnlocked {
             do {
                 if !(try await LCUtils.authenticateUser()) {
+                    errorInfo = "zc.hidden.openAuthFailed".loc
+                    errorShow = true
                     return
                 }
             } catch {
                 errorInfo = error.localizedDescription
                 errorShow = true
                 return
+            }
+        }
+        defer {
+            if appToLaunch.appInfo.isLocked || appToLaunch.appInfo.isHidden {
+                sharedModel.relockHiddenApps(reason: "web open of locked/hidden app")
             }
         }
         
@@ -226,10 +233,9 @@ struct LCWebView: View {
         for app in sharedModel.apps {
             bundleIDToAppDict[app.appInfo.bundleIdentifier()!] = app
         }
-        if !LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") || sharedModel.isHiddenAppUnlocked {
-            for app in sharedModel.hiddenApps {
-                bundleIDToAppDict[app.appInfo.bundleIdentifier()!] = app
-            }
+        // Hidden apps count here too (2.0.0.98), as above.
+        for app in sharedModel.hiddenApps {
+            bundleIDToAppDict[app.appInfo.bundleIdentifier()!] = app
         }
         
         var appToLaunch: LCAppModel? = nil
@@ -243,15 +249,22 @@ struct LCWebView: View {
             return
         }
         
-        if appToLaunch.appInfo.isLocked && !sharedModel.isHiddenAppUnlocked {
+        if (appToLaunch.appInfo.isLocked || appToLaunch.appInfo.isHidden) && !sharedModel.isHiddenAppUnlocked {
             do {
                 if !(try await LCUtils.authenticateUser()) {
+                    errorInfo = "zc.hidden.openAuthFailed".loc
+                    errorShow = true
                     return
                 }
             } catch {
                 errorInfo = error.localizedDescription
                 errorShow = true
                 return
+            }
+        }
+        defer {
+            if appToLaunch.appInfo.isLocked || appToLaunch.appInfo.isHidden {
+                sharedModel.relockHiddenApps(reason: "web open of locked/hidden app")
             }
         }
         
