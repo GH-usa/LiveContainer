@@ -101,13 +101,6 @@ final class HomeScreenModel {
     @ObservationIgnored var reflowTask: Task<Void, Never>?
     @ObservationIgnored var pageTurnDirection = 0
     @ObservationIgnored var pageTurnTask: Task<Void, Never>?
-    /// A page turn is animating while an icon is dragged (2.0.0.93):
-    /// the paging scroll view is disabled mid-drag, which also
-    /// swallowed the programmatic scroll to the new page — the icon
-    /// crossed pages in the data while the screen stayed put. The
-    /// scroll view unlocks for the turn's animation, then locks again.
-    var isPageTurning = false
-    @ObservationIgnored var pageTurnUnlockTask: Task<Void, Never>?
 
     /// Counts long presses on the wallpaper, each of
     /// which replays a Live Photo wallpaper from its
@@ -271,7 +264,19 @@ final class HomeScreenModel {
             }), let key = app.homeKey else {
                 return nil
             }
-            return self.iconFrame(of: .app(key))
+            if let frame = self.iconFrame(of: .app(key)) {
+                return frame
+            }
+            // In a folder that has closed (2.0.0.96):
+            // the folder's own place on the desktop is
+            // the anchor. While the folder is open the
+            // frame above is the icon inside it. Off
+            // the page showing both are nil and the
+            // window layer anchors to the dock.
+            if case .folder(let id, index: _) = self.layout.slot(of: .app(key)) {
+                return self.iconFrame(of: .folder(id))
+            }
+            return nil
         }
         // A finished install of a new app turns the
         // desktop to its page (2.0.0.47).

@@ -233,9 +233,9 @@ static bool LCVerifyBundleSignatures(NSString* appPath, NSString** failedPathOut
     UIImage* uiIcon;
     NSString* cachedIconPath;
     if(isDarkIcon) {
-        cachedIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconDark.png"];
+        cachedIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconDark-v2.png"];
     } else {
-        cachedIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconLight.png"];
+        cachedIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconLight-v2.png"];
     }
     NSURL* cachedIconUrl = [NSURL fileURLWithPath:cachedIconPath];
     
@@ -288,7 +288,10 @@ static dispatch_semaphore_t LCHomeScreenIconSemaphore(void) {
 
 // The file the app at `bundlePath` keeps its Home Screen icon in.
 static NSString* LCHomeScreenIconPath(NSString* bundlePath, BOOL isDarkIcon) {
-    return [bundlePath stringByAppendingPathComponent:isDarkIcon ? @"LCAppHomeScreenIconDark.png" : @"LCAppHomeScreenIconLight.png"];
+    // v2 (2.0.0.96): the pipeline changed (no specialIconOptions, dark
+    // icons defringed), and the old fixed names never expired, so the
+    // new names force every icon to be drawn again once.
+    return [bundlePath stringByAppendingPathComponent:isDarkIcon ? @"LCAppHomeScreenIconDark-v2.png" : @"LCAppHomeScreenIconLight-v2.png"];
 }
 
 // The icon saved at `path`, or nil when there's none.
@@ -376,12 +379,14 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
 }
 
 - (void)clearIconCache {
-    NSString* lightModeIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconLight.png"];
-    NSString* darkModeIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconDark.png"];
-    [NSFileManager.defaultManager removeItemAtPath:lightModeIconPath error:nil];
-    [NSFileManager.defaultManager removeItemAtPath:darkModeIconPath error:nil];
-    [NSFileManager.defaultManager removeItemAtPath:[_bundlePath stringByAppendingPathComponent:@"LCAppHomeScreenIconLight.png"] error:nil];
-    [NSFileManager.defaultManager removeItemAtPath:[_bundlePath stringByAppendingPathComponent:@"LCAppHomeScreenIconDark.png"] error:nil];
+    // Both cache generations: v2 is current, the unsuffixed names are
+    // what builds before 2.0.0.96 left in the bundle.
+    for(NSString* name in @[@"LCAppIconLight-v2.png", @"LCAppIconDark-v2.png",
+                            @"LCAppHomeScreenIconLight-v2.png", @"LCAppHomeScreenIconDark-v2.png",
+                            @"LCAppIconLight.png", @"LCAppIconDark.png",
+                            @"LCAppHomeScreenIconLight.png", @"LCAppHomeScreenIconDark.png"]) {
+        [NSFileManager.defaultManager removeItemAtPath:[_bundlePath stringByAppendingPathComponent:name] error:nil];
+    }
     [self setCachedColor:nil];
     [self setCachedColorDark:nil];
     _cachedIcon = nil;

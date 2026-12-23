@@ -62,15 +62,16 @@ struct HomeWidgetCell: View {
         .homeIconMoveActions(for: item, isEnabled: true)
         // No menu in edit mode, as HomeIconCell
         // (2.0.0.73).
-        .modifier(HomeIconContextMenu(isEnabled: !model.isEditing || model.isMenuDragging, item: item, app: nil, isRecent: false))
+        .contextMenu {
+            if !model.isEditing || model.isMenuDragging {
+                HomeIconMenu(item: item, app: nil, isRecent: false)
+            }
+        }
         .modifier(HomeIconMenuDrag(isEnabled: true, provider: menuDragItem))
-        // Simultaneous with the paging scroll view,
-        // as HomeIconCell (2.0.0.73): an exclusive
-        // sequenced drag cancels the pan for its
-        // touch even when the hold fails, so swipes
-        // starting on the widget could not turn
-        // the page.
-        .simultaneousGesture(editGesture, including: model.isEditing ? .all : .subviews)
+        // The icons' edit gesture priority, as
+        // HomeIconCell has it (original baseline
+        // restored 2.0.0.96).
+        .highPriorityGesture(editGesture, including: model.isEditing ? .all : .subviews)
         .onChange(of: isHeld) { wasHeld, isHeld in
             if wasHeld && !isHeld {
                 model.iconReleased(item)

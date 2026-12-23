@@ -73,8 +73,15 @@ extension HomeScreenModel {
         guard ZCSideStoreSupport.isAvailable else {
             return
         }
-        let frame = startFrame ?? iconFrame(of: item) ?? centeredIconFrame()
-        recordLaunchIconFrame(frame, for: item, containers: ["builtinSideStore"])
+        let foundFrame = startFrame ?? iconFrame(of: item)
+        let frame = foundFrame ?? centeredIconFrame()
+        if foundFrame != nil {
+            recordLaunchIconFrame(frame, for: item, containers: ["builtinSideStore"])
+        } else {
+            // No desktop icon on the page showing: the
+            // dock is the anchor (2.0.0.96).
+            MultitaskDockManager.recordAnchorIsDock(true, forContainer: "builtinSideStore")
+        }
         let returnPage = page ?? 0
         let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
         LCUtils.zcLog("[ZC] SideStore icon tapped t=\(Date.now.timeIntervalSince1970)")
@@ -152,10 +159,19 @@ extension HomeScreenModel {
             HomeLayoutStorage.saveReturnPage(returnPage)
         }
         let zoomItem = opened ?? item
-        let frame = startFrame ?? zoomItem.flatMap { iconFrame(of: $0) } ?? centeredIconFrame()
-        if let zoomItem {
+        let foundFrame = startFrame ?? zoomItem.flatMap { iconFrame(of: $0) }
+        let frame = foundFrame ?? centeredIconFrame()
+        if let zoomItem, foundFrame != nil {
             recordLaunchIconFrame(frame, for: zoomItem,
                                   containers: app.uiContainers.map(\.folderName))
+        } else if foundFrame == nil {
+            // Opened from search, or its icon isn't on
+            // the page showing: no desktop anchor, so
+            // the dock is the anchor (2.0.0.96),
+            // computed live when the window animates.
+            for container in app.uiContainers.map(\.folderName) {
+                MultitaskDockManager.recordAnchorIsDock(true, forContainer: container)
+            }
         }
         Task {
             let didOpen = await coordinator.open(app) {

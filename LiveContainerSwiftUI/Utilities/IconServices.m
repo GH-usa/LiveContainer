@@ -290,6 +290,109 @@ CGImageRef loadCGImageFromURL(NSURL *url) {
     return image;
 }
 
+// Dark icons IconServices generates can carry a baked-in white fringe
+// between a saturated glyph and the dark background (2.0.0.96): the light
+// icon's anti-aliased edge survives into opaque pixels, so a blue glyph on
+// black shows a blue-white-black rim. A near-white, low-saturation pixel
+// with both a dark pixel and a saturated pixel within 2px is that fringe;
+// it becomes the mix of the saturated colour and the dark ground, the edge
+// the dark icon should have had. White text and white detail have no
+// saturated neighbour and stay untouched. Any failure returns the icon
+// as generated.
+static UIImage* LCDarkIconDefringed(UIImage* icon) {
+    CGImageRef imageRef = icon.CGImage;
+    if(!imageRef) {
+        return icon;
+    }
+    size_t width = CGImageGetWidth(imageRef);
+    size_t height = CGImageGetHeight(imageRef);
+    if(width < 5 || height < 5) {
+        return icon;
+    }
+    size_t bytesPerRow = width * 4;
+    uint8_t* pixels = calloc(height, bytesPerRow);
+    if(!pixels) {
+        return icon;
+    }
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, bytesPerRow, colorSpace,
+                                                 kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(colorSpace);
+    if(!context) {
+        free(pixels);
+        return icon;
+    }
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), imageRef);
+    // Neighbours are judged on the icon as generated, never on pixels
+    // already rewritten, so the fix cannot cascade across a white area.
+    uint8_t* original = malloc(height * bytesPerRow);
+    if(!original) {
+        CGContextRelease(context);
+        free(pixels);
+        return icon;
+    }
+    memcpy(original, pixels, height * bytesPerRow);
+
+    BOOL changed = NO;
+    for(size_t y = 0; y < height; y++) {
+        for(size_t x = 0; x < width; x++) {
+            const uint8_t* p = original + y * bytesPerRow + x * 4;
+            if(p[3] < 200) {
+                continue;
+            }
+            int mx = MAX(p[0], MAX(p[1], p[2]));
+            int mn = MIN(p[0], MIN(p[1], p[2]));
+            if(mn <= 200 || mx - mn >= 40) {
+                continue;
+            }
+            long darkSum[3] = {0, 0, 0}, satSum[3] = {0, 0, 0};
+            int darkCount = 0, satCount = 0;
+            for(int dy = -2; dy <= 2; dy++) {
+                for(int dx = -2; dx <= 2; dx++) {
+                    long nx = (long)x + dx, ny = (long)y + dy;
+                    if((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= (long)width || ny >= (long)height) {
+                        continue;
+                    }
+                    const uint8_t* q = original + ny * bytesPerRow + nx * 4;
+                    if(q[3] < 200) {
+                        continue;
+                    }
+                    int qmx = MAX(q[0], MAX(q[1], q[2]));
+                    int qmn = MIN(q[0], MIN(q[1], q[2]));
+                    if(qmx < 50) {
+                        darkSum[0] += q[0]; darkSum[1] += q[1]; darkSum[2] += q[2];
+                        darkCount++;
+                    }
+                    if(qmx - qmn > 80) {
+                        satSum[0] += q[0]; satSum[1] += q[1]; satSum[2] += q[2];
+                        satCount++;
+                    }
+                }
+            }
+            if(darkCount && satCount) {
+                uint8_t* out = pixels + y * bytesPerRow + x * 4;
+                for(int c = 0; c < 3; c++) {
+                    out[c] = (uint8_t)((satSum[c] / satCount + darkSum[c] / darkCount) / 2);
+                }
+                changed = YES;
+            }
+        }
+    }
+
+    UIImage* result = icon;
+    if(changed) {
+        CGImageRef outRef = CGBitmapContextCreateImage(context);
+        if(outRef) {
+            result = [UIImage imageWithCGImage:outRef];
+            CGImageRelease(outRef);
+        }
+    }
+    free(original);
+    CGContextRelease(context);
+    free(pixels);
+    return result;
+}
+
 @implementation UIImage(LiveContainer)
 + (instancetype)graphicIconOfType:(NSString *)type size:(CGFloat)size dark:(BOOL)dark {
     if(!dlopen("/System/Library/PrivateFrameworks/IconServices.framework/IconServices", RTLD_LAZY|RTLD_GLOBAL)) {
@@ -371,7 +474,6 @@ CGImageRef loadCGImageFromURL(NSURL *url) {
             // 0 = normal, 2 = tinted mode, 3 = liquid glass (gray scale)
             descriptor.appearanceVariant = 0;
         }
-        descriptor.specialIconOptions = 2;
     }
     
     descriptor.drawBorder = hasBorder;
@@ -388,7 +490,13 @@ CGImageRef loadCGImageFromURL(NSURL *url) {
         [iconsNeedToGenerateOriginalIcon removeObject:icon];
     }
 
-    return [UIImage imageWithCGImage:imageRef];
+    UIImage* generated = [UIImage imageWithCGImage:imageRef];
+    // Every dark icon the pipeline draws (Home Screen, bordered, wrapped)
+    // goes through here, so the fringe fix lives here too.
+    if(style == Dark) {
+        generated = LCDarkIconDefringed(generated);
+    }
+    return generated;
 }
 
 @end

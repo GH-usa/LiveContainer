@@ -76,6 +76,18 @@ struct LCTweakFolderView : View {
     @StateObject private var renameFileInput = InputHelper()
     
     @State private var choosingTweak = false
+
+    /// Extracting modules (2.0.0.96): the source choice, the IPA
+    /// picker, and the extraction sheet it hands over to.
+    @State private var extractSourceShow = false
+    @State private var choosingIPA = false
+    @State private var extractSession: LCTweakExtractSession?
+
+    /// Moving a module to another folder (2.0.0.96): the module
+    /// whose destination list is up, and a move waiting on its
+    /// same-name conflict choice.
+    @State private var moveItem: LCTweakItem?
+    @State private var moveConflict: (item: LCTweakItem, destination: URL, label: String)?
     
     @State private var isTweakSigning = false
 
@@ -159,6 +171,20 @@ struct LCTweakFolderView : View {
                             Label("lc.common.rename".loc, systemImage: "pencil")
                         }
 
+                        // A module moves between the global
+                        // folder and the app folders; which
+                        // folder it sits in is what decides
+                        // who loads it (2.0.0.96). Folders
+                        // themselves and TweakLoader stay put.
+                        if (tweakItem.isTweak || tweakItem.isFramework),
+                           tweakItem.displayName != "TweakLoader.dylib" {
+                            Button {
+                                moveItem = tweakItem
+                            } label: {
+                                Label("移动到文件夹", systemImage: "folder")
+                            }
+                        }
+
                         Button(role: .destructive) {
                             deleteTweakItem(tweakItem: tweakItem)
                         } label: {
@@ -212,6 +238,12 @@ struct LCTweakFolderView : View {
                             Label("lc.tweakView.importTweak".loc, systemImage: "square.and.arrow.down")
                         }
                         
+                        Button {
+                            extractSourceShow = true
+                        } label: {
+                            Label("提取模块", systemImage: "archivebox")
+                        }
+
                         Button {
                             Task { await createNewFolder() }
                         } label: {
@@ -305,6 +337,67 @@ struct LCTweakFolderView : View {
         }, onDismiss: {
             choosingTweak = false
         })
+        .confirmationDialog("提取模块", isPresented: $extractSourceShow, titleVisibility: .visible) {
+            Button("从已安装应用提取") {
+                extractSession = LCTweakExtractSession(source: .installedApp, destination: baseUrl)
+            }
+            Button("从 IPA 文件提取") {
+                choosingIPA = true
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("把应用里的 .dylib / .framework 模块复制到当前模块文件夹。")
+        }
+        .betterFileImporter(isPresented: $choosingIPA, types: [.ipa, .tipa], multiple: false, callback: { fileUrls in
+            if let fileUrl = fileUrls.first {
+                // Wait for the document picker to finish dismissing before
+                // presenting the extraction sheet.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    extractSession = LCTweakExtractSession(source: .ipa(fileUrl), destination: baseUrl)
+                }
+            }
+        }, onDismiss: {
+            choosingIPA = false
+        })
+        .sheet(item: $extractSession) { session in
+            LCTweakExtractView(session: session) {
+                // Extracted modules land enabled, so they are
+                // signed right away like imported ones; one
+                // that won't sign is disabled again instead
+                // of failing at guest launch.
+                loadItems()
+                loadDeclarations()
+                Task { await autoSignScan() }
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { moveItem != nil },
+            set: { if !$0 { moveItem = nil } }
+        )) {
+            moveDestinationList
+        }
+        .alert(
+            "已有同名模块",
+            isPresented: Binding(
+                get: { moveConflict != nil },
+                set: { if !$0 { moveConflict = nil } }
+            )
+        ) {
+            Button("覆盖", role: .destructive) {
+                if let conflict = moveConflict {
+                    moveConflict = nil
+                    performMove(conflict.item, to: conflict.destination, overwrite: true)
+                }
+            }
+            Button("跳过") {
+                moveConflict = nil
+            }
+            Button("取消", role: .cancel) {
+                moveConflict = nil
+            }
+        } message: {
+            Text("\(moveConflict?.label ?? "") 里已有 \(moveConflict?.item.displayName ?? "")，覆盖后原模块会被替换。")
+        }
         // list once per view identity, before the first frame, so coming back
         // from a subfolder keeps the order of items added in this session.
         // The update check runs on every appearance (2.0.0.9): coming
@@ -719,6 +812,127 @@ struct LCTweakFolderView : View {
         }
     }
     
+    /// Where a module can move to (2.0.0.96): the global
+    /// folder and every app folder under both tweak roots,
+    /// the folder it already sits in left out. Loading
+    /// follows the folder, so moving is the whole switch.
+    private var moveDestinations: [(label: String, url: URL)] {
+        let fm = FileManager.default
+        var destinations: [(label: String, url: URL)] = []
+        let roots: [(label: String, url: URL, suffix: String)] = [
+            ("全局（TweakLoader）", LCPath.tweakPath, ""),
+            ("全局（共享）", LCPath.lcGroupTweakPath, "（共享）"),
+        ]
+        for root in roots {
+            // The shared root is the global root itself on
+            // setups without an app group; listing it twice
+            // would offer every folder twice.
+            if !root.suffix.isEmpty,
+               root.url.standardizedFileURL == LCPath.tweakPath.standardizedFileURL {
+                continue
+            }
+            destinations.append((root.label, root.url))
+            let names = (try? fm.contentsOfDirectory(atPath: root.url.path)) ?? []
+            for name in names.sorted() {
+                let url = root.url.appendingPathComponent(name)
+                var isFolder: ObjCBool = false
+                guard fm.fileExists(atPath: url.path, isDirectory: &isFolder),
+                      isFolder.boolValue,
+                      !name.hasPrefix("."),
+                      !name.hasSuffix(".framework"),
+                      !name.hasSuffix(LCTweakItem.disabledSuffix) else {
+                    continue
+                }
+                destinations.append((name + root.suffix, url))
+            }
+        }
+        return destinations.filter {
+            $0.url.standardizedFileURL != baseUrl.standardizedFileURL
+        }
+    }
+
+    /// The destination list for the module being moved.
+    private var moveDestinationList: some View {
+        NavigationView {
+            List {
+                ForEach(moveDestinations, id: \.url) { destination in
+                    Button {
+                        let item = moveItem
+                        moveItem = nil
+                        if let item {
+                            // Let the sheet finish dismissing
+                            // before a conflict alert can show.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                                startMove(item, to: destination.url, label: destination.label)
+                            }
+                        }
+                    } label: {
+                        Label(destination.label, systemImage: "folder")
+                            .foregroundStyle(.primary)
+                    }
+                }
+            }
+            .navigationTitle("移动到文件夹")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { moveItem = nil }
+                }
+            }
+        }
+        .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    /// Starts a move, asking first when the destination
+    /// already holds a module of the same name, enabled
+    /// or disabled.
+    private func startMove(_ item: LCTweakItem, to destination: URL, label: String) {
+        let fm = FileManager.default
+        let clash = [item.displayName, item.displayName + LCTweakItem.disabledSuffix].contains {
+            fm.fileExists(atPath: destination.appendingPathComponent($0).path)
+        }
+        if clash {
+            moveConflict = (item, destination, label)
+        } else {
+            performMove(item, to: destination, overwrite: false)
+        }
+    }
+
+    /// Moves the module file, and its settings declaration
+    /// sidecar with it, so the gear and updates follow.
+    /// Overwriting removes the destination's same-name
+    /// copies first; the move itself is a same-volume
+    /// rename, so the module is never half-copied. A
+    /// running guest keeps the module it loaded; the new
+    /// folder decides from the next launch.
+    private func performMove(_ item: LCTweakItem, to destination: URL, overwrite: Bool) {
+        let fm = FileManager.default
+        let sidecarName = item.displayName + ".module.json"
+        do {
+            try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+            if overwrite {
+                for name in [item.displayName,
+                             item.displayName + LCTweakItem.disabledSuffix,
+                             sidecarName] {
+                    try? fm.removeItem(at: destination.appendingPathComponent(name))
+                }
+            }
+            try fm.moveItem(at: item.fileUrl,
+                            to: destination.appendingPathComponent(item.fileUrl.lastPathComponent))
+            let sidecar = baseUrl.appendingPathComponent(sidecarName)
+            if fm.fileExists(atPath: sidecar.path) {
+                try? fm.removeItem(at: destination.appendingPathComponent(sidecarName))
+                try fm.moveItem(at: sidecar,
+                                to: destination.appendingPathComponent(sidecarName))
+            }
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
+        }
+        loadItems()
+        loadDeclarations()
+    }
+
     func startInstallTweak(_ urls: [URL]) async {
         var importedUrls: [URL] = []
         do {

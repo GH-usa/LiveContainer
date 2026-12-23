@@ -176,7 +176,7 @@ enum ShortcutSeeder {
               let iconPNG = try? Data(contentsOf: iconURL) else {
             return
         }
-        for name in ["LCAppIconDark.png", "LCAppHomeScreenIconDark.png"] {
+        for name in ["LCAppIconDark-v2.png", "LCAppHomeScreenIconDark-v2.png"] {
             try? iconPNG.write(to: folder.appending(path: name, directoryHint: .notDirectory))
         }
     }

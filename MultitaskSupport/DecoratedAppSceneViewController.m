@@ -474,6 +474,13 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// The picture of the window on its way into the multitask dock, while it
 /// goes.
 @property(nonatomic, weak) UIView *dockFlyer;
+/// Which open/close animation is current (2.0.0.96):
+/// every minimize, restore and close takes the next
+/// number, and a completion that finds its number
+/// stale does nothing — rapid switching follows the
+/// last operation, and an animation can be interrupted
+/// and reversed from where it stands.
+@property(nonatomic) NSInteger zcAnimationGeneration;
 @end
 
 @implementation DecoratedAppSceneViewController
@@ -731,21 +738,81 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     }];
 }
 
-/// Where this window's desktop icon sits, in the
+/// Where this window's anchor icon sits, in the
 /// superview's coordinates, for the C open/close
 /// (2.0.0.50): the window grows out of this frame and
-/// shrinks back into it. Falls back to a small frame
-/// at the bottom center, over the dock's ground,
-/// when the icon isn't on the page showing.
+/// shrinks back into it. The anchor is the entry the
+/// last operation came through (2.0.0.96, Jonny):
+/// the desktop icon when the guest was opened or
+/// restored from the desktop — inside its folder
+/// while the folder is open, the folder's desktop
+/// place once it has closed — and the dock icon when
+/// it was minimized by the quick bar's home button or
+/// restored from the dock. Both are computed live at
+/// animation time, never from a recorded coordinate:
+/// a desktop icon that isn't on the page showing
+/// (opened from search, or the desktop has turned
+/// away) anchors to the dock instead. The recorded
+/// launch frame and a bottom-center frame are only
+/// the last fallbacks when neither icon is showing.
 - (CGRect)zcIconFrame {
-    CGRect frame = [MultitaskDockManager iconFrameForContainer:self.dataUUID ?: @""];
     UIView *superview = self.view.superview;
-    NSLog(@"[ZC] close icon frame container=%@ frame=%@", self.dataUUID, NSStringFromCGRect(frame));
-    if (!CGRectIsEmpty(frame) && superview) {
-        return [superview convertRect:frame fromView:nil];
+    NSString *container = self.dataUUID ?: @"";
+    BOOL anchorDock = [MultitaskDockManager anchorIsDockForContainer:container];
+    CGRect live = [MultitaskDockManager liveIconFrameForContainer:container];
+    if (!anchorDock && !CGRectIsEmpty(live) && superview) {
+        NSLog(@"[ZC] anchor desktop icon frame container=%@ frame=%@", container, NSStringFromCGRect(live));
+        return [superview convertRect:live fromView:nil];
+    }
+    if (superview) {
+        CGRect dockFrame = [MultitaskDockManager.shared iconFrameForAppUUID:container in:superview];
+        NSLog(@"[ZC] anchor dock icon frame container=%@ frame=%@", container, NSStringFromCGRect(dockFrame));
+        if (!CGRectIsNull(dockFrame) && !CGRectIsEmpty(dockFrame)) {
+            return dockFrame;
+        }
+    }
+    CGRect recorded = [MultitaskDockManager iconFrameForContainer:container];
+    if (!CGRectIsEmpty(recorded) && superview) {
+        return [superview convertRect:recorded fromView:nil];
     }
     CGSize size = superview ? superview.bounds.size : self.view.window.bounds.size;
     return CGRectMake(size.width / 2 - 32, size.height - 120, 64, 64);
+}
+
+/// Shrinks a picture of the window into its anchor
+/// icon, fading as it lands so it never ghosts over
+/// the icon (2.0.0.96). The completion runs only if
+/// no newer operation has taken over meanwhile.
+- (void)zcShrinkFlyer:(UIView *)flyer
+           generation:(NSInteger)generation
+           completion:(void (^)(void))completion {
+    CGRect target = [self zcIconFrame];
+    self.dockFlyer = flyer;
+    [self.view.superview addSubview:flyer];
+    double fadeStart = ZCWindowAnimationParams.shrinkFadeStart;
+    [UIView animateKeyframesWithDuration:ZCWindowAnimationParams.closeDuration
+                                   delay:0
+                                 options:UIViewKeyframeAnimationOptionCalculationModeLinear
+                              animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
+            flyer.frame = target;
+            flyer.subviews.firstObject.clipsToBounds = YES;
+            flyer.subviews.firstObject.layer.cornerRadius = target.size.width * 0.2237;
+        }];
+        [UIView addKeyframeWithRelativeStartTime:fadeStart
+                                relativeDuration:1 - fadeStart
+                                      animations:^{
+            flyer.alpha = 0;
+        }];
+    } completion:^(BOOL finished) {
+        if (generation != self.zcAnimationGeneration) {
+            return;
+        }
+        [flyer removeFromSuperview];
+        if (completion) {
+            completion();
+        }
+    }];
 }
 
 - (void)closeWindow {
@@ -754,9 +821,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // The B close (2.0.0.87, Jonny: 客体加关闭动画
     // B): guests shrink back into their icon like
     // SideStore, instead of vanishing directly as
-    // they did since 2.0.0.58. The window shrinks back
-    // into its desktop icon, fading as it lands, and
-    // the guest ends once it has landed.
+    // they did since 2.0.0.58. The window shrinks
+    // back into its entry anchor (2.0.0.96), fading
+    // as it lands; the guest ends once it has landed
+    // and its dock icon goes with it, not before.
+    NSInteger generation = ++self.zcAnimationGeneration;
     UIView *flyer = [self pictureOfWindow];
     if (!flyer) {
         if ([_appSceneVC isAppRunning]) {
@@ -766,20 +835,8 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         }
         return;
     }
-    CGRect target = [self zcIconFrame];
     self.view.hidden = YES;
-    [self.view.superview addSubview:flyer];
-    [UIView animateKeyframesWithDuration:0.18 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeLinear animations:^{
-        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
-            flyer.frame = target;
-            flyer.subviews.firstObject.clipsToBounds = YES;
-            flyer.subviews.firstObject.layer.cornerRadius = target.size.width * 0.2237;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.4 relativeDuration:0.6 animations:^{
-            flyer.alpha = 0;
-        }];
-    } completion:^(BOOL finished) {
-        [flyer removeFromSuperview];
+    [self zcShrinkFlyer:flyer generation:generation completion:^{
         if ([self->_appSceneVC isAppRunning]) {
             [self->_appSceneVC terminate];
         } else {
@@ -790,32 +847,25 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 
 - (void)minimizeWindow {
     if (self.view.hidden) return;
+    // Minimizing goes into the dock (2.0.0.96, Jonny):
+    // the quick bar's home button shrinks the window
+    // into its dock icon, computed live, and the dock
+    // stays the anchor until the desktop opens the
+    // guest again.
+    [MultitaskDockManager recordAnchorIsDock:YES forContainer:self.dataUUID ?: @""];
+    NSInteger generation = ++self.zcAnimationGeneration;
     // The B close (2.0.0.87): guests minimize with
     // the same shrink into their icon as SideStore.
-    // A picture of the window
-    // shrinks back into its desktop icon, fading as
-    // it lands; the window itself goes into the dock
-    // at once, so its scene leaves the foreground
-    // without waiting for the picture.
+    // A picture of the window shrinks into the dock
+    // icon, fading as it lands; the window itself
+    // goes into the dock at once, so its scene leaves
+    // the foreground without waiting for the picture.
     UIView *flyer = [self pictureOfWindow];
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
     [self hideInDock];
     if (!flyer) return;
-    CGRect target = [self zcIconFrame];
-    [self.view.superview addSubview:flyer];
-    [UIView animateKeyframesWithDuration:0.18 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeLinear animations:^{
-        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
-            flyer.frame = target;
-            flyer.subviews.firstObject.clipsToBounds = YES;
-            flyer.subviews.firstObject.layer.cornerRadius = target.size.width * 0.2237;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.4 relativeDuration:0.6 animations:^{
-            flyer.alpha = 0;
-        }];
-    } completion:^(BOOL finished) {
-        [flyer removeFromSuperview];
-    }];
+    [self zcShrinkFlyer:flyer generation:generation completion:nil];
 }
 
 /// A picture of the window where it is, with its corners and shadow, to go
@@ -824,7 +874,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     if (CGRectIsEmpty(self.view.bounds)) return nil;
     UIView *picture = [self.view snapshotViewAfterScreenUpdates:NO];
     if (!picture) return nil;
-    UIView *flyer = [[UIView alloc] initWithFrame:self.view.frame];
+    // From where the window stands on screen, not its
+    // model frame (2.0.0.96): minimizing mid-restore
+    // reverses the animation from the frame and alpha
+    // it had reached, instead of jumping to full size.
+    CALayer *presentation = self.view.layer.presentationLayer;
+    CGRect startFrame = presentation ? presentation.frame : self.view.frame;
+    UIView *flyer = [[UIView alloc] initWithFrame:startFrame];
+    flyer.alpha = presentation ? presentation.opacity : self.view.alpha;
     flyer.userInteractionEnabled = NO;
     picture.frame = flyer.bounds;
     // The picture scales with the flyer as it shrinks
@@ -868,29 +925,48 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)restoreFromDock {
+    [self restoreFromDockWithDuration:ZCWindowAnimationParams.openDuration];
+}
+
+- (void)restoreFromDockWithDuration:(NSTimeInterval)duration {
     // The guest scene returns to the foreground with its
     // window (2.0.0.21 power audit; see hideInDock).
     [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
         settings.foreground = YES;
     }];
-    [self.dockFlyer removeFromSuperview];
+    NSInteger generation = ++self.zcAnimationGeneration;
+    // Interrupted mid-shrink (2.0.0.96): grow back
+    // from where the picture stands, reversing the
+    // minimize instead of restarting from the icon.
+    CGRect startFrame = [self zcIconFrame];
+    CGFloat startAlpha = ZCWindowAnimationParams.restoreStartAlpha;
+    UIView *flyer = self.dockFlyer;
+    if (flyer && flyer.superview) {
+        CALayer *presentation = flyer.layer.presentationLayer;
+        if (presentation && !CGRectIsEmpty(presentation.frame)) {
+            startFrame = presentation.frame;
+            startAlpha = MAX(presentation.opacity, startAlpha);
+        }
+        [flyer removeFromSuperview];
+    }
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
-    // Every guest grows back out of its icon
+    // Every guest grows back out of its anchor icon
     // (2.0.0.91, Jonny: 所有 app 打开关闭动画,
-    // 哪来的回哪去), SideStore included; before,
-    // only SideStore did and other guests popped in.
-    // The B open: the window grows out of its
-    // desktop icon to where it was, its content
-    // fading in over the second half.
+    // 哪来的回哪去; 2.0.0.96: the anchor follows the
+    // entry), SideStore included. The window grows
+    // to where it was, its content fading in over
+    // the second half.
     CGRect targetFrame = self.view.frame;
-    CGRect iconFrame = [self zcIconFrame];
     CGFloat targetRadius = self.view.layer.cornerRadius;
-    self.view.frame = iconFrame;
-    self.view.layer.cornerRadius = iconFrame.size.width * 0.2237;
-    self.view.alpha = 0.35;
+    self.view.frame = startFrame;
+    self.view.layer.cornerRadius = startFrame.size.width * 0.2237;
+    self.view.alpha = startAlpha;
     self.view.hidden = NO;
-    [UIView animateKeyframesWithDuration:0.18 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeLinear animations:^{
+    [UIView animateKeyframesWithDuration:duration
+                                   delay:0
+                                 options:UIViewKeyframeAnimationOptionCalculationModeLinear
+                              animations:^{
         [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
             self.view.frame = targetFrame;
             self.view.layer.cornerRadius = targetRadius;
@@ -898,7 +974,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         [UIView addKeyframeWithRelativeStartTime:0.3 relativeDuration:0.7 animations:^{
             self.view.alpha = 1;
         }];
-    } completion:nil];
+    } completion:^(BOOL finished) {
+        if (generation != self.zcAnimationGeneration) {
+            return;
+        }
+        self.view.alpha = 1;
+    }];
 }
 
 /// How much to shrink the window for it to fit in `rect`.

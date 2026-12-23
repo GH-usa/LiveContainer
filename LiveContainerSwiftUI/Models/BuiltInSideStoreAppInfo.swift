@@ -222,7 +222,7 @@ final class BuiltInSideStoreAppInfo: LCAppInfo {
         guard let iconCacheURL = ensureAndGetIconCacheFolder() else {
             return nil
         }
-        let cachedIconURL = iconCacheURL.appendingPathComponent(isDarkIcon ? "LCAppIconDark.png" : "LCAppIconLight.png")
+        let cachedIconURL = iconCacheURL.appendingPathComponent(isDarkIcon ? "LCAppIconDark-v2.png" : "LCAppIconLight-v2.png")
         var ans: UIImage? = nil
         if FileManager.default.fileExists(atPath: cachedIconURL.path) {
             ans = UIImage(contentsOfFile: cachedIconURL.path)
@@ -282,7 +282,7 @@ final class BuiltInSideStoreAppInfo: LCAppInfo {
             return desktop
         }
         if let folder = ensureAndGetIconCacheFolder(),
-           let saved = UIImage(contentsOfFile: folder.appendingPathComponent(isDarkIcon ? "LCAppHomeScreenIconDark.png" : "LCAppHomeScreenIconLight.png").path) {
+           let saved = UIImage(contentsOfFile: folder.appendingPathComponent(isDarkIcon ? "LCAppHomeScreenIconDark-v2.png" : "LCAppHomeScreenIconLight-v2.png").path) {
             if isDarkIcon { homeScreenDark = saved } else { homeScreenLight = saved }
             return saved
         }
@@ -323,7 +323,7 @@ final class BuiltInSideStoreAppInfo: LCAppInfo {
         }
         if isDarkIcon { homeScreenDark = image } else { homeScreenLight = image }
         if let folder = ensureAndGetIconCacheFolder(), let png = image.pngData() {
-            try? png.write(to: folder.appendingPathComponent(isDarkIcon ? "LCAppHomeScreenIconDark.png" : "LCAppHomeScreenIconLight.png"), options: .atomic)
+            try? png.write(to: folder.appendingPathComponent(isDarkIcon ? "LCAppHomeScreenIconDark-v2.png" : "LCAppHomeScreenIconLight-v2.png"), options: .atomic)
         }
         return image
     }

@@ -33,14 +33,16 @@ enum ShareIconResolver {
     static func guestIcon(bundleURL: URL, infoPlist: [String: Any], preferDark: Bool) -> UIImage? {
         // The desktop's Home Screen icon cache, drawn by IconServices
         // without a mask; masked here like the desktop masks it.
-        for name in ordered(preferDark, light: "LCAppHomeScreenIconLight.png", dark: "LCAppHomeScreenIconDark.png") {
+        for name in ordered(preferDark, light: "LCAppHomeScreenIconLight-v2.png", dark: "LCAppHomeScreenIconDark-v2.png")
+            + ordered(preferDark, light: "LCAppHomeScreenIconLight.png", dark: "LCAppHomeScreenIconDark.png") {
             if let icon = loadImage(bundleURL.appendingPathComponent(name)) {
                 return shareMaskedIcon(icon)
             }
         }
         // The older bordered cache IconServices drew already masked
         // with its border; it shows as saved.
-        for name in ordered(preferDark, light: "LCAppIconLight.png", dark: "LCAppIconDark.png") {
+        for name in ordered(preferDark, light: "LCAppIconLight-v2.png", dark: "LCAppIconDark-v2.png")
+            + ordered(preferDark, light: "LCAppIconLight.png", dark: "LCAppIconDark.png") {
             if let icon = loadImage(bundleURL.appendingPathComponent(name)) {
                 return icon
             }
@@ -74,7 +76,8 @@ enum ShareIconResolver {
             let cacheURL = privateDocURL
                 .appendingPathComponent("SideStore/Library/Caches", isDirectory: true)
                 .appendingPathComponent("BuiltInSideStoreIconCache", isDirectory: true)
-            for name in ordered(preferDark, light: "LCAppIconLight.png", dark: "LCAppIconDark.png") {
+            for name in ordered(preferDark, light: "LCAppIconLight-v2.png", dark: "LCAppIconDark-v2.png")
+            + ordered(preferDark, light: "LCAppIconLight.png", dark: "LCAppIconDark.png") {
                 if let icon = loadImage(cacheURL.appendingPathComponent(name)) {
                     return shareMaskedIcon(icon)
                 }

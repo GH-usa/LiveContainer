@@ -102,6 +102,31 @@ class AppInfoProvider {
 
 // MARK: - MultitaskDockView Manager
 @available(iOS 16.0, *)
+/// Guest window animation parameters (2.0.0.96, Jonny:
+/// 先做一版，参数可调). Every duration and fade the
+/// open / close / minimize / restore animations use
+/// lives here, so tuning is one edit. Linear
+/// throughout, as .94 settled; no black-screen wait
+/// is added anywhere.
+@objc public class ZCWindowAnimationParams: NSObject {
+    /// A window growing out of its anchor icon.
+    @objc public static var openDuration: TimeInterval = 0.18
+    /// A window shrinking back into its anchor icon,
+    /// closing or minimizing.
+    @objc public static var closeDuration: TimeInterval = 0.18
+    /// Switching A to B: B grows faster than a plain
+    /// restore, so it covers A sooner while A shrinks
+    /// into the dock underneath it.
+    @objc public static var switchCoverDuration: TimeInterval = 0.12
+    /// Where in the shrink the picture starts fading,
+    /// as a fraction of the shrink. Earlier than the
+    /// old 0.4 so the picture never sits half-transparent
+    /// over the anchor icon as a ghost of itself.
+    @objc public static var shrinkFadeStart: Double = 0.25
+    /// The alpha a restoring window starts from.
+    @objc public static var restoreStartAlpha: Double = 0.35
+}
+
 @objc public class MultitaskDockManager: NSObject, ObservableObject {
     @objc public static let shared = MultitaskDockManager()
     
@@ -239,6 +264,47 @@ class AppInfoProvider {
     public static func recordIconFrame(_ frame: CGRect, forContainer container: String) {
         guard !container.isEmpty, !frame.isEmpty else { return }
         recordedIconFrames[container] = frame
+        // Opening from the desktop makes the desktop icon
+        // the anchor again (2.0.0.96), even when the guest
+        // was minimized into the dock before the tap.
+        anchorIsDock[container] = false
+    }
+
+    /// Which icon a guest's window animation anchors to
+    /// (2.0.0.96, Jonny): every operation records its
+    /// entry anchor. Opened or restored from the desktop,
+    /// the window flies out of and shrinks back into its
+    /// desktop icon; minimized by the quick bar's home
+    /// button, it shrinks into its dock icon, and restored
+    /// from the dock it flies back out of that icon.
+    /// Closing shrinks into whichever anchor the last
+    /// operation left. Keyed by container folder name,
+    /// with "builtinSideStore" for SideStore; a guest
+    /// with no record anchors to the desktop.
+    private static var anchorIsDock: [String: Bool] = [:]
+
+    /// Records a guest's animation anchor: its dock icon
+    /// when `isDock`, its desktop icon otherwise.
+    @objc public static func recordAnchorIsDock(_ isDock: Bool, forContainer container: String) {
+        guard !container.isEmpty else { return }
+        anchorIsDock[container] = isDock
+    }
+
+    /// Whether a guest's window animation anchors to its
+    /// dock icon rather than its desktop icon.
+    @objc public static func anchorIsDock(forContainer container: String) -> Bool {
+        anchorIsDock[container] ?? false
+    }
+
+    /// The guest's desktop icon frame as it sits right
+    /// now (2.0.0.96): the page showing, or inside the
+    /// open folder, or the folder's own desktop place
+    /// when the folder is closed. Nil when the icon
+    /// isn't on the page showing — the anchor then
+    /// falls to the dock, computed live, never a
+    /// recorded coordinate.
+    @objc public static func liveIconFrame(forContainer container: String) -> CGRect {
+        iconFrameProvider?(container) ?? .zero
     }
 
     /// The icon frame for a guest's container, or
@@ -931,6 +997,14 @@ class AppInfoProvider {
             decoratedVC.appSceneVC.appTerminationCleanUp()
             return false
         }
+        // Tapped in the dock, the window flies out of its
+        // dock icon (2.0.0.96); brought forward any other
+        // way — desktop tap, switcher — the anchor the
+        // last operation left stands, the desktop tap
+        // having just recorded its own.
+        if center != nil {
+            Self.recordAnchorIsDock(true, forContainer: uuid)
+        }
         passURLSchemeToView(targetView)
         lastUsedAt[uuid] = Date().timeIntervalSince1970
         scheduleAutoTuck()
@@ -980,10 +1054,18 @@ class AppInfoProvider {
             if let decoratedVC = view._viewDelegate(), pipManager.isPiP(withDecoratedVC: decoratedVC) {
                 pipManager.stopPiP()
             } else if let decoratedVC {
-                // Back out of its icon in the dock, the way it went in. Its
-                // frame stays as it is, so the app isn't resized on the way.
+                // Back out of its anchor icon, the way it
+                // went in. Its frame stays as it is, so
+                // the app isn't resized on the way.
+                // Switching from another visible window,
+                // it grows faster and covers that window
+                // sooner (2.0.0.96).
+                let switching = frontVisibleDockApp().map { $0.view !== view } ?? false
                 self.bringViewToFront(view, in: window)
-                decoratedVC.restoreFromDock()
+                decoratedVC.restoreFromDock(
+                    withDuration: switching
+                        ? ZCWindowAnimationParams.switchCoverDuration
+                        : ZCWindowAnimationParams.openDuration)
                 decoratedVC.revealWindowControls()
                 return
             } else {

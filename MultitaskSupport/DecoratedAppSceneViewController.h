@@ -41,9 +41,12 @@ API_AVAILABLE(ios(16.0))
 /// window before snapping it into a half on iPad.
 - (void)maximizeWindow;
 - (void)minimizeWindow;
-/// Brings a minimized window back out of its app's icon in the multitask
-/// dock, the way it went in.
+/// Brings a minimized window back out of its anchor icon, the way it
+/// went in.
 - (void)restoreFromDock;
+/// The same, over a given duration: switching from another window
+/// grows faster so it covers that window sooner (2.0.0.96).
+- (void)restoreFromDockWithDuration:(NSTimeInterval)duration;
 - (void)minimizeWindowPiP;
 - (void)unminimizeWindowPiP;
 - (void)updateVerticalConstraints;

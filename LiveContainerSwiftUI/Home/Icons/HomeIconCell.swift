@@ -71,38 +71,14 @@ struct HomeIconCell: View {
         .accessibilityLabel(title)
         .homeIconMoveActions(for: item, isEnabled: !isRecent)
         .contentShape(.contextMenuPreview, HomeIconPreviewShape(iconSize: metrics.iconSize, cornerRadius: metrics.iconCornerRadius))
-        // No menu in edit mode (2.0.0.73): the menu
-        // interaction's long press would otherwise
-        // share the touch with the pickup hold once
-        // the edit gesture runs simultaneously with
-        // the scroll view, and a still hold could
-        // raise its preview over the lifted icon.
-        // The menu stays while a drag out of it is
-        // under way, as HomeIconMenu keeps its
-        // actions then: the interaction must not
-        // change under a closing menu.
-        .modifier(HomeIconContextMenu(isEnabled: !model.isEditing || model.isMenuDragging, item: item, app: app, isRecent: isRecent))
+        .contextMenu {
+            HomeIconMenu(item: item, app: app, isRecent: isRecent)
+        }
         // Lets the icon be dragged out of its menu, which starts edit mode.
         // UIKit draws nothing under the finger: the Home Screen's own lifted
         // icon follows it, through HomeIconDropDelegate.
         .modifier(HomeIconMenuDrag(isEnabled: !isRecent, provider: menuDragItem))
-        // Simultaneous with the paging scroll view
-        // (2.0.0.73): the sequenced drag's
-        // DragGesture(minimumDistance: 0) claims the
-        // touch on touch-down, before the hold has
-        // succeeded or failed, and an exclusive
-        // gesture cancels the scroll view's pan for
-        // that touch even when the hold then fails
-        // on movement — so .72's normal priority
-        // still could not swipe between pages.
-        // Simultaneous lets the pan track alongside:
-        // a finger that moves past the hold's 10
-        // points fails the hold and turns the page,
-        // a finger that stays picks the icon up,
-        // and the pickup's drag stops the pages
-        // (HomePagesView's scrollDisabled) while
-        // holding at an edge turns the page.
-        .simultaneousGesture(editGesture, including: model.isEditing && !isRecent ? .all : .subviews)
+        .highPriorityGesture(editGesture, including: model.isEditing && !isRecent ? .all : .subviews)
         .onChange(of: isHeld) { wasHeld, isHeld in
             if wasHeld && !isHeld {
                 model.iconReleased(item)
@@ -260,28 +236,6 @@ struct HomeIconCell: View {
 
     private func requestRemoval() {
         model.requestRemoval(of: item)
-    }
-}
-
-/// The icon's long-press menu, unless edit mode
-/// has it away: in edit mode the long press
-/// belongs to picking the icon up, as on iOS.
-/// The signing widget's cell shares it
-/// (2.0.0.73).
-struct HomeIconContextMenu: ViewModifier {
-    let isEnabled: Bool
-    let item: HomeItem
-    let app: LCAppModel?
-    let isRecent: Bool
-
-    func body(content: Content) -> some View {
-        if isEnabled {
-            content.contextMenu {
-                HomeIconMenu(item: item, app: app, isRecent: isRecent)
-            }
-        } else {
-            content
-        }
     }
 }
 
