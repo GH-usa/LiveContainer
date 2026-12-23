@@ -6871,6 +6871,204 @@
         }
       }
     },
+    "zc.animation.meteor": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meteor Shower"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流星雨"
+          }
+        }
+      }
+    },
+    "zc.animation.sunrays": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sun Rays"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阳光射线"
+          }
+        }
+      }
+    },
+    "zc.animation.aurora": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aurora"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极光"
+          }
+        }
+      }
+    },
+    "zc.animation.sakura": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sakura"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "樱花"
+          }
+        }
+      }
+    },
+    "zc.animation.snow": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "雪花"
+          }
+        }
+      }
+    },
+    "zc.animation.starlight": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starlight"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星光"
+          }
+        }
+      }
+    },
+    "zc.animation.ember": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Embers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "余烬"
+          }
+        }
+      }
+    },
+    "zc.animation.firefly": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fireflies"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "萤火虫"
+          }
+        }
+      }
+    },
+    "zc.animation.enable": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Animation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用动画"
+          }
+        }
+      }
+    },
+    "zc.animation.disable": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable Animation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭动画"
+          }
+        }
+      }
+    },
+    "zc.settings.animation": {
+      "comment": "Desktop particle animation (2.0.0.93).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Animation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动画"
+          }
+        }
+      }
+    },
     "zc.appIcon.blue": {
       "comment": "Settings > Appearance: name of an icon color.",
       "extractionState": "manual",
@@ -8162,6 +8360,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "App"
+          }
+        }
+      }
+    },
+    "zc.home.search.hideHidden": {
+      "comment": "Search: at the end of the Hidden section's title while the hidden apps are shown, hides them again.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏"
           }
         }
       }
@@ -13090,13 +13306,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "App IDs Widget 2×2"
+            "value": "Signing Widget 2×2"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "App IDs 小组件 2×2"
+            "value": "签名小组件 2×2"
           }
         }
       }
@@ -13108,13 +13324,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "App IDs Widget 4×2"
+            "value": "Signing Widget 4×2"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "App IDs 小组件 4×2"
+            "value": "签名小组件 4×2"
           }
         }
       }
@@ -13126,13 +13342,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add Widget"
+            "value": "Add Signing Widget"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "添加小组件"
+            "value": "添加签名小组件"
           }
         }
       }
@@ -13427,6 +13643,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 天"
+          }
+        }
+      }
+    },
+    "zc.settings.animation.footer": {
+      "comment": "Desktop particle animation.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The animation plays over the wallpaper, under the icons, and pauses while an app or Settings covers the desktop."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动画在壁纸之上、图标之下播放，客体或设置盖住桌面时自动暂停。"
+          }
+        }
+      }
+    },
+    "zc.settings.animation.preview": {
+      "comment": "Desktop particle animation.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Animation preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动画预览"
           }
         }
       }

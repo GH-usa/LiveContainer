@@ -740,6 +740,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 - (CGRect)zcIconFrame {
     CGRect frame = [MultitaskDockManager iconFrameForContainer:self.dataUUID ?: @""];
     UIView *superview = self.view.superview;
+    NSLog(@"[ZC] close icon frame container=%@ frame=%@", self.dataUUID, NSStringFromCGRect(frame));
     if (!CGRectIsEmpty(frame) && superview) {
         return [superview convertRect:frame fromView:nil];
     }
@@ -750,18 +751,10 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 - (void)closeWindow {
     if (_isAppTerminationRequested) return;
     _isAppTerminationRequested = true;
-    // Guests close directly (2.0.0.58, Jonny): no
-    // shrink-into-icon animation. SideStore keeps
-    // the C close below.
-    if (![self.dataUUID isEqualToString:@"builtinSideStore"]) {
-        if ([_appSceneVC isAppRunning]) {
-            [_appSceneVC terminate];
-        } else {
-            [self appSceneVCAppDidExit:self.appSceneVC];
-        }
-        return;
-    }
-    // The C close (2.0.0.50): the window shrinks back
+    // The B close (2.0.0.87, Jonny: 客体加关闭动画
+    // B): guests shrink back into their icon like
+    // SideStore, instead of vanishing directly as
+    // they did since 2.0.0.58. The window shrinks back
     // into its desktop icon, fading as it lands, and
     // the guest ends once it has landed.
     UIView *flyer = [self pictureOfWindow];
@@ -776,13 +769,13 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     CGRect target = [self zcIconFrame];
     self.view.hidden = YES;
     [self.view.superview addSubview:flyer];
-    [UIView animateKeyframesWithDuration:0.28 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
+    [UIView animateKeyframesWithDuration:0.18 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeLinear animations:^{
         [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
             flyer.frame = target;
             flyer.subviews.firstObject.clipsToBounds = YES;
             flyer.subviews.firstObject.layer.cornerRadius = target.size.width * 0.2237;
         }];
-        [UIView addKeyframeWithRelativeStartTime:0.55 relativeDuration:0.45 animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0.4 relativeDuration:0.6 animations:^{
             flyer.alpha = 0;
         }];
     } completion:^(BOOL finished) {
@@ -797,16 +790,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 
 - (void)minimizeWindow {
     if (self.view.hidden) return;
-    // Guests minimize directly (2.0.0.58): into the
-    // dock at once, no flyer. SideStore keeps the
-    // C close below.
-    if (![self.dataUUID isEqualToString:@"builtinSideStore"]) {
-        [self.view.layer removeAllAnimations];
-        self.view.transform = CGAffineTransformIdentity;
-        [self hideInDock];
-        return;
-    }
-    // The C close (2.0.0.50): a picture of the window
+    // The B close (2.0.0.87): guests minimize with
+    // the same shrink into their icon as SideStore.
+    // A picture of the window
     // shrinks back into its desktop icon, fading as
     // it lands; the window itself goes into the dock
     // at once, so its scene leaves the foreground
@@ -818,13 +804,13 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     if (!flyer) return;
     CGRect target = [self zcIconFrame];
     [self.view.superview addSubview:flyer];
-    [UIView animateKeyframesWithDuration:0.28 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
+    [UIView animateKeyframesWithDuration:0.18 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeLinear animations:^{
         [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
             flyer.frame = target;
             flyer.subviews.firstObject.clipsToBounds = YES;
             flyer.subviews.firstObject.layer.cornerRadius = target.size.width * 0.2237;
         }];
-        [UIView addKeyframeWithRelativeStartTime:0.55 relativeDuration:0.45 animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0.4 relativeDuration:0.6 animations:^{
             flyer.alpha = 0;
         }];
     } completion:^(BOOL finished) {
@@ -841,6 +827,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     UIView *flyer = [[UIView alloc] initWithFrame:self.view.frame];
     flyer.userInteractionEnabled = NO;
     picture.frame = flyer.bounds;
+    // The picture scales with the flyer as it shrinks
+    // into the icon (2.0.0.91): without this the
+    // snapshot kept its full size inside the shrinking
+    // flyer and the close read as sliding to a corner.
+    picture.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    picture.contentMode = UIViewContentModeScaleToFill;
     [flyer addSubview:picture];
     // The picture stops at the window's edges, so its shadow goes around it.
     CALayer *windowLayer = self.view.layer;
@@ -862,18 +854,15 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     if (self.isStashed) {
         [self unstashAnimated:NO];
     }
-    // The guest scene leaves the foreground with its window
-    // (2.0.0.21 power audit): hiding the view alone left the
-    // guest foreground-active, so its display links, timers
-    // and render loops ran at full rate while minimized —
-    // the phone heated whenever zContainer was open with a
-    // window tucked away. SideStore's window is exempt: its
-    // minimuxer must stay live for renewal.
-    if (![self.dataUUID isEqualToString:@"builtinSideStore"]) {
-        [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
-            settings.foreground = NO;
-        }];
-    }
+    // The guest scene stays in the foreground while its
+    // window is tucked away (2.0.0.82): .21 sent it to the
+    // background to save power, but a backgrounded
+    // LiveProcess guest holds no assertion, so iOS killed
+    // it after a while and the window came back dead
+    // (Jonny 2026-12-22). Keeping the scene foreground is
+    // what kept guests alive before .21; the window is
+    // hidden, so nothing renders on screen.
+    NSLog(@"[ZC] guest minimized, scene kept foreground bundle=%@", self.appSceneVC.bundleId);
     // 屏幕常亮 follows the window in front (2.0.0.58).
     [NSNotificationCenter.defaultCenter postNotificationName:@"ZCKeepScreenAwakeRefresh" object:nil];
 }
@@ -887,16 +876,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self.dockFlyer removeFromSuperview];
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
-    // Guests restore directly (2.0.0.58): shown as
-    // they were, no grow-out-of-icon animation.
-    // SideStore keeps the C open below.
-    if (![self.dataUUID isEqualToString:@"builtinSideStore"]) {
-        self.view.alpha = 1;
-        self.view.hidden = NO;
-        return;
-    }
-    // The C open (2.0.0.50): the window grows out of
-    // its desktop icon to where it was, its content
+    // Every guest grows back out of its icon
+    // (2.0.0.91, Jonny: 所有 app 打开关闭动画,
+    // 哪来的回哪去), SideStore included; before,
+    // only SideStore did and other guests popped in.
+    // The B open: the window grows out of its
+    // desktop icon to where it was, its content
     // fading in over the second half.
     CGRect targetFrame = self.view.frame;
     CGRect iconFrame = [self zcIconFrame];
@@ -905,12 +890,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     self.view.layer.cornerRadius = iconFrame.size.width * 0.2237;
     self.view.alpha = 0.35;
     self.view.hidden = NO;
-    [UIView animateKeyframesWithDuration:0.3 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
+    [UIView animateKeyframesWithDuration:0.18 delay:0 options:UIViewKeyframeAnimationOptionCalculationModeLinear animations:^{
         [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
             self.view.frame = targetFrame;
             self.view.layer.cornerRadius = targetRadius;
         }];
-        [UIView addKeyframeWithRelativeStartTime:0.5 relativeDuration:0.5 animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0.3 relativeDuration:0.7 animations:^{
             self.view.alpha = 1;
         }];
     } completion:nil];

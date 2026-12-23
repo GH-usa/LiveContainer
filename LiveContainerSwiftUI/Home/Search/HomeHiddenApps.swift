@@ -26,9 +26,10 @@ struct HomeHiddenApps: View {
         VStack(alignment: .leading, spacing: 0) {
             HomeSearchSectionHeader(
                 title: "zc.home.hidden".loc,
-                actionTitle: sharedModel.isHiddenAppUnlocked ? nil : "zc.home.search.showHidden".loc,
-                action: unlock,
-                isFirst: isFirst
+                actionTitle: (sharedModel.isHiddenAppUnlocked ? "zc.home.search.hideHidden" : "zc.home.search.showHidden").loc,
+                action: sharedModel.isHiddenAppUnlocked ? hide : unlock,
+                isFirst: isFirst,
+                showsSeparator: false
             )
             if sharedModel.isHiddenAppUnlocked {
                 if sharedModel.hiddenApps.isEmpty {
@@ -43,7 +44,13 @@ struct HomeHiddenApps: View {
         }
     }
 
-    /// Asks for Face ID, which shows the hidden apps until zContainer quits.
+    /// Hides the hidden apps again right away (2.0.0.93): showing
+    /// them no longer lasts until zContainer quits.
+    private func hide() {
+        sharedModel.isHiddenAppUnlocked = false
+    }
+
+    /// Asks for Face ID, which shows the hidden apps until hidden again.
     private func unlock() {
         Task {
             do {

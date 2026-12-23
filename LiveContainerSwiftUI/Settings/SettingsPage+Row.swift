@@ -17,6 +17,8 @@ extension SettingsPage {
             "zc.settings.appearance".loc
         case .wallpaper:
             "zc.settings.wallpaper".loc
+        case .animation:
+            "zc.settings.animation".loc
         case .apps, .app:
             "lc.tabView.apps".loc
         case .advanced:
@@ -28,7 +30,7 @@ extension SettingsPage {
     /// of page, as an IconServices graphic icon, with the symbol and color to
     /// draw where the system has none. Nil for Zeus and for an app, which
     /// show their own.
-    var rowIcon: (systemImage: String, color: Color, graphicIcon: String)? {
+    var rowIcon: (systemImage: String, color: Color, graphicIcon: String?)? {
         switch self {
         case .zeus, .attention, .app:
             nil
@@ -39,6 +41,11 @@ extension SettingsPage {
             ("sun.max.fill", .blue, "com.apple.graphic-icon.display")
         case .wallpaper:
             ("camera.macro", .cyan, "com.apple.graphic-icon.wallpaper")
+        case .animation:
+            // The Settings app has no animation page, and IconServices
+            // has no graphic icon for one either (asking for one draws a
+            // blank), so the tile is drawn: a meteor on indigo.
+            ("meteorGlyph", .indigo, nil)
         case .apps:
             // The Settings app's Apps row: a grid of colored squares, which
             // IconServices names after the Home Screen.

@@ -130,6 +130,12 @@ struct HomeSpringboard: View {
         .frame(width: metrics.size.width, height: metrics.size.height)
         .coordinateSpace(.named(HomeDesign.coordinateSpace))
         .onAppear {
+            // Presented is marked only after two
+            // frames actually land (2.0.0.90): a
+            // launch wedged before that reads as
+            // never presented, and recovery falls
+            // back to the default wallpaper instead
+            // of reloading the same state.
             // The desktop has laid out: tell the host launch
             // cover once its frame has actually presented
             // (2.0.0.10) — layout first, then two display-link
@@ -153,7 +159,7 @@ struct HomeSpringboard: View {
             // desktop of plain tiles.
             DesktopSnapshot.afterPresentedFrames(10) {
                 guard MainWindow.isMain(MainWindow.window?.windowScene) else { return }
-                DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"))
+                DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? WallpaperFile.snapshotFingerprint)
             }
         }
         // Measured in the Home Screen's coordinate space, as edit mode's drag is.
@@ -176,7 +182,7 @@ struct HomeSpringboard: View {
                 // Resign-active also fires for banners; the
                 // capture throttle absorbs those.
                 if MainWindow.isMain(sceneDelegate.window?.windowScene) {
-                    DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"), force: true)
+                    DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? WallpaperFile.snapshotFingerprint, force: true)
                 }
             } else if scenePhase == .background {
                 // Only a real departure drops a launch zoom that
@@ -200,7 +206,7 @@ struct HomeSpringboard: View {
         .onChange(of: model.page) {
             DesktopSnapshot.afterPresentedFrames(30) {
                 guard MainWindow.isMain(MainWindow.window?.windowScene) else { return }
-                DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"))
+                DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? WallpaperFile.snapshotFingerprint)
             }
         }
     }
@@ -246,7 +252,7 @@ struct HomeSpringboard: View {
         // desktop snapshot no longer fits this scene, so
         // refresh it once the new layout settles.
         DesktopSnapshot.afterPresentedFrames(2) {
-            DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? (wallpaper.isCustom ? "custom" : "halo"), force: true)
+            DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? WallpaperFile.snapshotFingerprint, force: true)
         }
     }
 }

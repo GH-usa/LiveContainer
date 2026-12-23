@@ -751,10 +751,24 @@ extension HomeScreenModel {
         turned.target = target
         turned.preview = layout.moving(drag.item, with: drag.extras, to: target)
         turned.mergeTarget = nil
+        // Unlock the paging scroll view for the turn (2.0.0.93):
+        // disabled mid-drag it ignored the scroll to the new page,
+        // so the icon landed on the next page while the screen
+        // never followed. It locks again once the turn settles;
+        // the lifted icon rides in screen coordinates, so it stays
+        // under the finger while the pages slide beneath it.
+        isPageTurning = true
+        pageTurnUnlockTask?.cancel()
+        pageTurnUnlockTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            self?.isPageTurning = false
+        }
         withAnimation(HomeDesign.reflow) {
             self.drag = turned
             page = next
         }
+        LCUtils.zcLog("[ZC] edit paging turn page=\(next) dragging=true")
     }
 
     // MARK: Removing

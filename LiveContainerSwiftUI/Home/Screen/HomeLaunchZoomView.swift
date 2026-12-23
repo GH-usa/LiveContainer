@@ -25,7 +25,6 @@ struct HomeLaunchZoomView: View {
 
     @Environment(HomeScreenModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.prefersDarkAppIcons) private var darkModeIcon
     /// How far the expansion has run, 0 at the icon's
     /// frame, 1 filling the screen.
     @State private var progress = 0.0
@@ -37,11 +36,6 @@ struct HomeLaunchZoomView: View {
     var body: some View {
         let full = CGRect(origin: .zero, size: metrics.size)
         let frame = reduceMotion ? full : lerp(zoom.iconFrame, full, progress)
-        // On iPad the artwork is drawn at the pages' icon size, which a
-        // shrunken dock icon starts smaller than. The iPhone keeps measuring
-        // from the tapped icon, as it always has.
-        let baseWidth = SharedModel.isPhone ? zoom.iconFrame.width : metrics.iconSize
-        let iconScale = baseWidth > 0 ? frame.width / baseWidth : 1
         let startRadius = SharedModel.isPhone ? metrics.iconCornerRadius : zoom.iconFrame.width * HomeDesign.iconCornerFraction
 
         ZStack {
@@ -50,9 +44,6 @@ struct HomeLaunchZoomView: View {
             // second half of the expansion.
             firstFrame
                 .opacity(firstFrameOpacity)
-            HomeIconContent(item: zoom.item, app: zoom.app, metrics: metrics, showsLabel: false, darkModeIcon: darkModeIcon)
-                .scaleEffect(reduceMotion ? 1 : iconScale)
-                .opacity(iconOpacity)
         }
         .frame(width: frame.width, height: frame.height)
         .clipShape(.rect(cornerRadius: startRadius * (1 - progress)))
@@ -78,20 +69,10 @@ struct HomeLaunchZoomView: View {
         .onAppear(perform: open)
     }
 
-    /// The expanding icon itself: fully there at the
-    /// first frame, gone by the time the first frame
-    /// has faded in. SideStore's launch keeps its old
-    /// timing.
-    private var iconOpacity: Double {
-        // SideStore opens the Settings way (2.0.0.77):
-        // same icon fade as the Settings tile.
-        1 - smoothstep(0.35, 0.7, progress)
-    }
-
     /// The first frame's fade: nothing in the first
     /// half, fully there at the end.
     private var firstFrameOpacity: Double {
-        smoothstep(0.5, 1, progress)
+        smoothstep(0.25, 1, progress)
     }
 
     /// What backs the tile and the finished cover:
@@ -113,18 +94,16 @@ struct HomeLaunchZoomView: View {
     /// appears; a process-switch guest's own launch
     /// screen takes over behind the cover.
     private var firstFrame: some View {
-        ZStack {
-            Color(uiColor: .systemBackground)
-            HomeIconContent(item: zoom.item, app: zoom.app, metrics: metrics, showsLabel: false, darkModeIcon: darkModeIcon)
-                .scaleEffect(84 / max(metrics.iconSize, 1))
-        }
+        // No icon (2.0.0.93, Jonny): only the ground, the tile's
+        // scale from the icon's frame carries the opening.
+        Color(uiColor: .systemBackground)
     }
 
     private func open() {
         if reduceMotion {
             coverIsFull = true
         }
-        withAnimation(.easeOut(duration: 0.3)) {
+        withAnimation(.linear(duration: 0.18)) {
             progress = 1
         } completion: {
             coverIsFull = true

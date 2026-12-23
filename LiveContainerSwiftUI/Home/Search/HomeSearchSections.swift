@@ -17,6 +17,9 @@ struct HomeSearchSectionHeader: View {
     /// Whether it's search's first section, whose header is shorter and has
     /// no line under it.
     var isFirst = true
+    /// Whether the line under the title shows (the Hidden
+    /// section has none, 2.0.0.93).
+    var showsSeparator = true
 
     var body: some View {
         HStack(alignment: .lastTextBaseline) {
@@ -36,7 +39,7 @@ struct HomeSearchSectionHeader: View {
         .padding(.bottom, (isFirst ? HomeDesign.searchFirstHeaderBaselineInset : HomeDesign.searchHeaderBaselineInset) - HomeDesign.searchHeaderFontSize * HomeDesign.searchHeaderDescentShare)
         .frame(height: isFirst ? HomeDesign.searchFirstHeaderHeight : HomeDesign.searchHeaderHeight, alignment: .bottom)
         .overlay(alignment: .bottom) {
-            if !isFirst {
+            if !isFirst && showsSeparator {
                 HomeSearchSeparator()
             }
         }

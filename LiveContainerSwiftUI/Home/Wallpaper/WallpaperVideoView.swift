@@ -2,32 +2,26 @@
 //  WallpaperVideoView.swift
 //  LiveContainerSwiftUI
 //
-//  A muted video filling its frame, for the Home
-//  Screen's wallpaper and its settings preview. A
-//  plain video loops; a Live Photo's paired video
-//  plays once and holds its last frame, as iOS's
-//  Live Photo wallpapers do, replaying when the
-//  desktop comes back into view or the wallpaper is
-//  long-pressed. The player layer stays invisible
-//  until its first frame is ready, so the poster
-//  under it shows instead of a black flash; once
-//  that frame is ready the poster is told it can
-//  go. A replacement video is pre-rolled on a
-//  second layer beside the playing one and swapped
-//  in on its first frame, so changing the video
-//  never drops back to the poster (or black) in
-//  between. Playback pauses the moment the video
-//  can't be seen: `isPlaying` turning false (the
-//  Home Screen covered by a screen, search, a
-//  folder or onboarding, the preview toggled off,
-//  the scene inactive), guest windows covering
-//  most of the desktop (WallpaperCoverageMonitor),
-//  or its window stopping being the key one.
-//  Pausing keeps the last frame on the layer, so
-//  resuming continues from its own paused position
-//  with no rebuild, no seek, and no flash: playback
-//  is independent, paused only while covered.
-//  Ported from LC's LCWallpaperVideoView.
+//  Rebuilt 2.0.0.90 (Jonny 23:15 CST: remove and
+//  rebuild the video wallpaper). The player is now
+//  the simple one SourceBox ships and that works on
+//  device: one AVPlayerLayer as the view's own
+//  layer, an AVPlayerItem built straight from the
+//  file URL, an AVQueuePlayer + AVPlayerLooper for
+//  a plain video (actionAtItemEnd .advance, as the
+//  looper expects), play() called at once with no
+//  readiness gate, and the layer fading in over the
+//  poster when isReadyForDisplay flips. Everything
+//  the old player accumulated is gone: no asset
+//  preload semaphore, no synchronous probe, no
+//  dual pre-roll slots, no deferred install, no
+//  presented-frame delay, no first-frame watchdog,
+//  no window/coverage observers of its own —
+//  `isPlaying` already carries visibility, scene
+//  phase and guest coverage from SwiftUI. A Live
+//  Photo's paired video plays once on a plain
+//  AVPlayer and holds its last frame, replaying
+//  when the desktop returns or it is long-pressed.
 //
 
 import AVFoundation
@@ -36,22 +30,27 @@ import SwiftUI
 struct WallpaperVideoView: UIViewRepresentable {
     let url: URL
     let isPlaying: Bool
-    /// Bumped by the store when the video file is replaced
-    /// at the same path, so the player reloads it.
+    /// Bumped by the store when the video file is
+    /// replaced, so the player reloads it. Each
+    /// commit also lands at a fresh file name
+    /// (2.0.0.90), so the URL alone would do; the
+    /// revision stays as the explicit signal.
     let revision: Int
-    /// Whether the video loops. A Live Photo's paired
-    /// video plays once and holds its last frame.
+    /// Whether the video loops. A Live Photo's
+    /// paired video plays once and holds its last
+    /// frame.
     var loops = true
-    /// Bumped to replay a non-looping video from its
-    /// start (the wallpaper was long-pressed).
+    /// Bumped to replay a non-looping video from
+    /// its start (the wallpaper was long-pressed).
     var replayToken = 0
-    /// Called on the main thread when the first frame is
-    /// ready to show.
+    /// Called on the main thread when the first
+    /// frame is ready to show.
     var onFirstFrame: () -> Void = {}
 
     func makeUIView(context: Context) -> WallpaperPlayerView {
         let view = WallpaperPlayerView()
-        context.coordinator.attach(to: view, url: url, isPlaying: isPlaying, revision: revision, loops: loops, replayToken: replayToken, onFirstFrame: onFirstFrame)
+        context.coordinator.attach(to: view)
+        context.coordinator.update(url: url, isPlaying: isPlaying, revision: revision, loops: loops, replayToken: replayToken, onFirstFrame: onFirstFrame)
         return view
     }
 
@@ -68,362 +67,175 @@ struct WallpaperVideoView: UIViewRepresentable {
     }
 
     final class Coordinator {
-        /// One playing (or pre-rolling) video: its player,
-        /// looper when it loops, and layer, with the
-        /// readiness of its first frame. The coordinator
-        /// holds at most two: the one on screen and the
-        /// one pre-rolling to replace it.
-        private final class PlayerSlot {
-            let player: AVPlayer
-            let looper: AVPlayerLooper?
-            let layer: AVPlayerLayer
-            var itemObservation: NSKeyValueObservation?
-            var layerObservation: NSKeyValueObservation?
-            var endObservation: NSObjectProtocol?
-            var isItemReady = false
-            var isLayerReady = false
-            var didReportFirstFrame = false
-            /// A non-looping video that played to its end
-            /// and is holding its last frame.
-            var didFinish = false
-
-            init(player: AVPlayer, looper: AVPlayerLooper?, layer: AVPlayerLayer) {
-                self.player = player
-                self.looper = looper
-                self.layer = layer
-            }
-
-            func tearDown() {
-                itemObservation?.invalidate()
-                layerObservation?.invalidate()
-                itemObservation = nil
-                layerObservation = nil
-                if let endObservation {
-                    NotificationCenter.default.removeObserver(endObservation)
-                }
-                endObservation = nil
-                player.pause()
-                if let queuePlayer = player as? AVQueuePlayer {
-                    queuePlayer.removeAllItems()
-                }
-                layer.player = nil
-                layer.removeFromSuperlayer()
-            }
-        }
-
         private weak var view: WallpaperPlayerView?
-        /// The slot on screen. Nil until the first load.
-        private var current: PlayerSlot?
-        /// A replacement pre-rolling beside `current`,
-        /// swapped in on its first frame. Nil when no
-        /// replacement is pending.
-        private var incoming: PlayerSlot?
+        private var player: AVPlayer?
+        private var looper: AVPlayerLooper?
+        private var readyObservation: NSKeyValueObservation?
+        private var endObservation: NSObjectProtocol?
         private var url: URL?
         private var revision = -1
-        private var onFirstFrame: (() -> Void)?
-
-        /// Whether SwiftUI wants playback (Home Screen
-        /// showing and uncovered, scene active; or the
-        /// preview's play toggle on).
-        private var wantsPlayback = false
-        /// Whether this view sits in the key window.
-        private var isInKeyWindow = true
-        /// Whether the loaded video loops, and the last
-        /// replay token acted on.
         private var loops = true
         private var replayToken = 0
+        private var wantsPlayback = false
+        private var didFinish = false
+        private var didReportFirstFrame = false
+        private var onFirstFrame: (() -> Void)?
 
-        private var windowObservers: [NSObjectProtocol] = []
-
-        func attach(to view: WallpaperPlayerView, url: URL, isPlaying: Bool, revision: Int, loops: Bool, replayToken: Int, onFirstFrame: @escaping () -> Void) {
+        func attach(to view: WallpaperPlayerView) {
             self.view = view
-            // Clear, so the poster under this view shows
-            // until the first frame lands; the player
-            // layers themselves are opaque.
-            view.isOpaque = false
-            view.backgroundColor = .clear
-            registerWindowNotifications()
-            update(url: url, isPlaying: isPlaying, revision: revision, loops: loops, replayToken: replayToken, onFirstFrame: onFirstFrame)
         }
 
         func update(url: URL, isPlaying: Bool, revision: Int, loops: Bool, replayToken: Int, onFirstFrame: @escaping () -> Void) {
             self.onFirstFrame = onFirstFrame
             let wasWantsPlayback = wantsPlayback
             wantsPlayback = isPlaying
-            // Only a new video (another file, the file
-            // replaced at the same path, or looping
-            // turned on or off) loads anything. Every
-            // other update — a cover change above all —
-            // just re-applies playback to the player
-            // already on screen, whose layer kept its
-            // last frame while paused.
             if url != self.url || revision != self.revision || loops != self.loops {
                 self.url = url
                 self.revision = revision
                 self.loops = loops
-                load(url)
+                load(url, loops: loops)
             }
-            // A Live Photo replays when the desktop comes
-            // back into view (playback wanted again after
-            // being covered, searched over, or inactive),
-            // and from its start on a long press, which
-            // bumps the token while playback stays wanted.
             if replayToken != self.replayToken {
                 self.replayToken = replayToken
                 replay(force: true)
             } else if isPlaying, !wasWantsPlayback {
                 replay(force: false)
             }
-            refreshCoverage()
             applyPlayback()
         }
 
         func detach() {
-            for observer in windowObservers {
-                NotificationCenter.default.removeObserver(observer)
-            }
-            windowObservers = []
-            current?.tearDown()
-            incoming?.tearDown()
-            current = nil
-            incoming = nil
+            tearDownPlayer()
             url = nil
             onFirstFrame = nil
         }
 
-        /// Pre-rolls `url` on a fresh layer above the one
-        /// on screen. The playing video is untouched
-        /// until the new one's first frame is ready; then
-        /// the new layer fades in over it and the old
-        /// slot is torn down — one transition, no poster
-        /// or black in between. With nothing on screen
-        /// yet, the new layer fades in over the poster.
-        private func load(_ url: URL) {
+        /// Builds the player straight from the file,
+        /// exactly as SourceBox's working wallpaper
+        /// does: no preload, no probe, no gate.
+        /// play() before the item is ready simply
+        /// starts when frames arrive; the layer
+        /// stays transparent over the poster until
+        /// its first frame can show.
+        private func load(_ url: URL, loops: Bool) {
+            tearDownPlayer()
             guard let view else {
                 return
             }
-            // A replacement already pre-rolling is stale
-            // the moment a newer one is asked for.
-            incoming?.tearDown()
-            incoming = nil
-
+            didFinish = false
+            didReportFirstFrame = false
+            ZCSideStoreSupport.log("wallpaper player load revision=\(revision) loops=\(loops) file=\(url.lastPathComponent)")
             let item = AVPlayerItem(url: url)
-            // The saved resolution and frame rate caps
-            // bind at playback too, not only at transcode
-            // time: decode no more picture than the cap,
-            // and hold a file that exceeds the caps (a
-            // kept original) to them with a composition.
-            item.preferredMaximumResolution = WallpaperVideo.playbackMaxResolution(for: item.asset)
-            if let composition = WallpaperVideo.playbackComposition(for: item.asset) {
-                item.videoComposition = composition
-            }
+            item.preferredMaximumResolution = WallpaperVideo.playbackCapSize
             let player: AVPlayer
-            let looper: AVPlayerLooper?
             if loops {
-                let queuePlayer = AVQueuePlayer()
-                queuePlayer.actionAtItemEnd = .none
-                looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
-                player = queuePlayer
+                let queue = AVQueuePlayer()
+                queue.actionAtItemEnd = .advance
+                looper = AVPlayerLooper(player: queue, templateItem: item)
+                player = queue
             } else {
-                // A Live Photo plays once and holds its
-                // last frame: the player pauses at the
-                // end with the frame still on its layer.
-                let singlePlayer = AVPlayer(playerItem: item)
-                singlePlayer.actionAtItemEnd = .pause
+                let single = AVPlayer(playerItem: item)
+                single.actionAtItemEnd = .pause
                 looper = nil
-                player = singlePlayer
-            }
-            player.isMuted = true
-            // A wallpaper never waits for a stall to
-            // recover on its own schedule; the looper
-            // keeps the next pass queued.
-            player.automaticallyWaitsToMinimizeStalling = false
-
-            let layer = AVPlayerLayer(player: player)
-            layer.frame = view.bounds
-            layer.videoGravity = .resizeAspectFill
-            layer.isOpaque = true
-            layer.opacity = 0
-            view.layer.addSublayer(layer)
-
-            let slot = PlayerSlot(player: player, looper: looper, layer: layer)
-            incoming = slot
-
-            if !loops {
-                slot.endObservation = NotificationCenter.default.addObserver(
+                player = single
+                endObservation = NotificationCenter.default.addObserver(
                     forName: AVPlayerItem.didPlayToEndTimeNotification,
                     object: item,
                     queue: .main
-                ) { [weak slot] _ in
-                    slot?.didFinish = true
-                    slot?.player.pause()
+                ) { [weak self] _ in
+                    self?.didFinish = true
+                    self?.player?.pause()
                 }
             }
-
-            // A new player starts at the beginning:
-            // playback is independent, with no saved
-            // position to seek to. A player already on
-            // screen is never rebuilt on a cover change,
-            // so resuming needs no seek either — it
-            // continues from where it paused.
-
-            // The looper plays copies of the template, so
-            // readiness is read from the item it put in
-            // front; the layer reporting a frame ready
-            // for display is the other half of "first
-            // frame".
-            if let currentItem = player.currentItem {
-                slot.itemObservation = currentItem.observe(\.status, options: [.initial, .new]) { [weak self, weak slot] observedItem, _ in
-                    guard observedItem.status == .readyToPlay else {
-                        return
-                    }
-                    DispatchQueue.main.async {
-                        slot?.isItemReady = true
-                        if let slot {
-                            self?.slotBecameReady(slot)
-                        }
-                    }
-                }
-            } else {
-                // No item to watch: the layer's word is
-                // enough, since a frame ready for display
-                // means its item was ready to play.
-                slot.isItemReady = true
-            }
-            slot.layerObservation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self, weak slot] observedLayer, _ in
-                guard observedLayer.isReadyForDisplay else {
+            player.isMuted = true
+            player.automaticallyWaitsToMinimizeStalling = false
+            self.player = player
+            view.playerLayer.player = player
+            view.playerLayer.opacity = 0
+            readyObservation = view.playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+                guard layer.isReadyForDisplay else {
                     return
                 }
                 DispatchQueue.main.async {
-                    slot?.isLayerReady = true
-                    if let slot {
-                        self?.slotBecameReady(slot)
+                    guard let self, let view = self.view else {
+                        return
                     }
+                    CATransaction.begin()
+                    CATransaction.setAnimationDuration(0.3)
+                    view.playerLayer.opacity = 1
+                    CATransaction.commit()
+                    if !self.didReportFirstFrame {
+                        self.didReportFirstFrame = true
+                        ZCSideStoreSupport.log("wallpaper player first frame revision=\(self.revision)")
+                        self.onFirstFrame?()
+                    }
+                    self.applyPlayback()
                 }
             }
             applyPlayback()
         }
 
-        /// A slot's first frame is ready. If it's the
-        /// pre-rolling replacement, fade it in over
-        /// whatever is on screen (the old video, or the
-        /// poster on first load) and make it current;
-        /// the poster is told it can go once the fade
-        /// lands.
-        private func slotBecameReady(_ slot: PlayerSlot) {
-            guard slot.isItemReady, slot.isLayerReady, slot === incoming else {
-                return
+        private func tearDownPlayer() {
+            readyObservation?.invalidate()
+            readyObservation = nil
+            if let endObservation {
+                NotificationCenter.default.removeObserver(endObservation)
             }
-            incoming = nil
-            let replaced = current
-            current = slot
-            slot.layerObservation?.invalidate()
-            slot.layerObservation = nil
-            slot.itemObservation?.invalidate()
-            slot.itemObservation = nil
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.25)
-            CATransaction.setCompletionBlock { [weak self, weak slot] in
-                replaced?.tearDown()
-                guard let self, let slot, slot === self.current, !slot.didReportFirstFrame else {
-                    return
-                }
-                slot.didReportFirstFrame = true
-                self.onFirstFrame?()
-            }
-            slot.layer.opacity = 1
-            CATransaction.commit()
-            applyPlayback()
+            endObservation = nil
+            player?.pause()
+            view?.playerLayer.player = nil
+            looper = nil
+            player = nil
         }
 
         /// Starts a non-looping video over: from its
         /// still frame when it had finished, or from
-        /// wherever it is when forced (a long press).
-        /// A looping video has nothing to replay.
+        /// wherever it is when forced (a long
+        /// press). A looping video has nothing to
+        /// replay.
         private func replay(force: Bool) {
-            guard !loops else {
+            guard !loops, let player, force || didFinish else {
                 return
             }
-            for slot in [current, incoming].compactMap({ $0 }) {
-                guard force || slot.didFinish else {
-                    continue
-                }
-                slot.didFinish = false
-                slot.player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                    self?.applyPlayback()
-                }
+            didFinish = false
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                self?.applyPlayback()
             }
-            applyPlayback()
         }
 
         private func applyPlayback() {
-            // Independent playback, mutual pause
-            // only: the player stays alive in its
-            // slot across cover changes, paused
-            // while guest windows cover the desktop,
-            // and resumes from its own paused
-            // position. No seek, no shared state. A
-            // finished Live Photo stays on its still
-            // frame until a replay.
-            // The coordinator only ever runs on the main
-            // thread (representable lifecycle, main-queue
-            // observers), where the monitor lives.
-            let isCovered = MainActor.assumeIsolated { WallpaperCoverageMonitor.shared.isCovered }
-            let shouldPlay = wantsPlayback && !isCovered && isInKeyWindow
-            for slot in [current, incoming].compactMap({ $0 }) {
-                if shouldPlay, !slot.didFinish {
-                    slot.player.play()
-                } else {
-                    slot.player.pause()
-                }
+            guard let player else {
+                return
             }
-        }
-
-        // MARK: - Coverage
-
-        /// Re-reads whether guest windows cover the
-        /// desktop and whether this view's window is
-        /// key, pausing or resuming to match. The
-        /// coverage monitor refreshes on window and
-        /// scene changes and a slow poll of its own;
-        /// this only re-applies its verdict.
-        private func refreshCoverage() {
-            MainActor.assumeIsolated { WallpaperCoverageMonitor.shared.refresh() }
-            if let window = view?.window {
-                isInKeyWindow = !window.isHidden && window.isKeyWindow
+            if wantsPlayback, !didFinish {
+                player.play()
             } else {
-                isInKeyWindow = false
+                player.pause()
             }
-            applyPlayback()
-        }
-
-        private func registerWindowNotifications() {
-            let center = NotificationCenter.default
-            for name in [UIWindow.didBecomeKeyNotification, UIWindow.didResignKeyNotification, UIWindow.didBecomeVisibleNotification, UIWindow.didBecomeHiddenNotification] {
-                let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                    self?.refreshCoverage()
-                }
-                windowObservers.append(observer)
-            }
-            let coverageObserver = center.addObserver(forName: .wallpaperCoverageDidChange, object: nil, queue: .main) { [weak self] _ in
-                self?.applyPlayback()
-            }
-            windowObservers.append(coverageObserver)
         }
     }
 }
 
-/// A view hosting the player layers, so the video
-/// fills it with no layout of its own beyond keeping
-/// its sublayers at its bounds. A plain container
-/// layer, not a player layer: a replacement video
-/// pre-rolls on its own layer above the playing one.
+/// The player layer is the view's own layer, as in
+/// SourceBox: no sublayer tree to keep framed, and
+/// the layer starts transparent over the poster.
 final class WallpaperPlayerView: UIView {
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        for sublayer in layer.sublayers ?? [] {
-            sublayer.frame = bounds
-        }
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        playerLayer.videoGravity = .resizeAspectFill
+        playerLayer.backgroundColor = UIColor.clear.cgColor
+        playerLayer.opacity = 0
+        isOpaque = false
+        backgroundColor = .clear
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 }
 

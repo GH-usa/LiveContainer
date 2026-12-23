@@ -21,6 +21,8 @@ enum SettingsPage: Hashable {
     case appearance
     /// Settings > Wallpaper.
     case wallpaper
+    /// Settings > Animation.
+    case animation
     /// Settings > Apps, which holds each app's settings.
     case apps
     /// Settings > Advanced.

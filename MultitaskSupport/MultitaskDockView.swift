@@ -224,10 +224,31 @@ class AppInfoProvider {
     /// with "builtinSideStore" for SideStore.
     public static var iconFrameProvider: ((String) -> CGRect?)?
 
+    /// Where each guest was opened from, recorded at
+    /// launch (2.0.0.91, Jonny: 哪来的回哪去): closing
+    /// shrinks back into exactly that icon. Asking the
+    /// desktop again at close time failed on device —
+    /// every guest fell back to the bottom-center frame
+    /// and shrank toward the bottom right — so the
+    /// launch frame is the truth and the provider is
+    /// only a fallback for windows restored without a
+    /// fresh launch.
+    private static var recordedIconFrames: [String: CGRect] = [:]
+
+    /// Records the icon frame a guest opens from.
+    public static func recordIconFrame(_ frame: CGRect, forContainer container: String) {
+        guard !container.isEmpty, !frame.isEmpty else { return }
+        recordedIconFrames[container] = frame
+    }
+
     /// The icon frame for a guest's container, or
-    /// `.zero` when no provider knows it.
+    /// `.zero` when neither the launch record nor the
+    /// provider knows it.
     @objc public static func iconFrame(forContainer container: String) -> CGRect {
-        iconFrameProvider?(container) ?? .zero
+        if let recorded = recordedIconFrames[container], !recorded.isEmpty {
+            return recorded
+        }
+        return iconFrameProvider?(container) ?? .zero
     }
 
     private let hostView = VirtualWindowsHostView()
@@ -978,11 +999,9 @@ class AppInfoProvider {
             // dock shows its window controls for a moment.
             decoratedVC?.revealWindowControls()
             UIView.animate(
-                withDuration: Constants.standardAnimationDuration,
+                withDuration: 0.18,
                 delay: 0,
-                usingSpringWithDamping: 1.0,
-                initialSpringVelocity: 0,
-                options: .curveEaseInOut,
+                options: .curveLinear,
                 animations: {
                     view.alpha = 1.0
                     view.transform = .identity

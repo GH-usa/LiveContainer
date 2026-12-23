@@ -74,6 +74,7 @@ extension HomeScreenModel {
             return
         }
         let frame = startFrame ?? iconFrame(of: item) ?? centeredIconFrame()
+        recordLaunchIconFrame(frame, for: item, containers: ["builtinSideStore"])
         let returnPage = page ?? 0
         let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
         LCUtils.zcLog("[ZC] SideStore icon tapped t=\(Date.now.timeIntervalSince1970)")
@@ -92,7 +93,16 @@ extension HomeScreenModel {
             // clearing it here uncovered the bare desktop for
             // the beat between the launch returning and the
             // process dying. The zoom's own watchdog takes it
-            // down if the switch never happens.
+            // down if the switch never happens. In window
+            // mode there is no process switch (2.0.0.84):
+            // the window is already over the cover, so the
+            // cover comes down now instead of lingering
+            // under the window until the watchdog.
+            let windowMode = LCUtils.appGroupUserDefault.object(forKey: "ZCSSWindowMode") as? Bool ?? true
+            if windowMode {
+                self.launchZoom = nil
+                self.launchZoomHandedOff = false
+            }
         }
     }
 
@@ -114,10 +124,13 @@ extension HomeScreenModel {
         }
     }
 
-    /// Launches an app through the coordinator. Guests
-    /// open directly (2.0.0.58): no launch zoom. The
-    /// page showing is saved as zContainer quits on
-    /// the way into the app and comes back to it.
+    /// Launches an app through the coordinator, with
+    /// the B launch animation (2.0.0.85, Jonny: 都改
+    /// B 图标放大，包括客体): the icon expands in
+    /// place to the full screen, as SideStore and
+    /// Settings open. The page showing is saved as
+    /// zContainer quits on the way into the app and
+    /// comes back to it.
     func launch(_ app: LCAppModel, from item: HomeItem? = nil, startingAt startFrame: CGRect? = nil) {
         let returnPage = page ?? 0
         let opened = app.homeKey.map(HomeItem.app)
@@ -138,6 +151,12 @@ extension HomeScreenModel {
         if app.appInfo.isJITNeeded || app.appInfo.is32bit {
             HomeLayoutStorage.saveReturnPage(returnPage)
         }
+        let zoomItem = opened ?? item
+        let frame = startFrame ?? zoomItem.flatMap { iconFrame(of: $0) } ?? centeredIconFrame()
+        if let zoomItem {
+            recordLaunchIconFrame(frame, for: zoomItem,
+                                  containers: app.uiContainers.map(\.folderName))
+        }
         Task {
             let didOpen = await coordinator.open(app) {
                 HomeLayoutStorage.saveReturnPage(returnPage)
@@ -145,15 +164,47 @@ extension HomeScreenModel {
                 if let opened {
                     self.noteOpened(opened)
                 }
-                // Guests open directly (2.0.0.58, Jonny):
-                // no C zoom for guest apps. SideStore
-                // keeps its launch zoom (launchSideStore)
-                // and zContainer keeps its native launch.
+                // B icon zoom for guests too (2.0.0.85):
+                // the same expansion SideStore and
+                // Settings open with, played just before
+                // the window spawns or the process
+                // switches, whichever this launch is.
+                if let zoomItem {
+                    await self.playLaunchZoom(HomeLaunchZoom(item: zoomItem, app: app, iconFrame: frame))
+                }
+            }
+            // Still alive here means a window launch (the
+            // window is over the zoom cover) or a launch
+            // that didn't happen; either way the cover
+            // comes down instead of lingering under the
+            // window until its watchdog (2.0.0.85).
+            if self.launchZoom != nil {
+                self.launchZoom = nil
+                self.launchZoomHandedOff = false
             }
             if didOpen, let opened {
                 noteOpened(opened)
             }
         }
+    }
+
+    /// Records where a guest opens from, so closing
+    /// shrinks back into that same icon (2.0.0.91,
+    /// Jonny: 哪来的回哪去). An app opened from inside
+    /// a folder returns to the folder's icon, the
+    /// folder being closed by then. The window layer
+    /// keys the record by container folder name, with
+    /// "builtinSideStore" for SideStore.
+    private func recordLaunchIconFrame(_ frame: CGRect, for item: HomeItem, containers: [String]) {
+        var target = frame
+        if case .folder(let id, index: _) = layout.slot(of: item),
+           let folderFrame = iconFrame(of: .folder(id)) {
+            target = folderFrame
+        }
+        for container in containers {
+            MultitaskDockManager.recordIconFrame(target, forContainer: container)
+        }
+        LCUtils.zcLog("[ZC] launch icon frame recorded item=\(item) frame=\(target) containers=\(containers)")
     }
 
     /// Plays the launch zoom and returns when it has filled the screen. The

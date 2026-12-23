@@ -144,12 +144,17 @@ struct HomeWallpaperImage: View {
                         Color.black
                             .opacity(isDimmed ? HomeDesign.wallpaperDimming : 0)
                     }
-                    .transition(.opacity)
+                    // No fade-in (2.0.0.83): on a cold
+                    // start where the picture lands a
+                    // frame after the desktop, the
+                    // opacity transition faded the
+                    // wallpaper in over the black base
+                    // — the occasional black-then-
+                    // wallpaper flash. The wallpaper
+                    // cuts in whole, as iOS's does.
                 }
             }
             .clipped()
-            .animation(HomeDesign.modeChange, value: wallpaper.image)
-            .animation(HomeDesign.modeChange, value: wallpaper.videoURL)
             .animation(HomeDesign.modeChange, value: model.isSearching)
             .animation(HomeDesign.modeChange, value: isDimmed)
             .ignoresSafeArea()

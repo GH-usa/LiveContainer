@@ -153,10 +153,11 @@ final class WallpaperStore {
     }
 
     /// Applies the default selection for a newly
-    /// picked video: 720P and 60Hz — 30Hz when the
-    /// source itself runs slower than 60, so the
-    /// default never sits above the source's tier.
-    /// A choice the user made explicitly in settings
+    /// picked video: 720P, and a frame rate hugging
+    /// the source's tier (Jonny, 2026-12-22 23:57
+    /// CST): source ≤45 fps → 30, 46–80 → 60,
+    /// above 80 → 120; unknown source → 60. A
+    /// choice the user made explicitly in settings
     /// is preserved (the commit's clamp still keeps
     /// it inside what the source can use). The
     /// explicit flags are materialized either way,
@@ -168,7 +169,14 @@ final class WallpaperStore {
             videoResolution = 720
         }
         if !fpsExplicit {
-            videoFPS = 60 // default 720P / 60Hz (2.0.0.78)
+            switch sourceFPS {
+            case .some(let fps) where fps <= 45:
+                videoFPS = 30
+            case .some(let fps) where fps > 80:
+                videoFPS = 120
+            default:
+                videoFPS = 60
+            }
         }
         UserDefaults.standard.set(resolutionExplicit, forKey: WallpaperFile.videoResolutionExplicitKey)
         UserDefaults.standard.set(fpsExplicit, forKey: WallpaperFile.videoFPSExplicitKey)
@@ -258,6 +266,7 @@ final class WallpaperStore {
             return
         }
         try WallpaperFile.save(jpeg)
+        DesktopSnapshot.invalidate()
         WallpaperFile.removeVideo()
         WallpaperFile.removeOriginal()
         UserDefaults.standard.removeObject(forKey: WallpaperFile.tendiesIDKey)
@@ -310,6 +319,7 @@ final class WallpaperStore {
             throw WallpaperError.unreadableMedia
         }
         try WallpaperFile.save(prepared.1)
+        DesktopSnapshot.invalidate()
         WallpaperFile.removeVideo()
         WallpaperFile.removeOriginal()
         UserDefaults.standard.set(WallpaperMediaType.tendies.rawValue, forKey: WallpaperFile.mediaTypeKey)
@@ -343,20 +353,30 @@ final class WallpaperStore {
         let setting = generation
         isPreparing = true
         prepareProgress = 0
+        // Every exit clears the spinner (2.0.0.83):
+        // the generation early-returns used to leave
+        // isPreparing set when a newer pick superseded
+        // this one mid-flight, spinning the preview
+        // with nothing running.
+        defer {
+            if setting == generation {
+                isPreparing = false
+                prepareProgress = nil
+            }
+        }
         ZCSideStoreSupport.log("wallpaper video pick start livePhoto=\(isLivePhoto)")
         var stagedOriginal: URL?
         do {
             // The default selection for a new video is
             // applied before transcoding, so the first
-            // pass already runs at 720P / 60Hz (30Hz
-            // under a slower source) wherever the user
+            // pass already runs at 720P and the
+            // source-hugging frame-rate default wherever the user
             // never chose explicitly. The source's own
             // specs are read here too, for the preview
             // badges: they describe the original, not
             // the transcoded file.
-            let (sourceFPS, sourceSize) = await Task.detached(priority: .userInitiated) {
-                (WallpaperVideo.sourceFrameRate(of: source), WallpaperVideo.pixelSize(of: source))
-            }.value
+            let specs = await WallpaperVideo.sourceSpecs(of: source)
+            let (sourceFPS, sourceSize) = (specs.fps, specs.size)
             guard setting == generation else {
                 try? FileManager.default.removeItem(at: source)
                 return
@@ -377,6 +397,7 @@ final class WallpaperStore {
             // rate change can re-transcode from it instead
             // of from the already-bounded copy. Nil when
             // the original is too big to keep.
+            ZCSideStoreSupport.log("wallpaper video pick stage=stage-original")
             ZCSideStoreSupport.log("wallpaper video pick prepared, staging original")
             stagedOriginal = await Task.detached(priority: .userInitiated) {
                 WallpaperFile.stageOriginal(source)
@@ -397,7 +418,14 @@ final class WallpaperStore {
                 try? FileManager.default.removeItem(at: source)
                 return
             }
+            ZCSideStoreSupport.log("wallpaper video pick stage=commit")
             let url = try WallpaperFile.saveVideo(prepared.video, poster: prepared.posterJPEG)
+            // The saved desktop snapshot still shows
+            // the previous wallpaper; drop it so the
+            // next cold start's cover falls back to
+            // this poster instead of flashing the old
+            // one (2.0.0.83).
+            DesktopSnapshot.invalidate()
             WallpaperFile.saveOriginal(stagedOriginal)
             stagedOriginal = nil
             if let sourceFPS {
@@ -418,6 +446,18 @@ final class WallpaperStore {
             videoSourceFPS = sourceFPS
             sourcePixelSize = sourceSize
             clampVideoFPSSelection()
+            // The spinner clears before the commit
+            // lands (2.0.0.88): the pick is done here —
+            // file saved, poster ready — and the
+            // preview must show it even if the desktop
+            // player's install then stalls. It used to
+            // clear in the defer after the revision
+            // bump, so a wedged install left Settings
+            // spinning over the old wallpaper while
+            // the new one was already on disk (exit
+            // and re-enter showed it normal).
+            isPreparing = false
+            prepareProgress = nil
             image = prepared.posterImage
             blurredImage = blurred
             videoURL = url
@@ -441,10 +481,6 @@ final class WallpaperStore {
             throw error
         }
         try? FileManager.default.removeItem(at: source)
-        if setting == generation {
-            isPreparing = false
-            prepareProgress = nil
-        }
         ZCSideStoreSupport.log("wallpaper video pick done")
     }
 
@@ -528,6 +564,10 @@ final class WallpaperStore {
                     return
                 }
                 let url = try WallpaperFile.replaceVideo(video)
+                // Spinner first, commit second, as in
+                // setVideo (2.0.0.88).
+                isPreparing = false
+                prepareProgress = nil
                 videoURL = url
                 videoRevision += 1
                 videoRetranscodeFailed = false
@@ -561,6 +601,7 @@ final class WallpaperStore {
         isPreparing = false
         prepareProgress = nil
         WallpaperFile.remove()
+        DesktopSnapshot.invalidate()
         UserDefaults.standard.removeObject(forKey: WallpaperFile.mediaTypeKey)
         UserDefaults.standard.removeObject(forKey: WallpaperFile.sourceIsLivePhotoKey)
         UserDefaults.standard.removeObject(forKey: WallpaperFile.videoSourceFPSKey)
@@ -591,6 +632,12 @@ final class WallpaperStore {
         // so this launch loads the poster instead of
         // wedging on the same state again.
         WallpaperFile.recoverFromUnpresentedLaunchIfNeeded()
+        // A snapshot saved before the current
+        // wallpaper was picked shows the previous
+        // one; the cover readers check the same
+        // freshness, and dropping it here keeps the
+        // next launch clean too (2.0.0.83).
+        DesktopSnapshot.invalidateIfStaleThanWallpaper()
         // Decode the saved wallpaper synchronously so the first
         // frame after a relaunch (returning from a guest kills and
         // restarts this process) already has it; the async path
@@ -668,9 +715,8 @@ final class WallpaperStore {
         if let video = videoURL, videoSourceFPS == nil || sourcePixelSize == nil {
             let specsURL = WallpaperFile.savedOriginalURL ?? video
             Task {
-                let probed = await Task.detached(priority: .utility) {
-                    (WallpaperVideo.sourceFrameRate(of: specsURL), WallpaperVideo.pixelSize(of: specsURL))
-                }.value
+                let specs = await WallpaperVideo.sourceSpecs(of: specsURL)
+                let probed = (specs.fps, specs.size)
                 guard loading == generation, videoURL == video else {
                     return
                 }

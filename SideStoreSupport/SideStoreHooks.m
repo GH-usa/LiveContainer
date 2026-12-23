@@ -208,6 +208,147 @@ static BOOL ZCPublishDeviceUDID(void);
 
 @end
 
+// Launch cover (2.0.0.91): SideStore opens on its own LaunchView —
+// black screen, icon, name, "正在启动/即将完成" for about a second
+// (Jonny, 2026-12-23: can it go?). The SideStore binary and the
+// signing chain stay untouched; the launch screen is simply never
+// seen. When the first scene connects, a plain systemBackground
+// window goes over it — no icon, no text — and fades out shortly
+// after MyApps loads, which is when SideStore swaps the launch
+// screen for the tab bar. Fail-closed on every side, because this
+// sits in front of renewal and Settings: the cover passes touches
+// through, never becomes key, sits below alert level so SideStore's
+// own alerts still land on top of it, comes down on a 3-second hard
+// cap even if MyApps never loads (pairing, a restored Settings tab),
+// and any exception takes it straight down and never retries. Once
+// per process: a scene reconnect after MyApps has loaded is a
+// return, not a launch, and must not blank the screen.
+@interface SSLaunchCoverWindow : PassthroughWindow
+@end
+
+@implementation SSLaunchCoverWindow
+
+- (BOOL)canBecomeKeyWindow
+{
+    return NO;
+}
+
+@end
+
+static UIWindow *SSLaunchCoverWindowUp;
+static BOOL SSLaunchCoverRaised;
+static BOOL SSMyAppsLoaded;
+static NSTimeInterval SSLaunchCoverRaisedAt;
+static id SSLaunchCoverConnectObserver;
+static id SSLaunchCoverDisconnectObserver;
+
+static void SSLaunchCoverDismiss(NSString *reason, BOOL animated)
+{
+    UIWindow *cover = SSLaunchCoverWindowUp;
+    if (!cover) {
+        return;
+    }
+    // Nil the static first: a second dismissal (the MyApps delay
+    // racing the hard cap) is a no-op, and the fade's completion
+    // owns the window's last moments.
+    SSLaunchCoverWindowUp = nil;
+    ZCSSLog([NSString stringWithFormat:@"launch cover down reason=%@ after=%.2fs",
+        reason, [NSDate date].timeIntervalSince1970 - SSLaunchCoverRaisedAt]);
+    @try {
+        if (animated) {
+            [UIView animateWithDuration:0.25 animations:^{
+                cover.alpha = 0;
+            } completion:^(__unused BOOL finished) {
+                cover.hidden = YES;
+                cover.rootViewController = nil;
+            }];
+        } else {
+            cover.hidden = YES;
+            cover.rootViewController = nil;
+        }
+    } @catch (NSException *exception) {
+        ZCSSLog([NSString stringWithFormat:@"launch cover dismiss failed: %@", exception]);
+        cover.hidden = YES;
+    }
+}
+
+static void SSLaunchCoverRaise(UIWindowScene *windowScene)
+{
+    if (SSLaunchCoverRaised || SSMyAppsLoaded || !windowScene) {
+        return;
+    }
+    // Raised is set before anything can fail: one attempt per
+    // process, whatever happens.
+    SSLaunchCoverRaised = YES;
+    @try {
+        SSLaunchCoverWindow *cover = [[SSLaunchCoverWindow alloc] initWithWindowScene:windowScene];
+        UIViewController *coverController = [[UIViewController alloc] init];
+        coverController.view.backgroundColor = UIColor.systemBackgroundColor;
+        cover.rootViewController = coverController;
+        // Below alert level: SideStore's alerts (pairing, errors)
+        // present over the cover, never under it. The version
+        // window at alert level stays readable over the plain
+        // background, as it is everywhere else.
+        cover.windowLevel = UIWindowLevelAlert - 1;
+        cover.alpha = 1;
+        cover.hidden = NO;
+        SSLaunchCoverWindowUp = cover;
+        SSLaunchCoverRaisedAt = [NSDate date].timeIntervalSince1970;
+        ZCSSLog([NSString stringWithFormat:@"launch cover up scene=%@",
+            windowScene.session.persistentIdentifier ?: @"(nil)"]);
+        // Hard cap: MyApps may never load this launch (pairing
+        // flow, restored non-MyApps tab). Three seconds of plain
+        // background is the worst this cover can ever cost.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            SSLaunchCoverDismiss(@"timeout", YES);
+        });
+    } @catch (NSException *exception) {
+        ZCSSLog([NSString stringWithFormat:@"launch cover failed: %@", exception]);
+        SSLaunchCoverDismiss(@"exception", NO);
+    }
+}
+
+/// MyApps loading is SideStore swapping its launch screen for the
+/// tab bar; the short delay lets that swap (and any crossfade it
+/// runs) finish underneath before the cover fades.
+static void SSLaunchCoverNoteMyAppsLoaded(void)
+{
+    SSMyAppsLoaded = YES;
+    if (!SSLaunchCoverWindowUp) {
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        SSLaunchCoverDismiss(@"myApps", YES);
+    });
+}
+
+static void SSInstallLaunchCover(void)
+{
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    SSLaunchCoverConnectObserver =
+    [center addObserverForName:UISceneWillConnectNotification
+                        object:nil
+                         queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification *notification) {
+        UIScene *scene = notification.object;
+        if ([scene isKindOfClass:UIWindowScene.class]) {
+            SSLaunchCoverRaise((UIWindowScene *)scene);
+        }
+    }];
+    SSLaunchCoverDisconnectObserver =
+    [center addObserverForName:UISceneDidDisconnectNotification
+                        object:nil
+                         queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification *notification) {
+        if (SSLaunchCoverWindowUp &&
+            SSLaunchCoverWindowUp.windowScene == notification.object) {
+            SSLaunchCoverDismiss(@"sceneDisconnect", NO);
+        }
+    }];
+}
+
 @implementation UNUserNotificationCenter(SideStoreHooks)
 
 - (void)lc_addNotificationRequest:(UNNotificationRequest*)request
@@ -312,6 +453,9 @@ void (*SideStoreMyAppsViewController_orig_viewDidload)(UICollectionViewControlle
 void SideStoreMyAppsViewController_hook_viewDidload(UICollectionViewController* self, SEL cmd) {
     if(!SideStoreMyAppsViewController_orig_viewDidload) return;
     SideStoreMyAppsViewController_orig_viewDidload(self, cmd);
+    // The launch cover comes down now that SideStore is past its
+    // LaunchView (see SSLaunchCoverRaise); a no-op once it is down.
+    SSLaunchCoverNoteMyAppsLoaded();
 
     UIImage *escapeImage = [UIImage systemImageNamed:@"escape"];
     UIBarButtonItem *escapeItem = [[UIBarButtonItem alloc] initWithImage:escapeImage
@@ -5682,6 +5826,10 @@ void installSideStoreHooks(void) {
 
     if (!NSUserDefaults.isLiveProcess) {
         SSInstallPairingKeepalive();
+        // Cover SideStore's own launch screen (2.0.0.91); the
+        // observer is in place from +load, before any scene
+        // connects, and the cover itself is fail-closed.
+        SSInstallLaunchCover();
         // add escape button
         Class myAppsClass = PrivClass(MyAppsViewController);
         Method viewDidLoadMethod = myAppsClass ? class_getInstanceMethod(myAppsClass, @selector(viewDidLoad)) : NULL;

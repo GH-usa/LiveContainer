@@ -49,7 +49,7 @@ struct HomePagesView: View {
         .scrollTargetBehavior(.paging)
         .defaultScrollAnchor(.leading)
         .scrollPosition(id: $model.page)
-        .scrollDisabled(model.drag != nil)
+        .scrollDisabled(model.drag != nil && !model.isPageTurning)
         .modifier(HomeScrollPhaseTracking(model: model))
         // A page held for an app being installed goes again when the install
         // fails, and the last page shows instead, as when other pages go.

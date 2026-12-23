@@ -22,6 +22,12 @@ struct HomeScreenView: View {
         let presence = model.searchPresence
 
         ZStack {
+            // The particle animation: over the wallpaper, under the
+            // icons, paused while anything covers the desktop.
+            if !onboarding.coversHomeScreen {
+                HomeAnimationOverlay()
+            }
+
             // The Home Screen is laid out from the screen's top left corner,
             // as on iOS. A reader that covers the whole screen reads its safe
             // area as empty, so the outer reader stays in the safe area and

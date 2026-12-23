@@ -37,6 +37,7 @@ struct HomeIconMenu: View {
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             case .settings:
                 Button("zc.home.editWallpaper".loc, systemImage: "camera.macro", action: model.chooseWallpaper)
+                DesktopAnimationMenuItem()
                 Button("zc.home.importTendies".loc, systemImage: "photo.stack", action: model.importTendies)
                 Button("lc.appList.installFromIpa".loc, systemImage: "doc.badge.plus", action: model.chooseIPA)
                     .disabled(coordinator.isInstalling)

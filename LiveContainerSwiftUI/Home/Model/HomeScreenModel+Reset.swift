@@ -27,6 +27,18 @@ extension HomeScreenModel {
         layout = fresh
         page = 0
         HomeLayoutStorage.save(fresh)
+        // The pages are sorted by name (2.0.0.91,
+        // Jonny: 还原桌面时桌面图标按名称排序); the
+        // dock keeps its fixed Settings/SideStore/
+        // Muse/WeChat order. Log the laid-out order
+        // so a reset can be checked against the log.
+        let names = fresh.pages.flatMap { $0 }.map { item -> String in
+            if case .app(let key) = item {
+                return apps[key]?.displayName ?? key
+            }
+            return "\(item)"
+        }
+        LCUtils.zcLog("[ZC] desktop reset, pages sorted by name: \(names.joined(separator: ", "))")
     }
 
     /// Restore Home Screen (2.0.0.26): the built-in

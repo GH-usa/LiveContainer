@@ -700,6 +700,28 @@ static id ZCDesktopSnapshotImageForScene(id scene) {
             ? @[@"DesktopSnapshotLandscape", @"DesktopSnapshot"]
             : @[@"DesktopSnapshot", @"DesktopSnapshotLandscape"];
         for (NSString *base in names) {
+            // A snapshot saved before the current
+            // wallpaper was written shows the previous
+            // wallpaper (2.0.0.83): covering a cold
+            // start with it flashes that wallpaper
+            // before the desktop lands. The wallpaper
+            // picture's write time is the freshness
+            // line; a snapshot older than it is
+            // skipped and the cover falls back to the
+            // current wallpaper below.
+            NSString *metadataPath0 = [lcAppGroupPath stringByAppendingPathComponent:[base stringByAppendingString:@".json"]];
+            NSData *metadataData0 = [NSData dataWithContentsOfFile:metadataPath0];
+            NSDictionary *metadata0 = metadataData0 ? [NSJSONSerialization JSONObjectWithData:metadataData0 options:0 error:nil] : nil;
+            double savedAt = [metadata0[@"timestamp"] doubleValue];
+            NSArray *supportDirs = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
+            NSString *wallpaperPath = supportDirs.firstObject ? [supportDirs.firstObject stringByAppendingPathComponent:@"Wallpaper.jpg"] : nil;
+            NSDate *wallpaperAt = wallpaperPath.length
+                ? [[NSFileManager defaultManager] attributesOfItemAtPath:wallpaperPath error:nil][NSFileModificationDate]
+                : nil;
+            if (savedAt > 0 && wallpaperAt && savedAt < wallpaperAt.timeIntervalSince1970) {
+                ZCSSLog([NSString stringWithFormat:@"[ZC] desktop snapshot %@ stale (older than current wallpaper), skipping", base]);
+                continue;
+            }
             NSString *imagePath = [lcAppGroupPath stringByAppendingPathComponent:[base stringByAppendingString:@".png"]];
             id image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
             if (image) {
@@ -890,6 +912,29 @@ static void ZCPollGuestCover(void) {
 static void ZCPollHostCover(void) {
     if (ZCHostCoverDown || !ZCHostCoverWindow) {
         return;
+    }
+    // Keep the cover image pinned to the window's
+    // real bounds on every poll (2.0.0.83): the
+    // connect-time frame and the one activation
+    // re-pin could both read a zero or unsettled
+    // bounds, leaving the cover image at a zero
+    // frame over the black window — the occasional
+    // cold start that showed black, then the
+    // wallpaper when the cover came down.
+    @try {
+        CGRect coverBounds = ((CGRect (*)(id, SEL))objc_msgSend)(ZCHostCoverWindow, @selector(bounds));
+        if (coverBounds.size.width > 0 && coverBounds.size.height > 0) {
+            id root = ((id (*)(id, SEL))objc_msgSend)(ZCHostCoverWindow, @selector(rootViewController));
+            id rootView = root ? ((id (*)(id, SEL))objc_msgSend)(root, @selector(view)) : nil;
+            NSArray *subviews = rootView ? ((id (*)(id, SEL))objc_msgSend)(rootView, @selector(subviews)) : nil;
+            for (id subview in subviews) {
+                CGRect frame = ((CGRect (*)(id, SEL))objc_msgSend)(subview, @selector(frame));
+                if (!CGRectEqualToRect(frame, coverBounds)) {
+                    ((void (*)(id, SEL, CGRect))objc_msgSend)(subview, @selector(setFrame:), coverBounds);
+                }
+            }
+        }
+    } @catch (__unused NSException *exception) {
     }
     BOOL showsContent = ZCCoverSceneShowsContent(ZCHostCoverScene, ZCHostCoverWindow);
     if (showsContent && !ZCHostCoverContentLogged) {

@@ -36,7 +36,7 @@ enum SettingsSearch {
     /// Everything search can find.
     @MainActor
     private static func items(apps: [LCAppModel]) -> [SettingsSearchItem] {
-        let pages: [SettingsPage] = [.zeus, .general, .appearance, .wallpaper, .apps, .advanced]
+        let pages: [SettingsPage] = [.zeus, .general, .appearance, .wallpaper, .animation, .apps, .advanced]
         var items = pages.map { page in
             SettingsSearchItem(id: "page.\(page.title)", title: page.title, location: nil, page: page)
         }
@@ -86,6 +86,10 @@ enum SettingsSearch {
                 "zc.settings.wallpaper.dim",
                 "zc.settings.wallpaper.useDefault",
             ]
+        case .animation:
+            [
+                "zc.animation.enable",
+            ] + HomeAnimationEffect.allCases.map(\.titleKey)
         case .apps:
             [
                 "lc.appList.hiddenApps",

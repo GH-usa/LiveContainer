@@ -328,6 +328,25 @@ static id ZCDesktopSnapshotImage(CGSize sceneSize) {
             ? @[@"DesktopSnapshotLandscape", @"DesktopSnapshot"]
             : @[@"DesktopSnapshot", @"DesktopSnapshotLandscape"];
         for (NSString *base in names) {
+            // A snapshot older than the current
+            // wallpaper shows the previous one
+            // (2.0.0.83); skip it and fall back to
+            // the wallpaper. Only judged when the
+            // wallpaper file is here to compare —
+            // in a guest process it isn't, and the
+            // snapshot stands as before.
+            NSString *metadataPath = [groupURL.path stringByAppendingPathComponent:[base stringByAppendingString:@".json"]];
+            NSData *metadataData = [NSData dataWithContentsOfFile:metadataPath];
+            NSDictionary *metadata = metadataData ? [NSJSONSerialization JSONObjectWithData:metadataData options:0 error:nil] : nil;
+            double savedAt = [metadata[@"timestamp"] doubleValue];
+            NSArray *supportDirs = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
+            NSString *wallpaperPath = supportDirs.firstObject ? [supportDirs.firstObject stringByAppendingPathComponent:@"Wallpaper.jpg"] : nil;
+            NSDate *wallpaperAt = wallpaperPath.length
+                ? [[NSFileManager defaultManager] attributesOfItemAtPath:wallpaperPath error:nil][NSFileModificationDate]
+                : nil;
+            if (savedAt > 0 && wallpaperAt && savedAt < wallpaperAt.timeIntervalSince1970) {
+                continue;
+            }
             NSString *imagePath = [groupURL.path stringByAppendingPathComponent:[base stringByAppendingString:@".png"]];
             id image = ((id (*)(id, SEL, id))objc_msgSend)(imageClass, @selector(imageWithContentsOfFile:), imagePath);
             if (image) {

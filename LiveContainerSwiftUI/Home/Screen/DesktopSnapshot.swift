@@ -70,6 +70,65 @@ enum DesktopSnapshot {
     /// does, a covered desktop renders black anyway, and
     /// both used to fire every couple of seconds through
     /// guest runs and page swipes, dropping frames.
+    /// Drops the saved snapshot (2.0.0.83): called
+    /// when the wallpaper changes, so no cover can
+    /// flash the previous wallpaper while a fresh
+    /// capture is still pending. The next cold
+    /// start's cover falls back to the current
+    /// wallpaper picture until a new snapshot lands.
+    static func invalidate() {
+        lastSavedKey = nil
+        lastSavedAt = .distantPast
+        lastCaptureAt = .distantPast
+        guard let groupID = LCSharedUtils.appGroupID() as String?,
+              let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) else {
+            return
+        }
+        for base in ["DesktopSnapshot", "DesktopSnapshotLandscape"] {
+            try? FileManager.default.removeItem(at: groupURL.appending(path: "\(base).png"))
+            try? FileManager.default.removeItem(at: groupURL.appending(path: "\(base).json"))
+        }
+        LCUtils.zcLog("[ZC] desktop snapshot invalidated (wallpaper changed)")
+    }
+
+    /// Drops a snapshot saved before the current
+    /// wallpaper was written (2.0.0.83) — one left
+    /// by an older build, or by a capture the dedup
+    /// key wrongly skipped. It shows the previous
+    /// wallpaper, and a cold start covered by it
+    /// flashes that wallpaper before the desktop
+    /// lands.
+    static func invalidateIfStaleThanWallpaper() {
+        guard let groupID = LCSharedUtils.appGroupID() as String?,
+              let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) else {
+            return
+        }
+        let wallpaperAt = WallpaperFile.wallpaperModifiedAt
+        for base in ["DesktopSnapshot", "DesktopSnapshotLandscape"] {
+            let metadataURL = groupURL.appending(path: "\(base).json")
+            guard let data = try? Data(contentsOf: metadataURL),
+                  let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let savedAt = metadata["timestamp"] as? Double else {
+                continue
+            }
+            let stale: Bool
+            if let wallpaperAt {
+                stale = savedAt < wallpaperAt.timeIntervalSince1970
+            } else {
+                // No custom wallpaper now; a snapshot
+                // keyed to one shows the old custom
+                // wallpaper over the halo.
+                stale = (metadata["wallpaperID"] as? String ?? "").hasPrefix("custom")
+            }
+            if stale {
+                try? FileManager.default.removeItem(at: groupURL.appending(path: "\(base).png"))
+                try? FileManager.default.removeItem(at: metadataURL)
+                lastSavedKey = nil
+                LCUtils.zcLog("[ZC] desktop snapshot dropped: older than current wallpaper")
+            }
+        }
+    }
+
     static func capture(page: Int?, wallpaperID: String?, force: Bool = false) {
         if desktopBusy || WallpaperCoverageMonitor.shared.lastShare >= 0.5 {
             deferCapture(page: page, wallpaperID: wallpaperID, force: force)
@@ -78,7 +137,13 @@ enum DesktopSnapshot {
         let now = Date.now
         guard now.timeIntervalSince(lastCaptureAt) > (force ? 3 : 8) else { return }
         guard let window = MainWindow.window, window.bounds.width > 0, window.bounds.height > 0 else { return }
-        let captureKey = "\(page ?? 0)|\(wallpaperID ?? "")|\(Int(window.bounds.width))x\(Int(window.bounds.height))|\(window.windowScene?.interfaceOrientation.rawValue ?? 0)"
+        // Nil means "whatever wallpaper is current"
+        // (2.0.0.83): the fingerprint, never a
+        // constant, so a wallpaper change re-captures
+        // instead of deduping against the previous
+        // wallpaper's snapshot.
+        let effectiveWallpaperID = wallpaperID ?? WallpaperFile.snapshotFingerprint
+        let captureKey = "\(page ?? 0)|\(effectiveWallpaperID)|\(Int(window.bounds.width))x\(Int(window.bounds.height))|\(window.windowScene?.interfaceOrientation.rawValue ?? 0)"
         if captureKey == lastSavedKey {
             // A non-forced capture of the desktop the
             // saved snapshot already shows renders
@@ -156,7 +221,7 @@ enum DesktopSnapshot {
             "scale": format.scale,
             "orientation": window.windowScene?.interfaceOrientation.rawValue ?? 0,
             "page": page ?? 0,
-            "wallpaperID": wallpaperID ?? "",
+            "wallpaperID": effectiveWallpaperID,
             "timestamp": now.timeIntervalSince1970,
         ]
         // One file per orientation (2.0.0.31): a single file

@@ -171,16 +171,53 @@ enum WallpaperFile {
         URL.applicationSupportDirectory.appending(path: "Wallpaper.\(ext)")
     }
 
-    /// The saved wallpaper video's file, when there is
-    /// one.
-    static var savedVideoURL: URL? {
-        for ext in videoExtensions {
-            let candidate = videoURL(extension: ext)
-            if FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) {
-                return candidate
+    /// A fresh video file name for one commit
+    /// (2.0.0.90), so a pick never overwrites the
+    /// file the desktop player has open.
+    private static func uniqueVideoURL(extension ext: String) -> URL {
+        URL.applicationSupportDirectory.appending(path: "Wallpaper-\(Int(Date().timeIntervalSince1970 * 1000)).\(ext)")
+    }
+
+    /// Every saved wallpaper video file: the legacy
+    /// fixed name and the per-commit unique names
+    /// (2.0.0.90). A commit used to overwrite the
+    /// fixed path while the desktop player still had
+    /// it open; each commit now lands at a fresh
+    /// name and the old file is pruned at the next
+    /// launch, when no player holds it.
+    private static var allVideoURLs: [URL] {
+        let directory = URL.applicationSupportDirectory
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))) ?? []
+        return names.compactMap { name in
+            let ext = (name as NSString).pathExtension.lowercased()
+            guard videoExtensions.contains(ext),
+                  name == "Wallpaper.\(ext)" || name.hasPrefix("Wallpaper-") else {
+                return nil
             }
+            return directory.appending(path: name)
         }
-        return nil
+    }
+
+    /// The saved wallpaper video's file, when there is
+    /// one: the newest of them.
+    static var savedVideoURL: URL? {
+        allVideoURLs.max { lhs, rhs in
+            let left = (try? FileManager.default.attributesOfItem(atPath: lhs.path(percentEncoded: false)))?[.modificationDate] as? Date ?? .distantPast
+            let right = (try? FileManager.default.attributesOfItem(atPath: rhs.path(percentEncoded: false)))?[.modificationDate] as? Date ?? .distantPast
+            return left < right
+        }
+    }
+
+    /// Deletes every saved video file but the newest.
+    /// Called at launch load, before any player is
+    /// built, so no open file is pulled away.
+    private static func pruneOldVideoFiles() {
+        guard let keep = savedVideoURL else {
+            return
+        }
+        for candidate in allVideoURLs where candidate != keep {
+            try? FileManager.default.removeItem(at: candidate)
+        }
     }
 
     private static func originalURL(extension ext: String) -> URL {
@@ -199,6 +236,41 @@ enum WallpaperFile {
         return nil
     }
 
+    /// When the saved wallpaper picture was last
+    /// written, or nil when none is saved. A desktop
+    /// snapshot older than this shows the previous
+    /// wallpaper and must not cover a cold start
+    /// (2.0.0.83).
+    static var wallpaperModifiedAt: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)))?[.modificationDate] as? Date
+    }
+
+    /// What the current wallpaper is, for the desktop
+    /// snapshot's dedup key (2.0.0.83): the picture's
+    /// size and write time (and the video's), so
+    /// picking a different custom wallpaper actually
+    /// changes the key. The old key was the constant
+    /// "custom" for every chosen wallpaper, so the
+    /// capture after a change deduped away and the
+    /// saved snapshot kept showing the previous
+    /// wallpaper on cold starts.
+    static var snapshotFingerprint: String {
+        func stamp(_ file: URL) -> String {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+            let size = attributes?[.size] as? Int ?? -1
+            let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+            return "\(size)@\(Int(modified))"
+        }
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
+            return "halo"
+        }
+        var fingerprint = "custom-\(stamp(url))"
+        if let video = savedVideoURL {
+            fingerprint += "-\(stamp(video))"
+        }
+        return fingerprint
+    }
+
     /// The saved wallpaper, decoded for drawing, or nil when there's none.
     /// The saved media type says whether the JPEG is the wallpaper or a
     /// video's poster; no saved type (a wallpaper from before videos)
@@ -206,6 +278,7 @@ enum WallpaperFile {
     /// missing falls back to its poster as a photo wallpaper, so
     /// something of the chosen wallpaper survives.
     static func loadSaved() -> WallpaperLoaded? {
+        pruneOldVideoFiles()
         guard let image = UIImage(contentsOfFile: url.path(percentEncoded: false))?.preparingForDisplay() else {
             return nil
         }
@@ -257,22 +330,19 @@ enum WallpaperFile {
     /// re-arm it.
     private static var launchRecoveryChecked = false
 
-    /// Launch recovery (2.0.0.79): when the previous
-    /// launch never presented the desktop — it wedged
-    /// or crashed before the first frame, and killing
-    /// it only reloaded the same state — the risky
-    /// wallpaper state is quarantined before this
-    /// launch loads it: the video and its kept
-    /// original are renamed aside (never deleted),
-    /// the media type falls back to the poster, and a
-    /// tendies selection is dropped. A second
-    /// consecutive unpresented launch also quarantines
-    /// the poster itself, leaving the halo. The
-    /// desktop then comes up on a picture, and the
-    /// person can pick the video again. Runs once per
-    /// process, at the first wallpaper load; the state
-    /// file is re-armed to unpresented until
-    /// `markDesktopPresented` lands.
+    /// Launch recovery (2.0.0.79; 2.0.0.90 per
+    /// Jonny 23:00 CST): a launch that never
+    /// presented the desktop — wedged or crashed
+    /// before its first frames — quarantines the
+    /// whole custom wallpaper before this launch
+    /// loads it (video, kept original and poster
+    /// renamed aside, never deleted), so the
+    /// default wallpaper shows: no black desktop,
+    /// no video first frame left standing. Runs
+    /// once per process, at the first wallpaper
+    /// load; the state file is re-armed to
+    /// unpresented until `markDesktopPresented`
+    /// lands after presented frames.
     static func recoverFromUnpresentedLaunchIfNeeded() {
         guard !launchRecoveryChecked else {
             return
@@ -290,11 +360,15 @@ enum WallpaperFile {
         let count = Int(previous.split(separator: ":").last ?? "") ?? 1
         let stamp = Int(Date().timeIntervalSince1970)
         var quarantined: [String] = []
+        for candidate in allVideoURLs {
+            if quarantine(candidate, stamp: stamp) {
+                quarantined.append(candidate.lastPathComponent)
+            }
+        }
         for ext in videoExtensions {
-            for candidate in [videoURL(extension: ext), originalURL(extension: ext)] {
-                if quarantine(candidate, stamp: stamp) {
-                    quarantined.append(candidate.lastPathComponent)
-                }
+            let candidate = originalURL(extension: ext)
+            if quarantine(candidate, stamp: stamp) {
+                quarantined.append(candidate.lastPathComponent)
             }
         }
         let savedType = UserDefaults.standard.string(forKey: mediaTypeKey)
@@ -306,7 +380,12 @@ enum WallpaperFile {
             UserDefaults.standard.removeObject(forKey: sourcePixelWidthKey)
             UserDefaults.standard.removeObject(forKey: sourcePixelHeightKey)
         }
-        if count >= 2, quarantine(url, stamp: stamp) {
+        // Back to the default wallpaper whole
+        // (Jonny 23:00 CST): no black desktop, no
+        // video first frame left standing as the
+        // wallpaper. The poster is quarantined with
+        // the video, so the halo shows.
+        if quarantine(url, stamp: stamp) {
             quarantined.append(url.lastPathComponent)
         }
         // Keep the count climbing while launches keep
@@ -485,13 +564,14 @@ enum WallpaperFile {
         guard videoExtensions.contains(ext) else {
             throw WallpaperError.unreadableMedia
         }
-        let destination = videoURL(extension: ext)
+        let destination = uniqueVideoURL(extension: ext)
         try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
         // The poster first: if the video move then fails,
         // what's saved is still a picture wallpaper, not
-        // a video pointing at a stale poster.
+        // a video pointing at a stale poster. The old
+        // video file stays until the next launch prunes
+        // it: the desktop player may still hold it open.
         try save(jpeg)
-        removeVideo()
         try FileManager.default.moveItem(at: prepared, to: destination)
         return destination
     }
@@ -505,9 +585,8 @@ enum WallpaperFile {
         guard videoExtensions.contains(ext) else {
             throw WallpaperError.unreadableMedia
         }
-        let destination = videoURL(extension: ext)
+        let destination = uniqueVideoURL(extension: ext)
         try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-        removeVideo()
         try FileManager.default.moveItem(at: prepared, to: destination)
         return destination
     }
@@ -650,8 +729,8 @@ enum WallpaperFile {
     /// extension it has. The kept original stays: a
     /// re-transcode replaces the video from it.
     static func removeVideo() {
-        for ext in videoExtensions {
-            try? FileManager.default.removeItem(at: videoURL(extension: ext))
+        for candidate in allVideoURLs {
+            try? FileManager.default.removeItem(at: candidate)
         }
     }
 

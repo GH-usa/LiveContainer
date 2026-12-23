@@ -101,6 +101,13 @@ final class HomeScreenModel {
     @ObservationIgnored var reflowTask: Task<Void, Never>?
     @ObservationIgnored var pageTurnDirection = 0
     @ObservationIgnored var pageTurnTask: Task<Void, Never>?
+    /// A page turn is animating while an icon is dragged (2.0.0.93):
+    /// the paging scroll view is disabled mid-drag, which also
+    /// swallowed the programmatic scroll to the new page — the icon
+    /// crossed pages in the data while the screen stayed put. The
+    /// scroll view unlocks for the turn's animation, then locks again.
+    var isPageTurning = false
+    @ObservationIgnored var pageTurnUnlockTask: Task<Void, Never>?
 
     /// Counts long presses on the wallpaper, each of
     /// which replays a Live Photo wallpaper from its

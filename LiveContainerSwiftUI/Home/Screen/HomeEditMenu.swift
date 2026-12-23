@@ -22,6 +22,7 @@ struct HomeEditMenu: View {
             Section {
                 Button("zc.home.customize".loc, systemImage: "paintbrush", action: customize)
                 Button("zc.home.editWallpaper".loc, systemImage: "camera.macro", action: chooseWallpaper)
+                DesktopAnimationMenuItem()
             }
             // The App IDs widget (2.0.0.51): two sizes,
             // the wide one across four places. It is the

@@ -265,8 +265,17 @@ final class ZCTaskSwitcherController: NSObject {
         startPage = initialPage
         observeAppLifecycle()
 
-        // The window in front shrinks from where it stands into its card;
-        // the rest fade in around it, a step later the further they are.
+        // The window in front shrinks from where it stands into its card.
+        // The rest arrive the way iOS's cards do from the Home Screen
+        // (2.0.0.91): a little larger than their card and offset down and
+        // to the right, settling up and left into place as they fade in,
+        // a step later the further they are from the opening page. From
+        // the desktop there is no front window — every card was
+        // minimized — so this arrival is the whole entrance there,
+        // instead of the bare fade it was. The resting center and
+        // transform layoutDeck just placed are captured first and are
+        // exactly what the animation returns each card to, so the deck
+        // at rest is unchanged.
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let front = placements.last { !$0.savedHidden }
         if let front, !reduceMotion {
@@ -274,9 +283,30 @@ final class ZCTaskSwitcherController: NSObject {
             front.view.transform = front.savedTransform
             front.shadowView?.alpha = 0
         }
+        var arrivals: [(placement: ZCSwitcherPlacement, center: CGPoint,
+                        transform: CGAffineTransform, shadowCenter: CGPoint,
+                        shadowTransform: CGAffineTransform)] = []
         for placement in placements where placement !== front {
             placement.view.alpha = reduceMotion ? 1 : 0
             placement.shadowView?.alpha = reduceMotion ? 1 : 0
+            guard !reduceMotion else { continue }
+            let restingCenter = placement.view.center
+            let restingTransform = placement.view.transform
+            let restingShadowCenter = placement.shadowView?.center ?? restingCenter
+            let restingShadowTransform = placement.shadowView?.transform ?? .identity
+            arrivals.append((placement, restingCenter, restingTransform,
+                             restingShadowCenter, restingShadowTransform))
+            // Down and to the right of the card's place, by a share of
+            // the card's own size, and 15% larger around that offset
+            // center: enough travel to read as arriving, not flying.
+            let offset = CGPoint(x: placement.previewRect.width * 0.08,
+                                 y: placement.previewRect.height * 0.05)
+            placement.view.center = CGPoint(x: restingCenter.x + offset.x,
+                                            y: restingCenter.y + offset.y)
+            placement.view.transform = restingTransform.scaledBy(x: 1.15, y: 1.15)
+            placement.shadowView?.center = CGPoint(x: restingShadowCenter.x + offset.x,
+                                                   y: restingShadowCenter.y + offset.y)
+            placement.shadowView?.transform = restingShadowTransform.scaledBy(x: 1.15, y: 1.15)
         }
         titleContainer?.alpha = reduceMotion ? 1 : 0
         scrollView?.isScrollEnabled = false
@@ -306,14 +336,26 @@ final class ZCTaskSwitcherController: NSObject {
             }
         }
         entrance.startAnimation()
-        if !reduceMotion {
-            for placement in placements where placement !== front {
-                let delay = min(0.045 * CGFloat(abs(placement.index - initialPage)), 0.2)
-                UIView.animate(withDuration: 0.25, delay: delay, options: [.curveEaseOut]) { [weak self] in
-                    guard let self, isOpen else { return }
-                    placement.view.alpha = 1
-                    placement.shadowView?.alpha = 1
-                }
+        // The non-front cards settle into the places captured above, on
+        // the entrance spring's own timing so the whole deck — backdrop
+        // blur, front card, titles, arrivals — moves as one. The
+        // completion's layoutDeck writes these same resting values, so
+        // a far card still travelling when it runs is corrected to
+        // exactly where it was already heading, never snapped.
+        for arrival in arrivals {
+            let placement = arrival.placement
+            let delay = min(0.03 * CGFloat(abs(placement.index - initialPage)), 0.12)
+            UIView.animate(withDuration: Spring.entrance.duration, delay: delay,
+                           usingSpringWithDamping: Spring.entrance.damping,
+                           initialSpringVelocity: 0,
+                           options: []) { [weak self] in
+                guard let self, isOpen else { return }
+                placement.view.center = arrival.center
+                placement.view.transform = arrival.transform
+                placement.view.alpha = 1
+                placement.shadowView?.center = arrival.shadowCenter
+                placement.shadowView?.transform = arrival.shadowTransform
+                placement.shadowView?.alpha = 1
             }
         }
 

@@ -878,6 +878,15 @@ extension LCUtils {
             if windowMode {
                 await prepareForForegroundSideStore()
                 ZCSideStoreSupport.log("openSideStore: LiveProcess window mode")
+                // The launch zoom runs in window mode too
+                // (2.0.0.84): willLaunch only reached the
+                // classic path, so the default window mode
+                // never played it and SideStore opened with
+                // the window's own original animation,
+                // however the zoom was tuned. Settings-way
+                // tile expansion first, then the window
+                // lands over its cover.
+                await willLaunch?()
                 try await sideStoreApp.runApp(multitask: true, bundleIdOverride: "builtinSideStore", urlStr: urlStr)
             } else {
                 await closeSideStoreWindowIfNeeded()

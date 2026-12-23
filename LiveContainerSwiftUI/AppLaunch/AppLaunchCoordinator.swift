@@ -1194,7 +1194,7 @@ final class AppLaunchCoordinator {
     }
 
     /// Patches a new app and signs it when it needs it, off the main actor:
-    /// patching and listing the bundle for ZSign read every file in it. ZSign
+    /// patching and listing the bundle for the signer read every file in it. the signer
     /// then signs on its own queue; its progress fills 20 units of
     /// `progress`, and the signature check after it fills the last 10
     /// (2.0.0.47), so the tail reports instead of sitting still.

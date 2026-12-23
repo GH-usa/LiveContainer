@@ -82,8 +82,6 @@ struct HomePresentedScreenView: View {
             let full = CGRect(origin: .zero, size: geometry.size)
             let iconFrame = model.settingsIconFrame ?? full
             let tile = tileFrame(iconFrame: iconFrame, full: full)
-            let scaleX = full.width > 0 ? tile.width / full.width : 1
-            let scaleY = full.height > 0 ? tile.height / full.height : 1
 
             ZStack {
                 // The tile's ground: the grouped color
@@ -93,20 +91,22 @@ struct HomePresentedScreenView: View {
                     .frame(width: tile.width, height: tile.height)
                     .position(x: tile.midX, y: tile.midY)
 
-                // Settings at full size, scaled into the
-                // tile the way iOS scales a zooming app,
-                // fading in over the second half.
+                // Settings at full size, top-anchored to
+                // the tile and revealed by its mask as it
+                // grows (2.0.0.85, B icon zoom): scaling
+                // the whole screen non-uniformly into the
+                // tile stretched the navigation bar
+                // vertically while the tile's aspect
+                // changed, and the top of Settings
+                // jittered through the expansion. Anchored
+                // at the tile's top edge, the bar only
+                // travels with the tile, smoothly.
                 SettingsView()
                     .frame(width: full.width, height: full.height)
-                    .scaleEffect(x: scaleX, y: scaleY, anchor: .center)
-                    .offset(x: tile.midX - full.midX, y: tile.midY - full.midY)
+                    .offset(x: tile.midX - full.midX, y: tile.minY - full.minY)
                     .opacity(contentOpacity)
                     .allowsHitTesting(expandProgress == 1 && shrinkProgress == 0)
 
-                HomeSettingsArtwork(size: 84, cornerRadius: 19)
-                    .scaleEffect(max(tile.width, 1) / 84 * iconArtworkFraction)
-                    .position(x: tile.midX, y: tile.midY)
-                    .opacity(iconOpacity)
             }
             .frame(width: full.width, height: full.height)
             .mask {
@@ -117,7 +117,7 @@ struct HomePresentedScreenView: View {
         }
         .ignoresSafeArea()
         .onAppear {
-            withAnimation(.easeOut(duration: 0.3)) {
+            withAnimation(.linear(duration: 0.18)) {
                 expandProgress = 1
             }
         }
@@ -125,7 +125,7 @@ struct HomePresentedScreenView: View {
             guard model.settingsShrinkRequested else {
                 return
             }
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(.linear(duration: 0.16)) {
                 shrinkProgress = 1
             } completion: {
                 model.finishSettingsShrink()
@@ -151,23 +151,7 @@ struct HomePresentedScreenView: View {
     /// Settings itself: fades in over the expansion's
     /// second half, out again as the shrink runs.
     private var contentOpacity: Double {
-        smoothstep(0.5, 1, expandProgress) * (1 - smoothstep(0.3, 0.8, shrinkProgress))
-    }
-
-    /// The icon artwork riding the tile: there at the
-    /// first frame, gone once Settings has faded in,
-    /// back as the shrink lands on the icon.
-    private var iconOpacity: Double {
-        let opening = 1 - smoothstep(0.35, 0.7, expandProgress)
-        return opening + (1 - opening) * smoothstep(0.5, 1, shrinkProgress)
-    }
-
-    /// How much of the tile's width the icon artwork
-    /// takes while riding it: the whole tile at the
-    /// icon's frame, settling to its launch-screen
-    /// size as the tile fills the screen.
-    private var iconArtworkFraction: Double {
-        1 - 0.55 * expandProgress * (1 - shrinkProgress)
+        smoothstep(0.25, 1, expandProgress) * (1 - smoothstep(0.3, 0.8, shrinkProgress))
     }
 
     /// The frame partway from `from` to `to`.
