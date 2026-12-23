@@ -77,3 +77,9 @@ jobs:
           gh release upload zc assets/zc/apps.json --clobber
           gh release edit zc-ss --title "zContainer+SideStore" --notes-file /tmp/notes-one.md
           gh release upload zc-ss assets/zcss/apps.json --clobber
+          # Source-branch copies (Jonny, 2026-12-24): Source release
+          # zc.json / zc-ss.json mirror these two assets. This
+          # workflow's token cannot write another repo, so the
+          # 30-minute merge sync (merge_sources.py sync_zc_sources)
+          # propagates each publish there; do not delete those files
+          # in only-latest cleanups.
