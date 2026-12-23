@@ -194,7 +194,7 @@ private struct ShareInstallGridEntry: View {
 
     var body: some View {
         Button {
-            Task { await viewModel.installSharedFileInLiveContainer(context: extensionContext) }
+            Task { await viewModel.installSharedItemInLiveContainer(context: extensionContext) }
         } label: {
             VStack(spacing: 7) {
                 Image(systemName: "square.and.arrow.down")

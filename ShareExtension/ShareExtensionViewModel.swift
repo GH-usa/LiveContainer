@@ -11,6 +11,11 @@ final class ShareExtensionViewModel: ObservableObject {
     @Published var hiddenUnlocked = false
     @Published var isLaunching = false
     @Published var errorMessage: String?
+    /// 无扩展名 https 链接经 HEAD 探活确认指向 .ipa/.tipa 后，
+    /// 记下被确认的原始链接，安装入口才出现；探活失败保持 nil。
+    @Published private(set) var confirmedInstallLink: URL?
+    private var installLinkProbeTask: Task<Void, Never>?
+    private var installLinkProbeURL: URL?
 
     var allApps: [ShareApp] = []
     var preferDarkIcons = false
@@ -30,6 +35,7 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     deinit {
+        installLinkProbeTask?.cancel()
         if privateDocAccessing {
             privateDocURL?.stopAccessingSecurityScopedResource()
         }
@@ -46,21 +52,28 @@ final class ShareExtensionViewModel: ObservableObject {
                     self.payload.kind = loaded
                 }
                 if let url = await MainActor.run(body: { self.payload.sharedURL }) {
+                    // HEAD 探活独立异步跑，不等推荐应用的关联域名查询。
+                    await MainActor.run {
+                        self.refreshInstallLinkConfirmation(for: url)
+                    }
                     await refreshRecommendation(for: url)
                 } else {
                     await MainActor.run {
                         self.recommendedBundleIDs = []
+                        self.resetInstallLinkConfirmation()
                     }
                 }
             } catch {
                 await MainActor.run {
                     self.payload.kind = .failed(error.localizedDescription)
+                    self.resetInstallLinkConfirmation()
                 }
             }
         }
     }
 
     func cancelRequest() {
+        installLinkProbeTask?.cancel()
         currentContext?.cancelRequest(withError: ShareExtensionError("Cancelled"))
     }
 
@@ -96,9 +109,10 @@ final class ShareExtensionViewModel: ObservableObject {
 
     func suggestedApps() -> [ShareApp] {
         var apps = recommendedApps()
-        // 分享 IPA 时，推荐区在「安装」旁带上 SideStore：
+        // 分享 IPA 文件时，推荐区在「安装」旁带上 SideStore：
         // 点它把 IPA 交给内置 SideStore 签名安装到主屏幕。
-        if shouldShowInstallAction(),
+        // 链接型分享只给宿主安装入口，SS 对 https 链接的处理未验证，不扩大范围。
+        if case .file = payload.kind, shouldShowInstallAction(),
            let sideStoreApp = visibleApps.first(where: { $0.isBuiltInSideStore }),
            !apps.contains(where: { $0.id == sideStoreApp.id }) {
             apps.append(sideStoreApp)
@@ -406,31 +420,55 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     func shouldShowInstallAction() -> Bool {
-        guard case .file(let fileURL) = payload.kind else {
+        switch payload.kind {
+        case .file(let fileURL):
+            return Self.isInstallableExtension(fileURL.pathExtension)
+        case .url(let url):
+            guard url.scheme?.lowercased() == "https" else {
+                return false
+            }
+            if Self.urlNamesInstallableFile(url) {
+                return true
+            }
+            // 无扩展名链接要等 HEAD 探活确认后才显示（见探活逻辑）。
+            return url.pathExtension.isEmpty && confirmedInstallLink == url
+        case .loading, .empty, .failed:
             return false
         }
-        let ext = fileURL.pathExtension.lowercased()
-        return ext == "ipa" || ext == "tipa"
     }
 
-    func installSharedFileInLiveContainer(context: NSExtensionContext?) async {
+    func installSharedItemInLiveContainer(context: NSExtensionContext?) async {
         if isLaunching {
             return
         }
-        guard case .file(let fileURL) = payload.kind else {
+        // 点击时再验一遍判定，入口显示后 payload 变了也不误装。
+        guard shouldShowInstallAction() else {
+            return
+        }
+        let installAddress: String
+        switch payload.kind {
+        case .file(let fileURL):
+            installAddress = fileURL.absoluteString
+        case .url(let url):
+            installAddress = url.absoluteString
+        case .loading, .empty, .failed:
             return
         }
         isLaunching = true
         defer { isLaunching = false }
 
         do {
-            try storeBookmark(for: fileURL)
+            // 只有文件型分享存安全书签（宿主凭书签放行本地文件）；
+            // https 链接宿主 InstallLinkPolicy 直接放行下载，不碰书签。
+            if case .file(let fileURL) = payload.kind {
+                try storeBookmark(for: fileURL)
+            }
             let ownScheme: String = LCSharedUtils.hostAppUrlScheme()
             guard var components = URLComponents(string: "\(ownScheme)://install") else {
                 throw ShareExtensionError("Unable to build install URL.")
             }
             components.queryItems = [
-                URLQueryItem(name: "url", value: fileURL.absoluteString)
+                URLQueryItem(name: "url", value: installAddress)
             ]
             guard let installURL = components.url else {
                 throw ShareExtensionError("Unable to build install URL.")
@@ -441,6 +479,172 @@ final class ShareExtensionViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - 分享链接安装判定
+
+    private nonisolated static func isInstallableExtension(_ ext: String) -> Bool {
+        let ext = ext.lowercased()
+        return ext == "ipa" || ext == "tipa"
+    }
+
+    private nonisolated static func isInstallableFilename(_ filename: String) -> Bool {
+        let name = filename.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return (name.hasSuffix(".ipa") && name.count > ".ipa".count)
+            || (name.hasSuffix(".tipa") && name.count > ".tipa".count)
+    }
+
+    /// URL 路径最后一段（百分号解码后）是否为 .ipa/.tipa 文件名，
+    /// 查询串和片段不参与判定，`app%2Eipa` 这类编码写法也能认。
+    private nonisolated static func urlNamesInstallableFile(_ url: URL) -> Bool {
+        let lastComponent = (url.path(percentEncoded: false) as NSString).lastPathComponent
+        return isInstallableFilename(lastComponent)
+    }
+
+    /// 只有 https 且无扩展名的链接才需要探活：直接以 .ipa/.tipa 结尾的
+    /// 同步显示，带其它扩展名的不探活、不显示（失败关闭）。
+    private func refreshInstallLinkConfirmation(for url: URL) {
+        guard url.scheme?.lowercased() == "https", url.pathExtension.isEmpty else {
+            resetInstallLinkConfirmation()
+            return
+        }
+        // loadPayload 可能被调两次（viewDidLoad + beginRequest），同一链接不重复探活。
+        guard installLinkProbeURL != url else {
+            return
+        }
+        installLinkProbeTask?.cancel()
+        installLinkProbeURL = url
+        confirmedInstallLink = nil
+        installLinkProbeTask = Task { [weak self] in
+            let confirmed = await Self.probeInstallLink(url)
+            guard !Task.isCancelled, let self, self.installLinkProbeURL == url else {
+                return
+            }
+            // 记原始链接而非重定向后的地址：点击时宿主拿原链接重新下载，
+            // 短链/签名链的重定向由宿主下载链自己走。
+            self.confirmedInstallLink = confirmed ? url : nil
+        }
+    }
+
+    private func resetInstallLinkConfirmation() {
+        installLinkProbeTask?.cancel()
+        installLinkProbeTask = nil
+        installLinkProbeURL = nil
+        confirmedInstallLink = nil
+    }
+
+    /// 对无扩展名链接发一次 HEAD（5 秒超时，含重定向全程），
+    /// 最终 URL 路径或 Content-Disposition 文件名是 .ipa/.tipa 才算确认。
+    /// 超时、网络错误、非 2xx、重定向降级到非 https 一律不确认。
+    private nonisolated static func probeInstallLink(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        request.httpMethod = "HEAD"
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 5
+        configuration.timeoutIntervalForResource = 5
+        configuration.waitsForConnectivity = false
+        // 探活不带也不存 Cookie/凭据，不把登录态漏给被分享的链接。
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+
+        do {
+            let (_, response) = try await session.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200..<300).contains(httpResponse.statusCode),
+                  let finalURL = httpResponse.url,
+                  finalURL.scheme?.lowercased() == "https" else {
+                return false
+            }
+            if urlNamesInstallableFile(finalURL) {
+                return true
+            }
+            guard let disposition = httpResponse.value(forHTTPHeaderField: "Content-Disposition"),
+                  let filename = contentDispositionFilename(disposition) else {
+                return false
+            }
+            return isInstallableFilename(filename)
+        } catch {
+            return false
+        }
+    }
+
+    /// 取 Content-Disposition 里的文件名，优先 RFC 5987 的 filename*
+    /// （`filename*=UTF-8''App%20Name.ipa`），其次 filename（带引号或不带）。
+    private nonisolated static func contentDispositionFilename(_ header: String) -> String? {
+        for key in ["filename*", "filename"] {
+            var searchStart = header.startIndex
+            while let keyRange = header.range(of: key, options: .caseInsensitive, range: searchStart..<header.endIndex) {
+                searchStart = keyRange.upperBound
+                // 键名前必须是开头或分隔符，避免命中 xfilename 这类参数名；
+                // filename 也不能命中 filename* 的前半截（下面等号校验会挡住）。
+                if keyRange.lowerBound > header.startIndex {
+                    let before = header[header.index(before: keyRange.lowerBound)]
+                    guard before == ";" || before == " " || before == "\t" else {
+                        continue
+                    }
+                }
+                var cursor = keyRange.upperBound
+                while cursor < header.endIndex, header[cursor] == " " || header[cursor] == "\t" {
+                    cursor = header.index(after: cursor)
+                }
+                guard cursor < header.endIndex, header[cursor] == "=" else {
+                    continue
+                }
+                cursor = header.index(after: cursor)
+                while cursor < header.endIndex, header[cursor] == " " || header[cursor] == "\t" {
+                    cursor = header.index(after: cursor)
+                }
+                guard cursor < header.endIndex else {
+                    continue
+                }
+
+                let rawValue: String
+                if header[cursor] == "\"" {
+                    var value = ""
+                    var index = header.index(after: cursor)
+                    while index < header.endIndex {
+                        let character = header[index]
+                        if character == "\\" {
+                            let next = header.index(after: index)
+                            guard next < header.endIndex else {
+                                break
+                            }
+                            value.append(header[next])
+                            index = header.index(after: next)
+                            continue
+                        }
+                        if character == "\"" {
+                            break
+                        }
+                        value.append(character)
+                        index = header.index(after: index)
+                    }
+                    rawValue = value
+                } else {
+                    let valueEnd = header[cursor...].firstIndex(of: ";") ?? header.endIndex
+                    rawValue = String(header[cursor..<valueEnd])
+                }
+
+                var filename = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if key == "filename*" {
+                    // 去掉 charset'lang' 前缀。
+                    let parts = filename.split(separator: "'", maxSplits: 2, omittingEmptySubsequences: false)
+                    if parts.count == 3 {
+                        filename = String(parts[2])
+                    }
+                }
+                filename = filename.removingPercentEncoding ?? filename
+                filename = filename.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !filename.isEmpty {
+                    return filename
+                }
+            }
+        }
+        return nil
     }
 
     private func preparePayloadForLaunch() throws -> String? {
