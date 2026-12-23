@@ -15,10 +15,10 @@ zContainer（简称 ZC）由 [Jonny](https://github.com/Jonny-Zhou) 维护。它
 
 | 版本 | 说明 | 下载 |
 | --- | --- | --- |
-| zContainer 独立版 | 桌面 + 容器，需用 AltStore Classic 等工具签名安装和续签 | [zContainer.ipa](https://github.com/Jonny-Zhou/zContainer/releases/download/zc/zContainer.ipa) |
-| zContainer+SideStore 二合一 | 内置 SideStore，可自签名、后台续签，推荐 | [zContainer+SideStore.ipa](https://github.com/Jonny-Zhou/zContainer/releases/download/zc-ss/zContainer%2BSideStore.ipa) |
+| zContainer 独立版 | 桌面 + 容器，需用 AltStore Classic 等工具签名安装和续签 | [zContainer.ipa](https://github.com/Jonny-Zhou/zContainer/releases/download/latest/zContainer.ipa) |
+| zContainer+SideStore 二合一 | 内置 SideStore，可自签名、后台续签，推荐 | [zContainer+SideStore.ipa](https://github.com/Jonny-Zhou/zContainer/releases/download/latest/zContainer%2BSideStore.ipa) |
 
-历史版本见 [Releases](https://github.com/Jonny-Zhou/zContainer/releases)。更新时覆盖安装即可，不要卸载，客体应用和数据都会保留。
+只保留最新版，见 [Releases](https://github.com/Jonny-Zhou/zContainer/releases)。更新时覆盖安装即可，不要卸载，客体应用和数据都会保留。
 
 系统要求：iOS / iPadOS 17 或更高版本。
 
@@ -26,8 +26,8 @@ zContainer（简称 ZC）由 [Jonny](https://github.com/Jonny-Zhou) 维护。它
 
 把对应源添加到 AltStore Classic 或 SideStore，即可收到 ZC 更新：
 
-- 独立版源：`https://github.com/Jonny-Zhou/zContainer/releases/download/zc/apps.json`
-- 二合一源：`https://github.com/Jonny-Zhou/zContainer/releases/download/zc-ss/apps.json`
+- 独立版源：`https://github.com/Jonny-Zhou/zContainer/releases/download/latest/zc.json`
+- 二合一源：`https://github.com/Jonny-Zhou/zContainer/releases/download/latest/zc%2Bss.json`
 
 ## 功能
 
