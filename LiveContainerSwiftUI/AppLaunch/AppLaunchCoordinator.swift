@@ -86,6 +86,19 @@ final class AppLaunchCoordinator {
     /// rides the target icon once known, and only a genuinely
     /// new app gets the placeholder.
     var installingHasInstalledCopy = false
+    /// Whether the installing app's bundle ID is known
+    /// yet (2.0.0.96): a link install downloads before
+    /// anything names its app, and the placeholder
+    /// used to spawn for that whole phase even when
+    /// the app was already installed — a second
+    /// loading icon beside the real one, against the
+    /// rule that an update rides its original icon.
+    /// The placeholder now waits until the bundle ID
+    /// is known and matched against the installed
+    /// apps: a match puts the pie on the original
+    /// icon, and only a genuinely new app, known to
+    /// be new, gets the placeholder.
+    var installingIdentityKnown = false
     /// The installing app's own icon and name, peeked
     /// from the IPA before unpacking
     /// (2.0.0.49): a new install stands on the
@@ -464,8 +477,10 @@ final class AppLaunchCoordinator {
         // the start (2.0.0.9). A manifest names its app the
         // same way (2.0.0.47).
         if case let .fromZeus(bundleIdentifier, replacesFolder, _, _) = policy {
+            installingIdentityKnown = true
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: replacesFolder)
         } else if let expectedBundleIdentifier {
+            installingIdentityKnown = true
             installingTargetKey = installTargetKey(bundleIdentifier: expectedBundleIdentifier, replacesFolder: nil)
         }
 
@@ -848,8 +863,19 @@ final class AppLaunchCoordinator {
         // of a placeholder tile. A target a Zeus link
         // already named stands.
         let identity = await Self.peekInstallIdentity(url.path)
-        if installingTargetKey == nil, let peeked = identity.bundleIdentifier {
-            installingTargetKey = installTargetKey(bundleIdentifier: peeked, replacesFolder: nil)
+        if let peeked = identity.bundleIdentifier {
+            // Match the bundle ID against the installed
+            // apps first (2.0.0.96): a hit rides the
+            // original icon, and only a miss is a new
+            // app that may stand as a placeholder.
+            installingIdentityKnown = true
+            if installingTargetKey == nil {
+                installingTargetKey = installTargetKey(bundleIdentifier: peeked, replacesFolder: nil)
+            } else {
+                installingHasInstalledCopy = (sharedModel.apps + sharedModel.hiddenApps)
+                    .contains { $0.appInfo.bundleIdentifier() == peeked }
+            }
+            LCUtils.zcLog("[ZC] install identity bundleId=\(peeked) installedCopy=\(installingHasInstalledCopy) target=\(installingTargetKey ?? "-")")
         }
         installingIcon = identity.icon
         installingName = batchInstallTotal > 1 ? "\(identity.name)（\(batchInstallDone + 1)/\(batchInstallTotal)）" : identity.name
@@ -902,6 +928,7 @@ final class AppLaunchCoordinator {
         if installingIcon == nil {
             installingIcon = newAppInfo.iconIsDarkIcon(false) ?? newAppInfo.iconIsDarkIcon(true)
         }
+        installingIdentityKnown = true
         if installingTargetKey == nil {
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: nil)
         } else {

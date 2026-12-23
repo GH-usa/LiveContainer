@@ -64,7 +64,7 @@ struct HomePageIcons: View {
                         .frame(width: metrics.iconSize, height: metrics.iconSize)
                         .position(iconPosition(of: target.slot, in: shown))
                         .transition(.opacity)
-                } else if !coordinator.installingHasInstalledCopy {
+                } else if coordinator.installingIdentityKnown && !coordinator.installingHasInstalledCopy {
                     // Only a genuinely new app gets the loading
                     // placeholder; an update whose target icon
                     // isn't on the pages (hidden, or in the dock

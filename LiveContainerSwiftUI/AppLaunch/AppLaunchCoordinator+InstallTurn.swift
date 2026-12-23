@@ -36,6 +36,7 @@ extension AppLaunchCoordinator {
         installingIcon = nil
         installingName = nil
         installingHasInstalledCopy = false
+        installingIdentityKnown = false
         relaunchAfterInstall = false
         relaunchFolderAfterInstall = nil
         installDownloadURL = nil
@@ -55,6 +56,7 @@ extension AppLaunchCoordinator {
         installingIcon = nil
         installingName = nil
         installingHasInstalledCopy = false
+        installingIdentityKnown = false
         installDownloadURL = nil
     }
 
@@ -86,6 +88,7 @@ extension AppLaunchCoordinator {
                 installingIcon = nil
                 installingName = nil
                 installingHasInstalledCopy = false
+                installingIdentityKnown = false
                 installDownloadURL = nil
                 break
             }

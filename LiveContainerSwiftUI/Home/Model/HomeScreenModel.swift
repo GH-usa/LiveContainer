@@ -520,7 +520,7 @@ final class HomeScreenModel {
         // An update rides on its app's icon and needs no page
         // of its own (2.0.0.9); only a new app's placeholder
         // can extend the pages.
-        if coordinator.isInstalling, !coordinator.installingHasInstalledCopy, let page = displayedLayout.nextFreeSlot.page {
+        if coordinator.isInstalling, coordinator.installingIdentityKnown, !coordinator.installingHasInstalledCopy, let page = displayedLayout.nextFreeSlot.page {
             count = max(count, page + 1)
         }
         return max(count, 1)

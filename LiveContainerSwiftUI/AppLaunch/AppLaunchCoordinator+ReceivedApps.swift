@@ -32,6 +32,7 @@ extension AppLaunchCoordinator {
             endInstallTurn(generation)
         }
         if case let .fromZeus(bundleIdentifier, replacesFolder, _, _) = policy {
+            installingIdentityKnown = true
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: replacesFolder)
         }
 
