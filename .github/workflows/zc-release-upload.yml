@@ -36,6 +36,13 @@ jobs:
           # and the title version. Only the latest stays.
           check_json() {
             json="$1"
+            # Top-level versionDescription must mirror versions[0]
+            # What's New; staging generation once left it a version
+            # behind (.98 notes on the .99 source, 2026-12-24).
+            jq '.apps |= map(if .versions[0].localizedDescription then .versionDescription = .versions[0].localizedDescription else . end)' "$json" > "$json.tmp" && mv "$json.tmp" "$json"
+            if jq -e '[.apps[] | select(.versions[0].localizedDescription and .versionDescription != .versions[0].localizedDescription)] | length > 0' "$json" >/dev/null; then
+              echo "::error::versionDescription out of sync in $json"; exit 1
+            fi
             if jq -e '[.apps[] | (.size, (.versions[]?.size))] | any(type != "number")' "$json" >/dev/null; then
               echo "::error::non-numeric size in $json"; exit 1
             fi
