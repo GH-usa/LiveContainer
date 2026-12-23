@@ -30,11 +30,10 @@ jobs:
             exit 1
           fi
           echo "version $VERSION"
-          # Three fixed releases (Jonny, 2026-12-24): tag
-          # "latest" holds zc.json + zc+ss.json + both
-          # IPAs; zc / zc-ss hold only apps.json pointing
-          # at latest. Each version replaces all assets
-          # and the latest title version. No version releases.
+          # One fixed release (Jonny, 2026-12-24): tag
+          # "latest" holds zc.json + zc-ss.json + both
+          # IPAs; each version replaces all four assets
+          # and the title version. Only the latest stays.
           check_json() {
             json="$1"
             if jq -e '[.apps[] | (.size, (.versions[]?.size))] | any(type != "number")' "$json" >/dev/null; then
@@ -62,30 +61,12 @@ jobs:
           check_json assets/zcss/apps.json
           { echo "## zContainer 独立版"; echo; cat /tmp/notes-zc.md; echo; echo "## zContainer+SideStore 二合一"; echo; cat /tmp/notes-one.md; } > /tmp/notes.md
           cp assets/zc/apps.json /tmp/zc.json
-          cp assets/zcss/apps.json "/tmp/zc+ss.json"
+          cp assets/zcss/apps.json "/tmp/zc-ss.json"
           title="zContainer / zContainer+SideStore $VERSION"
           if gh release view latest >/dev/null 2>&1; then
             gh release edit latest --title "$title" --notes-file /tmp/notes.md
           else
             gh release create latest --title "$title" --notes-file /tmp/notes.md
           fi
-          gh release upload latest /tmp/zc.json "/tmp/zc+ss.json" assets/zc/zContainer.ipa "assets/zcss/zContainer+SideStore.ipa" --clobber
-          # Legacy source releases (Jonny, 2026-12-24): zc /
-          # zc-ss keep their old source URLs for existing
-          # users, holding only apps.json whose downloadURL
-          # points at the latest release IPA. No IPA copies.
-          sync_legacy() {
-            tag="$1"; title="$2"; json="$3"; ipa="$4"
-            if gh release view "$tag" >/dev/null 2>&1; then
-              gh release edit "$tag" --title "$title"
-            else
-              gh release create "$tag" --title "$title" --notes "源地址保留，下载指向 latest 发布。"
-            fi
-            cp "$json" /tmp/apps.json
-            gh release upload "$tag" /tmp/apps.json --clobber
-            if gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx "$ipa"; then
-              gh release delete-asset "$tag" "$ipa" --yes
-            fi
-          }
-          sync_legacy zc "zContainer" assets/zc/apps.json "zContainer.ipa"
-          sync_legacy zc-ss "zContainer+SideStore" assets/zcss/apps.json "zContainer+SideStore.ipa"
+          gh release upload latest /tmp/zc.json "/tmp/zc-ss.json" assets/zc/zContainer.ipa "assets/zcss/zContainer+SideStore.ipa" --clobber
+          gh release delete-asset latest 'zc+ss.json' --yes || true
