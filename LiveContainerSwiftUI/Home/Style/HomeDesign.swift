@@ -247,6 +247,10 @@ enum HomeDesign {
     static let stackBadgeSize = 23.0
     static let stackBadgeFontSize = 16.0
     static let stackBadgeOutset = 1.0
+    /// How close to the side of the screen a dragged icon turns the page.
+    static let pageTurnEdge = 28.0
+    /// How long a dragged icon waits at the side before the page turns.
+    static let pageTurnDelay = Duration.milliseconds(550)
     /// How long a dragged icon hovers over a place before the icons move to
     /// make room, so they don't shuffle while it passes over them.
     static let reflowDelay = Duration.milliseconds(110)

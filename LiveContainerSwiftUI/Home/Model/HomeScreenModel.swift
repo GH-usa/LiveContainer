@@ -99,6 +99,8 @@ final class HomeScreenModel {
     /// Screen. Icon menus keep their actions until it is dropped.
     var isMenuDragging = false
     @ObservationIgnored var reflowTask: Task<Void, Never>?
+    @ObservationIgnored var pageTurnDirection = 0
+    @ObservationIgnored var pageTurnTask: Task<Void, Never>?
 
     /// Counts long presses on the wallpaper, each of
     /// which replays a Live Photo wallpaper from its
