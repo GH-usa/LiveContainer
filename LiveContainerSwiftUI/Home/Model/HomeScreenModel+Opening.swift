@@ -311,8 +311,12 @@ extension HomeScreenModel {
             let name = screen.id == HomePresentedScreen.settings.id
                 ? "lc.tabView.settings".loc : "SourceBox"
             let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
+            if screen.id == HomePresentedScreen.settings.id {
+                HomeSystemSettingsIcon.shared.load()
+            }
             let icon = screen.id == HomePresentedScreen.settings.id
-                ? HomeSystemSettingsIcon.shared.image(isDark: isDark)
+                ? (HomeSystemSettingsIcon.shared.image(isDark: isDark)
+                    ?? HomeSystemSettingsIcon.shared.image(isDark: !isDark))
                 : HomeSourceBoxArtwork.dockIcon(isDark: isDark)
             if MultitaskDockManager.shared.openHostWindow(uuid: uuid, name: name, icon: icon) {
                 LCUtils.zcLog("[ZC] host window present \(uuid) overlay")

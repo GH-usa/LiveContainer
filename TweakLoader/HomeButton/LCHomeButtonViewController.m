@@ -55,6 +55,7 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
 @property (nonatomic, nullable) UIView *cover;
 @property (nonatomic) BOOL isDragging;
 @property (nonatomic) BOOL suppressNextPress;
+@property (nonatomic, nullable) dispatch_block_t pendingPress;
 // Where the finger holds the button, from the button's center.
 @property (nonatomic) CGPoint dragOffset;
 // Counts touches, so a dimming planned before the last touch doesn't happen.
@@ -169,6 +170,7 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
     if (recognizer.state != UIGestureRecognizerStateBegan) {
         return;
     }
+    if (self.pendingPress) { dispatch_block_cancel(self.pendingPress); self.pendingPress = nil; }
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     if (self.longPressHandler) {
         self.longPressHandler();
@@ -185,9 +187,22 @@ static const CGFloat LCHomeButtonFlingCarry = 0.12;
     }
     [self dimSoon];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
-    if (self.pressHandler) {
-        self.pressHandler();
+    // Double tap opens the card switcher (2.0.0.106);
+    // single waits 0.3s, as the dock home button's does.
+    if (self.pendingPress) {
+        dispatch_block_cancel(self.pendingPress);
+        self.pendingPress = nil;
+        if (self.doublePressHandler) self.doublePressHandler();
+        return;
     }
+    __weak __typeof__(self) weakSelf = self;
+    dispatch_block_t work = dispatch_block_create(0, ^{
+        weakSelf.pendingPress = nil;
+        if (weakSelf.pressHandler) weakSelf.pressHandler();
+    });
+    self.pendingPress = work;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), work);
 }
 
 // Follows the finger, then lets the button settle against the edge nearest

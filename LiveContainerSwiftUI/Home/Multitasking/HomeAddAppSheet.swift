@@ -41,7 +41,7 @@ struct HomeAddAppSheet: View {
 
         NavigationStack {
             Group {
-                if apps.isEmpty {
+                if apps.isEmpty && model.multitaskAddMode != .plain {
                     ContentUnavailableView {
                         Label("zc.multitask.addApp".loc, systemImage: "square.stack")
                     } description: {
@@ -49,6 +49,12 @@ struct HomeAddAppSheet: View {
                     }
                 } else {
                     ScrollView {
+                        // Built-ins first (2.0.0.106, Jonny):
+                        // Settings, SourceBox and SideStore
+                        // were missing from the plus panel.
+                        if model.multitaskAddMode == .plain {
+                            builtinRow
+                        }
                         HomeAppPickerGrid(apps: apps, metrics: model.padMetrics ?? model.metrics ?? .reference, onPick: { app in
                             didPickApp = app.appInfo.isLocked || app.appInfo.isHidden
                             model.addToMultitasking(app)
@@ -110,6 +116,50 @@ struct HomeAddAppSheet: View {
             showsHiddenApps = false
             didPickApp = false
         }
+    }
+
+    private var builtinRow: some View {
+        HStack(spacing: 28) {
+            builtinButton(name: "lc.tabView.settings".loc) {
+                HomeSettingsArtwork(size: 60, cornerRadius: 13)
+            } action: {
+                dismiss()
+                model.present(.settings)
+            }
+            builtinButton(name: "SourceBox") {
+                HomeSourceBoxArtwork(size: 60, cornerRadius: 13)
+            } action: {
+                dismiss()
+                model.present(.sourcebox)
+            }
+            if ZCSideStoreSupport.isAvailable {
+                builtinButton(name: "SideStore") {
+                    HomeSideStoreArtwork(size: 60, cornerRadius: 13)
+                } action: {
+                    dismiss()
+                    model.launchSideStore(from: .sidestore)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 16)
+    }
+
+    private func builtinButton<Icon: View>(
+        name: String,
+        @ViewBuilder icon: () -> Icon,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                icon()
+                Text(name)
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     /// Five blank taps landed: hide at once, or reveal

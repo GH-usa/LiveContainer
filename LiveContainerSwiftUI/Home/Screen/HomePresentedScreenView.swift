@@ -32,6 +32,11 @@ struct HomePresentedScreenView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Overlay mount double-counted the bottom safe
+        // area (2.0.0.106): the screen's own Dock sat
+        // ~34pt too high. Content ignores the bottom
+        // inset; Dock h68/bottom24 stay as tuned.
+        .ignoresSafeArea(.container, edges: .bottom)
         .background {
             Color(uiColor: .systemGroupedBackground)
                 .ignoresSafeArea()

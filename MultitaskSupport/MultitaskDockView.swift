@@ -95,7 +95,7 @@ class AppInfoProvider {
     /// windows beside the guests, with no LCAppInfo
     /// to draw an icon from, so their entry carries
     /// the desktop icon's real image.
-    let hostIcon: UIImage?
+    var hostIcon: UIImage?
 
     /// Whether this entry is a host window (Settings /
     /// SourceBox), not a guest.
@@ -455,6 +455,10 @@ class AppInfoProvider {
             return false
         }
         if hasHostWindow(uuid) {
+            if let icon, let entry = apps.first(where: { $0.appUUID == uuid }),
+               entry.hostIcon == nil {
+                entry.hostIcon = icon
+            }
             return bringMultitaskViewToFront(uuid: uuid)
         }
         let entry = DockAppModel(hostName: name, hostUUID: uuid, hostIcon: icon, view: nil)
@@ -789,6 +793,22 @@ class AppInfoProvider {
                 }
             },
             "com.kdt.livecontainer.goHome" as CFString,
+            nil,
+            .deliverImmediately
+        )
+        // Double tap on the floating button opens the
+        // card switcher (2.0.0.106), host and guest alike.
+        CFNotificationCenterAddObserver(
+            darwinCenter,
+            Unmanaged.passUnretained(self).toOpaque(),
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                let manager = Unmanaged<MultitaskDockManager>.fromOpaque(observer).takeUnretainedValue()
+                DispatchQueue.main.async {
+                    _ = manager.openTaskSwitcher()
+                }
+            },
+            "com.kdt.livecontainer.openTaskSwitcher" as CFString,
             nil,
             .deliverImmediately
         )
@@ -1491,6 +1511,13 @@ class AppInfoProvider {
                     window.makeKeyAndVisible()
                 }
             }
+            // Host windows (Settings/SourceBox, 2.0.0.106)
+            // have no guest view, so closeWindow never
+            // reached them: long-press Home flashed and
+            // left them running. Close them explicitly.
+            for app in self.apps where app.isHostWindow {
+                self.closeHostWindow(app.appUUID)
+            }
             self.apps.forEach { app in
                 (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
             }
@@ -1800,7 +1827,14 @@ class AppInfoProvider {
         // Native-window mode gives each app its own scene; the switcher
         // borrows virtual windows, so it stays out of that mode.
         guard UserDefaults.lcShared().integer(forKey: "LCMultitaskMode") != 1 else { return false }
-        return taskSwitcher.present()
+        let presented = taskSwitcher.present()
+        if presented {
+            // Card switcher follows the switch (2.0.0.106).
+            Task { @MainActor in
+                HostHomeButtonController.shared.validateAndRestore()
+            }
+        }
+        return presented
     }
 
     /// The switcher's cards: the running windows it can borrow, most
@@ -2591,6 +2625,18 @@ struct AppIconView: View {
     private func loadAppIcon() {
         if let hostIcon = app.hostIcon {
             appIcon = hostIcon
+            isLoading = false
+            return
+        }
+        if app.isHostWindow {
+            // Settings icon can be nil while IconServices
+            // draws it (2.0.0.106): never a blank dock
+            // slot, show the gear/box stand-in instead.
+            let symbol = app.appUUID == MultitaskDockManager.builtinSettingsUUID
+                ? "gearshape.fill" : "shippingbox.fill"
+            let config = UIImage.SymbolConfiguration(pointSize: 28, weight: .medium)
+            appIcon = UIImage(systemName: symbol, withConfiguration: config)?
+                .withTintColor(.systemGray, renderingMode: .alwaysOriginal)
             isLoading = false
             return
         }

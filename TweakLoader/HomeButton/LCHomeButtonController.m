@@ -239,6 +239,9 @@ static void LCHomeButtonCloseAllAck(CFNotificationCenterRef center, void *observ
         buttonController.longPressHandler = ^{
             [weakSelf closeAllApps];
         };
+        buttonController.doublePressHandler = ^{
+            notify_post("com.kdt.livecontainer.openTaskSwitcher");
+        };
         LCHomeButtonWindow *window = [[LCHomeButtonWindow alloc] initWithWindowScene:scene];
         window.windowLevel = UIWindowLevelAlert + 1;
         window.backgroundColor = UIColor.clearColor;
@@ -394,7 +397,11 @@ static void LCHomeButtonInit(void) {
         [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.SideStore.SideStore"];
     // Multitasking guests run in a LiveProcess; classic guests
     // take over the host process. That is the whole signal.
-    if (isSideStore && NSUserDefaults.isLiveProcess) {
+    // Multitask guests never show it (2.0.0.106,
+    // Jonny): the dock is the way back there. Single-
+    // window guests follow the switch below, except
+    // SideStore, which always keeps its button.
+    if (NSUserDefaults.isLiveProcess) {
         return;
     }
     NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;

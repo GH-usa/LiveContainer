@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Called when the button is pressed.
 @property (nonatomic, copy, nullable) void (^pressHandler)(void);
 @property (nonatomic, copy, nullable) void (^longPressHandler)(void);
+@property (nonatomic, copy, nullable) void (^doublePressHandler)(void);
 
 // Covers the app with the desktop snapshot or wallpaper (the system
 // background when neither loads), as it closes to go back to zContainer,

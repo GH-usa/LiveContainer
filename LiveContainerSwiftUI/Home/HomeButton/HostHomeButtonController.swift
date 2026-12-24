@@ -111,30 +111,32 @@ final class HostHomeButtonController {
     }
 
     private func surfaceShowsButton(model: HomeScreenModel) -> Bool {
+        // Jonny's settled rule (2.0.0.106): Settings /
+        // SideStore / SourceBox in a single window always
+        // show the button, multitask never does, both
+        // independent of the switch. Everything else —
+        // other apps, search, desktop, card switcher —
+        // follows the switch.
         if onboarding?.isPresented == true {
             return false
         }
-        // A guest window on stage draws its own button in its own
-        // process; the host's would double it. Only a running
-        // guest counts (2.0.0.52): a frozen guest's window left
-        // on stage draws no button, and standing down for it
-        // lost the button for good.
+        let toggle = LCUtils.appGroupUserDefault.bool(forKey: HomeButtonSetting.key)
+        if #available(iOS 16.0, *), MultitaskDockManager.shared.isTaskSwitcherOpen {
+            return toggle
+        }
+        // Multitask window on stage (guest or host
+        // Settings/SourceBox): never.
         if #available(iOS 16.0, *), MultitaskDockManager.shared.hasVisibleRunningWindows {
             return false
         }
-        if model.isSearching || model.isPickingSplitApp {
-            return false
-        }
-        if model.presentedScreen != nil {
+        // Single-window Settings/SourceBox cover: always.
+        // (SideStore single-window draws its own in its
+        // guest process, always; multitask SideStore
+        // draws none.)
+        if let screen = model.presentedScreen, screen.hostWindowUUID != nil {
             return true
         }
-        // The desktop itself shows no floating button
-        // (2.0.0.31): the pill row and edge back carry
-        // Home there, and the button over the search
-        // pill's ground read as a stray artifact after
-        // paging. The toggle still governs presented
-        // screens above and guests in their own process.
-        return false
+        return toggle
     }
 
     private func showWindow() {
@@ -149,6 +151,11 @@ final class HostHomeButtonController {
         let controller = HostHomeButtonViewController()
         controller.pressHandler = { [weak self] in
             self?.model?.goHome()
+        }
+        controller.doublePressHandler = {
+            if #available(iOS 16.0, *) {
+                _ = MultitaskDockManager.shared.openTaskSwitcher()
+            }
         }
         controller.longPressHandler = { [weak self] in
             // Land on the desktop first, then close the windows
@@ -289,7 +296,9 @@ final class HostHomeButtonWindow: UIWindow {
 /// fling carry, 0.45s spring at 0.78 damping.
 final class HostHomeButtonViewController: UIViewController {
     var pressHandler: (() -> Void)?
+    var doublePressHandler: (() -> Void)?
     var longPressHandler: (() -> Void)?
+    private var pendingPressWork: DispatchWorkItem?
 
     private let button = HostHomeButtonView()
     private var isDragging = false
@@ -375,6 +384,7 @@ final class HostHomeButtonViewController: UIViewController {
 
     @objc private func buttonLongPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began else { return }
+        pendingPressWork?.cancel(); pendingPressWork = nil
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         longPressHandler?()
     }
@@ -389,7 +399,20 @@ final class HostHomeButtonViewController: UIViewController {
         }
         dimSoon()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        pressHandler?()
+        // Double tap opens the card switcher (2.0.0.106),
+        // as the dock home button's does; a single tap
+        // waits the same 0.3s window to tell them apart.
+        if let pending = pendingPressWork {
+            pending.cancel(); pendingPressWork = nil
+            doublePressHandler?()
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            self?.pendingPressWork = nil
+            self?.pressHandler?()
+        }
+        pendingPressWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     @objc private func buttonDragged(_ pan: UIPanGestureRecognizer) {
