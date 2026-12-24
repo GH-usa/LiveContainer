@@ -122,18 +122,17 @@ class AppInfoProvider {
 
 // MARK: - MultitaskDockView Manager
 @available(iOS 16.0, *)
-/// Guest window animation parameters (2.0.0.96, Jonny:
-/// 先做一版，参数可调). Every duration and fade the
-/// open / close / minimize / restore animations use
-/// lives here, so tuning is one edit. Linear
-/// throughout, as .94 settled; no black-screen wait
-/// is added anywhere.
+/// Guest window animation parameters. Material
+/// container transform for every app (2.0.0.111,
+/// Jonny chose it): open 300ms, close 250ms, standard
+/// easing cubic-bezier(0.4, 0, 0.2, 1) in the window
+/// layer; no black-screen wait is added anywhere.
 @objc public class ZCWindowAnimationParams: NSObject {
     /// A window growing out of its anchor icon.
-    @objc public static var openDuration: TimeInterval = 0.18
+    @objc public static var openDuration: TimeInterval = 0.30
     /// A window shrinking back into its anchor icon,
     /// closing or minimizing.
-    @objc public static var closeDuration: TimeInterval = 0.16
+    @objc public static var closeDuration: TimeInterval = 0.25
     /// Switching A to B: B grows faster than a plain
     /// restore, so it covers A sooner while A shrinks
     /// into the dock underneath it.
@@ -1360,13 +1359,14 @@ class AppInfoProvider {
         }
     }
 
-    /// Shows a guest window directly (2.0.0.105,
-    /// Jonny: 所有打开/关闭动画都删了，直接显示/
-    /// 关闭): no grow out of the anchor icon, no
-    /// fade, whatever brought it forward — dock tap,
-    /// desktop tap or the card switcher. The others
-    /// go into the dock under the one-app-on-stage
-    /// setting, directly as well.
+    /// Shows a guest window with the Material
+    /// container transform (2.0.0.111): morph out of
+    /// the entry icon in 300ms, whatever brought it
+    /// forward — dock tap or desktop tap. From the
+    /// card switcher the card already expanded into
+    /// place, so no second animation stacks on it.
+    /// The others go into the dock under the
+    /// one-app-on-stage setting, directly.
     private func showWindowDirectly(_ view: UIView, in window: UIWindow, fromSwitcher: Bool = false) {
         let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController
         let isMaximized = decoratedVC?.isMaximized ?? false
@@ -1378,7 +1378,11 @@ class AppInfoProvider {
         }
         bringViewToFront(view, in: window)
         if let decoratedVC {
-            decoratedVC.restoreWithoutAnimation()
+            if fromSwitcher {
+                decoratedVC.restoreWithoutAnimation()
+            } else {
+                decoratedVC.restoreFromDock()
+            }
             decoratedVC.revealWindowControls()
         } else {
             view.layer.removeAllAnimations()

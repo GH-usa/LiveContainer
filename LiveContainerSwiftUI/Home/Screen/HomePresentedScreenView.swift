@@ -9,35 +9,43 @@ import SwiftUI
 /// box, or an app's settings. Settings and the box normally run as
 /// multitask windows — this same view mounted as an overlay in the
 /// root view tree (2.0.0.105) — and this view is also what the
-/// single-task cover fallback and an app's settings show. It is
-/// full-screen and direct: no tile expansion, no zoom, no fade
-/// (Jonny, 2026-12-24: 所有打开/关闭动画都删了，直接显示/关闭).
+/// single-task cover fallback and an app's settings show. Settings
+/// and SourceBox open/close with the Material container transform
+/// every app uses (2.0.0.111): morph from the entry icon in 300ms,
+/// back in 250ms, standard easing cubic-bezier(0.4, 0, 0.2, 1),
+/// content fading in from about 33%. Preloaded built-ins play the
+/// whole animation — the .107 trial could not be felt because
+/// they showed instantly. An app's settings stay direct.
 struct HomePresentedScreenView: View {
     /// Which screen to show.
     let screen: HomePresentedScreen
     /// Whether this overlay is the one on stage (multitask mount).
     var isFront = true
-    /// Animate in/out per screen (2.0.0.107 trial): Settings
-    /// button-style, SourceBox Harmony 370ms near-critical.
+    /// Animate in/out with the Material container transform
+    /// (2.0.0.111). Off for an app's settings cover.
     var animated = false
-    @State private var shown = false
+    /// Morph progress: 0 = over the entry icon, 1 = full screen.
+    @State private var progress: Double = 0
+    /// The entry icon's frame in window coordinates, captured
+    /// when the screen comes to the front; empty falls back to
+    /// a center scale-and-fade.
+    @State private var anchor: CGRect = .zero
 
-    private var enterScale: Double {
-        switch screen {
-        case .settings: return 0.96
-        case .sourcebox: return 0.92
-        case .appSettings: return 1
-        }
+    private var openAnimation: Animation {
+        .timingCurve(0.4, 0, 0.2, 1, duration: 0.30)
     }
-    private var enterAnchor: UnitPoint {
-        if case .sourcebox = screen { return .bottom }
-        return .center
+    private var closeAnimation: Animation {
+        .timingCurve(0.4, 0, 0.2, 1, duration: 0.25)
     }
-    private var enterAnimation: Animation {
-        switch screen {
-        case .settings: return .spring(response: 0.28, dampingFraction: 0.72)
-        case .sourcebox: return .spring(response: 0.37, dampingFraction: 0.99)
-        case .appSettings: return .default
+
+    private func captureAnchor() {
+        guard let uuid = screen.hostWindowUUID else { return }
+        let live = MultitaskDockManager.liveIconFrame(forContainer: uuid)
+        if !live.isEmpty {
+            anchor = live
+        } else {
+            let recorded = MultitaskDockManager.iconFrame(forContainer: uuid)
+            if !recorded.isEmpty { anchor = recorded }
         }
     }
 
@@ -46,6 +54,7 @@ struct HomePresentedScreenView: View {
     @State private var size: CGSize?
 
     var body: some View {
+        GeometryReader { geo in
         Group {
             switch screen {
             case .settings:
@@ -75,18 +84,59 @@ struct HomePresentedScreenView: View {
         // A screen presented over the Home Screen doesn't keep the tint given
         // the window's root, so it's given again: Zeus's pink, switches too.
         .tint(AppAccent.color)
-        .scaleEffect(animated && !shown ? enterScale : 1, anchor: enterAnchor)
-        .opacity(animated && !shown ? 0 : 1)
+        .clipShape(RoundedRectangle(cornerRadius: morph(in: geo.frame(in: .global)).radius,
+                                    style: .continuous))
+        .scaleEffect(x: morph(in: geo.frame(in: .global)).scale.width,
+                     y: morph(in: geo.frame(in: .global)).scale.height)
+        .offset(morph(in: geo.frame(in: .global)).offset)
+        .opacity(morph(in: geo.frame(in: .global)).opacity)
         .onAppear {
-            guard animated else { shown = true; return }
+            guard animated else { progress = 1; return }
             if isFront {
-                withAnimation(enterAnimation) { shown = true }
+                captureAnchor()
+                // Next runloop so the morph's first frame
+                // (over the icon, content faded out) is on
+                // screen before it runs — a preloaded
+                // built-in must still play the whole 300ms.
+                DispatchQueue.main.async {
+                    withAnimation(openAnimation) { progress = 1 }
+                }
             }
         }
         .onChange(of: isFront) { _, front in
-            guard animated else { shown = front; return }
-            withAnimation(enterAnimation) { shown = front }
+            guard animated else { progress = front ? 1 : 0; return }
+            if front { captureAnchor() }
+            withAnimation(front ? openAnimation : closeAnimation) {
+                progress = front ? 1 : 0
+            }
         }
+        }
+    }
+
+    /// Scale/offset/radius/opacity for the morph at `progress`
+    /// in a full-screen frame of `size`: the container starts
+    /// exactly over the entry icon (non-uniform scale, clipped
+    /// to the icon's corner radius so it morphs instead of
+    /// stretching as a picture) and ends identity. Content
+    /// fades in from about 33%.
+    private func morph(in frame: CGRect)
+        -> (scale: CGSize, offset: CGSize, radius: CGFloat, opacity: Double) {
+        let size = frame.size
+        let p = animated ? progress : 1
+        let opacity = p <= 0.33 ? 0 : min(1, (p - 0.33) / 0.67)
+        guard !anchor.isEmpty, size.width > 1, size.height > 1 else {
+            let s = 0.92 + 0.08 * p
+            return (CGSize(width: s, height: s), .zero,
+                    CGFloat(28 * (1 - p)), animated ? opacity : 1)
+        }
+        let sx = anchor.width / size.width + (1 - anchor.width / size.width) * p
+        let sy = anchor.height / size.height + (1 - anchor.height / size.height) * p
+        let dx = (anchor.midX - frame.midX) * (1 - p)
+        let dy = (anchor.midY - frame.midY) * (1 - p)
+        let radius = min(96, anchor.width * 0.22 / max(anchor.width / size.width, 0.01))
+            * CGFloat(1 - p)
+        return (CGSize(width: sx, height: sy),
+                CGSize(width: dx, height: dy), radius, opacity)
     }
 
     private func sizeChanged(_ newSize: CGSize) {

@@ -381,6 +381,8 @@ extension HomeScreenModel {
         withTransaction(transaction) {
             switch action {
             case .show:
+                hostCloseGeneration[screen.id] =
+                    (hostCloseGeneration[screen.id] ?? 0) + 1
                 if !hostWindowScreens.contains(where: { $0.id == screen.id }) {
                     hostWindowScreens.append(screen)
                     LCUtils.zcLog("[ZC] host window mounted \(uuid) overlay screens=\(hostWindowScreens.map(\.id))")
@@ -393,11 +395,23 @@ extension HomeScreenModel {
                 }
                 isCoveredByScreen = frontHostScreenID != nil || presentedScreen != nil
             case .close:
-                hostWindowScreens.removeAll { $0.id == screen.id }
+                // Material close (2.0.0.111): leave the
+                // stage at once so the overlay morphs back
+                // to its icon in 250ms, unmount after. A
+                // reopen in between bumps the generation
+                // and the delayed unmount stands down.
                 if frontHostScreenID == screen.id {
                     frontHostScreenID = nil
                 }
                 isCoveredByScreen = frontHostScreenID != nil || presentedScreen != nil
+                let generation = (hostCloseGeneration[screen.id] ?? 0) + 1
+                hostCloseGeneration[screen.id] = generation
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(260))
+                    guard self.hostCloseGeneration[screen.id] == generation,
+                          self.frontHostScreenID != screen.id else { return }
+                    self.hostWindowScreens.removeAll { $0.id == screen.id }
+                }
             }
         }
         if action != .show {

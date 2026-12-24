@@ -481,6 +481,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// last operation, and an animation can be interrupted
 /// and reversed from where it stands.
 @property(nonatomic) NSInteger zcAnimationGeneration;
+/// The running Material container transform (2.0.0.111), kept so a
+/// rapid reversal stops it instead of stacking a second one.
+@property(nonatomic, strong) UIViewPropertyAnimator *zcMaterialAnimator;
 @end
 
 @implementation DecoratedAppSceneViewController
@@ -794,32 +797,168 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     return CGRectMake(size.width / 2 - 32, size.height - 120, 64, 64);
 }
 
+/// Material container transform (2.0.0.111, Jonny chose it from
+/// the demos: fastest looking). Every app — guest, SideStore —
+/// opens in 300ms and closes/minimizes in 250ms with the
+/// standard easing cubic-bezier(0.4, 0, 0.2, 1). The container
+/// morphs from the entry icon's frame to the window (mask and
+/// corner radius morph with it, so a square icon does not
+/// stretch into a tall window as a picture), the old content
+/// fades out and the new content fades in from about 33%.
+/// Host-side transform/opacity/mask only; nothing is injected
+/// into the guest. No usable anchor falls back to a center
+/// scale-and-fade — never a black screen, never a cover mask.
+- (void)zcStopMaterialAnimation {
+    if (self.zcMaterialAnimator) {
+        [self.zcMaterialAnimator stopAnimation:YES];
+        self.zcMaterialAnimator = nil;
+    }
+    [self.view.layer removeAllAnimations];
+    self.view.transform = CGAffineTransformIdentity;
+    self.view.alpha = 1;
+    self.view.layer.masksToBounds = NO;
+    [self applyWindowStyleMaximized:_isMaximized];
+}
+
+/// The transform that puts the window exactly over its anchor
+/// icon, plus the corner radius that reads as the icon's at
+/// that scale. Identity when no anchor is usable.
+- (CGAffineTransform)zcMaterialAnchorTransform:(CGFloat *)outRadius {
+    CGRect anchor = [self zcIconFrame];
+    CGSize size = self.view.bounds.size;
+    if (CGRectIsEmpty(anchor) || size.width < 1 || size.height < 1 ||
+        !self.view.superview) {
+        if (outRadius) *outRadius = 28;
+        return CGAffineTransformMakeScale(0.92, 0.92);
+    }
+    CGFloat sx = MAX(anchor.size.width, 1) / size.width;
+    CGFloat sy = MAX(anchor.size.height, 1) / size.height;
+    CGPoint center = self.view.center;
+    CGFloat dx = CGRectGetMidX(anchor) - center.x;
+    CGFloat dy = CGRectGetMidY(anchor) - center.y;
+    if (outRadius) {
+        *outRadius = MIN(96, (anchor.size.width * 0.22) / MAX(sx, 0.01));
+    }
+    return CGAffineTransformConcat(CGAffineTransformMakeScale(sx, sy),
+                                   CGAffineTransformMakeTranslation(dx, dy));
+}
+
+- (UIViewPropertyAnimator *)zcMaterialAnimatorWithDuration:(NSTimeInterval)duration {
+    UICubicTimingParameters *timing = [[UICubicTimingParameters alloc]
+        initWithControlPoint1:CGPointMake(0.4, 0)
+                controlPoint2:CGPointMake(0.2, 1)];
+    return [[UIViewPropertyAnimator alloc] initWithDuration:duration
+                                             timingParameters:timing];
+}
+
+/// Opens/restores with the Material container transform. A
+/// preloaded window still plays the whole 300ms (2.0.0.111:
+/// the .107 trial could not be felt on built-ins because they
+/// showed instantly).
+- (void)zcMaterialOpen {
+    ++self.zcAnimationGeneration;
+    NSInteger generation = self.zcAnimationGeneration;
+    [self zcStopMaterialAnimation];
+    [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
+        settings.foreground = YES;
+    }];
+    if (self.isStashed) {
+        [self unstashAnimated:NO];
+    }
+    CGFloat radius = 28;
+    CGAffineTransform from = [self zcMaterialAnchorTransform:&radius];
+    self.view.hidden = NO;
+    self.view.transform = from;
+    self.view.alpha = 0;
+    self.view.layer.masksToBounds = YES;
+    self.view.layer.cornerRadius = radius;
+    self.view.layer.shadowOpacity = 0;
+    UIViewPropertyAnimator *animator = [self zcMaterialAnimatorWithDuration:0.30];
+    self.zcMaterialAnimator = animator;
+    __weak typeof(self) weakSelf = self;
+    [animator addAnimations:^{
+        weakSelf.view.transform = CGAffineTransformIdentity;
+        weakSelf.view.layer.cornerRadius =
+            weakSelf.isMaximized ? LCMaximizedWindowCornerRadius
+                                 : LCWindowCornerRadius;
+    }];
+    // New content fades in from about 33% of the morph.
+    [animator addAnimations:^{
+        weakSelf.view.alpha = 1;
+    } delayFactor:0.33];
+    [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
+        if (generation != weakSelf.zcAnimationGeneration) return;
+        weakSelf.zcMaterialAnimator = nil;
+        [weakSelf zcStopMaterialAnimation];
+        weakSelf.view.hidden = NO;
+    }];
+    [animator startAnimation];
+    NSLog(@"[ZC] material open container=%@ duration=0.30", self.dataUUID);
+}
+
+/// Closes/minimizes with the Material container transform
+/// (250ms), then runs `completion` (hide into the dock, or
+/// terminate). Already hidden: completion runs at once.
+- (void)zcMaterialCloseWithCompletion:(void (^)(void))completion {
+    ++self.zcAnimationGeneration;
+    NSInteger generation = self.zcAnimationGeneration;
+    if (self.view.hidden) {
+        [self zcStopMaterialAnimation];
+        if (completion) completion();
+        return;
+    }
+    [self zcStopMaterialAnimation];
+    CGFloat radius = 28;
+    CGAffineTransform to = [self zcMaterialAnchorTransform:&radius];
+    self.view.layer.masksToBounds = YES;
+    self.view.layer.shadowOpacity = 0;
+    UIViewPropertyAnimator *animator = [self zcMaterialAnimatorWithDuration:0.25];
+    self.zcMaterialAnimator = animator;
+    __weak typeof(self) weakSelf = self;
+    [animator addAnimations:^{
+        weakSelf.view.transform = to;
+        weakSelf.view.layer.cornerRadius = radius;
+        weakSelf.view.alpha = 0;
+    }];
+    [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
+        if (generation != weakSelf.zcAnimationGeneration) return;
+        weakSelf.zcMaterialAnimator = nil;
+        [weakSelf zcStopMaterialAnimation];
+        if (completion) completion();
+    }];
+    [animator startAnimation];
+    NSLog(@"[ZC] material close container=%@ duration=0.25", self.dataUUID);
+}
+
 - (void)closeWindow {
     if (_isAppTerminationRequested) return;
     _isAppTerminationRequested = true;
-    // Direct close (2.0.0.105, Jonny: 所有打开/关闭
-    // 动画都删了，直接显示/关闭): no shrink picture
-    // into the icon; the window hides and the guest
-    // ends at once.
-    ++self.zcAnimationGeneration;
     if (self.dockFlyer) {
         [self.dockFlyer removeFromSuperview];
         self.dockFlyer = nil;
     }
-    [self.view.layer removeAllAnimations];
-    self.view.transform = CGAffineTransformIdentity;
-    self.view.hidden = YES;
-    if ([_appSceneVC isAppRunning]) {
-        [_appSceneVC terminate];
-    } else {
-        [self appSceneVCAppDidExit:self.appSceneVC];
-    }
+    __weak typeof(self) weakSelf = self;
+    [self zcMaterialCloseWithCompletion:^{
+        weakSelf.view.hidden = YES;
+        if ([weakSelf.appSceneVC isAppRunning]) {
+            [weakSelf.appSceneVC terminate];
+        } else {
+            [weakSelf appSceneVCAppDidExit:weakSelf.appSceneVC];
+        }
+    }];
 }
 
 - (void)minimizeWindow {
-    // Direct minimize (2.0.0.105): into the dock at
-    // once, no shrink picture after it.
-    [self minimizeWindowWithoutAnimation];
+    if (self.view.hidden) return;
+    [MultitaskDockManager recordAnchorIsDock:YES forContainer:self.dataUUID ?: @""];
+    if (self.dockFlyer) {
+        [self.dockFlyer removeFromSuperview];
+        self.dockFlyer = nil;
+    }
+    __weak typeof(self) weakSelf = self;
+    [self zcMaterialCloseWithCompletion:^{
+        [weakSelf hideInDock];
+    }];
 }
 
 - (void)minimizeWindowWithoutAnimation {
@@ -829,41 +968,16 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // (2.0.0.97): the card switcher switching apps
     // already animated the cards, and the anchor
     // shrink stacked on it read as a second animation
-    // out of the quick bar's corner.
+    // out of the quick bar's corner. Internal one-stage
+    // switches keep this direct path; a user minimize
+    // plays the Material transform above.
     [MultitaskDockManager recordAnchorIsDock:YES forContainer:self.dataUUID ?: @""];
     ++self.zcAnimationGeneration;
     if (self.dockFlyer) {
         [self.dockFlyer removeFromSuperview];
         self.dockFlyer = nil;
     }
-    [self.view.layer removeAllAnimations];
-    self.view.transform = CGAffineTransformIdentity;
-    if ([self.dataUUID isEqualToString:@"builtinSideStore"]) {
-        // macOS Genie, staged (2.0.0.107 trial): squeeze
-        // sideways first, then funnel down into the dock.
-        // Transform/opacity only, no mesh, no layout.
-        NSInteger generation = self.zcAnimationGeneration;
-        CGFloat drop = self.view.bounds.size.height * 0.32;
-        [UIView animateKeyframesWithDuration:0.5 delay:0
-            options:UIViewKeyframeAnimationOptionCalculationModeCubic
-            animations:^{
-            [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:0.4 animations:^{
-                self.view.transform = CGAffineTransformMakeScale(0.45, 0.92);
-            }];
-            [UIView addKeyframeWithRelativeStartTime:0.4 relativeDuration:0.6 animations:^{
-                self.view.transform = CGAffineTransformConcat(
-                    CGAffineTransformMakeScale(0.12, 0.35),
-                    CGAffineTransformMakeTranslation(0, drop));
-                self.view.alpha = 0;
-            }];
-        } completion:^(BOOL finished) {
-            if (generation != self.zcAnimationGeneration) return;
-            self.view.transform = CGAffineTransformIdentity;
-            self.view.alpha = 1;
-            [self hideInDock];
-        }];
-        return;
-    }
+    [self zcStopMaterialAnimation];
     [self hideInDock];
 }
 
@@ -891,7 +1005,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)restoreFromDock {
-    [self restoreFromDockWithDuration:ZCWindowAnimationParams.openDuration];
+    [self zcMaterialOpen];
 }
 
 - (void)restoreWithoutAnimation {
@@ -909,38 +1023,18 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         [self.dockFlyer removeFromSuperview];
         self.dockFlyer = nil;
     }
-    [self.view.layer removeAllAnimations];
-    self.view.transform = CGAffineTransformIdentity;
-    self.view.alpha = 1;
+    [self zcStopMaterialAnimation];
     self.view.hidden = NO;
-    if ([self.dataUUID isEqualToString:@"builtinSideStore"]) {
-        // Genie in reverse (2.0.0.107): rise funnelled,
-        // then unsqueeze. Transform/opacity only.
-        CGFloat drop = self.view.bounds.size.height * 0.32;
-        self.view.transform = CGAffineTransformConcat(
-            CGAffineTransformMakeScale(0.12, 0.35),
-            CGAffineTransformMakeTranslation(0, drop));
-        self.view.alpha = 0;
-        [UIView animateKeyframesWithDuration:0.5 delay:0
-            options:UIViewKeyframeAnimationOptionCalculationModeCubic
-            animations:^{
-            [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:0.6 animations:^{
-                self.view.transform = CGAffineTransformMakeScale(0.45, 0.92);
-                self.view.alpha = 1;
-            }];
-            [UIView addKeyframeWithRelativeStartTime:0.6 relativeDuration:0.4 animations:^{
-                self.view.transform = CGAffineTransformIdentity;
-            }];
-        } completion:nil];
+    if (self.isStashed) {
+        [self unstashAnimated:NO];
     }
 }
 
 - (void)restoreFromDockWithDuration:(NSTimeInterval)duration {
-    // Direct restore (2.0.0.105): the duration is
-    // ignored; the window shows where it was, at
-    // once, with no grow out of the anchor icon.
+    // Material open is a fixed 300ms (2.0.0.111); the
+    // caller's duration no longer tunes it.
     (void)duration;
-    [self restoreWithoutAnimation];
+    [self zcMaterialOpen];
 }
 
 /// How much to shrink the window for it to fit in `rect`.

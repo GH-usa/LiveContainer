@@ -18,7 +18,7 @@ struct HomeScreenPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.fullScreenCover(item: $model.presentedScreen, onDismiss: model.presentedScreenDidClose) { screen in
-            HomePresentedScreenView(screen: screen)
+            HomePresentedScreenView(screen: screen, animated: screen.hostWindowUUID != nil)
                 .presentationBackground {
                     Color(uiColor: .systemGroupedBackground)
                         .ignoresSafeArea()
