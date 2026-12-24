@@ -60,15 +60,6 @@ enum ZCSwitcherMetrics {
     /// Room the title keeps from the screen's edges and the next card.
     static let titleEdgeInset: CGFloat = 12
     static let titleNextCardGap: CGFloat = 5
-    /// The title fades in over these visible widths: the icon over the
-    /// room from its own left edge to where the next card covers this
-    /// one, the name over the room left for its first letters — the
-    /// clip cuts the rest, so a name shows as soon as a few letters
-    /// fit, as iOS's does, instead of waiting for half the name.
-    static let titleIconFadeStart: CGFloat = 10
-    static let titleIconFadeSpan: CGFloat = 14
-    static let titleNameFadeStart: CGFloat = 6
-    static let titleNameFadeSpan: CGFloat = 16
     /// A flick faster than this (points per millisecond, as UIKit reports
     /// it) turns a page; slower, the deck settles on the nearest card.
     static let flickVelocity: CGFloat = 0.25
@@ -175,33 +166,32 @@ struct ZCSwitcherLayout {
 
     /// Where a card's title sits and how strongly it shows: the icon and
     /// name at the card's top left, lifted a little clear of its top
-    /// edge, the name cut where the next card covers this one, and the
-    /// title fading as the card folds into the stack, so a card deep in
-    /// the stack shows its name only as it emerges. `nextCardLeft` is
-    /// the next card's left edge on screen, or nil for the last card.
-    /// `nameWidth` is the name's width at the title's font, measured by
-    /// the caller.
+    /// edge. The title shows only whole (2.0.0.113, Jonny: titles
+    /// truncated and overlapped): the .112 layout pinned a stacked
+    /// card's icon to the screen edge — several titles stacked on the
+    /// same spot, fading through each other — and clipped the name
+    /// where the next card covered it, mid-letter at full alpha. Now
+    /// the icon stays with its card, the name keeps its full width,
+    /// and the pair fades in only once the whole title fits between
+    /// the screen edge and the next card, so a title is never seen
+    /// cut or on top of another. `nextCardLeft` is the next card's
+    /// left edge on screen, or nil for the last card. `nameWidth` is
+    /// the name's width at the title's font, measured by the caller.
     func titleFrame(cardRect: CGRect, scale: CGFloat, nextCardLeft: CGFloat?, nameWidth: CGFloat)
         -> (iconFrame: CGRect, nameFrame: CGRect, iconAlpha: CGFloat, nameAlpha: CGFloat) {
         let edge = ZCSwitcherMetrics.titleEdgeInset
         let iconSize = ZCSwitcherMetrics.titleIconSize
         let gap: CGFloat = 7
-        // How much of the card shows, from its left edge to where the
-        // next card covers it or the screen ends: the title lives in
-        // that much room, at the card's left.
         let visibleRight = min(cardRect.maxX, screenSize.width - edge,
                                nextCardLeft.map { $0 - ZCSwitcherMetrics.titleNextCardGap } ?? .greatestFiniteMagnitude)
-        let iconX = max(cardRect.minX + 4, edge)
-        // The icon fades by the room from its own left edge to where
-        // the next card covers this one: a card folded into the stack
-        // keeps its icon while that much of it still shows, and loses
-        // it only when the cover reaches the icon itself.
-        let iconAlpha = clamp((visibleRight - iconX - ZCSwitcherMetrics.titleIconFadeStart)
-                              / ZCSwitcherMetrics.titleIconFadeSpan)
+        let iconX = cardRect.minX + 4
         let nameX = iconX + iconSize + gap
-        let shownNameWidth = min(nameWidth, max(visibleRight - nameX, 0))
-        let nameAlpha = clamp((shownNameWidth - ZCSwitcherMetrics.titleNameFadeStart)
-                              / ZCSwitcherMetrics.titleNameFadeSpan) * iconAlpha
+        // Room to spare once the whole title fits, and the icon's own
+        // clearance from the screen edge: the title fades over the
+        // first points of either, and is invisible while either is
+        // short, so it never shows clipped or edge-pinned.
+        let surplus = visibleRight - (nameX + nameWidth)
+        let alpha = clamp(surplus / 24) * clamp((iconX - edge + 12) / 12)
         let barTop = cardRect.minY - ZCSwitcherMetrics.titleBarHeight - ZCSwitcherMetrics.titleLift
         let iconFrame = CGRect(x: iconX,
                                y: barTop + (ZCSwitcherMetrics.titleBarHeight - iconSize) / 2,
@@ -209,9 +199,9 @@ struct ZCSwitcherLayout {
                                height: iconSize)
         let nameFrame = CGRect(x: nameX,
                                y: barTop + (ZCSwitcherMetrics.titleBarHeight - 24) / 2,
-                               width: shownNameWidth,
+                               width: nameWidth,
                                height: 24)
-        return (iconFrame, nameFrame, iconAlpha, nameAlpha)
+        return (iconFrame, nameFrame, alpha, alpha)
     }
 
     /// The page the deck settles on when a scroll ends: the nearest card,

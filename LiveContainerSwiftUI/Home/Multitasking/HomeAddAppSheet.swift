@@ -6,14 +6,17 @@
 import SwiftUI
 
 /// The apps the multitask dock's plus offers, in a sheet over everything:
-/// those that can run with multitasking and aren't running yet, in the Home
-/// Screen's order. Picking one opens it with multitasking, and it joins the
-/// dock. Dark, as the Home Screen and the dock are, which its white icon
-/// names are drawn for.
+/// those that can run with multitasking and aren't running yet, all sorted
+/// by name. In the plain mode the built-ins — Settings, SourceBox and
+/// SideStore — are entries in that same order among the guests, not a row
+/// of their own on top (2.0.0.113, Jonny). Picking a guest opens it with
+/// multitasking, and it joins the dock. Dark, as the Home Screen and the
+/// dock are, which its white icon names are drawn for.
 struct HomeAddAppSheet: View {
     @Environment(HomeScreenModel.self) private var model
     @EnvironmentObject private var sharedModel: SharedModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.prefersDarkAppIcons) private var darkModeIcon
 
     /// Whether the hidden apps show (2.0.0.96, Jonny):
     /// five taps on the sheet's blank area reveal
@@ -36,12 +39,12 @@ struct HomeAddAppSheet: View {
     @State private var lastBlankTap: Date?
 
     var body: some View {
-        let apps = model.multitaskAddCandidates
-            + (showsHiddenApps ? model.hiddenMultitaskAddCandidates : [])
+        let entries = sortedEntries
+        let metrics = model.padMetrics ?? model.metrics ?? .reference
 
         NavigationStack {
             Group {
-                if apps.isEmpty && model.multitaskAddMode != .plain {
+                if entries.isEmpty && model.multitaskAddMode != .plain {
                     ContentUnavailableView {
                         Label("zc.multitask.addApp".loc, systemImage: "square.stack")
                     } description: {
@@ -49,18 +52,23 @@ struct HomeAddAppSheet: View {
                     }
                 } else {
                     ScrollView {
-                        // Built-ins first (2.0.0.106, Jonny):
-                        // Settings, SourceBox and SideStore
-                        // were missing from the plus panel.
-                        if model.multitaskAddMode == .plain {
-                            builtinRow
+                        // One grid for built-ins and guests
+                        // alike, in name order (2.0.0.113,
+                        // Jonny), laid out as HomeAppPickerGrid
+                        // lays the guests out.
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: metrics.cellWidth), spacing: 0)], spacing: 18) {
+                            ForEach(entries) { entry in
+                                Button {
+                                    pick(entry)
+                                } label: {
+                                    HomeIconContent(item: entry.item, app: entry.app, metrics: metrics, showsLabel: true, darkModeIcon: darkModeIcon)
+                                }
+                                .buttonStyle(HomeIconButtonStyle())
+                                .accessibilityLabel(entry.name)
+                            }
                         }
-                        HomeAppPickerGrid(apps: apps, metrics: model.padMetrics ?? model.metrics ?? .reference, onPick: { app in
-                            didPickApp = app.appInfo.isLocked || app.appInfo.isHidden
-                            model.addToMultitasking(app)
-                        })
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 16)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 16)
                     }
                     .scrollIndicators(.hidden)
                 }
@@ -118,48 +126,117 @@ struct HomeAddAppSheet: View {
         }
     }
 
-    private var builtinRow: some View {
-        HStack(spacing: 28) {
-            builtinButton(name: "lc.tabView.settings".loc) {
-                HomeSettingsArtwork(size: 60, cornerRadius: 13)
-            } action: {
-                dismiss()
-                model.present(.settings)
-            }
-            builtinButton(name: "SourceBox") {
-                HomeSourceBoxArtwork(size: 60, cornerRadius: 13)
-            } action: {
-                dismiss()
-                model.present(.sourcebox)
-            }
-            if ZCSideStoreSupport.isAvailable {
-                builtinButton(name: "SideStore") {
-                    HomeSideStoreArtwork(size: 60, cornerRadius: 13)
-                } action: {
-                    dismiss()
-                    model.launchSideStore(from: .sidestore)
-                }
+    /// One entry in the sheet: a guest app, or one of
+    /// the built-ins the plain mode offers (2.0.0.106,
+    /// Jonny). The built-ins carry the names their
+    /// labels show, so they sort by what is read.
+    private enum Entry: Identifiable {
+        case app(LCAppModel)
+        case settings
+        case sourcebox
+        case sidestore
+
+        var id: String {
+            item.id
+        }
+
+        /// The desktop item whose icon and label the
+        /// entry shows, as a guest's or a built-in's.
+        var item: HomeItem {
+            switch self {
+            case .app(let app):
+                .app(app.homeKey ?? "")
+            case .settings:
+                .settings
+            case .sourcebox:
+                .sourcebox
+            case .sidestore:
+                .sidestore
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 16)
+
+        var app: LCAppModel? {
+            if case .app(let app) = self {
+                app
+            } else {
+                nil
+            }
+        }
+
+        var name: String {
+            switch self {
+            case .app(let app):
+                app.displayName
+            case .settings:
+                "lc.tabView.settings".loc
+            case .sourcebox:
+                "SourceBox"
+            case .sidestore:
+                "SideStore"
+            }
+        }
+
+        /// What breaks a tie between entries that share
+        /// a name, so the order is steady: a guest's
+        /// home key, a built-in's item id.
+        var tiebreak: String {
+            switch self {
+            case .app(let app):
+                app.homeKey ?? app.displayName
+            case .settings, .sourcebox, .sidestore:
+                item.id
+            }
+        }
     }
 
-    private func builtinButton<Icon: View>(
-        name: String,
-        @ViewBuilder icon: () -> Icon,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                icon()
-                Text(name)
-                    .font(.caption)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+    /// Everything the sheet offers, sorted by name the
+    /// way the desktop sorts its apps (first launch,
+    /// organize): localized, so Chinese names order by
+    /// their pinyin reading among the English ones, and
+    /// the tiebreak keeps same-name entries steady. The
+    /// candidates still come from the model in the Home
+    /// Screen's order, hidden ones appended once
+    /// revealed; only the showing order is by name. The
+    /// built-ins join the plain mode's entries and sort
+    /// among the guests (2.0.0.113, Jonny); the split
+    /// modes offer guests only, as before.
+    private var sortedEntries: [Entry] {
+        var entries = model.multitaskAddCandidates.map(Entry.app)
+        if showsHiddenApps {
+            entries += model.hiddenMultitaskAddCandidates.map(Entry.app)
+        }
+        if model.multitaskAddMode == .plain {
+            entries += [.settings, .sourcebox]
+            if ZCSideStoreSupport.isAvailable {
+                entries.append(.sidestore)
             }
         }
-        .buttonStyle(.plain)
+        return entries.sorted { first, second in
+            let order = first.name.localizedStandardCompare(second.name)
+            if order != .orderedSame {
+                return order == .orderedAscending
+            }
+            return first.tiebreak.localizedStandardCompare(second.tiebreak) == .orderedAscending
+        }
+    }
+
+    /// What picking an entry does, as each did before
+    /// the entries shared one grid.
+    private func pick(_ entry: Entry) {
+        switch entry {
+        case .app(let app):
+            didPickApp = app.appInfo.isLocked || app.appInfo.isHidden
+            model.addToMultitasking(app)
+        case .settings:
+            dismiss()
+            model.present(.settings)
+        case .sourcebox:
+            dismiss()
+            model.present(.sourcebox)
+        case .sidestore:
+            dismiss()
+            model.launchSideStore(from: .sidestore)
+        }
     }
 
     /// Five blank taps landed: hide at once, or reveal

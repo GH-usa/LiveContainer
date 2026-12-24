@@ -12,11 +12,16 @@ import SwiftUI
 /// single-task cover fallback and an app's settings show. Settings
 /// and SourceBox open/close with the iOS native-feel zoom
 /// morph every app uses (2.0.0.112, Jonny: .111 Material
-/// was too fast, no texture): spring response 0.30/
+/// was too fast, no texture; tightened 2.0.0.113,
+/// Jonny: .112 dragged): spring response 0.27/
 /// damping 1.0 out of the entry icon, back at
-/// 0.336/1.0 (SpringBoard reverse-engineered / zoom
-/// fit, not device-measured), content crossfading
-/// 15-45% open. Preloaded built-ins
+/// 0.30/1.0. Opaque for the whole morph
+/// (2.0.0.113): the .112 crossfade over 15-45% ran
+/// over the still-visible entry icon, so a
+/// semi-transparent screen sat over its own icon —
+/// the double-layer ghost. Centered on the icon at
+/// icon width, the opaque screen covers it from
+/// the first frame. Preloaded built-ins
 /// play the whole animation — the .107 trial could not be
 /// felt because they showed instantly. An app's settings
 /// stay direct.
@@ -36,10 +41,10 @@ struct HomePresentedScreenView: View {
     @State private var anchor: CGRect = .zero
 
     private var openAnimation: Animation {
-        .spring(response: 0.30, dampingFraction: 1.0)
+        .spring(response: 0.27, dampingFraction: 1.0)
     }
     private var closeAnimation: Animation {
-        .spring(response: 0.336, dampingFraction: 1.0)
+        .spring(response: 0.30, dampingFraction: 1.0)
     }
 
     private func captureAnchor() {
@@ -119,16 +124,18 @@ struct HomePresentedScreenView: View {
 
     /// Scale/offset/radius/opacity for the morph at `progress`
     /// in a full-screen frame of `size`: the container starts
-    /// exactly over the entry icon (non-uniform scale, clipped
+    /// exactly over the entry icon (uniform scale, clipped
     /// to the icon's corner radius so it morphs instead of
-    /// stretching as a picture) and ends identity. Content
-    /// crossfades over 15-45% of the morph; uniform
+    /// stretching as a picture) and ends identity. Opaque
+    /// whenever it is off the icon at all (2.0.0.113);
+    /// only fully minimized (progress ~0) is it invisible,
+    /// so the entry icon shows in its place. Uniform
     /// scale + clip crop, never non-uniform stretch.
     private func morph(in frame: CGRect)
         -> (scale: CGSize, offset: CGSize, radius: CGFloat, opacity: Double) {
         let size = frame.size
         let p = animated ? progress : 1
-        let opacity = min(1, max(0, (p - 0.15) / 0.30))
+        let opacity = p > 0.02 ? 1.0 : 0.0
         guard !anchor.isEmpty, size.width > 1, size.height > 1 else {
             let s = 0.92 + 0.08 * p
             return (CGSize(width: s, height: s), .zero,

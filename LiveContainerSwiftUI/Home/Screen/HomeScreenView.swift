@@ -54,12 +54,14 @@ struct HomeScreenView: View {
                 .ignoresSafeArea()
             }
             .coordinateSpace(.named(Self.safeAreaSpace))
-            // iOS parallax (2.0.0.112 native route):
-            // desktop layer (icons+labels) shrinks to
-            // 0.94 on a slow 0.7/0.88 spring while an
-            // app opens over it, as SpringBoard does.
-            .scaleEffect(parallaxActive ? 0.94 : 1)
-            .animation(.spring(response: 0.7, dampingFraction: 0.88),
+            // iOS parallax (2.0.0.113): desktop layer
+            // (icons+labels) shrinks to 0.97 on a
+            // 0.45/0.95 spring while an app opens over
+            // it — .112's 0.94 on a slow 0.7/0.88
+            // spring was plainly visible and lingered
+            // after the window had landed.
+            .scaleEffect(parallaxActive ? 0.97 : 1)
+            .animation(.spring(response: 0.45, dampingFraction: 0.95),
                        value: parallaxActive)
             // Search's keyboard leaves the Home Screen where it is.
             .ignoresSafeArea(.keyboard)
@@ -98,7 +100,12 @@ struct HomeScreenView: View {
             // screens keep zContainer's own appearance.
             ForEach(model.hostWindowScreens) { screen in
                 let isFront = model.frontHostScreenID == screen.id
-                HomePresentedScreenView(screen: screen, isFront: isFront, animated: true)
+                // A switcher-driven show/minimize/close
+                // lands instantly (2.0.0.113): the card
+                // already animated, a morph on top of it
+                // read as a second, ghosting animation.
+                HomePresentedScreenView(screen: screen, isFront: isFront,
+                                        animated: !model.instantHostScreenIDs.contains(screen.id))
                     .environment(\.colorScheme, systemAppearance.isDark ? .dark : .light)
                     .allowsHitTesting(isFront)
                     .accessibilityHidden(!isFront)

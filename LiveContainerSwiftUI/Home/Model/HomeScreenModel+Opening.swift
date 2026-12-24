@@ -369,13 +369,30 @@ extension HomeScreenModel {
     /// The dock's half of the host windows
     /// (2.0.0.105): show mounts (first time) and
     /// fronts the overlay screen, minimize leaves it
-    /// mounted in the dock, close unmounts it. All
-    /// direct, no animation; every step logs to
+    /// mounted in the dock, close unmounts it. The
+    /// zoom morph plays on the overlay itself;
+    /// `instant` (2.0.0.113) lands the change with
+    /// no morph when the card switcher already
+    /// animated its card — a morph on top of the
+    /// card ghosted, and on go-home it shrank under
+    /// the sliding deck. Every step logs to
     /// ZCSS.log so a device run leaves the trail
     /// .102/.103 never did.
-    func hostWindowAction(uuid: String, action: MultitaskDockManager.HostWindowAction) {
+    func hostWindowAction(uuid: String, action: MultitaskDockManager.HostWindowAction,
+                          instant: Bool = false) {
         let screen: HomePresentedScreen = uuid == MultitaskDockManager.builtinSettingsUUID
             ? .settings : .sourcebox
+        // The switcher card's still (2.0.0.113): taken
+        // while the screen is still front, before it
+        // leaves the stage; a close drops it.
+        if action != .show, frontHostScreenID == screen.id {
+            captureHostCardSnapshot(uuid: uuid)
+        }
+        if instant {
+            instantHostScreenIDs.insert(screen.id)
+        } else {
+            instantHostScreenIDs.remove(screen.id)
+        }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
@@ -395,24 +412,40 @@ extension HomeScreenModel {
                 }
                 isCoveredByScreen = frontHostScreenID != nil || presentedScreen != nil
             case .close:
-                // iOS zoom close (2.0.0.112): leave the
-                // stage at once so the overlay springs back
-                // to its icon (response 0.336), unmount after
-                // it settles. A
-                // reopen in between bumps the generation
-                // and the delayed unmount stands down.
                 if frontHostScreenID == screen.id {
                     frontHostScreenID = nil
                 }
                 isCoveredByScreen = frontHostScreenID != nil || presentedScreen != nil
-                let generation = (hostCloseGeneration[screen.id] ?? 0) + 1
-                hostCloseGeneration[screen.id] = generation
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(420))
-                    guard self.hostCloseGeneration[screen.id] == generation,
-                          self.frontHostScreenID != screen.id else { return }
-                    self.hostWindowScreens.removeAll { $0.id == screen.id }
+                hostCardSnapshots[uuid] = nil
+                if instant {
+                    // The card already flew out (or the
+                    // window is being torn down): unmount
+                    // now, no morph, no delayed ghost.
+                    hostWindowScreens.removeAll { $0.id == screen.id }
+                } else {
+                    // iOS zoom close: leave the stage at
+                    // once so the overlay springs back to
+                    // its icon (response 0.30), unmount
+                    // after it settles. A reopen in
+                    // between bumps the generation and the
+                    // delayed unmount stands down.
+                    let generation = (hostCloseGeneration[screen.id] ?? 0) + 1
+                    hostCloseGeneration[screen.id] = generation
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(380))
+                        guard self.hostCloseGeneration[screen.id] == generation,
+                              self.frontHostScreenID != screen.id else { return }
+                        self.hostWindowScreens.removeAll { $0.id == screen.id }
+                    }
                 }
+            }
+        }
+        if instant {
+            // Clear once the change has landed, so the
+            // next ordinary open morphs as usual.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(200))
+                self.instantHostScreenIDs.remove(screen.id)
             }
         }
         if action != .show {
@@ -422,8 +455,42 @@ extension HomeScreenModel {
             UIApplication.shared.sendAction(
                 #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        LCUtils.zcLog("[ZC] host window action \(uuid) \(action) front=\(frontHostScreenID ?? "nil") mounted=\(hostWindowScreens.map(\.id))")
+        LCUtils.zcLog("[ZC] host window action \(uuid) \(action) instant=\(instant) front=\(frontHostScreenID ?? "nil") mounted=\(hostWindowScreens.map(\.id))")
         HostHomeButtonController.shared.validateAndRestore()
+    }
+
+    /// A still of a host screen for its switcher card
+    /// (2.0.0.113): fresh while front, the still taken
+    /// as it minimized while it sits in the dock.
+    func hostCardSnapshot(uuid: String) -> UIImage? {
+        let screen: HomePresentedScreen = uuid == MultitaskDockManager.builtinSettingsUUID
+            ? .settings : .sourcebox
+        if frontHostScreenID == screen.id {
+            captureHostCardSnapshot(uuid: uuid)
+        }
+        return hostCardSnapshots[uuid]
+    }
+
+    /// Stills the root view — desktop plus the front
+    /// overlay, which covers it — for a host card.
+    /// The root view, not the window: the guest layer
+    /// and the quick bar live above it in the window
+    /// and must not be baked into the card. Half
+    /// scale is plenty at card size.
+    private func captureHostCardSnapshot(uuid: String) {
+        guard let rootView = MultitaskDockManager.shared.keyWindow?.rootViewController?.view,
+              rootView.bounds.width > 1, rootView.bounds.height > 1 else {
+            return
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(bounds: rootView.bounds, format: format)
+            .image { _ in
+                _ = rootView.drawHierarchy(in: rootView.bounds, afterScreenUpdates: false)
+            }
+        hostCardSnapshots[uuid] = image
+        LCUtils.zcLog("[ZC] host card still captured \(uuid) size=\(image.size)")
     }
 
     /// Closes what's in front (2.0.0.105): a host

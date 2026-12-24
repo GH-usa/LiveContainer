@@ -799,14 +799,22 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 
 /// iOS native-feel snapshot morph (2.0.0.112, Jonny:
 /// .111 Material was too fast, no texture; he wants
-/// the highest fidelity to native iOS). Every app —
+/// the highest fidelity to native iOS; tightened
+/// 2.0.0.113, Jonny: .112 dragged). Every app —
 /// guest, SideStore — opens with spring response
-/// 0.30/damping 1.0 (critical, no bounce; SpringBoard
-/// reverse-engineered card 0.24/1.0, zoom fit 0.28-0.34)
-/// and closes/minimizes with 0.336/1.0. Uniform scale
+/// 0.27/damping 1.0 (critical, no bounce) and
+/// closes/minimizes with 0.30/1.0. Uniform scale
 /// + crop, never non-uniform stretch; corner radius
-/// springs independently in unscaled space; content
-/// crossfades 15-45% open, last fifth close; desktop
+/// springs independently in unscaled space; the
+/// window stays opaque for the whole morph
+/// (2.0.0.113): the .112 alpha crossfade ran over
+/// the still-visible source icon on a separate
+/// timing from the spring, so a semi-transparent
+/// copy of the window sat over its own icon — the
+/// double-layer ghost. Opaque and centered on the
+/// icon at icon width, the window covers the icon
+/// from the first frame and uncovers it only by
+/// landing back on it; desktop
 /// parallaxes slightly underneath. Host-side
 /// transform/opacity/mask only; nothing is injected
 /// into the guest. No usable anchor falls back to a
@@ -887,10 +895,8 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
                                    CGAffineTransformMakeTranslation(dx, dy));
 }
 
-/// iOS spring timing (2.0.0.112 native route):
-/// open 0.30/1.0, close 0.336/1.0 — SpringBoard
-/// reverse-engineered / iOS 18 zoom fit parameters,
-/// not device-measured; Jonny A/Bs on device.
+/// iOS spring timing (2.0.0.113): open 0.27/1.0,
+/// close 0.30/1.0, critical, no bounce.
 - (UIViewPropertyAnimator *)zcIOSZoomAnimatorWithResponse:(NSTimeInterval)response
                                             dampingRatio:(CGFloat)dampingRatio {
     UISpringTimingParameters *timing = [[UISpringTimingParameters alloc]
@@ -900,9 +906,10 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
                                              timingParameters:timing];
 }
 
-/// Desktop parallax (2.0.0.112): the Home Screen
-/// layer shrinks to 0.94 on a slow spring under the
-/// opening window, as SpringBoard does.
+/// Desktop parallax (2.0.0.113): the Home Screen
+/// layer shrinks to 0.97 on a 0.45/0.95 spring under
+/// the opening window (.112's 0.94 on 0.7/0.88 was
+/// plainly visible and lingered).
 - (void)zcPostDesktopParallax:(BOOL)active {
     [NSNotificationCenter.defaultCenter
         postNotificationName:@"ZCDesktopParallax"
@@ -928,11 +935,13 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     CGAffineTransform from = [self zcIOSZoomAnchorTransform:&radius];
     self.view.hidden = NO;
     self.view.transform = from;
-    self.view.alpha = 0;
+    // Opaque from the first frame (2.0.0.113): no
+    // alpha crossfade over the source icon.
+    self.view.alpha = 1;
     self.view.layer.masksToBounds = YES;
     self.view.layer.cornerRadius = radius;
     self.view.layer.shadowOpacity = 0;
-    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.30 dampingRatio:1.0];
+    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.27 dampingRatio:1.0];
     self.zcIOSZoomAnimator = animator;
     __weak typeof(self) weakSelf = self;
     [animator addAnimations:^{
@@ -943,16 +952,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // window's real radius — no copied constants.
     [self zcSpringCornerRadiusTo:(self.isMaximized
         ? LCMaximizedWindowCornerRadius : LCWindowCornerRadius)
-                        response:0.30 damping:1.0];
-    // Content crossfades in over 15-45% of the morph
-    // (2.0.0.112 native route, iOS 18 zoom fit):
-    // icon/snapshot leads briefly, content joins early.
-    [UIView animateWithDuration:0.30 * 0.30
-                          delay:0.30 * 0.15
-                        options:UIViewAnimationOptionCurveEaseOut |
-                                UIViewAnimationOptionBeginFromCurrentState
-                     animations:^{ weakSelf.view.alpha = 1; }
-                     completion:nil];
+                        response:0.27 damping:1.0];
     [self zcPostDesktopParallax:YES];
     [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
         if (generation != weakSelf.zcAnimationGeneration) return;
@@ -961,11 +961,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         weakSelf.view.hidden = NO;
     }];
     [animator startAnimation];
-    NSLog(@"[ZC] ios-zoom open container=%@ response=0.30 damping=1.0", self.dataUUID);
+    NSLog(@"[ZC] ios-zoom open container=%@ response=0.27 damping=1.0", self.dataUUID);
 }
 
 /// Closes/minimizes with the iOS zoom morph
-/// (response 0.336), then runs `completion` (hide into the dock, or
+/// (response 0.30), then runs `completion` (hide into the dock, or
 /// terminate). Already hidden: completion runs at once.
 - (void)zcIOSZoomCloseWithCompletion:(void (^)(void))completion {
     ++self.zcAnimationGeneration;
@@ -980,22 +980,18 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     CGAffineTransform to = [self zcIOSZoomAnchorTransform:&radius];
     self.view.layer.masksToBounds = YES;
     self.view.layer.shadowOpacity = 0;
-    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.336 dampingRatio:1.0];
+    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.30 dampingRatio:1.0];
     self.zcIOSZoomAnimator = animator;
     __weak typeof(self) weakSelf = self;
     [animator addAnimations:^{
         weakSelf.view.transform = to;
     }];
     [self zcSpringCornerRadiusTo:radius
-                        response:0.336 damping:1.0];
-    // Content fades back to the icon over the last
-    // fifth of the shrink (2.0.0.112 native route).
-    [UIView animateWithDuration:0.336 * 0.20
-                          delay:0.336 * 0.80
-                        options:UIViewAnimationOptionCurveEaseIn |
-                                UIViewAnimationOptionBeginFromCurrentState
-                     animations:^{ weakSelf.view.alpha = 0; }
-                     completion:nil];
+                        response:0.30 damping:1.0];
+    // Opaque until completion hides it on the icon
+    // (2.0.0.113): the .112 last-fifth fade left a
+    // semi-transparent window over its own icon.
+    self.view.alpha = 1;
     [self zcPostDesktopParallax:NO];
     [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
         if (generation != weakSelf.zcAnimationGeneration) return;
@@ -1004,7 +1000,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         if (completion) completion();
     }];
     [animator startAnimation];
-    NSLog(@"[ZC] ios-zoom close container=%@ response=0.336 damping=1.0", self.dataUUID);
+    NSLog(@"[ZC] ios-zoom close container=%@ response=0.30 damping=1.0", self.dataUUID);
 }
 
 - (void)closeWindow {
@@ -1039,7 +1035,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)minimizeWindowWithoutAnimation {
-    if (self.view.hidden) return;
+    // No early return when already hidden (2.0.0.113):
+    // the card switcher's go-home restores its cards
+    // already hidden, and this call is the bookkeeping
+    // that follows — anchor, desktop parallax off,
+    // tucked behind the others. Every step is safe on
+    // a hidden window.
     // Into the dock as minimizeWindow goes, anchor and
     // all, but with no picture shrinking after it
     // (2.0.0.97): the card switcher switching apps
@@ -1055,6 +1056,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         self.dockFlyer = nil;
     }
     [self zcStopIOSZoomAnimation];
+    [self zcPostDesktopParallax:NO];
     [self hideInDock];
 }
 

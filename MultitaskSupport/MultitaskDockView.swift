@@ -123,16 +123,18 @@ class AppInfoProvider {
 // MARK: - MultitaskDockView Manager
 @available(iOS 16.0, *)
 /// Guest window animation parameters. iOS native-feel
-/// zoom morph for every app (2.0.0.112, Jonny: .111
-/// Material too fast, no texture): open spring
-/// response 0.30/damping 1.0, close 0.336/1.0 in the
-/// window layer; no black-screen wait anywhere.
+/// zoom morph for every app (2.0.0.112; tightened
+/// 2.0.0.113, Jonny: .112 dragged): open spring
+/// response 0.27/damping 1.0, close 0.30/1.0 in the
+/// window layer; opaque throughout, no alpha
+/// crossfade over the source icon; no black-screen
+/// wait anywhere.
 @objc public class ZCWindowAnimationParams: NSObject {
     /// A window growing out of its anchor icon.
-    @objc public static var openDuration: TimeInterval = 0.30
+    @objc public static var openDuration: TimeInterval = 0.27
     /// A window shrinking back into its anchor icon,
     /// closing or minimizing.
-    @objc public static var closeDuration: TimeInterval = 0.336
+    @objc public static var closeDuration: TimeInterval = 0.30
     /// Switching A to B: B grows faster than a plain
     /// restore, so it covers A sooner while A shrinks
     /// into the dock underneath it.
@@ -152,6 +154,17 @@ class AppInfoProvider {
     @Published var apps: [DockAppModel] = []
     @Published var isVisible: Bool = false
     @Published var isDockHidden: Bool = false
+    /// The card switcher is up and the quick bar must
+    /// be out of sight (2.0.0.113): published, so the
+    /// dock's SwiftUI body itself renders nothing
+    /// while it holds — hiding only the hosting view
+    /// (.97) did not hold on device, the bar floated
+    /// over the cards in .112, whatever re-showed it
+    /// (a hosting-view update, a queued showDock).
+    @Published private(set) var isDockHiddenForSwitcher: Bool = false
+    /// The hosting view's state as the switcher found
+    /// it, restored exactly when the deck closes.
+    private var dockStateBeforeSwitcher: (hidden: Bool, alpha: CGFloat, interaction: Bool)?
     /// Shaken fully away (2.0.0.35): the dock and its tucked
     /// tab （小耳朵） are both off screen; only another shake
     /// (or a new app showing the dock) brings them back.
@@ -422,8 +435,21 @@ class AppInfoProvider {
     /// The desktop model's half of the host windows,
     /// registered at model init. Nil until then, and
     /// opening fails closed to the full-screen cover
-    /// while it is.
-    public var hostWindowHandler: ((String, HostWindowAction) -> Void)?
+    /// while it is. The third argument asks for the
+    /// change to land instantly, with no zoom morph
+    /// (2.0.0.113): a card-switcher show/minimize/
+    /// close already animated as a card, and the
+    /// morph on top of it ghosted.
+    public var hostWindowHandler: ((String, HostWindowAction, Bool) -> Void)?
+
+    /// A still of a host window's screen for its card
+    /// in the switcher (2.0.0.113), registered by the
+    /// desktop model, which owns the overlay: fresh
+    /// while the screen is front, the last still
+    /// taken as it left the stage while minimized.
+    /// Nil (or a nil still) falls back to an icon
+    /// card, never a blank one.
+    public static var hostCardSnapshotProvider: ((String) -> UIImage?)?
 
     /// The host window on stage now, if any. The
     /// overlay is full-screen, so at most one shows;
@@ -483,11 +509,13 @@ class AppInfoProvider {
         return true
     }
 
-    /// Puts a host window on stage directly: visible
-    /// guests go into the dock first (the overlay
-    /// lives under the guest layer), then the screen
-    /// shows with no animation.
-    private func showHostWindow(_ uuid: String) {
+    /// Puts a host window on stage: visible guests go
+    /// into the dock first (the overlay lives under
+    /// the guest layer), then the screen morphs out
+    /// of its icon — or lands instantly when the card
+    /// switcher already expanded its card into place
+    /// (2.0.0.113).
+    private func showHostWindow(_ uuid: String, instant: Bool = false) {
         for app in apps where !app.isHostWindow {
             if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
                app.view?.isHidden == false {
@@ -495,35 +523,40 @@ class AppInfoProvider {
             }
         }
         if let other = visibleHostWindowUUID, other != uuid {
-            hostWindowHandler?(other, .minimize)
+            hostWindowHandler?(other, .minimize, instant)
             noteHostWindowVisibility(uuid: other, visible: false)
         }
         visibleHostWindowUUID = uuid
-        hostWindowHandler?(uuid, .show)
+        hostWindowHandler?(uuid, .show, instant)
         noteHostWindowVisibility(uuid: uuid, visible: true)
         LCUtils.zcLog("[ZC] host window shown \(uuid)")
     }
 
-    /// Minimizes a host window into the dock directly.
-    /// The screen inside stays mounted and alive; its
+    /// Minimizes a host window into the dock. The
+    /// screen inside stays mounted and alive; its
     /// foreground work pauses on the visibility note.
-    public func minimizeHostWindow(_ uuid: String) {
+    /// Instant when the switcher is taking the deck
+    /// home (2.0.0.113), so no shrink morph plays
+    /// under the sliding cards.
+    public func minimizeHostWindow(_ uuid: String, instant: Bool = false) {
         guard visibleHostWindowUUID == uuid else { return }
         visibleHostWindowUUID = nil
-        hostWindowHandler?(uuid, .minimize)
+        hostWindowHandler?(uuid, .minimize, instant)
         noteHostWindowVisibility(uuid: uuid, visible: false)
         LCUtils.zcLog("[ZC] host window minimized \(uuid)")
     }
 
-    /// Closes a host window directly: its screen is
-    /// unmounted and its dock entry goes with it.
-    public func closeHostWindow(_ uuid: String) {
+    /// Closes a host window: its screen unmounts and
+    /// its dock entry goes with it. Instant when its
+    /// card was swiped away (2.0.0.113): the card
+    /// already flew out, no morph back to the icon.
+    public func closeHostWindow(_ uuid: String, instant: Bool = false) {
         guard hasHostWindow(uuid) else { return }
         let wasVisible = visibleHostWindowUUID == uuid
         if wasVisible {
             visibleHostWindowUUID = nil
         }
-        hostWindowHandler?(uuid, .close)
+        hostWindowHandler?(uuid, .close, instant)
         lastUsedAt[uuid] = nil
         withAnimation(Constants.appsAnimation) {
             apps.removeAll { $0.appUUID == uuid }
@@ -547,7 +580,10 @@ class AppInfoProvider {
         if visibleHostWindowUUID == uuid {
             visibleHostWindowUUID = nil
         }
-        hostWindowHandler?(uuid, .close)
+        // Teardown is never the user's own close
+        // gesture: unmount at once, no morph ghosting
+        // over whatever replaces it (2.0.0.113).
+        hostWindowHandler?(uuid, .close, true)
         LCUtils.zcLog("[ZC] host window torn down \(uuid)")
     }
 
@@ -906,10 +942,12 @@ class AppInfoProvider {
             self.hostingController = UIHostingController(rootView: dockView)
             self.hostingController?.view.autoresizingMask = [.flexibleTopMargin, .flexibleLeftMargin, .flexibleRightMargin, .flexibleBottomMargin]
             self.hostingController?.view.backgroundColor = .clear
+            self.enforceDockHiddenForSwitcher()
         }
     }
 
     private func updateDockFrame(animated: Bool = true) {
+        defer { enforceDockHiddenForSwitcher() }
         guard let hostingController = hostingController, let screenBounds = keyWindow?.bounds else { return }
 
         let currentDockWidth = self.dockWidth
@@ -1127,6 +1165,10 @@ class AppInfoProvider {
         guard let keyWindow = self.keyWindow else { return }
 
         DispatchQueue.main.async {
+            // A show queued before the deck opened must
+            // not float the bar over the cards
+            // (2.0.0.113): state updates, sight doesn't.
+            defer { self.enforceDockHiddenForSwitcher() }
             self.presentationGeneration += 1
             let generation = self.presentationGeneration
             let wasVisible = self.isVisible
@@ -1269,7 +1311,10 @@ class AppInfoProvider {
             if visibleHostWindowUUID == uuid {
                 return true
             }
-            showHostWindow(uuid)
+            // From the switcher the card already
+            // expanded into place: land instantly, no
+            // second morph out of the icon (2.0.0.113).
+            showHostWindow(uuid, instant: fromSwitcher)
             return true
         }
         guard let windowScene = keyWindow?.windowScene else {
@@ -1335,7 +1380,10 @@ class AppInfoProvider {
         // desktop behind the guest and keep the
         // floating button stood down.
         if let hostUUID = visibleHostWindowUUID {
-            minimizeHostWindow(hostUUID)
+            // Under the opaque guest window the morph
+            // would be invisible anyway; land instantly
+            // so no ghost waits behind it (2.0.0.113).
+            minimizeHostWindow(hostUUID, instant: true)
         }
         showWindowDirectly(targetView, in: window, fromSwitcher: fromSwitcher)
         // 屏幕常亮 follows the window in front (2.0.0.58).
@@ -1427,7 +1475,7 @@ class AppInfoProvider {
             // host window into the dock (2.0.0.105),
             // as bringing a guest forward does.
             if let hostUUID = self.visibleHostWindowUUID {
-                self.minimizeHostWindow(hostUUID)
+                self.minimizeHostWindow(hostUUID, instant: true)
             }
             // A relaunched window for a container whose entry
             // survived takes the entry over (2.0.0.27): the entry
@@ -1747,7 +1795,7 @@ class AppInfoProvider {
     func minimizeAllWindowsWithoutAnimation(except: DecoratedAppSceneViewController? = nil) {
         apps.forEach { app in
             if app.isHostWindow {
-                minimizeHostWindow(app.appUUID)
+                minimizeHostWindow(app.appUUID, instant: true)
             } else if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
                       vc != except {
                 vc.minimizeWindowWithoutAnimation()
@@ -1788,12 +1836,49 @@ class AppInfoProvider {
 
     /// While the card switcher is up the dock is out
     /// of sight (2.0.0.97, Jonny), and it comes back
-    /// as it was when the switcher closes: only the
-    /// hosting view's hidden flag moves, so the
-    /// dock's own visible, tucked and shake-hidden
-    /// state is exactly what it was before.
+    /// as it was when the switcher closes. Hiding
+    /// only the hosting view did not hold (2.0.0.113,
+    /// Jonny's recording: the bar floated over the
+    /// cards), so the state is a published flag the
+    /// dock's body obeys, the hosting view is hidden,
+    /// faded and untouchable under it, and every
+    /// show/frame path re-asserts it while the deck
+    /// is up. The dock's own visible, tucked and
+    /// shake-hidden state is untouched throughout.
     func setDockHiddenForSwitcher(_ hidden: Bool) {
-        hostingController?.view.isHidden = hidden
+        guard hidden != isDockHiddenForSwitcher else {
+            enforceDockHiddenForSwitcher()
+            return
+        }
+        isDockHiddenForSwitcher = hidden
+        guard let view = hostingController?.view else { return }
+        if hidden {
+            dockStateBeforeSwitcher = (view.isHidden, view.alpha, view.isUserInteractionEnabled)
+            enforceDockHiddenForSwitcher()
+        } else {
+            let saved = dockStateBeforeSwitcher
+            dockStateBeforeSwitcher = nil
+            view.isUserInteractionEnabled = saved?.interaction ?? true
+            if isVisible {
+                view.isHidden = false
+                view.alpha = 1
+            } else {
+                view.isHidden = saved?.hidden ?? true
+                view.alpha = saved?.alpha ?? 0
+            }
+        }
+        LCUtils.zcLog("[ZC] dock hidden for switcher=\(hidden) visible=\(isVisible) tucked=\(isDockHidden)")
+    }
+
+    /// Re-asserts the switcher hiding on the hosting
+    /// view, for the paths that show or reframe the
+    /// dock while the deck is up.
+    private func enforceDockHiddenForSwitcher() {
+        guard isDockHiddenForSwitcher, let view = hostingController?.view else { return }
+        view.layer.removeAllAnimations()
+        view.isHidden = true
+        view.alpha = 0
+        view.isUserInteractionEnabled = false
     }
 
     // MARK: - Home Button Actions
@@ -1854,11 +1939,22 @@ class AppInfoProvider {
 
     /// The switcher's cards: the running windows it can borrow, most
     /// recent first. A window in Picture in Picture keeps its picture and
-    /// stays out of the deck.
-    func switcherTasks() -> [(app: DockAppModel, decoratedVC: DecoratedAppSceneViewController, view: UIView)] {
+    /// stays out of the deck. Host windows (Settings/SourceBox) are
+    /// cards too (2.0.0.113, Jonny: they never showed): their screen
+    /// is the root-tree overlay, which must not be reparented into
+    /// the guest layer (the .102/.103 crash), so the card is a
+    /// full-screen still of it — fresh while front, the still taken
+    /// as it left the stage while minimized, an icon card if no
+    /// still exists yet — borrowed, tapped, swiped and closed
+    /// exactly as a guest card. The proxy view is the switcher's
+    /// to remove when the deck closes; `decoratedVC` is nil for it.
+    func switcherTasks() -> [(app: DockAppModel, decoratedVC: DecoratedAppSceneViewController?, view: UIView)] {
         let hostView = windowHostingView
-        let candidates: [(app: DockAppModel, decoratedVC: DecoratedAppSceneViewController, view: UIView)] =
+        let candidates: [(app: DockAppModel, decoratedVC: DecoratedAppSceneViewController?, view: UIView)] =
             apps.compactMap { app in
+                if app.isHostWindow {
+                    return (app, nil, hostCardView(for: app, in: hostView))
+                }
                 guard let view = app.view, view.superview === hostView,
                       let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController,
                       PiPManager.shared?.isPiP(withDecoratedVC: decoratedVC) != true else {
@@ -1872,9 +1968,55 @@ class AppInfoProvider {
             if aTime != bTime {
                 return aTime > bTime
             }
-            let aIndex = hostView.subviews.firstIndex(of: a.view) ?? 0
-            let bIndex = hostView.subviews.firstIndex(of: b.view) ?? 0
+            let aIndex = apps.firstIndex { $0.appUUID == a.app.appUUID } ?? 0
+            let bIndex = apps.firstIndex { $0.appUUID == b.app.appUUID } ?? 0
             return aIndex > bIndex
+        }
+    }
+
+    /// A host window's card: a full-screen still of its overlay
+    /// screen, or its icon on the grouped background when no still
+    /// has been taken yet. Hidden while the window is minimized,
+    /// shown while it is front, so the deck's entrance treats it
+    /// as it treats a guest window in the same state.
+    private func hostCardView(for app: DockAppModel, in hostView: UIView) -> UIView {
+        let bounds = hostView.bounds
+        let card: UIView
+        let still = Self.hostCardSnapshotProvider?(app.appUUID)
+        if let still {
+            let imageView = UIImageView(image: still)
+            imageView.contentMode = .scaleToFill
+            card = imageView
+        } else {
+            let fallback = UIView()
+            fallback.backgroundColor = .systemGroupedBackground
+            if let icon = app.hostIcon {
+                let iconView = UIImageView(image: icon)
+                iconView.contentMode = .scaleAspectFit
+                iconView.frame = CGRect(x: bounds.midX - 40, y: bounds.midY - 40,
+                                        width: 80, height: 80)
+                iconView.layer.cornerRadius = 18
+                iconView.layer.cornerCurve = .continuous
+                iconView.clipsToBounds = true
+                fallback.addSubview(iconView)
+            }
+            card = fallback
+        }
+        card.frame = bounds
+        card.backgroundColor = card.backgroundColor ?? .systemGroupedBackground
+        card.isHidden = visibleHostWindowUUID != app.appUUID
+        card.isUserInteractionEnabled = false
+        LCUtils.zcLog("[ZC] host card \(app.appUUID) still=\(still != nil) front=\(!card.isHidden)")
+        return card
+    }
+
+    /// Minimizes the front host window instantly, for the
+    /// switcher's go-home (2.0.0.113): the overlay leaves
+    /// under the sliding cards with no morph, and the
+    /// desktop's parallax can recover with the slide.
+    func minimizeVisibleHostWindowInstantly() {
+        if let uuid = visibleHostWindowUUID {
+            minimizeHostWindow(uuid, instant: true)
         }
     }
 
@@ -2166,6 +2308,20 @@ public struct MultitaskDockSwiftView: View {
     }
 
     public var body: some View {
+        // Card mode hides the quick bar in the body
+        // itself (2.0.0.113), not only on the hosting
+        // view: whatever re-showed the hosting view
+        // over the cards in .112, there is nothing
+        // rendered to float. Exiting the deck
+        // restores the panel as it was.
+        if dockManager.isDockHiddenForSwitcher {
+            Color.clear
+        } else {
+            dockBody
+        }
+    }
+
+    private var dockBody: some View {
         GeometryReader { g in
             Group {
                 if dockManager.isDockHidden {

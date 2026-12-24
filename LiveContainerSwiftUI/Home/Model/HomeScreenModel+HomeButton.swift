@@ -15,6 +15,18 @@ extension HomeScreenModel {
     /// then search, then edit mode ends, and otherwise the first page comes
     /// back.
     func goHome() {
+        // Home from the card switcher (2.0.0.113,
+        // Jonny's recording): the deck slides out and
+        // the desktop de-blurs, windows already
+        // minimized. Routing through minimizeAllWindows
+        // here shrank the borrowed windows into the
+        // quick bar under the deck — the black, jerky
+        // animation — and left the deck up.
+        if #available(iOS 16.0, *), MultitaskDockManager.shared.isTaskSwitcherOpen {
+            MultitaskDockManager.shared.goHome()
+            validateFloatingButton()
+            return
+        }
         // One Home step lands on the desktop (2.0.0.6): multitask
         // windows go back to the dock first, so closing a presented
         // screen never bounces back into a guest window.

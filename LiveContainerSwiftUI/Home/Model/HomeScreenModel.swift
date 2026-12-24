@@ -139,6 +139,17 @@ final class HomeScreenModel {
     /// unmount (iOS zoom close, 2.0.0.112) never removes a
     /// screen that was reopened in the meantime.
     var hostCloseGeneration: [String: Int] = [:]
+    /// Host screens whose next show/minimize/close
+    /// lands instantly, no zoom morph (2.0.0.113):
+    /// the card switcher already animated the card,
+    /// a morph on top of it ghosted. Set by
+    /// hostWindowAction for switcher-driven changes
+    /// and cleared just after they land.
+    var instantHostScreenIDs: Set<String> = []
+    /// The last still of each host screen, taken as
+    /// it left the stage, for its switcher card
+    /// while minimized (2.0.0.113).
+    @ObservationIgnored var hostCardSnapshots: [String: UIImage] = [:]
 
     /// Whether a host window (Settings/SourceBox) is
     /// on stage as a multitask window.
@@ -300,9 +311,18 @@ final class HomeScreenModel {
         // (2.0.0.105): show/minimize/close drive the
         // overlay state here; the manager owns the
         // dock entry and visibility.
-        MultitaskDockManager.shared.hostWindowHandler = { [weak self] uuid, action in
+        MultitaskDockManager.shared.hostWindowHandler = { [weak self] uuid, action, instant in
             MainActor.assumeIsolated {
-                self?.hostWindowAction(uuid: uuid, action: action)
+                self?.hostWindowAction(uuid: uuid, action: action, instant: instant)
+            }
+        }
+        // The switcher's host cards (2.0.0.113): a
+        // still of the overlay screen, fresh while it
+        // is front, the one taken as it minimized
+        // while it sits in the dock.
+        MultitaskDockManager.hostCardSnapshotProvider = { [weak self] uuid in
+            MainActor.assumeIsolated {
+                self?.hostCardSnapshot(uuid: uuid)
             }
         }
         // A finished install of a new app turns the

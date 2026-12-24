@@ -25,8 +25,15 @@ private final class ZCSwitcherPlacement {
     let appUUID: String
     let appName: String
     let appInfo: LCAppInfo?
-    let decoratedVC: DecoratedAppSceneViewController
+    /// Nil for a host window's card (Settings/SourceBox,
+    /// 2.0.0.113): its view is a still of the overlay
+    /// screen, not a borrowed guest window.
+    let decoratedVC: DecoratedAppSceneViewController?
     let view: UIView
+    /// Whether this card is a host window's still.
+    let isHostWindow: Bool
+    /// A host window's own icon, for its title.
+    let hostIcon: UIImage?
     /// The window's identity, so a card can never close or switch to a
     /// different window that took its place.
     let token: ObjectIdentifier
@@ -96,19 +103,35 @@ private final class ZCSwitcherPlacement {
     /// Whether the card is on its way out after a closing swipe.
     var isClosing = false
 
-    init(app: DockAppModel, decoratedVC: DecoratedAppSceneViewController, view: UIView) {
+    init(app: DockAppModel, decoratedVC: DecoratedAppSceneViewController?, view: UIView) {
         appUUID = app.appUUID
         appName = app.appName
         appInfo = app.appInfo
         self.decoratedVC = decoratedVC
         self.view = view
+        isHostWindow = app.isHostWindow
+        hostIcon = app.hostIcon
         token = ObjectIdentifier(view)
     }
 
     /// Whether this placement still names the window it borrowed.
     var isStillValid: Bool {
-        view.superview != nil && ObjectIdentifier(view) == token
-            && (view._viewDelegate() as? DecoratedAppSceneViewController) === decoratedVC
+        guard view.superview != nil, ObjectIdentifier(view) == token else {
+            return false
+        }
+        if isHostWindow {
+            return true
+        }
+        return (view._viewDelegate() as? DecoratedAppSceneViewController) === decoratedVC
+    }
+
+    /// Whether the dock still holds this card's entry: a guest's
+    /// entry must still point at the borrowed view; a host
+    /// window's entry has no view, its identity is the entry.
+    func isStillInDock(_ dockManager: MultitaskDockManager?) -> Bool {
+        dockManager?.apps.contains {
+            $0.appUUID == appUUID && (isHostWindow ? $0.isHostWindow : $0.view === view)
+        } == true
     }
 }
 
@@ -165,19 +188,19 @@ final class ZCTaskSwitcherController: NSObject {
     /// whole, the moment the scroll ends.
     private var scrollStillsActive = false
 
-    /// The springs (2.0.0.112 native route, Jonny's
-    /// recording frame-measured ~0.3s transitions):
-    /// critically damped, no bounce, one family with
-    /// the open/close zoom — cards arrive/expand on
-    /// the open spring (0.30, 1.0) and leave on the
-    /// close spring (0.336, 1.0).
+    /// The springs (2.0.0.113, tightened with the
+    /// open/close zoom, Jonny: .112 dragged):
+    /// critically damped, no bounce, one family —
+    /// cards arrive/expand/reflow on the open spring
+    /// (0.27, 1.0) and leave/close/rebound on the
+    /// close spring (0.30, 1.0).
     private enum Spring {
-        static let entrance = (duration: 0.30, damping: 1.0)
-        static let expand = (duration: 0.30, damping: 1.0)
-        static let dismiss = (duration: 0.336, damping: 1.0)
-        static let close = (duration: 0.336, damping: 1.0)
-        static let reflow = (duration: 0.30, damping: 1.0)
-        static let rebound = (duration: 0.336, damping: 1.0)
+        static let entrance = (duration: 0.27, damping: 1.0)
+        static let expand = (duration: 0.27, damping: 1.0)
+        static let dismiss = (duration: 0.30, damping: 1.0)
+        static let close = (duration: 0.30, damping: 1.0)
+        static let reflow = (duration: 0.27, damping: 1.0)
+        static let rebound = (duration: 0.30, damping: 1.0)
     }
 
     // MARK: - Presenting
@@ -241,7 +264,7 @@ final class ZCTaskSwitcherController: NSObject {
             let placement = ZCSwitcherPlacement(app: task.app, decoratedVC: task.decoratedVC, view: task.view)
             placement.index = index
             borrow(placement)
-            ZCSwitcherLog.write("borrow[\(index)] \(placement.appName) bounds=\(task.view.bounds) center=\(placement.savedCenter) hidden=\(placement.savedHidden) maximized=\(task.decoratedVC.isMaximized)")
+            ZCSwitcherLog.write("borrow[\(index)] \(placement.appName) bounds=\(task.view.bounds) center=\(placement.savedCenter) hidden=\(placement.savedHidden) maximized=\(task.decoratedVC?.isMaximized ?? false)")
             return placement
         }
         // Stack the cards as the deck wants them: later cards over
@@ -329,7 +352,7 @@ final class ZCTaskSwitcherController: NSObject {
             isTransitioning = false
             ZCSwitcherLog.write("entrance done position=\(position.rawValue) frontFrame=\(placements.last?.view.frame ?? .zero) frontTransform=\(placements.last?.view.transform ?? .identity)")
             for placement in placements {
-                let sceneFrame = placement.decoratedVC.appSceneVC.view?.frame ?? .zero
+                let sceneFrame = placement.decoratedVC?.appSceneVC.view?.frame ?? .zero
                 ZCSwitcherLog.write("card[\(placement.index)] \(placement.appName) alpha=\(placement.view.alpha) hidden=\(placement.view.isHidden) sceneFrame=\(sceneFrame) bounds=\(placement.view.bounds) preview=\(placement.previewRect)")
             }
         }
@@ -342,7 +365,7 @@ final class ZCTaskSwitcherController: NSObject {
         // exactly where it was already heading, never snapped.
         for arrival in arrivals {
             let placement = arrival.placement
-            let delay = min(0.03 * CGFloat(abs(placement.index - initialPage)), 0.12)
+            let delay = min(0.015 * CGFloat(abs(placement.index - initialPage)), 0.06)
             UIView.animate(withDuration: Spring.entrance.duration, delay: delay,
                            usingSpringWithDamping: Spring.entrance.damping,
                            initialSpringVelocity: 0,
@@ -372,7 +395,7 @@ final class ZCTaskSwitcherController: NSObject {
         // its scene settings must not re-frame it to full screen under
         // the card's scaling (the fight that left .23's cards full
         // screen and still).
-        placement.decoratedVC.switcherBorrowed = true
+        placement.decoratedVC?.switcherBorrowed = true
         placement.savedHidden = view.isHidden
         placement.savedAlpha = view.alpha
         placement.savedCenter = view.center
@@ -384,7 +407,7 @@ final class ZCTaskSwitcherController: NSObject {
         placement.savedShadowOpacity = view.layer.shadowOpacity
         placement.savedInteraction = view.isUserInteractionEnabled
         placement.savedAccessibilityHidden = view.accessibilityElementsHidden
-        let sceneView = placement.decoratedVC.appSceneVC.view
+        let sceneView = placement.decoratedVC?.appSceneVC.view
         placement.savedSceneMasksToBounds = sceneView?.layer.masksToBounds ?? false
         placement.savedSceneCornerRadius = sceneView?.layer.cornerRadius ?? 0
         placement.savedSceneMaskedCorners = sceneView?.layer.maskedCorners ?? []
@@ -419,6 +442,12 @@ final class ZCTaskSwitcherController: NSObject {
         // subviews are hidden too, so a window bar's strip collapses and
         // the scene fills the card instead of leaving a clear band the
         // app behind shows through.
+        // A host card's subviews are its face (the still
+        // or its icon), not decorations: nothing hides.
+        guard !placement.isHostWindow else {
+            ZCSwitcherLog.write("borrow host card \(placement.appName) bounds=\(view.bounds)")
+            return
+        }
         var sceneHolders = Set<ObjectIdentifier>()
         var holder = sceneView
         while let current = holder, current !== view {
@@ -512,7 +541,7 @@ final class ZCTaskSwitcherController: NSObject {
             return
         }
         var waiting: [String] = []
-        for placement in placements {
+        for placement in placements where !placement.isHostWindow {
             let count = remoteLayerCount(of: placement)
             if count > placement.lastRemoteLayerCount {
                 // The scene reconnected: its new layers take touches
@@ -581,10 +610,10 @@ final class ZCTaskSwitcherController: NSObject {
         let overlay = ZCSwitcherOverlayView(frame: window.bounds)
         overlay.backgroundColor = .clear
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        // Over the cards, under the dock: the deck takes the touches,
-        // and the home button keeps its own — its long press closes
-        // every app from inside the deck too. In 2.0.0.24 the overlay
-        // went over the dock as well, and the long press never landed.
+        // Over the cards, under the dock's hosting view: the deck
+        // takes the touches. The dock itself renders nothing while
+        // the deck is up (2.0.0.113); the floating home button is
+        // the deck's way home and to close-all.
         var dockIndex = -1
         if let dockView = dockManager?.hostingController?.view, dockView.superview === window {
             window.insertSubview(overlay, belowSubview: dockView)
@@ -630,13 +659,17 @@ final class ZCTaskSwitcherController: NSObject {
             label.text = placement.appName
             label.font = .systemFont(ofSize: 15, weight: .semibold)
             label.textColor = .white
-            label.lineBreakMode = .byTruncatingTail
+            // Never an ellipsis (2.0.0.113): the title
+            // shows whole or not at all (titleFrame),
+            // and the label gets headroom past the
+            // measured width so rounding can't clip it.
+            label.lineBreakMode = .byClipping
             label.numberOfLines = 1
             placement.titleNameWidth = (placement.appName as NSString)
                 .size(withAttributes: [.font: label.font as Any]).width
             // The label keeps its full width inside a clipping view:
             // the scroll moves the clip, and the text is laid out once.
-            label.frame = CGRect(x: 0, y: 0, width: placement.titleNameWidth, height: 24)
+            label.frame = CGRect(x: 0, y: 0, width: placement.titleNameWidth + 2, height: 24)
             let clip = UIView()
             clip.clipsToBounds = true
             clip.isUserInteractionEnabled = false
@@ -657,6 +690,10 @@ final class ZCTaskSwitcherController: NSObject {
     }
 
     private func loadIcon(for placement: ZCSwitcherPlacement) {
+        if let hostIcon = placement.hostIcon {
+            placement.titleIconView?.image = hostIcon
+            return
+        }
         let dark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
         if let appInfo = placement.appInfo {
             if let icon = appInfo.cachedHomeScreenIconIsDarkIcon(dark) {
@@ -838,7 +875,7 @@ final class ZCTaskSwitcherController: NSObject {
         if view.layer.cornerRadius != radius {
             view.layer.cornerRadius = radius
         }
-        if let sceneLayer = placement.decoratedVC.appSceneVC.view?.layer, sceneLayer.cornerRadius != radius {
+        if let sceneLayer = placement.decoratedVC?.appSceneVC.view?.layer, sceneLayer.cornerRadius != radius {
             sceneLayer.cornerRadius = radius
         }
         if let shadow = placement.shadowView {
@@ -868,7 +905,7 @@ final class ZCTaskSwitcherController: NSObject {
     /// strip, or drifted by its own layout while borrowed, leaves part
     /// of the card clear for the app behind to show through.
     private func assertSceneFills(_ placement: ZCSwitcherPlacement) {
-        guard let sceneView = placement.decoratedVC.appSceneVC.view else { return }
+        guard let sceneView = placement.decoratedVC?.appSceneVC.view else { return }
         var child: UIView = sceneView
         while let parent = child.superview, parent !== placement.view.superview {
             if child.frame != parent.bounds {
@@ -905,7 +942,10 @@ final class ZCTaskSwitcherController: NSObject {
             || abs(view.transform.d - fitScale) > 0.001 {
             return true
         }
-        guard let sceneView = placement.decoratedVC.appSceneVC.view else { return true }
+        guard let sceneView = placement.decoratedVC?.appSceneVC.view else {
+            // A host card has no scene inside it to drift.
+            return !placement.isHostWindow
+        }
         if !sceneView.layer.masksToBounds {
             return true
         }
@@ -1077,13 +1117,12 @@ final class ZCTaskSwitcherController: NSObject {
             placement.view.center = placement.savedCenter
             placement.view.transform = placement.savedTransform
             placement.view.layer.cornerRadius = placement.savedCornerRadius
-            placement.decoratedVC.appSceneVC.view?.layer.cornerRadius = placement.savedSceneCornerRadius
+            placement.decoratedVC?.appSceneVC.view?.layer.cornerRadius = placement.savedSceneCornerRadius
             placement.shadowView?.alpha = 0
         }
         animator.addCompletion { [weak self] _ in
             guard let self else { return }
-            let valid = placement.isStillValid
-                && dockManager?.apps.contains { $0.appUUID == uuid && $0.view === placement.view } == true
+            let valid = placement.isStillValid && placement.isStillInDock(dockManager)
             teardown(reason: "tap card \(placement.appName)")
             if valid {
                 // The card already expanded into place:
@@ -1117,8 +1156,7 @@ final class ZCTaskSwitcherController: NSObject {
         }
         animator.addCompletion { [weak self] _ in
             guard let self else { return }
-            let valid = placement.isStillValid
-                && dockManager?.apps.contains { $0.appUUID == placement.appUUID && $0.view === placement.view } == true
+            let valid = placement.isStillValid && placement.isStillInDock(dockManager)
             let removedIndex = placement.index
             restore(placement)
             placements.removeAll { $0 === placement }
@@ -1126,8 +1164,19 @@ final class ZCTaskSwitcherController: NSObject {
             placement.snapshotView?.removeFromSuperview()
             placement.titleIconView?.removeFromSuperview()
             placement.titleClipView?.removeFromSuperview()
+            if placement.isHostWindow {
+                // The still was the switcher's own view.
+                placement.view.removeFromSuperview()
+            }
             if valid {
-                placement.decoratedVC.closeWindow()
+                if placement.isHostWindow {
+                    // The card already flew out: close
+                    // instantly, no morph back to the
+                    // icon under the deck (2.0.0.113).
+                    dockManager?.closeHostWindow(placement.appUUID, instant: true)
+                } else {
+                    placement.decoratedVC?.closeWindow()
+                }
             }
             reflow(removedIndices: [removedIndex])
         }
@@ -1166,29 +1215,44 @@ final class ZCTaskSwitcherController: NSObject {
         animator.startAnimation()
     }
 
-    /// Closes the switcher. With `goHome`, the windows then go into the
+    /// Closes the switcher. With `goHome`, the windows go into the
     /// dock and the Home Screen shows, as tapping outside iOS's switcher
     /// does; without it, the windows stand as they did before.
+    ///
+    /// Go-home never restores-then-minimizes (2.0.0.113, Jonny's
+    /// recording: a black, jerky shrink into the quick bar). The
+    /// .112 path tore the deck down first — the front window
+    /// restored full screen, opaque — then minimizeAllWindows
+    /// shrank it into its dock icon over the desktop. Now the
+    /// whole deck slides out to the left while the backdrop
+    /// de-blurs and the desktop parallax recovers, the host
+    /// overlay leaves instantly under the slide, and teardown
+    /// gives every window back already minimized: nothing is
+    /// ever restored to the stage, nothing shrinks into the
+    /// quick bar, no black flash.
     func dismiss(goHome: Bool) {
         guard isOpen else { return }
         removeSnapshots(animated: false)
         if isTransitioning {
-            teardown(reason: "dismiss while transitioning")
+            teardown(reason: "dismiss while transitioning", minimized: goHome)
             if goHome {
-                dockManager?.minimizeAllWindows()
+                dockManager?.minimizeAllWindowsWithoutAnimation()
             }
             return
         }
         isTransitioning = true
         scrollView?.isScrollEnabled = false
-        // Tap empty -> home (2.0.0.112, Jonny's
-        // recording): the whole deck slides out to
-        // the left together while the backdrop blur
-        // lifts and the desktop recovers, as iOS does.
+        if goHome {
+            dockManager?.minimizeVisibleHostWindowInstantly()
+            NotificationCenter.default.post(
+                name: Notification.Name("ZCDesktopParallax"), object: nil,
+                userInfo: ["active": false])
+        }
         let slide = (dockManager?.windowHostingView.bounds.width ?? 430) * 0.95
         let animator = UIViewPropertyAnimator(duration: Spring.dismiss.duration,
                                               dampingRatio: Spring.dismiss.damping) { [self] in
             backdrop?.effect = nil
+            backdrop?.contentView.backgroundColor = .clear
             titleContainer?.alpha = 0
             titleContainer?.center.x -= slide
             for placement in placements {
@@ -1199,9 +1263,13 @@ final class ZCTaskSwitcherController: NSObject {
         }
         animator.addCompletion { [weak self] _ in
             guard let self else { return }
-            teardown(reason: "dismiss")
+            teardown(reason: "dismiss", minimized: goHome)
             if goHome {
-                dockManager?.minimizeAllWindows()
+                // Bookkeeping only (anchor, parallax,
+                // tucked behind the others): every
+                // window is already hidden, so no
+                // shrink picture follows (2.0.0.113).
+                dockManager?.minimizeAllWindowsWithoutAnimation()
             }
         }
         animator.startAnimation()
@@ -1217,8 +1285,11 @@ final class ZCTaskSwitcherController: NSObject {
 
     // MARK: - Giving the windows back
 
-    /// Restores one window to exactly what it was before it was borrowed.
-    private func restore(_ placement: ZCSwitcherPlacement) {
+    /// Restores one window to exactly what it was before it was
+    /// borrowed — or, on the go-home path, to that state already
+    /// minimized (2.0.0.113), so the front window never flashes
+    /// back onto the stage on its way into the dock.
+    private func restore(_ placement: ZCSwitcherPlacement, minimized: Bool = false) {
         placement.reboundAnimator?.stopAnimation(true)
         placement.reboundAnimator = nil
         let view = placement.view
@@ -1226,7 +1297,7 @@ final class ZCTaskSwitcherController: NSObject {
         view.transform = placement.savedTransform
         view.center = placement.savedCenter
         view.alpha = placement.savedAlpha
-        view.isHidden = placement.savedHidden
+        view.isHidden = minimized ? true : placement.savedHidden
         view.clipsToBounds = placement.savedClipsToBounds
         view.layer.cornerRadius = placement.savedCornerRadius
         view.layer.cornerCurve = placement.savedCornerCurve
@@ -1235,7 +1306,7 @@ final class ZCTaskSwitcherController: NSObject {
         view.isUserInteractionEnabled = placement.savedInteraction
         restoreLayerInput(placement)
         view.accessibilityElementsHidden = placement.savedAccessibilityHidden
-        let sceneView = placement.decoratedVC.appSceneVC.view
+        let sceneView = placement.decoratedVC?.appSceneVC.view
         sceneView?.layer.masksToBounds = placement.savedSceneMasksToBounds
         sceneView?.layer.cornerRadius = placement.savedSceneCornerRadius
         sceneView?.layer.maskedCorners = placement.savedSceneMaskedCorners
@@ -1245,7 +1316,7 @@ final class ZCTaskSwitcherController: NSObject {
         placement.decorations = []
         placement.dragOffsetY = 0
         // Frame management resumes: the window settles at its own place.
-        placement.decoratedVC.switcherDidRestore()
+        placement.decoratedVC?.switcherDidRestore()
         ZCSwitcherLog.write("restore \(placement.appName)")
     }
 
@@ -1253,7 +1324,7 @@ final class ZCTaskSwitcherController: NSObject {
     /// focus given back, and the switcher's own views gone. The reason
     /// is logged: a teardown nobody asked for restores the front
     /// window full screen, and the log should say whose doing it was.
-    private func teardown(reason: String = "user action") {
+    private func teardown(reason: String = "user action", minimized: Bool = false) {
         ZCSwitcherLog.write("teardown: \(reason)")
         watchdog?.invalidate()
         watchdog = nil
@@ -1266,7 +1337,7 @@ final class ZCTaskSwitcherController: NSObject {
         backgroundedWhileOpen = false
         scrollStillsActive = false
         for placement in placements {
-            restore(placement)
+            restore(placement, minimized: minimized)
         }
         // The stacking as it was: the original subviews that are still
         // there, in their original order. Rebuilt by insertion, not by
@@ -1281,6 +1352,11 @@ final class ZCTaskSwitcherController: NSObject {
         for placement in placements {
             placement.shadowView?.removeFromSuperview()
             placement.snapshotView?.removeFromSuperview()
+            if placement.isHostWindow {
+                // The still was the switcher's own view;
+                // the real screen is the root overlay.
+                placement.view.removeFromSuperview()
+            }
         }
         backdrop?.removeFromSuperview()
         overlay?.removeFromSuperview()
@@ -1401,8 +1477,10 @@ final class ZCTaskSwitcherController: NSObject {
         var firstSeen: [ZCSwitcherPlacement] = []
         for placement in placements {
             let invalid = !placement.isStillValid
-            let notInApps = dockManager.apps.contains { $0.appUUID == placement.appUUID && $0.view === placement.view } == false
-            let inPiP = PiPManager.shared?.isPiP(withDecoratedVC: placement.decoratedVC) == true
+            let notInApps = !placement.isStillInDock(dockManager)
+            let inPiP = placement.decoratedVC.map {
+                PiPManager.shared?.isPiP(withDecoratedVC: $0) == true
+            } ?? false
             guard invalid || notInApps || inPiP else {
                 goneFirstSeen[ObjectIdentifier(placement)] = nil
                 continue
@@ -1433,6 +1511,9 @@ final class ZCTaskSwitcherController: NSObject {
             placement.snapshotView?.removeFromSuperview()
             placement.titleIconView?.removeFromSuperview()
             placement.titleClipView?.removeFromSuperview()
+            if placement.isHostWindow {
+                placement.view.removeFromSuperview()
+            }
         }
         placements.removeAll { placement in gone.contains { $0 === placement } }
         reflow(removedIndices: removedIndices)

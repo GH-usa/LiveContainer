@@ -124,6 +124,20 @@ enum SelfUpdate {
 /// sequential fallbacks when a route fails. The
 /// standalone SourceBox app keeps its own engine;
 /// this file is the embedded path only.
+///
+/// @MainActor (.113): every caller already lives
+/// on the main actor (views, DispatchCoordinator,
+/// ZCSourceBoxState), but the class itself was
+/// not isolated, so start()/finalize()/fail()
+/// ran on the cooperative pool and mutated the
+/// @Published jobs/progress arrays off-main
+/// while SwiftUI read them on-main — dropped/
+/// coalesced view updates and a data race on
+/// the jobs array, which read as the embedded
+/// box being slow and progress sitting at 0%.
+/// SourceStore and DispatchCoordinator were
+/// already @MainActor; this was the odd one out.
+@MainActor
 final class DownloadEngine: NSObject, ObservableObject {
     @Published private(set) var jobs: [DownloadJob] = []
     @Published private(set) var progress: [UUID: Double] = [:]
@@ -154,6 +168,11 @@ final class DownloadEngine: NSObject, ObservableObject {
     /// Last byte count the core reported per job, for
     /// the download card's written/total readout.
     private var lastBytes: [UUID: Int64] = [:]
+    /// Jobs whose first core progress already landed
+    /// in ZCSS.log (.113), so a stuck-at-0% report
+    /// can be told apart from a moving download
+    /// without logging every report.
+    private var loggedFirstProgress: Set<UUID> = []
 
     override init() {
         super.init()
@@ -543,9 +562,12 @@ final class DownloadEngine: NSObject, ObservableObject {
     }
 
     func pause(_ job: DownloadJob) {
+        LCUtils.zcLog("[ZC] sourcebox download pause app=\(job.appName)")
         // Cancelling the transfer leaves the core's
         // chunks on disk; resume asks the core for the
         // same URL and destination and continues them.
+        // The core now stops its workers on cancel
+        // (.113) instead of retrying behind the pause.
         transferTasks[job.id]?.cancel()
         transferTasks[job.id] = nil
         transferTokens[job.id] = nil
@@ -571,6 +593,11 @@ final class DownloadEngine: NSObject, ObservableObject {
     /// core job would fail the next download of the
     /// same destination), and the job folder goes.
     private func discardJob(_ job: DownloadJob) {
+        // Cancel the transfer first so the core
+        // marks its job cancelled and stops its
+        // workers (.113), then discard its chunks:
+        // no zombie download, no late progress, no
+        // merge recreating this folder afterwards.
         transferTasks[job.id]?.cancel()
         transferTasks[job.id] = nil
         transferTokens[job.id] = nil
@@ -583,10 +610,12 @@ final class DownloadEngine: NSObject, ObservableObject {
         lastBytes[job.id] = nil
         preparingJobIDs.remove(job.id)
         statusNotes[job.id] = nil
+        loggedFirstProgress.remove(job.id)
         saveJobs()
     }
 
     func cancel(_ job: DownloadJob) {
+        LCUtils.zcLog("[ZC] sourcebox download cancel app=\(job.appName) state=\(job.state.rawValue)")
         discardJob(job)
         pumpQueue()
     }
@@ -647,6 +676,7 @@ final class DownloadEngine: NSObject, ObservableObject {
         for sibling in siblings {
             transferTasks[sibling.id]?.cancel()
             transferTasks[sibling.id] = nil
+            transferTokens[sibling.id] = nil
             ZCDownloadEngine.shared.discard(destination: finalFileURL(sibling))
             activeJobIDs.remove(sibling.id)
             try? FileManager.default.removeItem(at: jobDirectory(sibling.id))
@@ -654,6 +684,8 @@ final class DownloadEngine: NSObject, ObservableObject {
             speeds[sibling.id] = nil
             lastBytes[sibling.id] = nil
             preparingJobIDs.remove(sibling.id)
+            statusNotes[sibling.id] = nil
+            loggedFirstProgress.remove(sibling.id)
         }
         let ids = Set(siblings.map { $0.id })
         jobs.removeAll { ids.contains($0.id) }
@@ -917,21 +949,63 @@ final class DownloadEngine: NSObject, ObservableObject {
                 statusNotes[jobID] = "直连失败，正在切换镜像线路…"
                 log(jobID, "core route failed, trying candidate \(index)")
             }
+            LCUtils.zcLog("[ZC] sourcebox download start app=\(job.appName) candidate=\(index)/\(candidates.count) url=\(candidates[index].absoluteString)")
             update(jobID) { $0.candidateIndex = index }
             do {
                 try await ZCDownloadEngine.shared.download(
                     from: candidates[index], to: destination
                 ) { [weak self] report in
-                    guard let self else { return }
-                    self.preparingJobIDs.remove(jobID)
+                    guard let self,
+                          let job = self.jobs.first(where: { $0.id == jobID }),
+                          job.state == .downloading else {
+                        // Cancelled/paused/deleted job
+                        // (.113): a late report must not
+                        // re-populate its progress entry
+                        // and invalidate every box page
+                        // four times a second — that
+                        // churn is what froze the 更新
+                        // page with a ghost frame after
+                        // cancelling on the 下载 page.
+                        return
+                    }
+                    if self.preparingJobIDs.contains(jobID) {
+                        self.preparingJobIDs.remove(jobID)
+                    }
                     self.lastBytes[jobID] = report.bytesWritten
+                    if !self.loggedFirstProgress.contains(jobID), report.bytesWritten > 0 {
+                        self.loggedFirstProgress.insert(jobID)
+                        LCUtils.zcLog("[ZC] sourcebox download first progress app=\(job.appName) bytes=\(report.bytesWritten) total=\(report.totalBytes) candidate=\(index)")
+                    }
+                    // Fraction from the core total, or
+                    // from the catalog size while the
+                    // core total is still unknown
+                    // (.113): the capsule used to sit
+                    // at a bare 0% for the whole probe.
+                    let fraction: Double?
                     if report.totalBytes > 0 {
-                        self.progress[jobID] = report.fraction
-                        if self.jobs.first(where: { $0.id == jobID })?.totalBytes != report.totalBytes {
+                        fraction = report.fraction
+                        if job.totalBytes != report.totalBytes {
                             self.update(jobID) { $0.totalBytes = report.totalBytes }
                         }
+                    } else if job.totalBytes > 0, report.bytesWritten > 0 {
+                        fraction = min(1, Double(report.bytesWritten) / Double(job.totalBytes))
+                    } else {
+                        fraction = nil
                     }
-                    self.speeds[jobID] = report.speed > 0 ? report.speed : nil
+                    // Publish only real movement
+                    // (.113): every @Published write
+                    // invalidates all four always-
+                    // alive pages, so identical
+                    // progress/speed writes were pure
+                    // main-thread churn.
+                    if let fraction,
+                       abs((self.progress[jobID] ?? -1) - fraction) >= 0.001 {
+                        self.progress[jobID] = fraction
+                    }
+                    let speed: Double? = report.speed > 0 ? report.speed : nil
+                    if self.speeds[jobID] != speed {
+                        self.speeds[jobID] = speed
+                    }
                 }
                 guard jobs.first(where: { $0.id == jobID })?.state == .downloading else {
                     return
@@ -995,7 +1069,12 @@ final class DownloadEngine: NSObject, ObservableObject {
     /// learn a link job's identity from the IPA, and
     /// dispatch the install exactly as before.
     private func finalize(jobID: UUID) {
-        guard let job = jobs.first(where: { $0.id == jobID }) else { return }
+        // Only a still-downloading job settles
+        // (.113): a pause/cancel that landed while
+        // the core was finishing must not flip
+        // back to completed and dispatch.
+        guard let job = jobs.first(where: { $0.id == jobID }),
+              job.state == .downloading else { return }
         let final = finalFileURL(job)
         let size = (try? FileManager.default.attributesOfItem(atPath: final.path))?[.size] as? NSNumber
         guard let size, size.int64Value > 0 else {
@@ -1014,6 +1093,7 @@ final class DownloadEngine: NSObject, ObservableObject {
         lastBytes[jobID] = size.int64Value
         preparingJobIDs.remove(jobID)
         statusNotes[jobID] = nil
+        loggedFirstProgress.remove(jobID)
         applyIPAIdentity(jobID: jobID)
         saveJobs()
         if let done = jobs.first(where: { $0.id == jobID }), done.dispatchState != .succeeded {
@@ -1023,11 +1103,18 @@ final class DownloadEngine: NSObject, ObservableObject {
     }
 
     private func fail(_ jobID: UUID, message: String) {
+        // A paused/cancelled job keeps its state
+        // (.113): a late core error must not
+        // overwrite the pause the user just made.
+        guard let job = jobs.first(where: { $0.id == jobID }),
+              job.state == .downloading || job.state == .queued else { return }
         log(jobID, "job failed: \(message)")
+        LCUtils.zcLog("[ZC] sourcebox download failed app=\(job.appName): \(message)")
         statusNotes[jobID] = nil
         preparingJobIDs.remove(jobID)
         activeJobIDs.remove(jobID)
         speeds[jobID] = nil
+        loggedFirstProgress.remove(jobID)
         update(jobID) { $0.state = .failed; $0.errorMessage = message }
         saveJobs()
         pumpQueue()

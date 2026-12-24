@@ -152,7 +152,14 @@ struct UpdatesView: View {
     private var layout: CatalogLayout { CatalogLayout(rawValue: layoutRaw) ?? .banner }
 
     var body: some View {
-        NavigationStack {
+        // visibleUpdates revalidates every update
+        // candidate against the installed set
+        // (.113): compute it once per body instead
+        // of four times — this page re-renders on
+        // every download progress publish while
+        // all four pages stay alive.
+        let visible = store.visibleUpdates
+        return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     TabTopAnchor()
@@ -205,7 +212,7 @@ struct UpdatesView: View {
                         .padding(.vertical, 8)
                         .wallpaperSurface(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    if store.visibleUpdates.isEmpty {
+                    if visible.isEmpty {
                         if store.updateCheckInFlight {
                             // Checking is not "up to date" (Jonny
                             // 2026-12-22: badge said 1, this page
@@ -225,25 +232,25 @@ struct UpdatesView: View {
                             EmptyStateView(symbol: "checkmark.circle", title: "已是最新", message: "容器里已安装的软件没有可用更新")
                         }
                     } else {
-                        BigActionButton(title: "全部更新（\(store.visibleUpdates.count)）") {
-                            downloads.enqueueBatch(entries: store.visibleUpdates)
+                        BigActionButton(title: "全部更新（\(visible.count)）") {
+                            downloads.enqueueBatch(entries: visible)
                         }
                         if layout == .banner {
                             LazyVStack(spacing: 12) {
-                                ForEach(store.visibleUpdates) { entry in
+                                ForEach(visible) { entry in
                                     updateRow(entry)
                                 }
                             }
                         } else {
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                                ForEach(store.visibleUpdates) { entry in
+                                ForEach(visible) { entry in
                                     updateCell(entry)
                                 }
                             }
                         }
                     }
                     if !store.upToDate.isEmpty,
-                       !(store.updateCheckInFlight && store.visibleUpdates.isEmpty) {
+                       !(store.updateCheckInFlight && visible.isEmpty) {
                         DisclosureGroup(isExpanded: $showUpToDate) {
                             if layout == .banner {
                                 LazyVStack(spacing: 10) {
