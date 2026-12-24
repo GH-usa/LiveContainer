@@ -439,11 +439,20 @@ class AppInfoProvider {
         view.frame = hostView.bounds
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.backgroundColor = .systemGroupedBackground
-        if let root = keyWindow?.rootViewController {
-            root.addChild(controller)
+        // No view-controller containment: the host view
+        // hangs off the window above the root view, not
+        // inside it, so parenting the controller to the
+        // root makes UIKit throw (parent mismatch) when
+        // its view lands in the host view — the .102
+        // crash on opening Settings/SourceBox. Guest
+        // windows mount view-only the same way; the
+        // controller is retained in hostWindowControllers.
+        if controller.parent != nil {
+            controller.willMove(toParent: nil)
+            controller.removeFromParent()
         }
+        view.removeFromSuperview()
         hostView.addSubview(view)
-        controller.didMove(toParent: controller.parent)
         hostWindowControllers[uuid] = controller
         let entry = DockAppModel(hostName: name, hostUUID: uuid, hostIcon: icon, view: view)
         lastUsedAt[uuid] = Date().timeIntervalSince1970
