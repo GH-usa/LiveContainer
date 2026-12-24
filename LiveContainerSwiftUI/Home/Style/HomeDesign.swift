@@ -247,10 +247,6 @@ enum HomeDesign {
     static let stackBadgeSize = 23.0
     static let stackBadgeFontSize = 16.0
     static let stackBadgeOutset = 1.0
-    /// How close to the side of the screen a dragged icon turns the page.
-    static let pageTurnEdge = 28.0
-    /// How long a dragged icon waits at the side before the page turns.
-    static let pageTurnDelay = Duration.milliseconds(550)
     /// How long a dragged icon hovers over a place before the icons move to
     /// make room, so they don't shuffle while it passes over them.
     static let reflowDelay = Duration.milliseconds(110)
@@ -472,12 +468,6 @@ enum HomeDesign {
     /// a folder, and how much longer over a folder before the folder opens to
     /// take it at a place of its choosing.
     static let mergeDelay = Duration.milliseconds(350)
-    /// Above this drag speed (pt/s) the merge hover
-    /// timer doesn't start (2.0.0.100 velocity gate,
-    /// reference 200 pt/s): fast passes over an icon
-    /// never arm folder creation; slowing to a steady
-    /// hover over the center starts the 350ms timer.
-    static let mergeMaxSpeed: CGFloat = 200
     static let folderHoverOpenDelay = Duration.milliseconds(650)
     /// The glass a new folder would be, growing behind the icon it would
     /// hold, and how small that icon gets inside it.

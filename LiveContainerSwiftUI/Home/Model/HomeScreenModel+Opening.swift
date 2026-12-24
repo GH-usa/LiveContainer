@@ -329,6 +329,18 @@ extension HomeScreenModel {
                         if let ready = HomeSystemSettingsIcon.shared.image(isDark: isDark)
                             ?? HomeSystemSettingsIcon.shared.image(isDark: !isDark) {
                             MultitaskDockManager.shared.updateHostIcon(uuid: uuid, icon: ready)
+                        } else {
+                            // Settings' own icon unreadable:
+                            // the desktop's own artwork, so
+                            // the entry never spins forever
+                            // (2.0.0.108).
+                            let renderer = ImageRenderer(content:
+                                HomeSettingsArtwork(size: 120, cornerRadius: 27))
+                            renderer.scale = 3
+                            if let fallback = renderer.uiImage {
+                                MultitaskDockManager.shared.updateHostIcon(uuid: uuid, icon: fallback)
+                            }
+                            LCUtils.zcLog("[ZC] settings icon fallback artwork used")
                         }
                     }
                 }

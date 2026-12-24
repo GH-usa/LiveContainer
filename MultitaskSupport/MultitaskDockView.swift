@@ -2529,12 +2529,17 @@ struct AppIconView: View {
 
     var body: some View {
         Group {
-            if isLoading && appIcon == nil {
-                LoadingIconView()
-            } else if let icon = app.hostIcon ?? appIcon {
+            // The host icon wins over the loading state
+            // (2.0.0.108): Settings' own icon lands via
+            // updateHostIcon after the entry appears, and
+            // isLoading/appIcon never change then, so
+            // checking loading first spun forever.
+            if let icon = app.hostIcon ?? appIcon {
                 Image(uiImage: icon)
                     .resizable()
                     .scaledToFill()
+            } else if isLoading {
+                LoadingIconView()
             } else {
                 Color.white.opacity(0.12)
             }

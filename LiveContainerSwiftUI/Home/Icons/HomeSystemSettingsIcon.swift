@@ -60,6 +60,13 @@ final class HomeSystemSettingsIcon {
     private func show(light: UIImage?, dark: UIImage?) {
         self.light = light
         self.dark = dark
+        LCUtils.zcLog("[ZC] settings icon drawn light=\(light != nil) dark=\(dark != nil)")
+        if light == nil, dark == nil {
+            // Nothing drawn: let the next load retry
+            // instead of caching the failure forever
+            // (2.0.0.108).
+            loadTask = nil
+        }
     }
 
     /// One version of the icon, from Caches or newly drawn and saved there.

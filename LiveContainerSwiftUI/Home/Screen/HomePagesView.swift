@@ -19,12 +19,6 @@ struct HomePagesView: View {
     @Environment(HomeScreenModel.self) private var model
     /// How far the pull down in progress has brought search in.
     @GestureState private var pull = 0.0
-    /// The second-finger swipe in progress has already
-    /// turned its page (one turn per swipe, 2.0.0.75).
-    @State private var secondFingerTurned = false
-    /// The swipe started on the dragging finger itself,
-    /// so it is ignored whole (2.0.0.75).
-    @State private var secondFingerIgnored = false
 
     var body: some View {
         @Bindable var model = model
@@ -57,12 +51,7 @@ struct HomePagesView: View {
             model.clampPage()
             settleScrollPosition()
         }
-        // Edit mode's paging, for the device log
-        // (2.0.0.73): a swipe that turns the page
-        // logs dragging=false, holding a dragged
-        // icon at an edge logs dragging=true, and
-        // a swipe the icons still swallow logs
-        // nothing.
+        // Edit mode's paging, for the device log.
         .onChange(of: model.page) { _, newPage in
             if model.isEditing {
                 LCUtils.zcLog("[ZC] edit paging page=\(newPage ?? -1) dragging=\(model.drag != nil)")
@@ -82,14 +71,6 @@ struct HomePagesView: View {
         // so a pull that starts on an icon counts too. Edit mode leaves the
         // pages to dragging icons.
         .simultaneousGesture(pullDown, including: model.isEditing ? .subviews : .all)
-        // Two-handed paging (2.0.0.75): while an icon
-        // is being dragged the paging scroll view is
-        // disabled, so a second finger's swipe turns
-        // the page through this gesture instead, as on
-        // iOS. Enabled only mid-drag; otherwise it
-        // stays out of the way of normal paging.
-        .simultaneousGesture(secondFingerSwipe,
-            including: model.drag != nil && !model.isFolderShown && !model.isDropping ? .all : .subviews)
         .onChange(of: pull, pullChanged)
         // HomeMetrics places the icons from the screen's top left corner, so
         // the pages fill the screen without the usual safe area margins.
@@ -137,38 +118,6 @@ struct HomePagesView: View {
             return 0
         }
         return min(translation.height / HomeDesign.searchPullRange, 1)
-    }
-
-    /// A second finger swiping sideways mid-drag turns
-    /// one page: left for the next, right for the
-    /// previous. A swipe starting on the dragging
-    /// finger is that finger moving its icon, never a
-    /// page turn.
-    private var secondFingerSwipe: some Gesture {
-        DragGesture(minimumDistance: 12, coordinateSpace: .named(HomeDesign.coordinateSpace))
-            .onChanged { value in
-                if secondFingerTurned || secondFingerIgnored {
-                    return
-                }
-                if let drag = model.drag {
-                    let finger = CGPoint(x: model.liftedIconCenter.x - drag.grabOffset.width,
-                                         y: model.liftedIconCenter.y - drag.grabOffset.height)
-                    if hypot(value.startLocation.x - finger.x, value.startLocation.y - finger.y) < 60 {
-                        secondFingerIgnored = true
-                        return
-                    }
-                }
-                let width = value.translation.width
-                guard abs(width) > 44, abs(width) > abs(value.translation.height) * 1.5 else {
-                    return
-                }
-                secondFingerTurned = true
-                model.secondFingerTurnPage(by: width < 0 ? 1 : -1)
-            }
-            .onEnded { _ in
-                secondFingerTurned = false
-                secondFingerIgnored = false
-            }
     }
 
     private func pullEnded(_ value: DragGesture.Value) {

@@ -6,7 +6,7 @@
 import SwiftUI
 
 /// Edit mode: jiggling icons that can be dragged to a new place, into or out
-/// of the dock, onto another page by holding them at the side of the screen,
+/// of the dock,
 /// into another icon to make or fill a folder, and around in an open folder
 /// or out of it, and removed with their minus badge.
 extension HomeScreenModel {
@@ -86,15 +86,6 @@ extension HomeScreenModel {
         }
         let center = CGPoint(x: finger.x + drag.grabOffset.width, y: finger.y + drag.grabOffset.height)
         liftedIconCenter = center
-        // Velocity gate tracking (2.0.0.100): smoothed
-        // finger speed, read by scheduleMerge.
-        let now = ProcessInfo.processInfo.systemUptime
-        if let lastDragFinger, now > lastDragTime {
-            let instant = hypot(finger.x - lastDragFinger.x, finger.y - lastDragFinger.y) / CGFloat(now - lastDragTime)
-            dragSpeed = dragSpeed * 0.5 + instant * 0.5
-        }
-        lastDragFinger = finger
-        lastDragTime = now
         // The signing widget never enters a folder (2.0.0.51).
         if let openFolderID, isFolderShown, !item.isWidget {
             followInFolder(openFolderID, center: center, metrics: metrics)
@@ -105,8 +96,7 @@ extension HomeScreenModel {
 
     /// Follows a dragged icon over the Home Screen. Held over another icon, it
     /// makes ready to go into it after a moment; elsewhere the icons make room
-    /// for it once it has hovered over a place for a moment, and holding it
-    /// at the side of the screen turns the page. A folder that has just let
+    /// for it once it has hovered over a place for a moment. A folder that has just let
     /// it out only makes room, until the icon has moved off it.
     private func followOnHomeScreen(center: CGPoint, finger: CGPoint, metrics: HomeMetrics) {
         bounceDockIfRefusing(at: center, metrics: metrics)
@@ -123,7 +113,6 @@ extension HomeScreenModel {
             cancelMerge()
             scheduleReflow(to: dropSlot(at: center, metrics: metrics))
         }
-        updatePageTurn(at: finger, metrics: metrics)
     }
 
     /// Follows a dragged icon over the open folder: the folder's icons make
@@ -194,7 +183,6 @@ extension HomeScreenModel {
     /// ready to go into, it shrinks into that icon, which becomes a folder
     /// holding both, or takes it in when it is one.
     func dragEnded() {
-        stopPageTurn()
         reflowTask?.cancel()
         reflowTask = nil
         pendingTarget = nil
@@ -204,8 +192,6 @@ extension HomeScreenModel {
         mergeTask = nil
         pendingMerge = nil
         blockedMerge = nil
-        lastDragFinger = nil
-        dragSpeed = 0
         guard var drag, !isDropping, let metrics else {
             return
         }
@@ -314,7 +300,6 @@ extension HomeScreenModel {
 
     /// Puts the dragged icon down at once, where it was picked up.
     func cancelDrag() {
-        stopPageTurn()
         reflowTask?.cancel()
         reflowTask = nil
         pendingTarget = nil
@@ -324,8 +309,6 @@ extension HomeScreenModel {
         mergeTask = nil
         pendingMerge = nil
         blockedMerge = nil
-        lastDragFinger = nil
-        dragSpeed = 0
         drag = nil
         isDropping = false
         isDroppingIntoFolder = false
@@ -427,8 +410,8 @@ extension HomeScreenModel {
     /// finger takes it as it is, gaps untouched; held at an
     /// icon's edge it lands on that icon's place or the one
     /// after, the run to the nearest gap shifting along; held
-    /// over an icon's middle without merging (the velocity
-    /// gate, or let go before the hover) it snaps to the
+    /// over an icon's middle without merging (let go
+    /// before the hover) it snaps to the
     /// nearest free place. The widget keeps beside-the-icon
     /// insertion, spans being no chain to shift.
     private func dropSlot(at center: CGPoint, metrics: HomeMetrics) -> HomeSlot {
@@ -481,7 +464,7 @@ extension HomeScreenModel {
         }
         if isOverIcon(spot, center, metrics: metrics) {
             // Over the middle: merging is scheduleMerge's
-            // business (velocity gate and all); a drop
+            // business; a drop
             // here snaps to the nearest free place.
             let before = HomeSlot.pagePlace(page, place: spotPlace)
             let after = HomeSlot.pagePlace(page, place: spotPlace + 1)
@@ -680,24 +663,6 @@ extension HomeScreenModel {
         cancelMerge()
         pendingMerge = candidate
         mergeTask = Task { [weak self] in
-            // Velocity gate (2.0.0.100): while the drag
-            // is fast, don't start the hover timer. A
-            // finger that stops moving sends no more
-            // drag events, so stillness itself decays
-            // the speed here; once slow and steady over
-            // the center, the usual 350ms hover runs.
-            while let self, self.dragSpeed >= HomeDesign.mergeMaxSpeed {
-                try? await Task.sleep(for: .milliseconds(50))
-                guard !Task.isCancelled else {
-                    return
-                }
-                if ProcessInfo.processInfo.systemUptime - self.lastDragTime > 0.12 {
-                    self.dragSpeed = 0
-                }
-            }
-            guard !Task.isCancelled else {
-                return
-            }
             try? await Task.sleep(for: HomeDesign.mergeDelay)
             guard !Task.isCancelled, let self, var drag = self.drag else {
                 return
@@ -750,7 +715,6 @@ extension HomeScreenModel {
         mergeTask = nil
         reflowTask?.cancel()
         reflowTask = nil
-        stopPageTurn()
         let target = HomeSlot.folder(id, index: items.count(where: { $0 != drag.item }))
         drag.mergeTarget = nil
         drag.target = target
@@ -758,102 +722,6 @@ extension HomeScreenModel {
         pendingTarget = target
         self.drag = drag
         openFolder(id)
-    }
-
-    // MARK: Turning pages while dragging
-
-    /// Starts turning pages while the finger holds the icon at the left or
-    /// right side of the screen, and stops when it moves away.
-    private func updatePageTurn(at finger: CGPoint, metrics: HomeMetrics) {
-        let edge = HomeDesign.pageTurnEdge
-        let direction = if metrics.dockContains(finger, dockContents) {
-            0
-        } else if finger.x < edge {
-            -1
-        } else if finger.x > metrics.size.width - edge {
-            1
-        } else {
-            0
-        }
-        guard direction != pageTurnDirection else {
-            return
-        }
-        stopPageTurn()
-        pageTurnDirection = direction
-        guard direction != 0 else {
-            return
-        }
-        pageTurnTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: HomeDesign.pageTurnDelay)
-                guard !Task.isCancelled else {
-                    return
-                }
-                self?.turnPage(by: direction)
-            }
-        }
-    }
-
-    private func stopPageTurn() {
-        pageTurnTask?.cancel()
-        pageTurnTask = nil
-        pageTurnDirection = 0
-    }
-
-    /// Two-handed page turn (2.0.0.75, Jonny): one
-    /// finger holds the dragged icon, the other
-    /// swipes to turn the page, as on iOS. The swipe
-    /// gesture lives in HomePagesView; the turn itself
-    /// is the same turnPage the edge hold uses, so the
-    /// drop lands on the new page.
-    func secondFingerTurnPage(by direction: Int) {
-        guard isEditing, drag != nil, !isDropping, !isFolderShown else { // 2.0.0.107: first pickup out of the menu pages too
-            return
-        }
-        turnPage(by: direction)
-        LCUtils.zcLog("[ZC] edit paging second-finger direction=\(direction) page=\(page ?? -1)")
-    }
-
-    /// Turns to the next or previous page with the dragged icon. Past the last
-    /// page a new one opens, unless the last page holds only the dragged icon.
-    private func turnPage(by direction: Int) {
-        guard let drag, let metrics, !isFolderShown else {
-            return
-        }
-        let next = (page ?? 0) + direction
-        let pages = drag.preview.pages
-        guard next >= 0 else {
-            return
-        }
-        if next >= pages.count {
-            let lastPageHasOtherIcons = pages.last?.contains { $0 != drag.item } ?? false
-            guard next == pages.count, lastPageHasOtherIcons else {
-                return
-            }
-        }
-
-        var others = layout
-        others.remove(drag.item)
-        let count = next < others.pages.count ? others.pages[next].count : 0
-        let place = metrics.gridIndex(nearest: liftedIconCenter)
-        // The icon lands on the place under the finger
-        // on the new page (2.0.0.101); the widget keeps
-        // beside-the-icon insertion.
-        let target: HomeSlot = drag.item.isWidget
-            ? .page(next, index: others.grid(forPage: next, on: metrics).item(covering: place) ?? count)
-            : .pagePlace(next, place: others.canonicalPlace(place, on: metrics))
-        reflowTask?.cancel()
-        pendingTarget = target
-        cancelMerge()
-        var turned = drag
-        turned.target = target
-        turned.preview = layout.moving(drag.item, with: drag.extras, to: target)
-        turned.mergeTarget = nil
-        withAnimation(HomeDesign.reflow) {
-            self.drag = turned
-            page = next
-        }
-        LCUtils.zcLog("[ZC] edit paging turn page=\(next) dragging=true")
     }
 
     // MARK: Removing

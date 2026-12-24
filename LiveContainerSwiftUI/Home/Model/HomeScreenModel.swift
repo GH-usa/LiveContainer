@@ -65,12 +65,6 @@ final class HomeScreenModel {
     var isDroppingIntoFolder = false
     @ObservationIgnored var pendingMerge: HomeItem?
     @ObservationIgnored var mergeTask: Task<Void, Never>?
-    /// Drag speed tracking for the merge velocity gate
-    /// (2.0.0.100): a fast drag passing over an icon
-    /// doesn't start the folder-merge hover timer.
-    @ObservationIgnored var lastDragFinger: CGPoint?
-    @ObservationIgnored var lastDragTime: TimeInterval = 0
-    @ObservationIgnored var dragSpeed: CGFloat = 0
     @ObservationIgnored var folderLeaveTask: Task<Void, Never>?
     /// A folder that has just let the dragged icon out, which the icon goes
     /// into again only once it has moved off the folder's icon, so the folder
@@ -105,8 +99,6 @@ final class HomeScreenModel {
     /// Screen. Icon menus keep their actions until it is dropped.
     var isMenuDragging = false
     @ObservationIgnored var reflowTask: Task<Void, Never>?
-    @ObservationIgnored var pageTurnDirection = 0
-    @ObservationIgnored var pageTurnTask: Task<Void, Never>?
 
     /// Counts long presses on the wallpaper, each of
     /// which replays a Live Photo wallpaper from its
