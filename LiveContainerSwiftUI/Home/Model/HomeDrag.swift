@@ -38,6 +38,13 @@ struct HomeDrag: Equatable {
     /// Whether the iPad's dock has bounced for being full while the icon was
     /// held over it, which it does once a drag, as on iPadOS.
     var hasBouncedDock = false
+    /// When edge paging last brought the drag to a new
+    /// page (2.0.0.110): letting go within a second of
+    /// arriving on a page other than the origin page
+    /// auto-arranges after that page's last icon;
+    /// holding longer means the place is chosen, so
+    /// the drop stays free placement.
+    var pageArrivedAt: Date?
 
     /// Every icon being moved, from the first picked up to the last to join.
     var items: [HomeItem] {

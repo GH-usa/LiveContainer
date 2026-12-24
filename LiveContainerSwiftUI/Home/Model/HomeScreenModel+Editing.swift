@@ -214,7 +214,23 @@ extension HomeScreenModel {
             }
             return
         }
-        let target = dropTarget(at: liftedIconCenter, metrics: metrics)
+        var target = dropTarget(at: liftedIconCenter, metrics: metrics)
+        // Cross-page quick release (2.0.0.110): tossed
+        // onto a new page and let go within a second of
+        // arriving, the icon auto-arranges right after
+        // that page's last existing icon (gaps in the
+        // middle stay). Held longer, dropped back on
+        // the origin page, or aimed at the dock, a
+        // folder or a merge, the drop is unchanged
+        // free placement. The widget keeps its beside
+        // insertion.
+        if !drag.item.isWidget, target.page != nil, target.page == (page ?? 0),
+           let originPage = drag.origin.page, originPage != (page ?? 0),
+           let arrivedAt = drag.pageArrivedAt,
+           Date().timeIntervalSince(arrivedAt) < 1.0 {
+            target = autoArrangeSlot(for: drag, fromPage: page ?? 0)
+            LCUtils.zcLog("[ZC] edit paging auto-arrange page=\(target.page ?? -1) quick-release=true")
+        }
         if target != drag.target {
             drag.target = target
             drag.preview = layout.moving(drag.item, with: drag.extras, to: target)
@@ -485,6 +501,52 @@ extension HomeScreenModel {
             return .pagePlace(page, place: nearestFreePlace(onPage: page, near: fingerPlace, in: landing) ?? fingerPlace)
         }
         return .pagePlace(page, place: landingPlace)
+    }
+
+    /// Where a cross-page quick release auto-arranges
+    /// (2.0.0.110): the first cell after the target
+    /// page's last existing icon in reading order,
+    /// middle gaps untouched; an empty page takes its
+    /// first cell. No cell after the last icon means
+    /// the next page the same way, and past the last
+    /// page a new page's first cell — never an
+    /// overlap, never a lost icon. The dragged stack
+    /// is left out of "existing".
+    private func autoArrangeSlot(for drag: HomeDrag, fromPage startPage: Int) -> HomeSlot {
+        var others = layout
+        others.remove(drag.item)
+        for extra in drag.extras {
+            others.remove(extra)
+        }
+        let span = drag.item.gridSpan
+        var page = max(startPage, 0)
+        while true {
+            guard page < others.pages.count else {
+                return .pagePlace(page, place: 0)
+            }
+            let covered = others.coveredPlaces(onPage: page)
+            let lastPlace = (others.places.indices.contains(page) ? others.places[page] : []).max()
+            var candidate = (lastPlace ?? -1) + 1
+            while candidate < HomeLayout.canonicalCapacity {
+                let column = candidate % HomeLayout.canonicalColumns
+                let row = candidate / HomeLayout.canonicalColumns
+                var fits = column + span.columns <= HomeLayout.canonicalColumns
+                    && row + span.rows <= HomeLayout.canonicalRows
+                if fits {
+                    for r in row..<(row + span.rows) where fits {
+                        for c in column..<(column + span.columns)
+                        where covered.contains(r * HomeLayout.canonicalColumns + c) {
+                            fits = false
+                        }
+                    }
+                }
+                if fits {
+                    return .pagePlace(page, place: candidate)
+                }
+                candidate += 1
+            }
+            page += 1
+        }
     }
 
     /// The free canonical place on a page nearest to
@@ -804,6 +866,7 @@ extension HomeScreenModel {
         turned.target = target
         turned.preview = layout.moving(drag.item, with: drag.extras, to: target)
         turned.mergeTarget = nil
+        turned.pageArrivedAt = Date()
         withAnimation(HomeDesign.reflow) {
             self.drag = turned
             page = next
