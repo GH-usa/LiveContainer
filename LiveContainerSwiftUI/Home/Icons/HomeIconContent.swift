@@ -34,6 +34,8 @@ struct HomeIconContent: View {
                 HomeSettingsIcon(metrics: metrics, showsLabel: showsLabel, zoomSource: zoomSource)
             case .sidestore:
                 HomeSideStoreIcon(metrics: metrics, showsLabel: showsLabel, zoomSource: zoomSource)
+            case .sourcebox:
+                HomeSourceBoxIcon(metrics: metrics, showsLabel: showsLabel, zoomSource: zoomSource)
             case .app:
                 if let app {
                     HomeAppIcon(app: app, metrics: metrics, showsLabel: showsLabel, darkModeIcon: darkModeIcon, zoomSource: zoomSource)

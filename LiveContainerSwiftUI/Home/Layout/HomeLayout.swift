@@ -283,9 +283,10 @@ struct HomeLayout: Codable, Equatable, Sendable {
 
     /// Brings the layout in line with the apps the Home Screen shows. Apps that
     /// were removed or hidden leave their slot or their folder, apps not yet
-    /// placed take the next free slot in the order given, and Settings comes
-    /// back if it went missing. Icons listed twice keep their first place.
-    /// Folders left with nothing in them go, as do any no icon stands for.
+    /// placed take the next free slot in the order given, and Settings and
+    /// the box come back if they went missing. Icons listed twice keep their
+    /// first place. Folders left with nothing in them go, as do any no icon
+    /// stands for.
     mutating func reconcile(withAppKeys keys: [String]) {
         let shown = Set(keys)
         var placed = Set<HomeItem>()
@@ -295,7 +296,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
             switch item {
             case .app(let key):
                 shown.contains(key) && placed.insert(item).inserted
-            case .settings:
+            case .settings, .sourcebox:
                 placed.insert(item).inserted
             case .sidestore:
                 ZCSideStoreSupport.isAvailable && placed.insert(item).inserted
@@ -307,15 +308,20 @@ struct HomeLayout: Codable, Equatable, Sendable {
             switch item {
             case .app(let key):
                 return shown.contains(key) && placed.insert(item).inserted
-            case .settings:
+            case .settings, .sourcebox:
                 return placed.insert(item).inserted
             case .sidestore:
                 return ZCSideStoreSupport.isAvailable && placed.insert(item).inserted
             case .widget:
-                // The signing widget's tile stays only
-                // while the Widget app is installed
-                // (2.0.0.51); its key carries its bundle ID.
-                return shown.contains { $0.hasPrefix("com.jonny.widget:") } && placed.insert(item).inserted
+                // The signing widget's tile is the combined
+                // build's own (2.0.0.100): the standalone
+                // build drops it here, Widget app or not.
+                // In the combined build it stays only while
+                // the Widget app is installed (2.0.0.51);
+                // its key carries its bundle ID.
+                return ZCSideStoreSupport.isAvailable
+                    && shown.contains { $0.hasPrefix("com.jonny.widget:") }
+                    && placed.insert(item).inserted
             case .folder(let id):
                 guard keptFolders[id] == nil, var folder = savedFolders[id] else {
                     return false
@@ -364,6 +370,18 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 append(.sidestore)
             }
         }
+        // The box joins the same way in both builds
+        // (2.0.0.100): an existing layout gains it on its
+        // next reconcile, in the dock where there's room
+        // and on the pages where there isn't, and where
+        // the user moves it after that is kept.
+        if !placed.contains(.sourcebox) {
+            if dock.count < Self.dockCapacity {
+                dock.append(.sourcebox)
+            } else {
+                append(.sourcebox)
+            }
+        }
         for key in keys where placed.insert(.app(key)).inserted {
             append(.app(key))
         }
@@ -372,32 +390,6 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// Moves a page's overflow onto the following pages: as many of its last
     /// items as it takes for it to fit, and on from there while the next page
     /// overflows in turn.
-    /// Puts the built-in shortcuts in the dock after
-    /// Settings, in the order given, for a layout saved
-    /// before they existed. Icons the dock then overflows
-    /// move to the front of the first page, in their order.
-    mutating func placeShortcutsInDock(_ keys: [String]) {
-        let items = keys.map(HomeItem.app)
-        for item in items {
-            remove(item)
-        }
-        // After SideStore where the combined build docks it,
-        // else after Settings.
-        let anchor = dock.firstIndex(of: .sidestore) ?? dock.firstIndex(of: .settings) ?? -1
-        dock.insert(contentsOf: items, at: anchor + 1)
-        var evicted: [HomeItem] = []
-        while dock.count > Self.dockCapacity {
-            guard let index = dock.lastIndex(where: { $0 != .settings && !items.contains($0) }) else {
-                break
-            }
-            evicted.append(dock.remove(at: index))
-        }
-        for item in evicted {
-            insert(item, at: .page(0, index: 0))
-        }
-        removeEmptyPages()
-    }
-
     private mutating func spill(from page: Int) {
         var page = page
         while page < pages.count, !fits(pages[page]) {

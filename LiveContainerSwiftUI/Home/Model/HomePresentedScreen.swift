@@ -10,6 +10,8 @@ import Foundation
 enum HomePresentedScreen: Identifiable {
     /// zContainer's Settings.
     case settings
+    /// The built-in SourceBox （盒子） (2.0.0.100).
+    case sourcebox
     /// One app's settings.
     case appSettings(LCAppModel)
 
@@ -17,13 +19,28 @@ enum HomePresentedScreen: Identifiable {
         sourceItem?.id ?? "appSettings"
     }
 
-    /// The icon the screen zooms out of: Settings, or the app's icon.
+    /// The icon the screen zooms out of: Settings, the box, or the app's icon.
     var sourceItem: HomeItem? {
         switch self {
         case .settings:
             .settings
+        case .sourcebox:
+            .sourcebox
         case .appSettings(let app):
             app.homeKey.map(HomeItem.app)
+        }
+    }
+
+    /// The icon the screen's tile expands out of and
+    /// shrinks back into, the C way (2.0.0.50): Settings
+    /// and the box. An app's settings zoom instead, so
+    /// they have none.
+    var tileSourceItem: HomeItem? {
+        switch self {
+        case .settings, .sourcebox:
+            sourceItem
+        case .appSettings:
+            nil
         }
     }
 }

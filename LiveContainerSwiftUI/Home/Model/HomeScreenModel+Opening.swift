@@ -35,6 +35,9 @@ extension HomeScreenModel {
         case .settings:
             present(.settings)
             noteOpenedBehindScreen(item)
+        case .sourcebox:
+            present(.sourcebox)
+            noteOpenedBehindScreen(item)
         case .sidestore:
             launchSideStore(from: item)
         case .app(let key):
@@ -332,19 +335,20 @@ extension HomeScreenModel {
 
     /// Opens a screen over the Home Screen. From iOS 18 it zooms out of its
     /// icon and covers the screen, and so it does on iPad on iOS 17, so the
-    /// status bar follows it from then on. Settings opens and
-    /// closes the C way (2.0.0.50): the cover itself appears
-    /// with no animation, and inside it the Settings tile
-    /// expands from its desktop icon to the full screen —
-    /// Settings fading in over the second half — and shrinks
+    /// status bar follows it from then on. Settings and the
+    /// box open and close the C way (2.0.0.50, box
+    /// 2.0.0.100): the cover itself appears with no
+    /// animation, and inside it the screen's tile expands
+    /// from its desktop icon to the full screen — the
+    /// screen fading in over the second half — and shrinks
     /// back into the icon on the way out.
     func present(_ screen: HomePresentedScreen) {
         if HomeScreenPresentation.coversHomeScreen {
             isCoveredByScreen = true
         }
-        if case .settings = screen {
-            settingsIconFrame = iconFrame(of: .settings) ?? centeredIconFrame()
-            settingsShrinkRequested = false
+        if let item = screen.tileSourceItem {
+            presentedTileIconFrame = iconFrame(of: item) ?? centeredIconFrame()
+            presentedTileShrinkRequested = false
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
@@ -356,24 +360,25 @@ extension HomeScreenModel {
     }
 
     /// Closes the screen over the Home Screen. Settings
-    /// shrinks back into its desktop icon first (the C
-    /// close, 2.0.0.50): the presented view animates the
-    /// shrink and calls `finishSettingsShrink()` to take
-    /// the cover down. An app's settings keep their zoom.
+    /// and the box shrink back into their desktop icon
+    /// first (the C close, 2.0.0.50): the presented view
+    /// animates the shrink and calls
+    /// `finishPresentedTileShrink()` to take the cover
+    /// down. An app's settings keep their zoom.
     func dismissPresentedScreen() {
-        if case .settings = presentedScreen {
-            if !settingsShrinkRequested {
-                settingsShrinkRequested = true
+        if presentedScreen?.tileSourceItem != nil {
+            if !presentedTileShrinkRequested {
+                presentedTileShrinkRequested = true
             }
         } else {
             presentedScreen = nil
         }
     }
 
-    /// Takes the Settings cover down once its shrink into
-    /// the icon has finished.
-    func finishSettingsShrink() {
-        settingsShrinkRequested = false
+    /// Takes the cover down once its shrink into the
+    /// icon has finished.
+    func finishPresentedTileShrink() {
+        presentedTileShrinkRequested = false
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
@@ -386,7 +391,7 @@ extension HomeScreenModel {
     func presentedScreenDidClose() {
         isCoveredByScreen = false
         zoomsFromRecent = nil
-        // Settings and app settings cover the Home Screen full screen, which
+        // These screens cover the Home Screen full screen, which
         // takes it off the window until now.
         if #available(iOS 16.0, *), MultitaskDockManager.hasWindows {
             MultitaskDockManager.shared.keepWindowsAboveHomeScreen()

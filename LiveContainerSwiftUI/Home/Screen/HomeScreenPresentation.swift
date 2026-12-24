@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Opens Settings or an app's settings over the Home Screen. On iOS 18 and
+/// Opens Settings, the box or an app's settings over the Home Screen. On iOS 18 and
 /// later the screen zooms out of its icon and covers the Home Screen, the way
 /// an app opens, and swiping down closes it again. iOS 17 opens it as a sheet
 /// on iPhone. On an iPad, iOS 17's sheet would be a narrow card too small for
@@ -37,14 +37,14 @@ struct HomeScreenPresentation: ViewModifier {
     /// corners rounding out of the icon's squircle, and the frame
     /// around it while it shrinks back — show the screen's own
     /// grouped-list color, the same color the screen's background
-    /// is (2.0.0.35). Settings opens and closes the C way
-    /// (2.0.0.50): its tile expands out of the desktop icon
+    /// is (2.0.0.35). Settings and the box open and close the C
+    /// way (2.0.0.50): the tile expands out of the desktop icon
     /// inside the cover, so the cover's ground is clear and
     /// the desktop shows around the growing tile.
     private func coveredScreen(_ screen: HomePresentedScreen) -> some View {
         HomePresentedScreenView(screen: screen)
             .presentationBackground {
-                if case .settings = screen {
+                if screen.tileSourceItem != nil {
                     Color.clear
                 } else {
                     Color(uiColor: .systemGroupedBackground)
@@ -70,30 +70,22 @@ struct HomeScreenPresentation: ViewModifier {
 }
 
 /// The zoom out of the icon, for an app's settings. zContainer's own
-/// Settings opens without it (2.0.0.37): the zoom scales a snapshot
-/// of the screen over the desktop, and that snapshot's edge read as
-/// a frame outline around Settings while it opened and closed, in
-/// either direction, whatever sat behind it. Settings takes the
-/// cover's plain animation instead, so nothing scales over the
-/// desktop while it comes and goes; its Home button still closes
-/// it. An app's settings keep the zoom.
+/// Settings and the box open without it (2.0.0.37): the zoom scales
+/// a snapshot of the screen over the desktop, and that snapshot's
+/// edge read as a frame outline around the screen while it opened
+/// and closed, in either direction, whatever sat behind it. They
+/// take the cover's plain animation instead, so nothing scales over
+/// the desktop while they come and go, and their tile expansion is
+/// the whole animation. An app's settings keep the zoom.
 private struct HomeScreenZoom: ViewModifier {
     let screen: HomePresentedScreen
     let namespace: Namespace.ID
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), !isSettings {
+        if #available(iOS 18.0, *), screen.tileSourceItem == nil {
             content.navigationTransition(.zoom(sourceID: screen.id, in: namespace))
         } else {
             content
-        }
-    }
-
-    private var isSettings: Bool {
-        if case .settings = screen {
-            true
-        } else {
-            false
         }
     }
 }

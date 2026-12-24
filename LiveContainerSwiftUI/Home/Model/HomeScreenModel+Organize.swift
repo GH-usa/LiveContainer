@@ -10,8 +10,8 @@ extension HomeScreenModel {
     /// protocol v1): apps sorted by name from the
     /// first page's first cell on. The dock is untouched,
     /// folder icons keep their places and their
-    /// contents are untouched, and Settings and
-    /// SideStore keep the places they hold on the
+    /// contents are untouched, and Settings, SideStore
+    /// and the box keep the places they hold on the
     /// pages. Returns how many icons changed place.
     @discardableResult
     func organizeDesktop() -> Int {
@@ -24,7 +24,7 @@ extension HomeScreenModel {
         var pinnedPlaces: [(index: Int, item: HomeItem)] = []
         for (index, item) in flat.enumerated() {
             switch item {
-            case .settings, .sidestore, .folder, .widget:
+            case .settings, .sidestore, .sourcebox, .folder, .widget:
                 pinnedPlaces.append((index, item))
             case .app(let key):
                 guard let app = apps[key] else {
@@ -43,8 +43,8 @@ extension HomeScreenModel {
             return first.tiebreak.localizedStandardCompare(second.tiebreak) == .orderedAscending
         }
         var ordered = sortedApps.sorted(by: byName).map(\.item)
-        // Folders, Settings and SideStore stay where
-        // they sit: their places go back in at the
+        // Folders, Settings, SideStore and the box stay
+        // where they sit: their places go back in at the
         // same spots in the flattened order.
         for place in pinnedPlaces {
             ordered.insert(place.item, at: min(place.index, ordered.count))
@@ -75,8 +75,8 @@ extension HomeScreenModel {
     // changes, so they ride the same apply. All the
     // organizing rules live in DeskTidy; the host only
     // validates — every shown app exactly once,
-    // Settings and SideStore preserved, no folder in
-    // a folder — and refuses a layout that fails,
+    // Settings, SideStore and the box preserved, no
+    // folder in a folder — and refuses a layout that fails,
     // leaving the desktop as it was.
 
     /// The apps and layout as the interface reports
@@ -139,8 +139,8 @@ extension HomeScreenModel {
     /// kept as it is. Returns whether it applied and
     /// the message to answer with. A layout that
     /// drops, repeats or invents an app, loses
-    /// Settings or SideStore, nests a folder or
-    /// leaves one empty or unreferenced is refused
+    /// Settings, SideStore or the box, nests a folder
+    /// or leaves one empty or unreferenced is refused
     /// whole. Pages that overflow spill forward, as
     /// they do for any other layout change.
     func applyDesktopLayout(pages pageIDs: [[String]], folders folderData: [String: (name: String, items: [String])]) -> (ok: Bool, message: String) {
@@ -183,6 +183,7 @@ extension HomeScreenModel {
         var placedApps: [String: Int] = [:]
         var settingsCount = 0
         var sidestoreCount = 0
+        var sourceboxCount = 0
         var placedWidgets: [String: Int] = [:]
         var referencedFolders: Set<String> = []
         func account(_ item: HomeItem) {
@@ -193,6 +194,8 @@ extension HomeScreenModel {
                 settingsCount += 1
             case .sidestore:
                 sidestoreCount += 1
+            case .sourcebox:
+                sourceboxCount += 1
             case .folder(let id):
                 referencedFolders.insert(id)
             case .widget(let id):
@@ -217,6 +220,9 @@ extension HomeScreenModel {
         let hadSideStore = layout.slot(of: .sidestore) != nil
         guard sidestoreCount == (hadSideStore ? 1 : 0) else {
             return refuse("SideStore 图标对不上")
+        }
+        guard sourceboxCount == 1 else {
+            return refuse("盒子图标对不上")
         }
         guard referencedFolders == Set(folders.keys) else {
             return refuse("文件夹对不上")

@@ -535,7 +535,7 @@ struct LCDataManagementView : View {
             // dark icons too; write them back before the
             // redraw saves a light drawing over them
             // (2.0.0.76).
-            ShortcutSeeder.refreshDarkIcons()
+            ShortcutDarkIcons.refresh()
             // The views showing the app draw its icons again.
             app.iconGeneration += 1
         }

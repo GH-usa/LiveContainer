@@ -86,6 +86,15 @@ extension HomeScreenModel {
         }
         let center = CGPoint(x: finger.x + drag.grabOffset.width, y: finger.y + drag.grabOffset.height)
         liftedIconCenter = center
+        // Velocity gate tracking (2.0.0.100): smoothed
+        // finger speed, read by scheduleMerge.
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lastDragFinger, now > lastDragTime {
+            let instant = hypot(finger.x - lastDragFinger.x, finger.y - lastDragFinger.y) / CGFloat(now - lastDragTime)
+            dragSpeed = dragSpeed * 0.5 + instant * 0.5
+        }
+        lastDragFinger = finger
+        lastDragTime = now
         // The signing widget never enters a folder (2.0.0.51).
         if let openFolderID, isFolderShown, !item.isWidget {
             followInFolder(openFolderID, center: center, metrics: metrics)
@@ -195,6 +204,8 @@ extension HomeScreenModel {
         mergeTask = nil
         pendingMerge = nil
         blockedMerge = nil
+        lastDragFinger = nil
+        dragSpeed = 0
         guard var drag, !isDropping, let metrics else {
             return
         }
@@ -313,6 +324,8 @@ extension HomeScreenModel {
         mergeTask = nil
         pendingMerge = nil
         blockedMerge = nil
+        lastDragFinger = nil
+        dragSpeed = 0
         drag = nil
         isDropping = false
         isDroppingIntoFolder = false
@@ -605,6 +618,24 @@ extension HomeScreenModel {
         cancelMerge()
         pendingMerge = candidate
         mergeTask = Task { [weak self] in
+            // Velocity gate (2.0.0.100): while the drag
+            // is fast, don't start the hover timer. A
+            // finger that stops moving sends no more
+            // drag events, so stillness itself decays
+            // the speed here; once slow and steady over
+            // the center, the usual 350ms hover runs.
+            while let self, self.dragSpeed >= HomeDesign.mergeMaxSpeed {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else {
+                    return
+                }
+                if ProcessInfo.processInfo.systemUptime - self.lastDragTime > 0.12 {
+                    self.dragSpeed = 0
+                }
+            }
+            guard !Task.isCancelled else {
+                return
+            }
             try? await Task.sleep(for: HomeDesign.mergeDelay)
             guard !Task.isCancelled, let self, var drag = self.drag else {
                 return

@@ -39,9 +39,11 @@ struct ShortcutDefinition {
         "app.reiko.zcontainer.shortcut.\(id)"
     }
 
-    /// The built-in shortcuts in the order the dock starts
-    /// with them: AltStore, Muse, then WeChat.
-    static let dockOrder: [ShortcutDefinition] = [
+    /// The shortcuts earlier builds seeded: AltStore, Muse
+    /// and WeChat. None is made any more (2.0.0.100); the
+    /// definitions stay so ones still installed keep
+    /// opening their app and showing their icon.
+    static let all: [ShortcutDefinition] = [
         ShortcutDefinition(
             id: "altstore",
             displayName: "AltStore",
@@ -68,7 +70,7 @@ struct ShortcutDefinition {
 
     /// The shortcut with this id, or nil.
     static func named(_ id: String?) -> ShortcutDefinition? {
-        dockOrder.first { $0.id == id }
+        all.first { $0.id == id }
     }
 }
 

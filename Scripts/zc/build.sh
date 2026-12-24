@@ -419,6 +419,36 @@ if has LaunchAppExtension; then
 fi
 finish "linked"
 
+# 3b. Weak-link the iOS 18+ frameworks the SDK autolinks
+# into LiveContainerSwiftUI (2.0.0.100): SwiftUICore and
+# _PhotosUI_SwiftUI don't exist on iOS 17.5, and a strong
+# load command made dlopen fail there, crashing launch.
+# -weak_framework can't name SwiftUICore (not an allowed
+# client), so flip LC_LOAD_DYLIB to LC_LOAD_WEAK_DYLIB
+# in the linked binary, before strip and signing.
+"$PYTHON" - "$APP/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI" <<'PYEOF'
+import struct, sys
+path = sys.argv[1]
+data = bytearray(open(path, 'rb').read())
+assert data[:4] == bytes.fromhex('cffaedfe'), 'not a 64-bit Mach-O'
+ncmds, sizeofcmds = struct.unpack_from('<II', data, 16)
+weak = ('SwiftUICore', '_PhotosUI_SwiftUI')
+pos = 32
+patched = []
+for _ in range(ncmds):
+    cmd, size = struct.unpack_from('<II', data, pos)
+    if cmd == 0xc:  # LC_LOAD_DYLIB
+        name_off = struct.unpack_from('<I', data, pos + 8)[0]
+        end = data.index(b'\0', pos + name_off)
+        name = data[pos + name_off:end].decode()
+        if any(f'/{w}.framework/' in name for w in weak):
+            struct.pack_into('<I', data, pos, 0x80000018)  # LC_LOAD_WEAK_DYLIB
+            patched.append(name)
+    pos += size
+open(path, 'wb').write(data)
+print('  weak-linked:', ', '.join(patched) or 'none found')
+PYEOF
+
 # 4. Strip like an Xcode archive (STRIP_STYLE): executables fully, dylibs of
 # their local symbols, and only debug symbols where the project says "debugging"
 # (LiveContainerShared and LiveProcess; LiveContainerMain is looked up by name).

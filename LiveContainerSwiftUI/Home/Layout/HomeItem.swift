@@ -22,6 +22,12 @@ enum HomeItem: Hashable, Identifiable, Sendable {
     /// SideStore framework, and the layout drops this item there.
     case sidestore
 
+    /// The built-in SourceBox （盒子）, in both builds
+    /// (2.0.0.100). Like Settings, it can be moved but
+    /// not removed, and the layout brings it back when
+    /// it goes missing.
+    case sourcebox
+
     /// A folder, by the id of its entry in the layout's `folders`.
     case folder(String)
 
@@ -41,6 +47,8 @@ enum HomeItem: Hashable, Identifiable, Sendable {
             "settings"
         case .sidestore:
             "sidestore"
+        case .sourcebox:
+            "sourcebox"
         case .folder(let id):
             "folder:\(id)"
         case .widget(let id):
@@ -83,6 +91,8 @@ enum HomeItem: Hashable, Identifiable, Sendable {
             self = .settings
         } else if id == "sidestore" {
             self = .sidestore
+        } else if id == "sourcebox" {
+            self = .sourcebox
         } else if id.hasPrefix("app:"), id.count > 4 {
             self = .app(String(id.dropFirst(4)))
         } else if id.hasPrefix("folder:"), id.count > 7 {

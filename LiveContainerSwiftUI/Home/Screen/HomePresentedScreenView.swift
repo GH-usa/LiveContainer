@@ -5,13 +5,13 @@
 
 import SwiftUI
 
-/// The screen open over the Home Screen: zContainer's Settings, or an app's
-/// settings. Each carries its own way back to the Home Screen in its
-/// navigation bar: Settings its Home button, an app's settings its Done.
-/// Settings opens and closes the C way (2.0.0.50): its tile expands
-/// in place from the desktop icon to the full screen, Settings
-/// fading in over the second half, and shrinks back into the icon
-/// on the way out.
+/// The screen open over the Home Screen: zContainer's Settings, the
+/// box, or an app's settings. Each carries its own way back to the
+/// Home Screen in its navigation bar: Settings its Home button, an
+/// app's settings its Done. Settings and the box open and close the
+/// C way (2.0.0.50, box 2.0.0.100): the tile expands in place from
+/// the desktop icon to the full screen, the screen fading in over
+/// the second half, and shrinks back into the icon on the way out.
 struct HomePresentedScreenView: View {
     /// Which screen to show.
     let screen: HomePresentedScreen
@@ -22,10 +22,10 @@ struct HomePresentedScreenView: View {
     /// `presentedScreenSize`. It stays nil on iPhone.
     @State private var size: CGSize?
 
-    /// How far the Settings expansion has run, 0 at the
+    /// How far the tile expansion has run, 0 at the
     /// icon's frame, 1 filling the screen.
     @State private var expandProgress = 0.0
-    /// How far the Settings shrink back into the icon
+    /// How far the tile shrink back into the icon
     /// has run.
     @State private var shrinkProgress = 0.0
 
@@ -33,7 +33,9 @@ struct HomePresentedScreenView: View {
         Group {
             switch screen {
             case .settings:
-                settingsScreen
+                tileScreen { SettingsView() }
+            case .sourcebox:
+                tileScreen { ZCSourceBoxScreen() }
             case .appSettings(let app):
                 HomeAppSettingsScreen(app: app)
             }
@@ -43,11 +45,12 @@ struct HomePresentedScreenView: View {
             // full-bleed background in the grouped-list color keeps the
             // white window behind from showing as a frame ring around
             // the scaling screen. The zoom itself is unchanged.
-            // Settings expands inside the cover the C way
-            // (2.0.0.50), so its ground stays clear and the
-            // desktop shows around the growing tile; the
-            // tile carries the grouped color itself.
-            if case .settings = screen {
+            // Settings and the box expand inside the cover
+            // the C way (2.0.0.50), so the ground stays
+            // clear and the desktop shows around the
+            // growing tile; the tile carries the grouped
+            // color itself.
+            if screen.tileSourceItem != nil {
                 Color.clear
                     .ignoresSafeArea()
             } else {
@@ -70,38 +73,38 @@ struct HomePresentedScreenView: View {
         size = newSize
     }
 
-    // MARK: Settings, the C way
+    // MARK: Settings and the box, the C way
 
-    /// Settings inside its expanding tile: the tile grows
-    /// from the desktop icon's frame, the icon artwork
-    /// riding it and fading as Settings itself fades in
-    /// over the second half. Closing runs it backward
-    /// into the icon.
-    private var settingsScreen: some View {
-        GeometryReader { geometry in
+    /// The screen inside its expanding tile: the tile
+    /// grows from the desktop icon's frame, the screen
+    /// fading in over the second half. Closing runs it
+    /// backward into the icon.
+    private func tileScreen<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let contentView = content()
+        return GeometryReader { geometry in
             let full = CGRect(origin: .zero, size: geometry.size)
-            let iconFrame = model.settingsIconFrame ?? full
+            let iconFrame = model.presentedTileIconFrame ?? full
             let tile = tileFrame(iconFrame: iconFrame, full: full)
 
             ZStack {
                 // The tile's ground: the grouped color
-                // Settings sits on, so the expansion
-                // reads as Settings' own surface growing.
+                // the screen sits on, so the expansion
+                // reads as its own surface growing.
                 Color(uiColor: .systemGroupedBackground)
                     .frame(width: tile.width, height: tile.height)
                     .position(x: tile.midX, y: tile.midY)
 
-                // Settings at full size, top-anchored to
+                // The screen at full size, top-anchored to
                 // the tile and revealed by its mask as it
                 // grows (2.0.0.85, B icon zoom): scaling
                 // the whole screen non-uniformly into the
                 // tile stretched the navigation bar
                 // vertically while the tile's aspect
-                // changed, and the top of Settings
+                // changed, and the top of the screen
                 // jittered through the expansion. Anchored
                 // at the tile's top edge, the bar only
                 // travels with the tile, smoothly.
-                SettingsView()
+                contentView
                     .frame(width: full.width, height: full.height)
                     .offset(x: tile.midX - full.midX, y: tile.minY - full.minY)
                     .opacity(contentOpacity)
@@ -121,14 +124,14 @@ struct HomePresentedScreenView: View {
                 expandProgress = 1
             }
         }
-        .onChange(of: model.settingsShrinkRequested) {
-            guard model.settingsShrinkRequested else {
+        .onChange(of: model.presentedTileShrinkRequested) {
+            guard model.presentedTileShrinkRequested else {
                 return
             }
             withAnimation(.linear(duration: 0.16)) {
                 shrinkProgress = 1
             } completion: {
-                model.finishSettingsShrink()
+                model.finishPresentedTileShrink()
             }
         }
     }
@@ -148,7 +151,7 @@ struct HomePresentedScreenView: View {
         return opening + (iconRadius - opening) * shrinkProgress
     }
 
-    /// Settings itself: fades in over the expansion's
+    /// The screen itself: fades in over the expansion's
     /// second half, out again as the shrink runs.
     private var contentOpacity: Double {
         smoothstep(0.25, 1, expandProgress) * (1 - smoothstep(0.3, 0.8, shrinkProgress))

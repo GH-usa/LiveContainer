@@ -36,9 +36,12 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         // the scan below reads the apps' info plists.
         FontRemovalCleanup.runIfNeeded()
         Self.moveGuestSettingsToAppGroup()
-        // The built-in shortcuts are made before the apps are
-        // loaded, so the Home Screen finds them installed.
-        ShortcutSeeder.seedIfNeeded()
+        // No AltStore, Muse or WeChat shortcut is seeded
+        // any more (2.0.0.100); ones an earlier build made
+        // stay, and their carried dark icons are written
+        // back before the apps load, so no in-memory icon
+        // cache holds the old drawing.
+        ShortcutDarkIcons.refresh()
         LCPath.showGuestDataInFiles()
 
         do {

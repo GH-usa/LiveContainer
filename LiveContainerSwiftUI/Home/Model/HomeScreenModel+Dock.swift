@@ -31,12 +31,12 @@ extension HomeScreenModel {
         dockContents(of: displayedLayout)
     }
 
-    /// Whether an item can be among the dock's recent apps: Settings or an
-    /// app on the Home Screen, unless it's in the dock already, or in a
-    /// folder there.
+    /// Whether an item can be among the dock's recent apps: Settings, the
+    /// box or an app on the Home Screen, unless it's in the dock already,
+    /// or in a folder there.
     func isShowableRecent(_ item: HomeItem) -> Bool {
         switch item {
-        case .settings, .sidestore:
+        case .settings, .sidestore, .sourcebox:
             break
         case .app(let key):
             guard apps[key] != nil else {
@@ -137,6 +137,10 @@ extension HomeScreenModel {
         case .sidestore:
             zoomsFromRecent = item
             launchSideStore(from: item, startingAt: recentFrame(of: item))
+        case .sourcebox:
+            zoomsFromRecent = item
+            present(.sourcebox)
+            noteOpenedBehindScreen(item)
         case .app(let key):
             guard let app = apps[key] else {
                 return

@@ -44,9 +44,10 @@ struct HomeIconMenu: View {
                 Button("lc.appList.installFromUrl".loc, systemImage: "link.badge.plus", action: model.askForInstallURL)
                     .disabled(coordinator.isInstalling)
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
-            case .sidestore:
-                // No custom menu (2.0.0.18): SideStore's icon
-                // long-presses like any app's, with only Edit
+            case .sidestore, .sourcebox:
+                // No custom menu (2.0.0.18): SideStore's and
+                // the box's icons long-press like any app's,
+                // with only Edit
                 // Home Screen. Installing goes through the
                 // edit menu, Settings' long-press, or
                 // Settings > Add App.

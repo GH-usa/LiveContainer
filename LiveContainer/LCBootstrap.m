@@ -2245,7 +2245,19 @@ int LiveContainerMain(int argc, char *argv[]) {
     }
     
     void *LiveContainerSwiftUIHandle = dlopen("@executable_path/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI", RTLD_LAZY);
-    NSCAssert(LiveContainerSwiftUIHandle, @"%s", dlerror());
+    if (!LiveContainerSwiftUIHandle) {
+        // 2.0.0.100: on iOS 17.5.1 the UI framework failed
+        // to load (strong-linked SwiftUICore, iOS 18+) and
+        // the unchecked dlsym below jumped through a null
+        // main. Log dlerror to disk and exit cleanly
+        // instead of calling a null pointer. NSCAssert is
+        // compiled out (NS_BLOCK_ASSERTIONS), so it never
+        // guarded this.
+        const char *loadError = dlerror();
+        ZCSSLog([NSString stringWithFormat:@"[ZC] FATAL LiveContainerSwiftUI dlopen failed: %s", loadError ?: "unknown"]);
+        ZCFlushDiagnosticLog();
+        return 1;
+    }
     // Desktop UI is loading: this launch is healthy, clear the preload
     // fuse marker so the next launch preloads normally.
     ZCClearPreloadAttemptMarker();
@@ -2314,6 +2326,12 @@ int LiveContainerMain(int argc, char *argv[]) {
 
     ZCSSLog([NSString stringWithFormat:@"[ZC] bootstrap handing to SwiftUI main t=%.3f", [NSDate date].timeIntervalSince1970]);
     int (*LiveContainerSwiftUIMain)(void) = dlsym(LiveContainerSwiftUIHandle, "main");
+    if (!LiveContainerSwiftUIMain) {
+        const char *symError = dlerror();
+        ZCSSLog([NSString stringWithFormat:@"[ZC] FATAL LiveContainerSwiftUI main dlsym failed: %s", symError ?: "unknown"]);
+        ZCFlushDiagnosticLog();
+        return 1;
+    }
     return LiveContainerSwiftUIMain();
 
 }

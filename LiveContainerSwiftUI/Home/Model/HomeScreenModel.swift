@@ -65,6 +65,12 @@ final class HomeScreenModel {
     var isDroppingIntoFolder = false
     @ObservationIgnored var pendingMerge: HomeItem?
     @ObservationIgnored var mergeTask: Task<Void, Never>?
+    /// Drag speed tracking for the merge velocity gate
+    /// (2.0.0.100): a fast drag passing over an icon
+    /// doesn't start the folder-merge hover timer.
+    @ObservationIgnored var lastDragFinger: CGPoint?
+    @ObservationIgnored var lastDragTime: TimeInterval = 0
+    @ObservationIgnored var dragSpeed: CGFloat = 0
     @ObservationIgnored var folderLeaveTask: Task<Void, Never>?
     /// A folder that has just let the dragged icon out, which the icon goes
     /// into again only once it has moved off the folder's icon, so the folder
@@ -132,14 +138,15 @@ final class HomeScreenModel {
 
     var presentedScreen: HomePresentedScreen?
 
-    /// Where the Settings icon sits on the desktop, for
-    /// the C open/close: Settings expands out of this
-    /// frame and shrinks back into it (2.0.0.50).
-    var settingsIconFrame: CGRect?
-    /// Set when Settings is asked to close: the
+    /// Where the presented screen's icon sits on the
+    /// desktop, for the C open/close: Settings and the
+    /// box expand out of this frame and shrink back
+    /// into it (2.0.0.50, box 2.0.0.100).
+    var presentedTileIconFrame: CGRect?
+    /// Set when such a screen is asked to close: the
     /// presented view shrinks into the icon, then calls
-    /// `finishSettingsShrink()`.
-    var settingsShrinkRequested = false
+    /// `finishPresentedTileShrink()`.
+    var presentedTileShrinkRequested = false
     /// Whether a screen covers the Home Screen completely, from the moment it
     /// opens until it has closed. The status bar then follows that screen's
     /// appearance instead of the Home Screen's dark one.
@@ -243,9 +250,6 @@ final class HomeScreenModel {
         page = returnPage
         builtPages = (returnPage - 1)...(returnPage + 1)
         syncApps(apps)
-        if saved != nil, ShortcutSeeder.seededThisLaunch {
-            placeSeededShortcutsInDock()
-        }
         loadDockRecents()
         prerenderReturnPageIcons(returnPage: returnPage)
         // Windows grow out of their desktop icon and
@@ -405,7 +409,7 @@ final class HomeScreenModel {
                             return nil
                         }
                     }
-                case .settings, .sidestore, .widget:
+                case .settings, .sidestore, .sourcebox, .widget:
                     break
                 }
             }
@@ -620,26 +624,4 @@ final class HomeScreenModel {
             showHomeScreen()
         }
     }
-    /// Puts the shortcuts this launch seeded into the dock
-    /// of a layout saved before they existed, as a first
-    /// launch starts with them there.
-    private func placeSeededShortcutsInDock() {
-        // In the combined build the AltStore shortcut starts on
-        // the pages, as a first launch lays it out; reconcile
-        // has already placed it there by name order's end.
-        let definitions = ShortcutDefinition.dockOrder.filter {
-            !ZCSideStoreSupport.isAvailable || $0.id != "altstore"
-        }
-        let keys = definitions.compactMap { definition in
-            apps.values.first { $0.appInfo.shortcutID == definition.id }?.homeKey
-        }
-        guard !keys.isEmpty else {
-            return
-        }
-        var updated = layout
-        updated.placeShortcutsInDock(keys)
-        layout = updated
-        HomeLayoutStorage.save(updated)
-    }
-
 }
