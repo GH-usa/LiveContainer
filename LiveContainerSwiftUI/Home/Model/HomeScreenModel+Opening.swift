@@ -334,33 +334,47 @@ extension HomeScreenModel {
     // MARK: Opening a guest from the built-in SourceBox
 
     /// Opens a guest the built-in SourceBox asked for
-    /// (2.0.0.101): the box is a full-screen cover over
-    /// the Home Screen, and a guest window spawns in
-    /// the host view under that cover — opened from
-    /// the box it only reached the shortcut bar, its
-    /// interface hidden behind the box (Jonny,
-    /// 2026-12-24, hidden app). So the cover comes
-    /// down first, as search closes before it opens
-    /// an app, then the coordinator opens the guest
-    /// with its Face ID gate and relock exactly as a
-    /// desktop tap, and the window is brought above
-    /// the Home Screen. Cancelling Face ID lands on
-    /// the desktop, the box closed, as leaving search
-    /// does.
+    /// (2.0.0.102): the box is a multitask window now,
+    /// so it minimizes into the shortcut bar and the
+    /// guest opens with the desktop B zoom, growing
+    /// out of the SourceBox icon it was tapped in —
+    /// never sliding up from the bottom as it did when
+    /// the cover came down with no launch zoom
+    /// (Jonny, 2026-12-24). Face ID and the hidden
+    /// relock stay the coordinator's; cancelling lands
+    /// on the desktop with the box in the shortcut
+    /// bar. An already-running guest grows back out
+    /// of the same anchor through its window restore.
     func openGuestFromSourceBox(_ app: LCAppModel) async -> Bool {
-        await dismissSourceBoxCover()
+        let anchorFrame = iconFrame(of: .sourcebox)
+            ?? MultitaskDockManager.shared.iconFrame(
+                forAppUUID: MultitaskDockManager.builtinSourceBoxUUID,
+                in: MultitaskDockManager.shared.windowHostingView)
+        let anchor = anchorFrame.isNull || anchorFrame.isEmpty
+            ? centeredIconFrame() : anchorFrame
         for container in app.uiContainers.map(\.folderName) {
-            MultitaskDockManager.recordAnchorIsDock(true, forContainer: container)
+            MultitaskDockManager.recordIconFrame(anchor, forContainer: container,
+                                                 recordedWins: true)
         }
+        await dismissSourceBoxCover()
         HomeLayoutStorage.saveReturnPage(page ?? 0)
-        let opened = await coordinator.open(app)
-        LCUtils.zcLog("[ZC] SourceBox open guest \(app.bundleIdentifier) opened=\(opened)")
+        let returnPage = page ?? 0
+        let opened = await coordinator.open(app) {
+            HomeLayoutStorage.saveReturnPage(returnPage)
+            DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
+            await self.playLaunchZoom(HomeLaunchZoom(item: .sourcebox, app: app,
+                                                     iconFrame: anchor))
+        }
+        if launchZoom != nil {
+            launchZoom = nil
+            launchZoomHandedOff = false
+        }
+        LCUtils.zcLog("[ZC] SourceBox open guest \(app.bundleIdentifier) opened=\(opened) anchor=\(anchor)")
         if opened {
-            if #available(iOS 16.0, *), MultitaskDockManager.hasWindows {
+            if MultitaskDockManager.hasWindows {
                 MultitaskDockManager.shared.keepWindowsAboveHomeScreen()
             }
-            if #available(iOS 16.0, *),
-               let folderName = app.uiSelectedContainer?.folderName,
+            if let folderName = app.uiSelectedContainer?.folderName,
                MultitaskManager.isUsing(container: folderName) {
                 var brought = false
                 if #available(iOS 16.1, *) {
@@ -378,10 +392,21 @@ extension HomeScreenModel {
         return opened
     }
 
-    /// Takes the SourceBox cover down and waits for it
-    /// to be gone, so what opens next shows over the
-    /// Home Screen instead of under the box.
+    /// Puts the built-in SourceBox away before a guest
+    /// opens from it (2.0.0.102): its multitask window
+    /// minimizes into the shortcut bar, or its cover
+    /// comes down in native-window mode, and waits for
+    /// the stage to be clear so the guest's zoom and
+    /// window show over the Home Screen.
     func dismissSourceBoxCover() async {
+        if MultitaskDockManager.shared.hostWindowIsVisible(
+            MultitaskDockManager.builtinSourceBoxUUID) {
+            LCUtils.zcLog("[ZC] SourceBox window minimizing for guest open")
+            MultitaskDockManager.shared.minimizeHostWindow(
+                MultitaskDockManager.builtinSourceBoxUUID)
+            try? await Task.sleep(for: .milliseconds(200))
+            return
+        }
         guard case .sourcebox = presentedScreen else {
             return
         }
@@ -401,16 +426,49 @@ extension HomeScreenModel {
 
     // MARK: Screens over the Home Screen
 
-    /// Opens a screen over the Home Screen. From iOS 18 it zooms out of its
-    /// icon and covers the screen, and so it does on iPad on iOS 17, so the
-    /// status bar follows it from then on. Settings and the
-    /// box open and close the C way (2.0.0.50, box
-    /// 2.0.0.100): the cover itself appears with no
-    /// animation, and inside it the screen's tile expands
-    /// from its desktop icon to the full screen — the
-    /// screen fading in over the second half — and shrinks
-    /// back into the icon on the way out.
+    /// Whether Settings and the box open as multitask
+    /// windows (2.0.0.102): virtual-window mode puts
+    /// them in the shortcut bar beside the guests;
+    /// native-window mode has no shortcut bar, so they
+    /// keep the full-screen cover there.
+    var usesHostWindows: Bool {
+        (MultitaskMode(rawValue: LCUtils.appGroupUserDefault.integer(
+            forKey: "LCMultitaskMode")) ?? .virtualWindow) == .virtualWindow
+    }
+
+    /// Opens Settings or the box. In virtual-window
+    /// mode it is a multitask window in the shortcut
+    /// bar (2.0.0.102, Jonny): switchable, minimizable
+    /// and closable like a guest, growing out of its
+    /// desktop icon. In native-window mode, and for an
+    /// app's settings always, the screen opens over
+    /// the Home Screen as before — from iOS 18 it
+    /// zooms out of its icon and covers the screen,
+    /// and so it does on iPad on iOS 17, so the status
+    /// bar follows it from then on. The cover opens
+    /// and closes the C way (2.0.0.50, box 2.0.0.100):
+    /// no cover animation, the tile expanding inside
+    /// it from the desktop icon.
     func present(_ screen: HomePresentedScreen) {
+        if let uuid = screen.hostWindowUUID {
+            if usesHostWindows {
+                // A cover of the same screen left from a
+                // mode switch comes down first, so the
+                // screen never exists twice.
+                if presentedScreen?.id == screen.id {
+                    presentedScreen = nil
+                    presentedTileShrinkRequested = false
+                }
+                openHostWindow(screen, uuid: uuid)
+                return
+            }
+            // Native-window mode: a host window left
+            // from virtual mode closes before the cover
+            // opens, for the same reason.
+            if MultitaskDockManager.shared.hasHostWindow(uuid) {
+                MultitaskDockManager.shared.closeHostWindow(uuid)
+            }
+        }
         if HomeScreenPresentation.coversHomeScreen {
             isCoveredByScreen = true
         }
@@ -427,13 +485,60 @@ extension HomeScreenModel {
         }
     }
 
-    /// Closes the screen over the Home Screen. Settings
-    /// and the box shrink back into their desktop icon
-    /// first (the C close, 2.0.0.50): the presented view
-    /// animates the shrink and calls
-    /// `finishPresentedTileShrink()` to take the cover
-    /// down. An app's settings keep their zoom.
+    /// Opens Settings' or the box's multitask window,
+    /// building its screen inside the host environment
+    /// the root view captured.
+    private func openHostWindow(_ screen: HomePresentedScreen, uuid: String) {
+        let item = screen.tileSourceItem
+        let anchor = item.flatMap { iconFrame(of: $0) }
+        let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
+        let name: String
+        let icon: UIImage?
+        switch screen {
+        case .settings:
+            name = "lc.tabView.settings".loc
+            HomeSystemSettingsIcon.shared.load()
+            icon = HomeSystemSettingsIcon.shared.image(isDark: isDark)
+        case .sourcebox:
+            name = "SourceBox"
+            icon = HomeSourceBoxArtwork.dockIcon(isDark: isDark)
+        case .appSettings:
+            return
+        }
+        MultitaskDockManager.shared.openHostWindow(
+            uuid: uuid, name: name, icon: icon, anchorFrame: anchor
+        ) { [self] in
+            let content = HostWindowScreen(screen: screen, model: self)
+            let controller = UIHostingController(rootView: AnyView(content))
+            controller.view.backgroundColor = .systemGroupedBackground
+            return controller
+        }
+        HostHomeButtonController.shared.validateAndRestore()
+    }
+
+    /// Closes the screen over the Home Screen, or
+    /// minimizes the host window showing (2.0.0.102):
+    /// Settings' root swipe and Home button, Add App
+    /// closing Settings, and going home all land here,
+    /// and a multitask window goes into the shortcut
+    /// bar instead of closing. The cover shrinks back
+    /// into its desktop icon first (the C close,
+    /// 2.0.0.50); an app's settings keep their zoom.
     func dismissPresentedScreen() {
+        if usesHostWindows {
+            let front = MultitaskDockManager.shared.frontVisibleDockApp()
+            let order = [front?.appUUID,
+                         MultitaskDockManager.builtinSettingsUUID,
+                         MultitaskDockManager.builtinSourceBoxUUID]
+                .compactMap { $0 }
+            for uuid in order
+            where MultitaskDockManager.isHostWindowUUID(uuid)
+                && MultitaskDockManager.shared.hostWindowIsVisible(uuid) {
+                MultitaskDockManager.shared.minimizeHostWindow(uuid)
+                HostHomeButtonController.shared.validateAndRestore()
+                return
+            }
+        }
         if presentedScreen?.tileSourceItem != nil {
             if !presentedTileShrinkRequested {
                 presentedTileShrinkRequested = true
@@ -710,5 +815,69 @@ extension HomeScreenModel {
             }
             await coordinator.openSideStore(urlStr: destination.absoluteString)
         }
+    }
+}
+
+/// The host environment a multitask host window's
+/// screen is built inside (2.0.0.102): the same
+/// objects the root view injects, captured there
+/// because a window in the shortcut bar is built
+/// outside the root view tree. Weak throughout —
+/// the app's state owns them.
+@MainActor
+enum HostWindowEnvironment {
+    static weak var router: HomeRouter?
+    static weak var onboarding: OnboardingModel?
+    static weak var wallpaper: WallpaperStore?
+    static weak var homeAnimation: HomeAnimationStore?
+    static weak var systemAppearance: SystemAppearance?
+    static weak var sceneDelegate: SceneDelegate?
+
+    static func capture(router: HomeRouter, onboarding: OnboardingModel,
+                        wallpaper: WallpaperStore, homeAnimation: HomeAnimationStore,
+                        systemAppearance: SystemAppearance, sceneDelegate: SceneDelegate) {
+        self.router = router
+        self.onboarding = onboarding
+        self.wallpaper = wallpaper
+        self.homeAnimation = homeAnimation
+        self.systemAppearance = systemAppearance
+        self.sceneDelegate = sceneDelegate
+    }
+}
+
+/// Settings or the built-in SourceBox inside its
+/// multitask window (2.0.0.102), with the root
+/// view's environment rebuilt around it: shared
+/// model, coordinator, router, desktop model,
+/// onboarding, wallpaper, animation, appearance and
+/// the scene delegate, plus the accent tint and icon
+/// appearance the cover inherited from the root.
+struct HostWindowScreen: View {
+    let screen: HomePresentedScreen
+    let model: HomeScreenModel
+
+    var body: some View {
+        Group {
+            switch screen {
+            case .settings:
+                SettingsView()
+            case .sourcebox:
+                ZCSourceBoxScreen()
+            case .appSettings(let app):
+                HomeAppSettingsScreen(app: app)
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .environmentObject(model.sharedModel)
+        .environment(model.coordinator)
+        .environment(model)
+        .environment(HostWindowEnvironment.router)
+        .environment(HostWindowEnvironment.onboarding)
+        .environment(HostWindowEnvironment.wallpaper)
+        .environment(HostWindowEnvironment.homeAnimation)
+        .environment(HostWindowEnvironment.systemAppearance)
+        .environmentObject(HostWindowEnvironment.sceneDelegate ?? SceneDelegate())
+        .appIconAppearance()
+        .tint(AppAccent.color)
     }
 }

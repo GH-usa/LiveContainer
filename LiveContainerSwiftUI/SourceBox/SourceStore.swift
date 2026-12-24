@@ -598,7 +598,10 @@ final class SourceStore: ObservableObject {
         // never race it (the race made relaunch show raw domains with
         // stuck spinners while a full refetch crawled).
         cacheLoadTask = Task { await loadCachedPayloads() }
-        startRefreshWatchdog()
+        // The refresh watchdog runs only while a
+        // refresh is in flight (2.0.0.102), not as a
+        // resident 15-second wakeup for the process's
+        // whole life once the box has opened.
         // Seed the box's own entry from the built-in identity
         // constants so the first catalog paint already
         // classifies it as built-in, before the first scan.
@@ -2341,11 +2344,16 @@ final class SourceStore: ObservableObject {
         refreshing.insert(id)
         refreshStartedAt[id] = Date()
         refreshProgressAt[id] = Date()
+        startRefreshWatchdog()
         defer {
             refreshing.remove(id)
             refreshProgress[id] = nil
             refreshStartedAt[id] = nil
             refreshProgressAt[id] = nil
+            if refreshing.isEmpty {
+                watchdogTask?.cancel()
+                watchdogTask = nil
+            }
         }
         do {
             let (data, etag, lastModified, notModified, directRoute) = try await withRefreshTimeout(record: record) {
@@ -2506,6 +2514,7 @@ final class SourceStore: ObservableObject {
     /// forever. Progress-aware like the deadline itself: a refresh
     /// still moving is left alone.
     private func startRefreshWatchdog() {
+        guard watchdogTask == nil else { return }
         watchdogTask = Task { @MainActor in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))

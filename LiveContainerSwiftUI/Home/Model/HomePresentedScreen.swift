@@ -31,6 +31,20 @@ enum HomePresentedScreen: Identifiable {
         }
     }
 
+    /// The multitask window this screen runs in
+    /// (2.0.0.102), Settings and the box; an app's
+    /// settings keep their cover.
+    var hostWindowUUID: String? {
+        switch self {
+        case .settings:
+            MultitaskDockManager.builtinSettingsUUID
+        case .sourcebox:
+            MultitaskDockManager.builtinSourceBoxUUID
+        case .appSettings:
+            nil
+        }
+    }
+
     /// The icon the screen's tile expands out of and
     /// shrinks back into, the C way (2.0.0.50): Settings
     /// and the box. An app's settings zoom instead, so

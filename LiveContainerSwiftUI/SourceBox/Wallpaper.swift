@@ -316,6 +316,7 @@ final class SBWallpaperStore: ObservableObject {
 struct WallpaperBackdrop: View {
     @EnvironmentObject private var wallpaper: SBWallpaperStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.sourceBoxWindowVisible) private var windowVisible
 
     var body: some View {
         GeometryReader { geo in
@@ -338,7 +339,7 @@ struct WallpaperBackdrop: View {
                             EmptyView()
                         case .video:
                             if let url = wallpaper.videoURL {
-                                VideoWallpaperView(url: url, playing: scenePhase == .active)
+                                VideoWallpaperView(url: url, playing: scenePhase == .active && windowVisible)
                                     .frame(width: geo.size.width, height: geo.size.height)
                                     .clipped()
                                     .allowsHitTesting(false)

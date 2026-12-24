@@ -40,6 +40,7 @@ struct RootView: View {
     @EnvironmentObject private var downloads: DownloadEngine
     @EnvironmentObject private var wallpaper: SBWallpaperStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.sourceBoxWindowVisible) private var windowVisible
     @Binding var pendingTab: SourceBoxTab?
     @State private var tab: SourceBoxTab = .sources
     /// Per-tab re-tap counters. Tapping the already-selected Dock
@@ -138,7 +139,12 @@ struct RootView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 if Task.isCancelled { break }
-                if scenePhase == .active {
+                // Minimized into the shortcut bar the box
+                // does no foreground refresh (2.0.0.102):
+                // the host scene stays active, so the
+                // minute round would otherwise refetch
+                // sources behind the desktop forever.
+                if scenePhase == .active, windowVisible {
                     store.autoRefreshIfNeeded()
                 }
             }

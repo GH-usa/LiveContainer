@@ -263,6 +263,14 @@ final class HomeScreenModel {
             if container == "builtinSideStore" {
                 return self.iconFrame(of: .sidestore)
             }
+            // The host windows anchor to their desktop
+            // icons too (2.0.0.102).
+            if container == MultitaskDockManager.builtinSettingsUUID {
+                return self.iconFrame(of: .settings)
+            }
+            if container == MultitaskDockManager.builtinSourceBoxUUID {
+                return self.iconFrame(of: .sourcebox)
+            }
             guard let app = self.apps.values.first(where: { app in
                 app.uiContainers.contains { $0.folderName == container }
             }), let key = app.homeKey else {

@@ -26,31 +26,58 @@ enum SourceBoxColdCheck {
     private static let bundleID = "com.jonny.sourcebox"
 
     /// Computes and publishes the box's badge once per
-    /// cold start: skipped when the box isn't
-    /// installed, or a check (the box's or this one)
-    /// landed in the last five minutes.
+    /// cold start, lazily (2.0.0.102): the box's state
+    /// is never created for this, a box already opened
+    /// runs its own check, and a badge landed in the
+    /// last thirty minutes is fresh enough — fetching
+    /// every source on every cold start was resident
+    /// heat for a number that moves slowly. Reads the
+    /// built-in box's own data when it exists, else a
+    /// not-yet-migrated guest box's container.
     static func runIfNeeded() async {
-        let model = DataManager.shared.model
-        guard let box = (model.apps + model.hiddenApps).first(where: {
-            $0.bundleIdentifier == bundleID
-        }) else {
+        if ZCSourceBoxState.created != nil {
+            LCUtils.zcLog("[ZC] sourcebox lazy: cold badge check skipped, box already opened")
             return
         }
-        guard let container = box.uiSelectedContainer?.folderName
-                ?? box.uiContainers.first?.folderName else {
-            return
+        let support: URL
+        let prefs: BoxPreferences
+        let hostSupport = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let hostRecords = hostSupport
+            .appending(path: "SourceBoxState/records.json", directoryHint: .notDirectory)
+        if FileManager.default.fileExists(atPath: hostRecords.path) {
+            support = hostSupport
+            prefs = BoxPreferences(
+                ignored: Set(UserDefaults.standard.stringArray(
+                    forKey: "sourcebox.ignoredApps.v1") ?? []),
+                skipped: UserDefaults.standard.dictionary(
+                    forKey: "sourcebox.skippedVersions.v1") as? [String: String] ?? [:])
+        } else {
+            let model = DataManager.shared.model
+            guard let box = (model.apps + model.hiddenApps).first(where: {
+                $0.bundleIdentifier == bundleID
+            }), let container = box.uiSelectedContainer?.folderName
+                    ?? box.uiContainers.first?.folderName else {
+                LCUtils.zcLog("[ZC] sourcebox lazy: cold badge check skipped, no box data")
+                return
+            }
+            let boxHome = LCPath.dataPath.appending(path: container, directoryHint: .isDirectory)
+            support = boxHome
+                .appending(path: "Library", directoryHint: .isDirectory)
+                .appending(path: "Application Support", directoryHint: .isDirectory)
+            prefs = loadPreferences(boxHome: boxHome)
         }
         if let modified = modificationDate(of: badgeFileURL()),
-           Date().timeIntervalSince(modified) < 300 {
-            LCUtils.zcLog("[ZC] sourcebox badge check skipped: badge fresh")
+           Date().timeIntervalSince(modified) < 1800 {
+            LCUtils.zcLog("[ZC] sourcebox lazy: cold badge check skipped, badge fresh (<30m)")
             return
         }
         publishState("checking", count: HomeBadgeCenter.shared.badge(for: bundleID))
-        let count = await computeUpdateCount(container: container)
+        let count = await computeUpdateCount(support: support, prefs: prefs)
         publishBadge(count: count)
         publishState("done", count: count)
         HomeBadgeCenter.shared.refresh()
-        LCUtils.zcLog("[ZC] sourcebox badge check done: count=\(count)")
+        LCUtils.zcLog("[ZC] sourcebox lazy: cold badge check done count=\(count)")
     }
 
     // MARK: Counting
@@ -68,11 +95,7 @@ enum SourceBoxColdCheck {
         var build: String?
     }
 
-    private static func computeUpdateCount(container: String) async -> Int {
-        let boxHome = LCPath.dataPath.appending(path: container, directoryHint: .isDirectory)
-        let support = boxHome
-            .appending(path: "Library", directoryHint: .isDirectory)
-            .appending(path: "Application Support", directoryHint: .isDirectory)
+    private static func computeUpdateCount(support: URL, prefs: BoxPreferences) async -> Int {
         let stateRoot = support.appending(path: "SourceBoxState", directoryHint: .isDirectory)
         let cacheRoot = support.appending(path: "SourceCache", directoryHint: .isDirectory)
 
@@ -81,7 +104,6 @@ enum SourceBoxColdCheck {
             LCUtils.zcLog("[ZC] sourcebox badge check: no source records")
             return HomeBadgeCenter.shared.badge(for: bundleID)
         }
-        let prefs = loadPreferences(boxHome: boxHome)
         let aliases = loadAliases(stateRoot: stateRoot)
         let installed = installedVersions()
 

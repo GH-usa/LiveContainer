@@ -68,13 +68,13 @@ struct SettingsAddAppRow: View {
             return
         }
         model.installPickedFiles(urls)
-        model.presentedScreen = nil
+        model.dismissPresentedScreen()
     }
 
     /// Installs from the link typed in and closes Settings, so the new app
     /// shows on the Home Screen as it installs.
     private func installFromLink() {
         model.installFromEnteredURL()
-        model.presentedScreen = nil
+        model.dismissPresentedScreen()
     }
 }

@@ -26,6 +26,13 @@ struct HomeSourceBoxArtwork: View {
     private static let light = bundledIcon("sourcebox-icon")
     private static let dark = bundledIcon("sourcebox-icon-dark")
 
+    /// The real artwork for the shortcut bar's entry
+    /// (2.0.0.102), light or dark as the desktop
+    /// shows it.
+    static func dockIcon(isDark: Bool) -> UIImage? {
+        isDark ? dark : light
+    }
+
     private static func bundledIcon(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png") else {
             return nil

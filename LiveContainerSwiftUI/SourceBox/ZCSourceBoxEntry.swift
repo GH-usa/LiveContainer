@@ -49,6 +49,23 @@ enum ZCSourceBoxIdentity {
     static let builtInMessage = "SourceBox 已内置在 zContainer 里，随 zContainer 一起更新，不再单独安装"
 }
 
+/// Whether the built-in box's window is on stage
+/// (2.0.0.102): minimized into the shortcut bar it
+/// is not, and its foreground work — the minute
+/// auto-refresh, a video wallpaper — pauses instead
+/// of running behind the desktop. Downloads never
+/// pause. The cover presentation is always visible.
+private struct SourceBoxWindowVisibleKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var sourceBoxWindowVisible: Bool {
+        get { self[SourceBoxWindowVisibleKey.self] }
+        set { self[SourceBoxWindowVisibleKey.self] = newValue }
+    }
+}
+
 extension Notification.Name {
     /// Bring the embedded box to the front. The
     /// desktop listens to present/focus its window;
@@ -130,6 +147,10 @@ final class ZCSourceBoxState {
     /// the focus notification so migration runs first.
     static var shared: ZCSourceBoxState {
         if let created { return created }
+        // Lazy (2.0.0.102): nothing creates the box's
+        // state before it is first opened — no store,
+        // no download engine, no timers at cold start.
+        LCUtils.zcLog("[ZC] sourcebox lazy: state created on first open")
         let state = ZCSourceBoxState()
         created = state
         return state
@@ -274,6 +295,9 @@ struct ZCSourceBoxScreen: View {
     @Environment(HomeRouter.self) private var router: HomeRouter?
     @Environment(\.scenePhase) private var scenePhase
     @State private var ready = false
+    /// On stage or minimized into the shortcut bar
+    /// (2.0.0.102); the cover is always on stage.
+    @State private var windowVisible = true
     @State private var pendingTab: SourceBoxTab?
     @State private var pendingURL: URL?
     /// Mirror of scenePhase for the delayed inactive
@@ -291,6 +315,7 @@ struct ZCSourceBoxScreen: View {
                     WallpaperBackdrop()
                     RootView(pendingTab: $pendingTab)
                 }
+                .environment(\.sourceBoxWindowVisible, windowVisible)
                 .environmentObject(state.store)
                 .environmentObject(state.downloads)
                 .environmentObject(state.wallpaper)
@@ -328,6 +353,18 @@ struct ZCSourceBoxScreen: View {
                 }
             } else {
                 pendingURL = url
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: MultitaskDockManager.hostWindowVisibilityNotification)) { note in
+            guard note.userInfo?["uuid"] as? String
+                    == MultitaskDockManager.builtinSourceBoxUUID,
+                  let visible = note.userInfo?["visible"] as? Bool,
+                  visible != windowVisible else { return }
+            windowVisible = visible
+            LCUtils.zcLog("[ZC] sourcebox lazy: window \(visible ? "visible, foreground work resumed" : "minimized, foreground refresh paused (downloads continue)")")
+            if visible, ready {
+                foreground()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .zcSourceBoxFocus)) { note in
@@ -396,7 +433,7 @@ struct ZCSourceBoxScreen: View {
     /// pending install results and check for updates
     /// (throttled inside).
     private func foreground() {
-        guard let state = ZCSourceBoxState.created else { return }
+        guard windowVisible, let state = ZCSourceBoxState.created else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
             state.store.refreshInstalled()

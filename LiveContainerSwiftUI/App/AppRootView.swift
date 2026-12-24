@@ -13,6 +13,10 @@ import SwiftUI
 struct AppRootView: View {
     @Environment(OnboardingModel.self) private var onboarding
     @Environment(HomeScreenModel.self) private var home
+    @Environment(HomeRouter.self) private var router
+    @Environment(WallpaperStore.self) private var wallpaper
+    @Environment(HomeAnimationStore.self) private var homeAnimation
+    @Environment(SystemAppearance.self) private var systemAppearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var sceneDelegate: SceneDelegate
@@ -58,6 +62,14 @@ struct AppRootView: View {
         // inside module management (2.0.0.9): show the last known
         // ones at once, then check in the background.
         .task {
+            // Settings and SourceBox run as multitask
+            // windows built outside this tree
+            // (2.0.0.102); they rebuild this
+            // environment from the capture.
+            HostWindowEnvironment.capture(router: router, onboarding: onboarding,
+                                          wallpaper: wallpaper, homeAnimation: homeAnimation,
+                                          systemAppearance: systemAppearance,
+                                          sceneDelegate: sceneDelegate)
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
             // The desktop organizer's channel (2.0.0.50):
             // the standalone organizer app asks through

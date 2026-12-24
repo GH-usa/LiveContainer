@@ -90,12 +90,32 @@ class AppInfoProvider {
     @objc let appUUID: String
     let appInfo: LCAppInfo?
     let view: UIView?
-    
+    /// A host window's own icon (2.0.0.102): Settings
+    /// and the built-in SourceBox run as multitask
+    /// windows beside the guests, with no LCAppInfo
+    /// to draw an icon from, so their entry carries
+    /// the desktop icon's real image.
+    let hostIcon: UIImage?
+
+    /// Whether this entry is a host window (Settings /
+    /// SourceBox), not a guest.
+    var isHostWindow: Bool { MultitaskDockManager.isHostWindowUUID(appUUID) }
+
     @objc init(appName: String, appUUID: String, appInfo: LCAppInfo? = nil, view: UIView?) {
         self.appName = appName
         self.appUUID = appUUID
         self.appInfo = appInfo
         self.view = view
+        self.hostIcon = nil
+        super.init()
+    }
+
+    init(hostName: String, hostUUID: String, hostIcon: UIImage?, view: UIView?) {
+        self.appName = hostName
+        self.appUUID = hostUUID
+        self.appInfo = nil
+        self.view = view
+        self.hostIcon = hostIcon
         super.init()
     }
 }
@@ -271,10 +291,24 @@ class AppInfoProvider {
     /// fresh launch.
     private static var recordedIconFrames: [String: CGRect] = [:]
 
+    /// Containers whose recorded frame outranks the
+    /// live desktop icon (2.0.0.102): a guest opened
+    /// from the built-in SourceBox grows out of the
+    /// SourceBox icon it was tapped in, not its own
+    /// desktop icon elsewhere on the page. Cleared by
+    /// the next ordinary record or dock anchor.
+    private static var recordedAnchorWins: Set<String> = []
+
     /// Records the icon frame a guest opens from.
-    public static func recordIconFrame(_ frame: CGRect, forContainer container: String) {
+    public static func recordIconFrame(_ frame: CGRect, forContainer container: String,
+                                       recordedWins: Bool = false) {
         guard !container.isEmpty, !frame.isEmpty else { return }
         recordedIconFrames[container] = frame
+        if recordedWins {
+            recordedAnchorWins.insert(container)
+        } else {
+            recordedAnchorWins.remove(container)
+        }
         // Opening from the desktop makes the desktop icon
         // the anchor again (2.0.0.96), even when the guest
         // was minimized into the dock before the tap.
@@ -299,6 +333,11 @@ class AppInfoProvider {
     @objc public static func recordAnchorIsDock(_ isDock: Bool, forContainer container: String) {
         guard !container.isEmpty else { return }
         anchorIsDock[container] = isDock
+        if isDock {
+            // Into the dock: the dock icon is the anchor
+            // from here, whatever frame opened it.
+            recordedAnchorWins.remove(container)
+        }
     }
 
     /// Whether a guest's window animation anchors to its
@@ -315,7 +354,11 @@ class AppInfoProvider {
     /// falls to the dock, computed live, never a
     /// recorded coordinate.
     @objc public static func liveIconFrame(forContainer container: String) -> CGRect {
-        iconFrameProvider?(container) ?? .zero
+        if recordedAnchorWins.contains(container),
+           let recorded = recordedIconFrames[container], !recorded.isEmpty {
+            return recorded
+        }
+        return iconFrameProvider?(container) ?? .zero
     }
 
     /// The icon frame for a guest's container, or
@@ -326,6 +369,298 @@ class AppInfoProvider {
             return recorded
         }
         return iconFrameProvider?(container) ?? .zero
+    }
+
+    // MARK: - Host windows (Settings / SourceBox, 2.0.0.102)
+
+    /// The host windows' dock identities. Settings and
+    /// the built-in SourceBox run in the multitask
+    /// window layer beside the guests (Jonny,
+    /// 2026-12-24): a dock entry each, switchable,
+    /// minimizable and closable like a guest, instead
+    /// of a full-screen cover over the guest layer.
+    public static let builtinSettingsUUID = "builtinSettings"
+    public static let builtinSourceBoxUUID = "builtinSourceBox"
+
+    public static func isHostWindowUUID(_ uuid: String) -> Bool {
+        uuid == builtinSettingsUUID || uuid == builtinSourceBoxUUID
+    }
+
+    /// Posted as a host window shows or leaves the
+    /// stage (minimize, restore, close), userInfo
+    /// "uuid" and "visible", so the screen inside can
+    /// pause its foreground work while minimized —
+    /// the host scene stays active either way.
+    public static let hostWindowVisibilityNotification =
+        Notification.Name("ZCHostWindowVisibilityNotification")
+
+    /// The host windows' view controllers, held while
+    /// their dock entry lives. Minimizing keeps the
+    /// controller (and its navigation state); closing
+    /// tears it down.
+    private var hostWindowControllers: [String: UIViewController] = [:]
+    /// Which host-window animation is current, per
+    /// window, as the guest windows count theirs.
+    private var hostAnimationGenerations: [String: Int] = [:]
+    private var hostFlyers: [String: UIView] = [:]
+
+    /// Whether a host window's entry is in the dock.
+    public func hasHostWindow(_ uuid: String) -> Bool {
+        apps.contains { $0.appUUID == uuid }
+    }
+
+    /// Whether a host window is on stage now.
+    public func hostWindowIsVisible(_ uuid: String) -> Bool {
+        guard let view = apps.first(where: { $0.appUUID == uuid })?.view else {
+            return false
+        }
+        return !view.isHidden && view.alpha > 0.1
+    }
+
+    /// Opens a host window, or brings its minimized
+    /// window forward. `makeViewController` runs only
+    /// when no window exists yet. The window grows out
+    /// of `anchorFrame` (its desktop icon) the B way,
+    /// as a guest window does; with no frame it grows
+    /// from its dock icon or the bottom-center ground.
+    @discardableResult
+    public func openHostWindow(uuid: String, name: String, icon: UIImage?,
+                               anchorFrame: CGRect?,
+                               makeViewController: () -> UIViewController) -> Bool {
+        attachWindowHostingView()
+        if let anchorFrame, !anchorFrame.isEmpty {
+            Self.recordIconFrame(anchorFrame, forContainer: uuid)
+        }
+        if hasHostWindow(uuid) {
+            return bringMultitaskViewToFront(uuid: uuid)
+        }
+        let controller = makeViewController()
+        let view = controller.view!
+        view.frame = hostView.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.backgroundColor = .systemGroupedBackground
+        if let root = keyWindow?.rootViewController {
+            root.addChild(controller)
+        }
+        hostView.addSubview(view)
+        controller.didMove(toParent: controller.parent)
+        hostWindowControllers[uuid] = controller
+        let entry = DockAppModel(hostName: name, hostUUID: uuid, hostIcon: icon, view: view)
+        lastUsedAt[uuid] = Date().timeIntervalSince1970
+        withAnimation(Constants.appsAnimation) {
+            apps.append(entry)
+        }
+        refreshShakeMonitor()
+        showDock()
+        if UserDefaults.lcShared().bool(forKey: "LCMaxOneAppOnStage") {
+            minimizeAllWindowsNow(exceptUUID: uuid)
+        }
+        growHostWindow(uuid: uuid, view: view,
+                       duration: ZCWindowAnimationParams.openDuration)
+        noteHostWindowVisibility(uuid: uuid, visible: true)
+        LCUtils.zcLog("[ZC] host window opened \(uuid)")
+        return true
+    }
+
+    /// Minimizes a host window into the dock, shrinking
+    /// into its dock icon as a guest does. The screen
+    /// inside stays alive; its foreground work pauses
+    /// on the visibility note.
+    public func minimizeHostWindow(_ uuid: String) {
+        guard let view = apps.first(where: { $0.appUUID == uuid })?.view,
+              !view.isHidden else { return }
+        Self.recordAnchorIsDock(true, forContainer: uuid)
+        shrinkHostWindow(uuid: uuid, view: view) {}
+        noteHostWindowVisibility(uuid: uuid, visible: false)
+        LCUtils.zcLog("[ZC] host window minimized \(uuid)")
+    }
+
+    /// Closes a host window: it shrinks back into its
+    /// anchor icon and its screen is torn down, taking
+    /// its dock entry with it.
+    public func closeHostWindow(_ uuid: String) {
+        guard let entry = apps.first(where: { $0.appUUID == uuid }) else { return }
+        if let view = entry.view, !view.isHidden {
+            shrinkHostWindow(uuid: uuid, view: view) {}
+        }
+        teardownHostWindow(uuid)
+        lastUsedAt[uuid] = nil
+        withAnimation(Constants.appsAnimation) {
+            apps.removeAll { $0.appUUID == uuid }
+        }
+        refreshShakeMonitor()
+        refreshWindowVisibility()
+        noteHostWindowVisibility(uuid: uuid, visible: false)
+        if apps.isEmpty {
+            hideDock()
+        } else if isVisible {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Constants.appsAnimationDuration) {
+                self.updateDockFrame(animated: false)
+            }
+        }
+        LCUtils.zcLog("[ZC] host window closed \(uuid)")
+    }
+
+    /// Removes a host window's view and controller
+    /// without touching its dock entry (the entry's
+    /// own removal paths call this).
+    private func teardownHostWindow(_ uuid: String) {
+        // The shrink picture outlives the teardown: it
+        // is still flying into the icon, and its own
+        // completion (or a reopen) takes it down.
+        if let controller = hostWindowControllers[uuid] {
+            controller.willMove(toParent: nil)
+            controller.view.removeFromSuperview()
+            controller.removeFromParent()
+            hostWindowControllers[uuid] = nil
+        } else {
+            apps.first(where: { $0.appUUID == uuid })?.view?.removeFromSuperview()
+        }
+    }
+
+    private func noteHostWindowVisibility(uuid: String, visible: Bool) {
+        refreshWindowVisibility()
+        NotificationCenter.default.post(
+            name: Self.hostWindowVisibilityNotification, object: self,
+            userInfo: ["uuid": uuid, "visible": visible])
+        NotificationCenter.default.post(
+            name: Notification.Name("LCVirtualWindowsChangedNotification"), object: self)
+        KeepScreenAwake.refresh()
+        // The floating button hides while a multitask
+        // window is on stage and returns over a cover
+        // (2.0.0.102): re-decide on every host-window
+        // show and hide, not only on dock publishes.
+        Task { @MainActor in
+            HostHomeButtonController.shared.validateAndRestore()
+        }
+    }
+
+    /// Where a host window's anchor icon sits, in the
+    /// host view's coordinates: the desktop icon while
+    /// that is the anchor, its dock icon once it has
+    /// been minimized there — the guest windows' rule.
+    private func hostAnchorFrame(uuid: String, view: UIView) -> CGRect {
+        let superview = view.superview ?? hostView
+        if !Self.anchorIsDock(forContainer: uuid) {
+            let live = Self.liveIconFrame(forContainer: uuid)
+            if !live.isEmpty {
+                return superview.convert(live, from: nil)
+            }
+            let recorded = Self.iconFrame(forContainer: uuid)
+            if !recorded.isEmpty {
+                return superview.convert(recorded, from: nil)
+            }
+        }
+        let dockFrame = iconFrame(forAppUUID: uuid, in: superview)
+        if !dockFrame.isNull, !dockFrame.isEmpty {
+            return dockFrame
+        }
+        let recorded = Self.iconFrame(forContainer: uuid)
+        if !recorded.isEmpty {
+            return superview.convert(recorded, from: nil)
+        }
+        let size = superview.bounds.size
+        return CGRect(x: size.width / 2 - 32, y: size.height - 120, width: 64, height: 64)
+    }
+
+    /// Grows a host window out of its anchor icon, its
+    /// content fading in over the second half — the
+    /// guest restore, frame for frame.
+    private func growHostWindow(uuid: String, view: UIView, duration: TimeInterval) {
+        let generation = (hostAnimationGenerations[uuid] ?? 0) + 1
+        hostAnimationGenerations[uuid] = generation
+        var startFrame = hostAnchorFrame(uuid: uuid, view: view)
+        var startAlpha = ZCWindowAnimationParams.restoreStartAlpha
+        if let flyer = hostFlyers[uuid], flyer.superview != nil {
+            if let presentation = flyer.layer.presentation(),
+               !presentation.frame.isEmpty {
+                startFrame = presentation.frame
+                startAlpha = max(Double(presentation.opacity), startAlpha)
+            }
+            flyer.removeFromSuperview()
+            hostFlyers[uuid] = nil
+        }
+        view.layer.removeAllAnimations()
+        view.transform = .identity
+        let targetFrame = hostView.bounds
+        view.frame = startFrame
+        view.layer.cornerRadius = startFrame.width * 0.2237
+        view.layer.cornerCurve = .continuous
+        view.clipsToBounds = true
+        view.alpha = startAlpha
+        view.isHidden = false
+        hostView.bringSubviewToFront(view)
+        UIView.animateKeyframes(withDuration: duration, delay: 0,
+                                options: .calculationModeLinear) {
+            UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
+                view.frame = targetFrame
+                view.layer.cornerRadius = 0
+            }
+            UIView.addKeyframe(withRelativeStartTime: 0.3, relativeDuration: 0.7) {
+                view.alpha = 1
+            }
+        } completion: { [weak self] _ in
+            guard self?.hostAnimationGenerations[uuid] == generation else { return }
+            view.alpha = 1
+            view.frame = self?.hostView.bounds ?? targetFrame
+        }
+    }
+
+    /// Shrinks a picture of a host window into its
+    /// anchor icon, fading as it lands; the window
+    /// itself goes into the dock at once.
+    private func shrinkHostWindow(uuid: String, view: UIView, completion: @escaping () -> Void) {
+        let generation = (hostAnimationGenerations[uuid] ?? 0) + 1
+        hostAnimationGenerations[uuid] = generation
+        let presentation = view.layer.presentation()
+        let startFrame = presentation?.frame ?? view.frame
+        var flyer: UIView?
+        if !view.bounds.isEmpty, let picture = view.snapshotView(afterScreenUpdates: false) {
+            let holder = UIView(frame: startFrame)
+            holder.alpha = presentation.map { CGFloat($0.opacity) } ?? view.alpha
+            holder.isUserInteractionEnabled = false
+            picture.frame = holder.bounds
+            picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            picture.contentMode = .scaleToFill
+            holder.addSubview(picture)
+            flyer = holder
+        }
+        view.layer.removeAllAnimations()
+        view.transform = .identity
+        view.alpha = 1
+        view.frame = hostView.bounds
+        view.layer.cornerRadius = 0
+        view.isHidden = true
+        if let superview = view.superview {
+            superview.sendSubviewToBack(view)
+        }
+        guard let flyer, let superview = view.superview else {
+            completion()
+            return
+        }
+        hostFlyers[uuid] = flyer
+        superview.addSubview(flyer)
+        let target = hostAnchorFrame(uuid: uuid, view: view)
+        let fadeStart = ZCWindowAnimationParams.shrinkFadeStart
+        UIView.animateKeyframes(withDuration: ZCWindowAnimationParams.closeDuration,
+                                delay: 0, options: .calculationModeLinear) {
+            UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
+                flyer.frame = target
+                flyer.subviews.first?.clipsToBounds = true
+                flyer.subviews.first?.layer.cornerRadius = target.width * 0.2237
+            }
+            UIView.addKeyframe(withRelativeStartTime: fadeStart,
+                               relativeDuration: 1 - fadeStart) {
+                flyer.alpha = 0
+            }
+        } completion: { [weak self] _ in
+            guard self?.hostAnimationGenerations[uuid] == generation else { return }
+            flyer.removeFromSuperview()
+            if self?.hostFlyers[uuid] === flyer {
+                self?.hostFlyers[uuid] = nil
+            }
+            completion()
+        }
     }
 
     private let hostView = VirtualWindowsHostView()
@@ -815,6 +1150,10 @@ class AppInfoProvider {
                   entry.view == nil || view == nil || entry.view === view else {
                 return
             }
+            if entry.isHostWindow {
+                self.teardownHostWindow(appUUID)
+                self.noteHostWindowVisibility(uuid: appUUID, visible: false)
+            }
             self.lastUsedAt[appUUID] = nil
             // 屏幕常亮 follows the window in front (2.0.0.58).
             KeepScreenAwake.refresh()
@@ -996,6 +1335,35 @@ class AppInfoProvider {
         guard let targetView = apps.first(where: { $0.appUUID == uuid })?.view,
               let window = windowScene.windows.first else {
             return false
+        }
+        // A host window (2.0.0.102): already in front,
+        // a dock tap does nothing; otherwise it grows
+        // back out of its anchor — its dock icon when
+        // tapped there, its desktop icon when opened
+        // from the desktop — and the others go into
+        // the dock under the one-app-on-stage setting,
+        // as switching guests does.
+        if Self.isHostWindowUUID(uuid) {
+            if center != nil {
+                Self.recordAnchorIsDock(true, forContainer: uuid)
+            }
+            lastUsedAt[uuid] = Date().timeIntervalSince1970
+            scheduleAutoTuck()
+            let front = !targetView.isHidden && targetView.alpha >= 0.1
+                && hostView.subviews.last(where: { !$0.isHidden && $0.alpha >= 0.1 }) === targetView
+            if front {
+                return true
+            }
+            if UserDefaults.lcShared().bool(forKey: "LCMaxOneAppOnStage") {
+                minimizeAllWindowsNow(exceptUUID: uuid)
+            }
+            let switching = frontVisibleDockApp().map { $0.view !== targetView } ?? false
+            growHostWindow(uuid: uuid, view: targetView,
+                           duration: switching
+                               ? ZCWindowAnimationParams.switchCoverDuration
+                               : ZCWindowAnimationParams.openDuration)
+            noteHostWindowVisibility(uuid: uuid, visible: true)
+            return true
         }
         // Recovery validation (2.0.0.6): never raise a dead guest
         // window. If the guest process is gone, clean the window up
@@ -1217,7 +1585,11 @@ class AppInfoProvider {
             return false
         }
         DispatchQueue.main.async {
-            (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
+            if Self.isHostWindowUUID(container) {
+                self.closeHostWindow(container)
+            } else {
+                (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
+            }
         }
         return true
     }
@@ -1237,7 +1609,10 @@ class AppInfoProvider {
         guard let app = apps.first(where: { $0.appUUID == container }) else {
             return
         }
-        if let decoratedVC = app.view?._viewDelegate() as? DecoratedAppSceneViewController {
+        if Self.isHostWindowUUID(container) {
+            teardownHostWindow(container)
+            noteHostWindowVisibility(uuid: container, visible: false)
+        } else if let decoratedVC = app.view?._viewDelegate() as? DecoratedAppSceneViewController {
             decoratedVC.closeWindow()
             decoratedVC.appSceneVC.appTerminationCleanUp()
         }
@@ -1444,12 +1819,23 @@ class AppInfoProvider {
 
     @objc public func minimizeAllWindows(except: DecoratedAppSceneViewController? = nil) {
         DispatchQueue.main.async {
-            self.apps.forEach { app in
-                if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
-                   vc != except {
-                    app.view?.layer.removeAllAnimations()
-                    vc.minimizeWindow()
-                }
+            self.minimizeAllWindowsNow(exceptVC: except)
+        }
+    }
+
+    /// Every window into the dock at once, host
+    /// windows included (2.0.0.102): the home button
+    /// and one-app-on-stage switching treat Settings
+    /// and SourceBox as windows like any guest.
+    func minimizeAllWindowsNow(exceptVC: DecoratedAppSceneViewController? = nil,
+                               exceptUUID: String? = nil) {
+        for app in apps where app.appUUID != exceptUUID {
+            if app.isHostWindow {
+                minimizeHostWindow(app.appUUID)
+            } else if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
+                      vc != exceptVC {
+                app.view?.layer.removeAllAnimations()
+                vc.minimizeWindow()
             }
         }
     }
@@ -1459,8 +1845,25 @@ class AppInfoProvider {
     /// apps has already animated the cards.
     func minimizeAllWindowsWithoutAnimation(except: DecoratedAppSceneViewController? = nil) {
         apps.forEach { app in
-            if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
-               vc != except {
+            if app.isHostWindow {
+                // No picture after it, as the guests go:
+                // straight into the dock.
+                if let view = app.view, !view.isHidden {
+                    Self.recordAnchorIsDock(true, forContainer: app.appUUID)
+                    hostAnimationGenerations[app.appUUID] =
+                        (hostAnimationGenerations[app.appUUID] ?? 0) + 1
+                    hostFlyers[app.appUUID]?.removeFromSuperview()
+                    hostFlyers[app.appUUID] = nil
+                    view.layer.removeAllAnimations()
+                    view.transform = .identity
+                    view.alpha = 1
+                    view.frame = hostView.bounds
+                    view.isHidden = true
+                    view.superview?.sendSubviewToBack(view)
+                    noteHostWindowVisibility(uuid: app.appUUID, visible: false)
+                }
+            } else if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
+                      vc != except {
                 vc.minimizeWindowWithoutAnimation()
             }
         }
@@ -1486,8 +1889,10 @@ class AppInfoProvider {
                 return
             }
             self.apps.forEach { app in
-                if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
-                   vc != newVC {
+                if app.isHostWindow {
+                    self.minimizeHostWindow(app.appUUID)
+                } else if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
+                          vc != newVC {
                     app.view?.layer.removeAllAnimations()
                     vc.minimizeWindow()
                 }
@@ -2213,6 +2618,7 @@ struct AppIconView: View {
     }
 
     private static func seededIcon(for app: DockAppModel) -> UIImage? {
+        if let hostIcon = app.hostIcon { return hostIcon }
         guard let appInfo = app.appInfo else { return nil }
         let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
         return appInfo.cachedHomeScreenIconIsDarkIcon(isDark)
@@ -2324,7 +2730,11 @@ struct AppIconView: View {
     /// Closes the app's window, as its red dot does, which also takes the
     /// app out of the dock.
     private func closeAppWindow() {
-        (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
+        if app.isHostWindow {
+            dockManager.closeHostWindow(app.appUUID)
+        } else {
+            (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
+        }
     }
 
     /// Shows the app's Home Screen icon: the app's own image, unmasked, so
@@ -2332,6 +2742,11 @@ struct AppIconView: View {
     /// IconServices' mask and rim. One not drawn yet is drawn off the main
     /// thread.
     private func loadAppIcon() {
+        if let hostIcon = app.hostIcon {
+            appIcon = hostIcon
+            isLoading = false
+            return
+        }
         if let appInfo = app.appInfo {
             showIcon(of: appInfo)
             return
