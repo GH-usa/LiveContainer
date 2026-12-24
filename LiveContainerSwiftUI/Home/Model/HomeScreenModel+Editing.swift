@@ -807,7 +807,7 @@ extension HomeScreenModel {
     /// is the same turnPage the edge hold uses, so the
     /// drop lands on the new page.
     func secondFingerTurnPage(by direction: Int) {
-        guard isEditing, drag != nil, !isDropping, !isFolderShown, !isMenuDragging else {
+        guard isEditing, drag != nil, !isDropping, !isFolderShown else { // 2.0.0.107: first pickup out of the menu pages too
             return
         }
         turnPage(by: direction)

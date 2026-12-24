@@ -838,6 +838,32 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     }
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
+    if ([self.dataUUID isEqualToString:@"builtinSideStore"]) {
+        // macOS Genie, staged (2.0.0.107 trial): squeeze
+        // sideways first, then funnel down into the dock.
+        // Transform/opacity only, no mesh, no layout.
+        NSInteger generation = self.zcAnimationGeneration;
+        CGFloat drop = self.view.bounds.size.height * 0.32;
+        [UIView animateKeyframesWithDuration:0.5 delay:0
+            options:UIViewKeyframeAnimationOptionCalculationModeCubic
+            animations:^{
+            [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:0.4 animations:^{
+                self.view.transform = CGAffineTransformMakeScale(0.45, 0.92);
+            }];
+            [UIView addKeyframeWithRelativeStartTime:0.4 relativeDuration:0.6 animations:^{
+                self.view.transform = CGAffineTransformConcat(
+                    CGAffineTransformMakeScale(0.12, 0.35),
+                    CGAffineTransformMakeTranslation(0, drop));
+                self.view.alpha = 0;
+            }];
+        } completion:^(BOOL finished) {
+            if (generation != self.zcAnimationGeneration) return;
+            self.view.transform = CGAffineTransformIdentity;
+            self.view.alpha = 1;
+            [self hideInDock];
+        }];
+        return;
+    }
     [self hideInDock];
 }
 
@@ -887,6 +913,26 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     self.view.transform = CGAffineTransformIdentity;
     self.view.alpha = 1;
     self.view.hidden = NO;
+    if ([self.dataUUID isEqualToString:@"builtinSideStore"]) {
+        // Genie in reverse (2.0.0.107): rise funnelled,
+        // then unsqueeze. Transform/opacity only.
+        CGFloat drop = self.view.bounds.size.height * 0.32;
+        self.view.transform = CGAffineTransformConcat(
+            CGAffineTransformMakeScale(0.12, 0.35),
+            CGAffineTransformMakeTranslation(0, drop));
+        self.view.alpha = 0;
+        [UIView animateKeyframesWithDuration:0.5 delay:0
+            options:UIViewKeyframeAnimationOptionCalculationModeCubic
+            animations:^{
+            [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:0.6 animations:^{
+                self.view.transform = CGAffineTransformMakeScale(0.45, 0.92);
+                self.view.alpha = 1;
+            }];
+            [UIView addKeyframeWithRelativeStartTime:0.6 relativeDuration:0.4 animations:^{
+                self.view.transform = CGAffineTransformIdentity;
+            }];
+        } completion:nil];
+    }
 }
 
 - (void)restoreFromDockWithDuration:(NSTimeInterval)duration {

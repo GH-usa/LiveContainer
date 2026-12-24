@@ -84,9 +84,8 @@ struct HomeScreenView: View {
             // screens keep zContainer's own appearance.
             ForEach(model.hostWindowScreens) { screen in
                 let isFront = model.frontHostScreenID == screen.id
-                HomePresentedScreenView(screen: screen)
+                HomePresentedScreenView(screen: screen, isFront: isFront, animated: true)
                     .environment(\.colorScheme, systemAppearance.isDark ? .dark : .light)
-                    .opacity(isFront ? 1 : 0)
                     .allowsHitTesting(isFront)
                     .accessibilityHidden(!isFront)
                     .zIndex(isFront ? 20 : 19)

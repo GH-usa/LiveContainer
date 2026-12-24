@@ -20,25 +20,41 @@ final class HomeSystemSettingsIcon {
 
     private var light: UIImage?
     private var dark: UIImage?
-    @ObservationIgnored private var hasStartedLoading = false
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
 
     /// The icon in its light or dark version, or nil while it isn't ready.
+    /// A version drawn before is read back from Caches at once, so a caller
+    /// that needs the image now (the multitask dock entry, 2.0.0.107)
+    /// gets Settings' own icon instead of a stand-in.
     func image(isDark: Bool) -> UIImage? {
-        isDark ? dark : light
+        if let ready = isDark ? dark : light {
+            return ready
+        }
+        guard let cached = UIImage(contentsOfFile: Self.cacheURL(isDark: isDark).path(percentEncoded: false)) else {
+            return nil
+        }
+        if isDark { dark = cached } else { light = cached }
+        return cached
     }
 
     /// Loads both versions, once: from Caches when they were drawn before,
     /// otherwise drawn by IconServices off the main thread.
     func load() {
-        guard !hasStartedLoading else {
+        guard loadTask == nil else {
             return
         }
-        hasStartedLoading = true
-        Task.detached(priority: .userInitiated) {
-            let light = Self.icon(isDark: false)
-            let dark = Self.icon(isDark: true)
-            await self.show(light: light, dark: dark)
+        loadTask = Task {
+            let drawn = await Task.detached(priority: .userInitiated) {
+                (light: Self.icon(isDark: false), dark: Self.icon(isDark: true))
+            }.value
+            show(light: drawn.light, dark: drawn.dark)
         }
+    }
+
+    /// Loads, and waits until both versions are ready (or known unreadable).
+    func loadAndWait() async {
+        load()
+        await loadTask?.value
     }
 
     private func show(light: UIImage?, dark: UIImage?) {

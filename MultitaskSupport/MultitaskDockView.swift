@@ -431,6 +431,17 @@ class AppInfoProvider {
     /// the other stays mounted, minimized in the dock.
     @Published public private(set) var visibleHostWindowUUID: String?
 
+    /// Gives a host window's dock entry its real icon once it is ready
+    /// (2.0.0.107): Settings' own icon is drawn by IconServices off the
+    /// main thread, so an entry opened before it lands starts empty and
+    /// takes the real image here — never a drawn stand-in.
+    public func updateHostIcon(uuid: String, icon: UIImage) {
+        guard let entry = apps.first(where: { $0.appUUID == uuid }) else { return }
+        entry.hostIcon = icon
+        objectWillChange.send()
+        LCUtils.zcLog("[ZC] host window icon updated \(uuid)")
+    }
+
     /// Whether a host window's entry is in the dock.
     public func hasHostWindow(_ uuid: String) -> Bool {
         apps.contains { $0.appUUID == uuid }
@@ -2520,7 +2531,7 @@ struct AppIconView: View {
         Group {
             if isLoading && appIcon == nil {
                 LoadingIconView()
-            } else if let icon = appIcon {
+            } else if let icon = app.hostIcon ?? appIcon {
                 Image(uiImage: icon)
                     .resizable()
                     .scaledToFill()
@@ -2629,15 +2640,13 @@ struct AppIconView: View {
             return
         }
         if app.isHostWindow {
-            // Settings icon can be nil while IconServices
-            // draws it (2.0.0.106): never a blank dock
-            // slot, show the gear/box stand-in instead.
-            let symbol = app.appUUID == MultitaskDockManager.builtinSettingsUUID
-                ? "gearshape.fill" : "shippingbox.fill"
-            let config = UIImage.SymbolConfiguration(pointSize: 28, weight: .medium)
-            appIcon = UIImage(systemName: symbol, withConfiguration: config)?
-                .withTintColor(.systemGray, renderingMode: .alwaysOriginal)
-            isLoading = false
+            // No drawn stand-in (2.0.0.107, Jonny: 调用设置自己的):
+            // Settings' own icon lands via updateHostIcon once
+            // IconServices has drawn it; until then the slot
+            // shows the plain loading tile, same size as the
+            // other dock icons.
+            appIcon = nil
+            isLoading = true
             return
         }
         if let appInfo = app.appInfo {

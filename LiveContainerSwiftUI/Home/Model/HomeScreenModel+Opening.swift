@@ -320,6 +320,18 @@ extension HomeScreenModel {
                 : HomeSourceBoxArtwork.dockIcon(isDark: isDark)
             if MultitaskDockManager.shared.openHostWindow(uuid: uuid, name: name, icon: icon) {
                 LCUtils.zcLog("[ZC] host window present \(uuid) overlay")
+                if icon == nil, screen.id == HomePresentedScreen.settings.id {
+                    // Settings' own icon wasn't ready at open
+                    // (2.0.0.107): wait for IconServices, then
+                    // put the real image in the dock entry.
+                    Task { @MainActor in
+                        await HomeSystemSettingsIcon.shared.loadAndWait()
+                        if let ready = HomeSystemSettingsIcon.shared.image(isDark: isDark)
+                            ?? HomeSystemSettingsIcon.shared.image(isDark: !isDark) {
+                            MultitaskDockManager.shared.updateHostIcon(uuid: uuid, icon: ready)
+                        }
+                    }
+                }
                 return
             }
             LCUtils.zcLog("[ZC] host window present \(uuid) fell back to cover")
