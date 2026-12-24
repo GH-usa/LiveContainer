@@ -14,6 +14,16 @@ struct HomeAnimationOverlay: View {
     @Environment(HomeAnimationStore.self) private var animation
     @Environment(HomeScreenModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    /// A guest window is on stage (2.0.0.114):
+    /// the desktop's parallax state, handed in
+    /// because the window layer isn't observable
+    /// from here. The particles pause under a
+    /// guest as the comment above always said —
+    /// the check only ever covered host screens,
+    /// so the emitter kept compositing under
+    /// every full-screen guest and through its
+    /// open morph.
+    var guestOnStage = false
 
     var body: some View {
         if animation.isEnabled {
@@ -25,7 +35,7 @@ struct HomeAnimationOverlay: View {
     }
 
     private var isActive: Bool {
-        scenePhase == .active && !model.isCoveredByScreen
+        scenePhase == .active && !guestOnStage && !model.isCoveredByScreen
             && model.presentedScreen == nil
             && model.searchPresence <= 0.9
             && !model.isFolderShown

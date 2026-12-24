@@ -88,7 +88,11 @@ extension HomeScreenModel {
     /// beside the layout in saved item ids.
     func desktopInterfaceSnapshot() -> [String: Any] {
         let counts = AppLaunchCounts.all
+        // The box guest is reported by its alias in
+        // the layout alone (2.0.0.114), never also
+        // as an app the organizer must place.
         let appList: [[String: Any]] = apps
+            .filter { !BundledSourceBox.isGuestKey($0.key) }
             .map { key, app in
                 var entry: [String: Any] = [
                     "key": key,
@@ -211,7 +215,7 @@ extension HomeScreenModel {
         }
         layout.dock.forEach(account)
 
-        let shownApps = Set(apps.keys)
+        let shownApps = Set(apps.keys.filter { !BundledSourceBox.isGuestKey($0) })
         guard Set(placedApps.keys) == shownApps, placedApps.values.allSatisfy({ $0 == 1 }) else {
             return refuse("应用对不上（少了或重复了）")
         }

@@ -42,19 +42,40 @@ static void UIKitGuestHooksInit() {
     // means the first swipe only shows the Home indicator instead of
     // leaving the app, so guests aren't exited by a stray swipe.
     swizzle(UIViewController.class, @selector(preferredScreenEdgesDeferringSystemGestures), @selector(hook_preferredScreenEdgesDeferringSystemGestures));
-    NSInteger LCOrientationLockDirection = [NSUserDefaults.guestAppInfo[@"LCOrientationLock"] integerValue];
-    if(LCOrientationLockDirection != 0 && [UIDevice.currentDevice userInterfaceIdiom] == UIUserInterfaceIdiomPhone) {
-        switch (LCOrientationLockDirection) {
-            case 1:
-                LCOrientationLock = UIInterfaceOrientationLandscapeRight;
-                break;
-            case 2:
-                LCOrientationLock = UIInterfaceOrientationPortrait;
-                break;
-            default:
-                break;
+    // 屏幕锁定 (2.0.0.114): the master switch and the
+    // picked bundle identifiers live in the app group,
+    // written by Settings > General. A picked classic
+    // guest stays upright portrait — iPad too, never
+    // upside down — and this outranks the older per-app
+    // orientationLock below, which only speaks when the
+    // new lock does not. SideStore is picked by its own
+    // flag, as in 屏幕常亮. Window guests are the host's
+    // business: the host mask decides their scene.
+    NSUserDefaults *sharedDefaults = NSUserDefaults.lcSharedDefaults;
+    BOOL screenLockPicked = [sharedDefaults boolForKey:@"ZCScreenOrientationLock"]
+        && (NSUserDefaults.isSideStore
+            ? [sharedDefaults boolForKey:@"ZCScreenOrientationLock.sideStore"]
+            : [[sharedDefaults stringArrayForKey:@"ZCScreenOrientationLock.apps"]
+                containsObject:NSUserDefaults.lcGuestAppId ?: @""]);
+    if(screenLockPicked) {
+        LCOrientationLock = UIInterfaceOrientationPortrait;
+    } else {
+        NSInteger LCOrientationLockDirection = [NSUserDefaults.guestAppInfo[@"LCOrientationLock"] integerValue];
+        if(LCOrientationLockDirection != 0 && [UIDevice.currentDevice userInterfaceIdiom] == UIUserInterfaceIdiomPhone) {
+            switch (LCOrientationLockDirection) {
+                case 1:
+                    LCOrientationLock = UIInterfaceOrientationLandscapeRight;
+                    break;
+                case 2:
+                    LCOrientationLock = UIInterfaceOrientationPortrait;
+                    break;
+                default:
+                    break;
+            }
         }
-        if(!NSUserDefaults.isLiveProcess && LCOrientationLock != UIInterfaceOrientationUnknown) {
+    }
+    if(LCOrientationLock != UIInterfaceOrientationUnknown) {
+        if(!NSUserDefaults.isLiveProcess) {
 //            swizzle(UIApplication.class, @selector(_handleDelegateCallbacksWithOptions:isSuspended:restoreState:), @selector(hook__handleDelegateCallbacksWithOptions:isSuspended:restoreState:));
             swizzle(FBSSceneParameters.class, @selector(initWithXPCDictionary:), @selector(hook_initWithXPCDictionary:));
             swizzle(UIViewController.class, @selector(__supportedInterfaceOrientations), @selector(hook___supportedInterfaceOrientations));

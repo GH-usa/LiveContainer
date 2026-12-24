@@ -88,8 +88,15 @@ extension HomeScreenModel {
     }
 
     /// Shows the apps the dock's plus offers, to open one with
-    /// multitasking on its own.
+    /// multitasking on its own. One sheet only
+    /// (2.0.0.114, Jonny's recording: two Add App
+    /// sheets stacked, offset): the quick bar lives
+    /// on the window above the sheet, so its plus
+    /// stays tappable while the sheet is up, and a
+    /// second tap re-presented over the first. A
+    /// tap while the sheet shows does nothing.
     func beginAddingMultitaskApp() {
+        guard !isAddingMultitaskApp else { return }
         multitaskAddMode = .plain
         isAddingMultitaskApp = true
     }
@@ -105,6 +112,13 @@ extension HomeScreenModel {
         switch mode {
         case .plain:
             Task {
+                // The box migrates before its first
+                // open however it is opened
+                // (2.0.0.114).
+                if BundledSourceBox.isGuest(app) {
+                    _ = await BundledSourceBox.ensureSeeded(
+                        coordinator: coordinator, reason: .iconTap)
+                }
                 // The new app takes the stage and the
                 // one that was in front goes into the
                 // dock as it opens (2.0.0.97, Jonny):

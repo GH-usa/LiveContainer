@@ -37,6 +37,7 @@ extension AppLaunchCoordinator {
         installingName = nil
         installingHasInstalledCopy = false
         installingIdentityKnown = false
+        installingBundleIdentifier = nil
         relaunchAfterInstall = false
         relaunchFolderAfterInstall = nil
         installDownloadURL = nil
@@ -57,6 +58,7 @@ extension AppLaunchCoordinator {
         installingName = nil
         installingHasInstalledCopy = false
         installingIdentityKnown = false
+        installingBundleIdentifier = nil
         installDownloadURL = nil
     }
 
@@ -89,6 +91,7 @@ extension AppLaunchCoordinator {
                 installingName = nil
                 installingHasInstalledCopy = false
                 installingIdentityKnown = false
+                installingBundleIdentifier = nil
                 installDownloadURL = nil
                 break
             }

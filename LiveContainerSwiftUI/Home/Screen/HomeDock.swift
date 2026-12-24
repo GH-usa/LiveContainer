@@ -196,6 +196,18 @@ struct HomeDock: View {
     }
 
     private func isInstallTarget(_ item: HomeItem) -> Bool {
+        // The box guest's install rides its alias
+        // icon in the dock too (2.0.0.114).
+        if coordinator.installingBundleIdentifier == BundledSourceBox.bundleID {
+            switch item {
+            case .sourcebox:
+                return true
+            case .folder(let id):
+                return model.displayedLayout.folders[id]?.items.contains(.sourcebox) ?? false
+            default:
+                return false
+            }
+        }
         guard let key = coordinator.installingTargetKey else {
             return false
         }
@@ -210,10 +222,7 @@ struct HomeDock: View {
     }
 
     private func app(for item: HomeItem) -> LCAppModel? {
-        guard case .app(let key) = item else {
-            return nil
-        }
-        return model.apps[key]
+        model.appModel(for: item)
     }
 }
 

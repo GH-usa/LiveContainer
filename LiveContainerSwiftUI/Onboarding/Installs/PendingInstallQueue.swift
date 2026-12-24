@@ -156,7 +156,15 @@ final class PendingInstallQueue {
         let id = UUID()
         // Files copies into the temporary folder, which iOS may empty while
         // zContainer is closed, so the copy moves in beside the downloads.
+        // A provider can hand over a security-scoped file instead
+        // (.114): the move needs the scope held, or it fails and
+        // the install later reads a file it can't reach.
+        let isAccessing = url.startAccessingSecurityScopedResource()
         let file = (try? PendingInstallStore.moveIn(url, for: id)) ?? url
+        if isAccessing {
+            url.stopAccessingSecurityScopedResource()
+        }
+        LCUtils.zcLog("[ZC] install queued picked file=\(file.lastPathComponent) ext=\(file.pathExtension.lowercased()) scoped=\(isAccessing) moved=\(file != url)")
         add(PendingInstall(id: id, source: .pickedFile(file)))
     }
 
@@ -346,7 +354,13 @@ final class PendingInstallQueue {
         // and only opens with access granted. It's found through its own
         // bookmark, since the share extension's names only the file shared last.
         let file = item.source.isOwnCopy ? storedFile : Self.reachableFile(storedFile, bookmark: item.bookmark)
-        let isAccessing = !item.source.isOwnCopy && file.startAccessingSecurityScopedResource()
+        // Scope held through the unpack for every source
+        // (.114), own copies included: a picked file whose
+        // move in failed is still the provider's scoped
+        // file, and starting access on zContainer's own
+        // copy just returns false.
+        let isAccessing = file.startAccessingSecurityScopedResource()
+        LCUtils.zcLog("[ZC] install queued file=\(file.lastPathComponent) ext=\(file.pathExtension.lowercased()) ownCopy=\(item.source.isOwnCopy) readable=\(FileManager.default.isReadableFile(atPath: file.path)) scoped=\(isAccessing)")
         do {
             let outcome = try await coordinator.installReceivedIPA(
                 at: file,
@@ -414,7 +428,7 @@ final class PendingInstallQueue {
             .running
         case .bundleMismatch:
             .mismatch
-        case .invalidBundleIdentifier, nil:
+        case .invalidBundleIdentifier, .notIpaPackage, .noAppBundle, .unpackFailed, nil:
             nil
         }
     }

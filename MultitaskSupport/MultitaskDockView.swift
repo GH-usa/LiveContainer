@@ -91,14 +91,13 @@ class AppInfoProvider {
     let appInfo: LCAppInfo?
     let view: UIView?
     /// A host window's own icon (2.0.0.102): Settings
-    /// and the built-in SourceBox run as multitask
-    /// windows beside the guests, with no LCAppInfo
-    /// to draw an icon from, so their entry carries
-    /// the desktop icon's real image.
+    /// runs as a multitask window beside the guests,
+    /// with no LCAppInfo to draw an icon from, so its
+    /// entry carries the desktop icon's real image.
     var hostIcon: UIImage?
 
-    /// Whether this entry is a host window (Settings /
-    /// SourceBox), not a guest.
+    /// Whether this entry is a host window (Settings),
+    /// not a guest.
     var isHostWindow: Bool { MultitaskDockManager.isHostWindowUUID(appUUID) }
 
     @objc init(appName: String, appUUID: String, appInfo: LCAppInfo? = nil, view: UIView?) {
@@ -305,10 +304,10 @@ class AppInfoProvider {
 
     /// Containers whose recorded frame outranks the
     /// live desktop icon (2.0.0.102): a guest opened
-    /// from the built-in SourceBox grows out of the
-    /// SourceBox icon it was tapped in, not its own
-    /// desktop icon elsewhere on the page. Cleared by
-    /// the next ordinary record or dock anchor.
+    /// from inside the box grows out of the box icon
+    /// it was tapped in, not its own desktop icon
+    /// elsewhere on the page. Cleared by the next
+    /// ordinary record or dock anchor.
     private static var recordedAnchorWins: Set<String> = []
 
     /// Records the icon frame a guest opens from.
@@ -383,13 +382,14 @@ class AppInfoProvider {
         return iconFrameProvider?(container) ?? .zero
     }
 
-    // MARK: - Host windows (Settings / SourceBox, 2.0.0.105)
+    // MARK: - Host windows (Settings, 2.0.0.105)
 
-    /// The host windows' dock identities. Settings and
-    /// the built-in SourceBox run as multitask windows
-    /// beside the guests (Jonny, 2026-12-24): a dock
-    /// entry each, switchable, minimizable and closable
-    /// like a guest.
+    /// The host window's dock identity. Settings runs
+    /// as a multitask window beside the guests
+    /// (Jonny, 2026-12-24): a dock entry, switchable,
+    /// minimizable and closable like a guest. The box
+    /// is a guest itself since 2.0.0.114 and needs no
+    /// host identity.
     ///
     /// The screen itself lives in the root view tree as
     /// an overlay in the same hosting controller as the
@@ -410,10 +410,9 @@ class AppInfoProvider {
     /// either way (Jonny, 2026-12-24: 所有打开/关闭
     /// 动画都删了，直接显示/关闭).
     public static let builtinSettingsUUID = "builtinSettings"
-    public static let builtinSourceBoxUUID = "builtinSourceBox"
 
     public static func isHostWindowUUID(_ uuid: String) -> Bool {
-        uuid == builtinSettingsUUID || uuid == builtinSourceBoxUUID
+        uuid == builtinSettingsUUID
     }
 
     /// Posted as a host window shows or leaves the
@@ -528,7 +527,16 @@ class AppInfoProvider {
         }
         visibleHostWindowUUID = uuid
         hostWindowHandler?(uuid, .show, instant)
-        noteHostWindowVisibility(uuid: uuid, visible: true)
+        // The screen's foreground note waits out
+        // the morph (2.0.0.114): SourceBox answers
+        // it by reconciling installed state and
+        // auto-refreshing every source, and that
+        // main-thread work starting 150ms into the
+        // 0.27 morph is what made the box's open
+        // stutter. Instant shows note at once —
+        // no morph to protect.
+        noteHostWindowVisibility(uuid: uuid, visible: true,
+                                 after: instant ? 0 : 0.4)
         LCUtils.zcLog("[ZC] host window shown \(uuid)")
     }
 
@@ -587,11 +595,26 @@ class AppInfoProvider {
         LCUtils.zcLog("[ZC] host window torn down \(uuid)")
     }
 
-    private func noteHostWindowVisibility(uuid: String, visible: Bool) {
+    private func noteHostWindowVisibility(uuid: String, visible: Bool,
+                                          after delay: TimeInterval = 0) {
         refreshWindowVisibility()
-        NotificationCenter.default.post(
-            name: Self.hostWindowVisibilityNotification, object: self,
-            userInfo: ["uuid": uuid, "visible": visible])
+        let post = { [weak self] in
+            // A delayed show note stands down if
+            // the window left the stage meanwhile,
+            // so the screen never hears "visible"
+            // for a window already minimized.
+            if visible, let self, self.visibleHostWindowUUID != uuid {
+                return
+            }
+            NotificationCenter.default.post(
+                name: Self.hostWindowVisibilityNotification, object: self,
+                userInfo: ["uuid": uuid, "visible": visible])
+        }
+        if delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: post)
+        } else {
+            post()
+        }
         NotificationCenter.default.post(
             name: Notification.Name("LCVirtualWindowsChangedNotification"), object: self)
         KeepScreenAwake.refresh()
@@ -935,7 +958,13 @@ class AppInfoProvider {
     }
     
     private func setupDockView() {
+        // One dock, one hosting controller, ever
+        // (2.0.0.114): a second setup would strand
+        // the first controller's view on the window
+        // as a ghost bar no state drives.
+        guard hostingController == nil else { return }
         DispatchQueue.main.async {
+            guard self.hostingController == nil else { return }
             let dockView = AnyView(MultitaskDockSwiftView()
                 .environmentObject(self))
             
@@ -1066,7 +1095,7 @@ class AppInfoProvider {
                 delay: 0,
                 usingSpringWithDamping: Constants.standardSpringDamping,
                 initialSpringVelocity: Constants.standardSpringVelocity,
-                options: .curveEaseOut
+                options: [.curveEaseOut, .beginFromCurrentState]
             ) {
                 hostingController.view.frame = newFrame
             }
@@ -1204,11 +1233,13 @@ class AppInfoProvider {
             // at the configured width, instead of replaying the
             // entrance (a relaunch reuses the host's bar).
             if wasVisible {
+                hostingController.view.isHidden = false
                 hostingController.view.alpha = 1
                 hostingController.view.transform = .identity
                 return
             }
 
+            hostingController.view.isHidden = false
             hostingController.view.alpha = 0
             let initialScale = Constants.initialScale
             hostingController.view.transform = CGAffineTransform(scaleX: initialScale, y: initialScale)
@@ -1218,14 +1249,21 @@ class AppInfoProvider {
                 delay: 0,
                 usingSpringWithDamping: Constants.showHideSpringDamping,
                 initialSpringVelocity: Constants.showHideSpringVelocity,
-                options: .curveEaseOut
+                options: [.curveEaseOut, .beginFromCurrentState]
             ) {
                 hostingController.view.alpha = 1
                 hostingController.view.transform = .identity
             } completion: { _ in
                 guard self.presentationGeneration == generation else { return }
+                // Exact landing (2.0.0.114): no
+                // residual alpha or scale rests on
+                // the bar after the entrance.
+                hostingController.view.isHidden = false
                 hostingController.view.alpha = 1
                 hostingController.view.transform = .identity
+                // The deck may have opened over the
+                // entrance; its hiding wins.
+                self.enforceDockHiddenForSwitcher()
             }
         }
     }
@@ -1241,7 +1279,7 @@ class AppInfoProvider {
                 delay: 0,
                 usingSpringWithDamping: Constants.showHideSpringDamping,
                 initialSpringVelocity: Constants.showHideSpringVelocity,
-                options: .curveEaseOut
+                options: [.curveEaseOut, .beginFromCurrentState]
             ) {
                 hostingController.view.alpha = 0
                 let finalScale = Constants.initialScale
@@ -1254,8 +1292,15 @@ class AppInfoProvider {
                 hostingController.view.frame.origin = CGPoint(x: targetX, y: targetY)
             } completion: { _ in
                 guard self.presentationGeneration == generation else { return }
+                // Exact landing (2.0.0.114): hidden,
+                // faded and unscaled together, so no
+                // translucent half-bar rests on the
+                // desktop after going home.
                 self.isVisible = false
+                hostingController.view.isHidden = true
+                hostingController.view.alpha = 0
                 hostingController.view.transform = .identity
+                self.enforceDockHiddenForSwitcher()
             }
         }
     }
@@ -1574,7 +1619,7 @@ class AppInfoProvider {
                     window.makeKeyAndVisible()
                 }
             }
-            // Host windows (Settings/SourceBox, 2.0.0.106)
+            // Host windows (Settings, 2.0.0.106)
             // have no guest view, so closeWindow never
             // reached them: long-press Home flashed and
             // left them running. Close them explicitly.
@@ -1939,7 +1984,7 @@ class AppInfoProvider {
 
     /// The switcher's cards: the running windows it can borrow, most
     /// recent first. A window in Picture in Picture keeps its picture and
-    /// stays out of the deck. Host windows (Settings/SourceBox) are
+    /// stays out of the deck. Host windows (Settings) are
     /// cards too (2.0.0.113, Jonny: they never showed): their screen
     /// is the root-tree overlay, which must not be reparented into
     /// the guest layer (the .102/.103 crash), so the card is a
@@ -2214,6 +2259,18 @@ public struct MultitaskDockSwiftView: View {
     @AppStorage("LCDockOpacity", store: LCUtils.appGroupUserDefault) private var dockOpacity: Double = 0.5
     @State private var dragOffset = CGSize.zero
     @State private var isMoving: Bool = false
+    /// The snap's settle step, cancellable
+    /// (2.0.0.114): the snap settles by moving the
+    /// hosting frame 0.4s after the finger lifts,
+    /// and a new drag inside that window used to
+    /// have the stale timer shove the frame out
+    /// from under it — the bar resting half off
+    /// its edge with the panel still showing. A
+    /// new drag cancels the timer and lands the
+    /// pending frame move at once instead, so
+    /// frame and offset never disagree.
+    @State private var settleWork: DispatchWorkItem?
+    @State private var pendingFrameOffset: CGSize?
 
     /// The space inside the glass, the same the manager sizes the dock with.
     private var dynamicPadding: CGFloat {
@@ -2286,7 +2343,12 @@ public struct MultitaskDockSwiftView: View {
         .padding(.bottom, MultitaskDockManager.Constants.indicatorSpace)
         // The whole panel takes drags.
         .contentShape(.rect(cornerRadius: panelCornerRadius))
-        .transition(.opacity)
+        // No opacity transition (2.0.0.114): panel
+        // and tucked tab cross-fading while the
+        // hosting frame slid read as two bars, one
+        // ghosting at the edge. The frame slide is
+        // the animation; the swap itself is instant,
+        // so exactly one of them ever renders.
     }
 
     /// The dock tucked into its side, like a Picture in Picture window
@@ -2304,7 +2366,6 @@ public struct MultitaskDockSwiftView: View {
             .accessibilityAction {
                 dockManager.showDockFromHidden()
             }
-            .transition(.opacity)
     }
 
     public var body: some View {
@@ -2375,6 +2436,14 @@ public struct MultitaskDockSwiftView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 8)
             .onChanged { value in
+                if let work = self.settleWork {
+                    work.cancel()
+                    self.settleWork = nil
+                    if let pending = self.pendingFrameOffset {
+                        dockManager.updateFrameAfterAnimation(finalOffset: pending)
+                        self.pendingFrameOffset = nil
+                    }
+                }
                 self.isMoving = true
                 self.dragOffset = value.translation
             }
@@ -2395,9 +2464,9 @@ public struct MultitaskDockSwiftView: View {
                     withAnimation(settle) {
                         self.dragOffset = .zero
                     }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
-                        self.isMoving = false
-                    }
+                    let work = DispatchWorkItem { self.isMoving = false }
+                    self.settleWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
                     return
                 }
 
@@ -2409,9 +2478,9 @@ public struct MultitaskDockSwiftView: View {
                     withAnimation(settle) {
                         self.dragOffset = .zero
                     }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
-                        self.isMoving = false
-                    }
+                    let work = DispatchWorkItem { self.isMoving = false }
+                    self.settleWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
                     return
                 }
 
@@ -2424,11 +2493,16 @@ public struct MultitaskDockSwiftView: View {
                     self.dragOffset = newOffset
                 }
                 UISelectionFeedbackGenerator().selectionChanged()
-                DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+                self.pendingFrameOffset = newOffset
+                let work = DispatchWorkItem {
                     dockManager.updateFrameAfterAnimation(finalOffset: newOffset)
+                    self.pendingFrameOffset = nil
+                    self.settleWork = nil
                     self.dragOffset = .zero
                     self.isMoving = false
                 }
+                self.settleWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
             }
         )
         .animation(.spring(response: MultitaskDockManager.Constants.standardAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.isDockHidden)
@@ -2669,8 +2743,29 @@ struct AppIconView: View {
         _isLoading = State(initialValue: seeded == nil)
     }
 
+    /// Whether icons show in their dark version right
+    /// now (2.0.0.114): the answer AppIconAppearance
+    /// saves as darkModeIcon — the system's appearance,
+    /// or the theme chosen in Settings — read fresh
+    /// from the defaults on every render instead of
+    /// trusting the @AppStorage copy, whose change
+    /// notice for the app-group suite is not the only
+    /// path in: the manager's settingsChanged, toggled
+    /// on every app-group defaults change, re-renders
+    /// this view, and the fresh read picks the flip up
+    /// with it.
+    private var prefersDarkIcons: Bool {
+        LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
+    }
+
     private static func seededIcon(for app: DockAppModel) -> UIImage? {
-        if let hostIcon = app.hostIcon { return hostIcon }
+        // Host windows render the desktop's own artwork
+        // in the body, light or dark as it stands
+        // (2.0.0.114); the entry's hostIcon is the
+        // variant from when the window opened, and
+        // seeding from it kept the light Settings gear
+        // on screen after a flip to dark.
+        if app.isHostWindow { return nil }
         guard let appInfo = app.appInfo else { return nil }
         let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
         return appInfo.cachedHomeScreenIconIsDarkIcon(isDark)
@@ -2689,12 +2784,21 @@ struct AppIconView: View {
 
     var body: some View {
         Group {
-            // The host icon wins over the loading state
-            // (2.0.0.108): Settings' own icon lands via
-            // updateHostIcon after the entry appears, and
-            // isLoading/appIcon never change then, so
-            // checking loading first spun forever.
-            if let icon = app.hostIcon ?? appIcon {
+            // Settings draws the desktop's
+            // own artwork (2.0.0.114), handed the current
+            // dark-icon answer the way the desktop hands
+            // it to its icons, so a light/dark flip swaps
+            // the variant in place. The entry's hostIcon
+            // is a snapshot from when the window opened
+            // and never followed the flip — the light
+            // Settings gear stayed white in dark mode.
+            // The artwork itself loads Settings' real
+            // icon and draws the desktop's stand-in until
+            // it lands, so no loading state spins here.
+            if app.appUUID == MultitaskDockManager.builtinSettingsUUID {
+                HomeSettingsArtwork(size: iconSize, cornerRadius: iconSize / 2)
+                    .environment(\.prefersDarkAppIcons, prefersDarkIcons)
+            } else if let icon = appIcon {
                 Image(uiImage: icon)
                     .resizable()
                     .scaledToFill()
@@ -2727,6 +2831,17 @@ struct AppIconView: View {
             loadAppIcon()
         }
         .onChange(of: darkModeIcon) {
+            loadAppIcon()
+        }
+        // The flip also arrives as an app-group
+        // defaults change (2.0.0.114), which the
+        // manager republishes as settingsChanged:
+        // reload on that too, so a guest or SideStore
+        // icon swaps variant at once even if the
+        // @AppStorage notice above never fires for
+        // the suite. Host artwork re-renders from the
+        // same publish, reading the fresh answer.
+        .onChange(of: dockManager.settingsChanged) {
             loadAppIcon()
         }
         // A relaunched window takes the entry over with a
@@ -2799,19 +2914,14 @@ struct AppIconView: View {
     /// IconServices' mask and rim. One not drawn yet is drawn off the main
     /// thread.
     private func loadAppIcon() {
-        if let hostIcon = app.hostIcon {
-            appIcon = hostIcon
-            isLoading = false
-            return
-        }
         if app.isHostWindow {
-            // No drawn stand-in (2.0.0.107, Jonny: 调用设置自己的):
-            // Settings' own icon lands via updateHostIcon once
-            // IconServices has drawn it; until then the slot
-            // shows the plain loading tile, same size as the
-            // other dock icons.
+            // The body draws the desktop's artwork for
+            // Settings (2.0.0.114), in the
+            // current light or dark variant; nothing to
+            // load here, and the entry's snapshot
+            // hostIcon must not come back over it.
             appIcon = nil
-            isLoading = true
+            isLoading = false
             return
         }
         if let appInfo = app.appInfo {
@@ -2834,13 +2944,19 @@ struct AppIconView: View {
     }
 
     private func showIcon(of appInfo: LCAppInfo) {
-        let isDark = darkModeIcon
+        // Fresh from the defaults (2.0.0.114), as the
+        // body reads it: the @AppStorage copy can lag
+        // the flip that triggered this reload.
+        let isDark = prefersDarkIcons
         if let icon = appInfo.cachedHomeScreenIconIsDarkIcon(isDark) {
             appIcon = icon
             isLoading = false
             return
         }
         appInfo.drawHomeScreenIconIsDarkIcon(isDark) {
+            // A flip back while this variant drew must
+            // not land the stale one over the current.
+            guard isDark == prefersDarkIcons else { return }
             appIcon = appInfo.cachedHomeScreenIconIsDarkIcon(isDark)
             isLoading = false
         }

@@ -638,6 +638,52 @@
         }
       }
     },
+    "lc.appList.notIpaPackageError": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This isn't an IPA package (it may be a web page). Make sure you have the IPA file itself, then try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是 IPA 安装包（可能是网页）。请确认拿到的是 IPA 文件本身后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這不是 IPA 安裝包（可能是網頁）。請確認拿到的是 IPA 檔案本身後重試。"
+          }
+        }
+      }
+    },
+    "lc.appList.unpackFailedError": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The IPA couldn't be unpacked. The package may be damaged, or there may not be enough free space."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPA 解包失败，安装包可能已损坏，或可用空间不足。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPA 解包失敗，安裝包可能已損壞，或可用空間不足。"
+          }
+        }
+      }
+    },
     "lc.appList.hiddenApps": {
       "extractionState": "manual",
       "localizations": {
@@ -13577,6 +13623,121 @@
       }
     },
     "zc.keepAwake.selectApps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择应用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇應用"
+          }
+        }
+      }
+    },
+    "zc.screenLock.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen Lock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "螢幕鎖定"
+          }
+        }
+      }
+    },
+    "zc.screenLock.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When on, the desktop stays in portrait regardless of the system rotation setting. Apps follow the system unless selected below."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，桌面始终竖屏，不受系统旋转设置影响。应用跟随系统，下方选中的应用除外。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，桌面始終直向，不受系統旋轉設定影響。應用跟隨系統，下方選中的應用除外。"
+          }
+        }
+      }
+    },
+    "zc.screenLock.footerOff": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app list is hidden while the master switch is off, and everything follows the system."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总开关关闭时不显示应用列表，桌面和应用全部跟随系统。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "總開關關閉時不顯示應用列表，桌面和應用全部跟隨系統。"
+          }
+        }
+      }
+    },
+    "zc.screenLock.listFooter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only applies to apps switched on: they stay in portrait while in front. Returning to the desktop locks portrait again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅对打开开关的应用生效，在前台时锁定竖屏。回到桌面后重新锁定竖屏。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅對開啟開關的應用生效，在前台時鎖定直向。回到桌面後重新鎖定直向。"
+          }
+        }
+      }
+    },
+    "zc.screenLock.selectApps": {
       "extractionState": "manual",
       "localizations": {
         "en": {

@@ -223,8 +223,15 @@ extension String: @retroactive LocalizedError {
 }
 
 extension UTType {
-    static let ipa = UTType(filenameExtension: "ipa")!
-    static let tipa = UTType(filenameExtension: "tipa")!
+    /// The declared IPA type (.114): without the
+    /// UTImportedTypeDeclarations entry in Info.plist,
+    /// UTType(filenameExtension:) minted a dynamic type
+    /// the document picker couldn't match against files
+    /// Files tags com.apple.itunes.ipa, so a local IPA
+    /// could be greyed out or handed over unrecognized.
+    /// .tipa is declared under the same type.
+    static let ipa = UTType("com.apple.itunes.ipa") ?? UTType(filenameExtension: "ipa") ?? .data
+    static let tipa = UTType(filenameExtension: "tipa") ?? ipa
     static let dylib = UTType(filenameExtension: "dylib")!
     static let lcFramework = UTType(filenameExtension: "framework", conformingTo: .package)!
     static let p12 = UTType(filenameExtension: "p12")!

@@ -114,7 +114,14 @@ extension HomeScreenModel {
     func openSearchResult(_ app: LCAppModel) {
         let wasUnlocked = sharedModel.isHiddenAppUnlocked
         closeSearch()
-        launch(app, alreadyAuthenticated: wasUnlocked && (app.appInfo.isLocked || app.appInfo.isHidden))
+        let authenticated = wasUnlocked && (app.appInfo.isLocked || app.appInfo.isHidden)
+        if BundledSourceBox.isGuest(app) {
+            // Seed and migration first, as from the
+            // alias icon (2.0.0.114).
+            openSourceBox(alreadyAuthenticated: authenticated)
+        } else {
+            launch(app, alreadyAuthenticated: authenticated)
+        }
     }
 
     /// Opens the best match, as the keyboard's Go key does.

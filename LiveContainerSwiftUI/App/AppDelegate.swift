@@ -52,6 +52,16 @@ import SwiftUI
         return true
     }
     
+    /// 屏幕锁定 (2.0.0.114): the desktop is upright
+    /// portrait while the master switch is on, an app
+    /// in front follows the system unless it is picked
+    /// to stay portrait. The root is SwiftUI's hosting
+    /// controller, so the mask is answered here, for
+    /// every window, by the window in front.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        ScreenOrientationLock.supportedOrientations
+    }
+
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
         BackgroundSessionRouter.shared.handleEvents(sessionID: identifier, completionHandler: completionHandler)
     }
@@ -99,6 +109,9 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
     func sceneDidBecomeActive(_ scene: UIScene) {
         // 屏幕常亮 follows the window in front (2.0.0.58):
         // back on the desktop, the screen sleeps again.
+        // 屏幕锁定 re-decides with it (2.0.0.114): back
+        // from a classic guest, the desktop turns
+        // upright again.
         KeepScreenAwake.refresh()
     }
 

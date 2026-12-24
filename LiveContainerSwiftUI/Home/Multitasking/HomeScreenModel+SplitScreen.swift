@@ -30,6 +30,11 @@ extension HomeScreenModel {
     /// showing, the offers pick the first half's app, and the second half
     /// offers its apps after it.
     func beginSplitScreenFromDock() {
+        // One Add App sheet only (2.0.0.114): the
+        // quick bar stays tappable over the sheet,
+        // and a long press there stacked a second
+        // sheet over the first.
+        guard !isAddingMultitaskApp else { return }
         if SharedModel.isPhone {
             beginPhoneSplitScreenFromDock()
         } else {
@@ -108,6 +113,12 @@ extension HomeScreenModel {
         let manager: LCWindowSnapManager = LCWindowSnapManager.shared
         manager.requestPadSnapSlot(slot)
         Task {
+            // The box migrates before its first open
+            // however it is opened (2.0.0.114).
+            if BundledSourceBox.isGuest(app) {
+                _ = await BundledSourceBox.ensureSeeded(
+                    coordinator: coordinator, reason: .iconTap)
+            }
             let didOpen = await coordinator.open(app, multitask: true)
             guard didOpen else {
                 manager.cancelPadSnapRequest()

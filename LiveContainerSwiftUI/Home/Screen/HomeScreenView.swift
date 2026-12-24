@@ -21,10 +21,17 @@ struct HomeScreenView: View {
     /// Desktop parallax under an opening guest window
     /// (2.0.0.112): the window layer posts this as an
     /// app grows out of / shrinks back into its icon.
+    /// Guest windows only (2.0.0.114, Jonny's
+    /// recording): the built-in Settings overlay
+    /// no longer scales the desktop at all —
+    /// 0.97 under it was plainly visible, its 0.45
+    /// spring ran out of step with the overlay's
+    /// 0.27 morph, and scaling the whole springboard
+    /// tree (every icon, label and material layer)
+    /// under a live full-screen morph is what made
+    /// it stutter. The desktop now sits still
+    /// under it; the morph alone moves.
     @State private var guestParallax = false
-    private var parallaxActive: Bool {
-        guestParallax || model.hasFrontHostScreen
-    }
 
     var body: some View {
         let presence = model.searchPresence
@@ -33,7 +40,7 @@ struct HomeScreenView: View {
             // The particle animation: over the wallpaper, under the
             // icons, paused while anything covers the desktop.
             if !onboarding.coversHomeScreen {
-                HomeAnimationOverlay()
+                HomeAnimationOverlay(guestOnStage: guestParallax)
             }
 
             // The Home Screen is laid out from the screen's top left corner,
@@ -54,15 +61,20 @@ struct HomeScreenView: View {
                 .ignoresSafeArea()
             }
             .coordinateSpace(.named(Self.safeAreaSpace))
-            // iOS parallax (2.0.0.113): desktop layer
-            // (icons+labels) shrinks to 0.97 on a
-            // 0.45/0.95 spring while an app opens over
-            // it — .112's 0.94 on a slow 0.7/0.88
-            // spring was plainly visible and lingered
-            // after the window had landed.
-            .scaleEffect(parallaxActive ? 0.97 : 1)
-            .animation(.spring(response: 0.45, dampingFraction: 0.95),
-                       value: parallaxActive)
+            // iOS parallax, guest windows only
+            // (2.0.0.114): the desktop layer shrinks
+            // to 0.985 — barely a breath, where 0.97
+            // read as the whole desktop jumping —
+            // on the window's own springs, 0.27/1.0
+            // opening and 0.30/1.0 closing, so the
+            // desktop and the window move as one
+            // instead of the desktop trailing behind
+            // on its old 0.45 spring. Built-in
+            // overlays never engage it (above).
+            .scaleEffect(guestParallax ? 0.985 : 1)
+            .animation(.spring(response: guestParallax ? 0.27 : 0.30,
+                               dampingFraction: 1.0),
+                       value: guestParallax)
             // Search's keyboard leaves the Home Screen where it is.
             .ignoresSafeArea(.keyboard)
             // Search covers the Home Screen for touches and for VoiceOver alike.
@@ -87,7 +99,7 @@ struct HomeScreenView: View {
                     .transition(.opacity)
             }
 
-            // Settings and SourceBox as multitask windows
+            // Settings as a multitask window
             // (2.0.0.105): mounted here in the root view
             // tree as overlays — same hosting controller
             // as the desktop, no second controller and no

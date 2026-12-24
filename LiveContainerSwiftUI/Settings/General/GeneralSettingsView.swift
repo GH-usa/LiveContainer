@@ -17,6 +17,8 @@ struct GeneralSettingsView: View {
     @State private var showModules = false
     @State private var showTranslator = false
     @State private var showUpToDate = false
+    @State private var screenLockMasterOn = ScreenOrientationLock.masterEnabled
+    @State private var showScreenLockPage = false
     @State private var keepAwakeMasterOn = KeepScreenAwake.masterEnabled
     @State private var showKeepAwakePage = false
     @State private var tableCenter = TranslatorTableCenter.shared
@@ -108,6 +110,42 @@ struct GeneralSettingsView: View {
                 }
             }
 
+            // 屏幕锁定 (2.0.0.114), above 屏幕常亮 and
+            // shaped like it: the switch sits here,
+            // turning it on opens the page where apps
+            // are picked to stay portrait, turning it
+            // off is just off — the desktop and every
+            // app follow the system again. The master
+            // flag is a plain static the view does not
+            // observe, so it is mirrored in @State.
+            Section {
+                Toggle(isOn: $screenLockMasterOn) {
+                    Label {
+                        Text("zc.screenLock.title".loc)
+                    } icon: {
+                        SettingsIcon(systemImage: "lock.rotation", color: .blue, graphicIcon: nil)
+                    }
+                }
+                if screenLockMasterOn {
+                    NavigationLink {
+                        ScreenOrientationLockSettingsView()
+                            .settingsPageMargins()
+                    } label: {
+                        Text("zc.screenLock.selectApps".loc)
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $showScreenLockPage) {
+                ScreenOrientationLockSettingsView()
+                    .settingsPageMargins()
+            }
+            .onChange(of: screenLockMasterOn) { _, newValue in
+                ScreenOrientationLock.masterEnabled = newValue
+                if newValue {
+                    showScreenLockPage = true
+                }
+            }
+
             // 屏幕常亮 (2.0.0.58; own page 2.0.0.62): the
             // switch sits here; turning it on opens the
             // page where apps are picked, turning it off
@@ -183,6 +221,7 @@ struct GeneralSettingsView: View {
             }
         }
         .onAppear {
+            screenLockMasterOn = ScreenOrientationLock.masterEnabled
             keepAwakeMasterOn = KeepScreenAwake.masterEnabled
         }
         .task {
@@ -310,6 +349,107 @@ struct KeepScreenAwakeSettingsView: View {
         (sharedModel.apps + sharedModel.hiddenApps)
             .filter { app in
                 !app.uiIsShortcutApp
+            }
+            .sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
+    }
+}
+
+/// Settings > General > 屏幕锁定 (2.0.0.114): the
+/// master switch and, under it, one switch per app,
+/// mirroring the 屏幕常亮 page. The master and
+/// SideStore flags and the picked bundle identifiers
+/// are plain statics backed by defaults, so the page
+/// mirrors them in @State. With the master off the
+/// list is not shown and everything follows the
+/// system. Settings is not listed: opened, it
+/// follows the system like an unpicked app. The
+/// box guest is listed like any guest.
+struct ScreenOrientationLockSettingsView: View {
+    @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var masterOn = ScreenOrientationLock.masterEnabled
+    @State private var sideStoreOn = ScreenOrientationLock.sideStoreEnabled
+    @State private var lockedBundleIDs = ScreenOrientationLock.lockedBundleIDs
+
+    var body: some View {
+        List {
+            Section {
+                Toggle(isOn: $masterOn) {
+                    Text("zc.screenLock.title".loc)
+                }
+            } footer: {
+                Text(masterOn
+                    ? "zc.screenLock.footer".loc
+                    : "zc.screenLock.footer".loc + "\n" + "zc.screenLock.footerOff".loc)
+            }
+
+            if masterOn {
+                Section {
+                    if ZCSideStoreSupport.isAvailable {
+                        Toggle(isOn: $sideStoreOn) {
+                            HStack(spacing: 12) {
+                                if let icon = BuiltInSideStoreAppInfo.shared.homeScreenIconIsDarkIcon(false) {
+                                    Image(uiImage: icon)
+                                        .resizable()
+                                        .frame(width: 29, height: 29)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                                }
+                                Text("SideStore")
+                            }
+                        }
+                    }
+                    ForEach(screenLockApps, id: \.appInfo.relativeBundlePath) { app in
+                        Toggle(isOn: Binding(
+                            get: { lockedBundleIDs.contains(app.appInfo.bundleIdentifier() ?? "") },
+                            set: { newValue in
+                                guard let bundleID = app.appInfo.bundleIdentifier() else { return }
+                                if newValue {
+                                    lockedBundleIDs.insert(bundleID)
+                                } else {
+                                    lockedBundleIDs.remove(bundleID)
+                                }
+                                ScreenOrientationLock.lockedBundleIDs = lockedBundleIDs
+                            }
+                        )) {
+                            HStack(spacing: 12) {
+                                Image(uiImage: app.appInfo.homeScreenIconIsDarkIcon(false))
+                                    .resizable()
+                                    .frame(width: 29, height: 29)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                                Text(app.appInfo.displayName())
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("zc.screenLock.listFooter".loc)
+                }
+            }
+        }
+        .navigationTitle("zc.screenLock.title".loc)
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: masterOn) { _, newValue in
+            ScreenOrientationLock.masterEnabled = newValue
+            // Off is off, as on the 屏幕常亮 page.
+            if !newValue {
+                dismiss()
+            }
+        }
+        .onChange(of: sideStoreOn) { _, newValue in
+            ScreenOrientationLock.sideStoreEnabled = newValue
+        }
+    }
+
+    /// The apps 屏幕锁定 can pick (2.0.0.114): every
+    /// installed app but shortcuts, which open
+    /// outside zContainer, and apps with no bundle
+    /// identifier to persist the pick by. Two copies
+    /// of one bundle identifier share a pick.
+    private var screenLockApps: [LCAppModel] {
+        (sharedModel.apps + sharedModel.hiddenApps)
+            .filter { app in
+                !app.uiIsShortcutApp
+                    && !(app.appInfo.bundleIdentifier() ?? "").isEmpty
             }
             .sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
     }

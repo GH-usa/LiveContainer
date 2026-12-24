@@ -99,6 +99,13 @@ final class AppLaunchCoordinator {
     /// icon, and only a genuinely new app, known to
     /// be new, gets the placeholder.
     var installingIdentityKnown = false
+    /// The installing app's bundle ID, once known
+    /// (2.0.0.114): the box guest's installs ride
+    /// its alias icon, which no home key names, so
+    /// the desktop matches the install to the alias
+    /// by bundle ID and never spawns a placeholder
+    /// beside it.
+    var installingBundleIdentifier: String?
     /// The installing app's own icon and name, peeked
     /// from the IPA before unpacking
     /// (2.0.0.49): a new install stands on the
@@ -347,12 +354,65 @@ final class AppLaunchCoordinator {
 
     /// Installs from a link the person typed: an `itms-services://` link
     /// through its manifest, anything else as the IPA's own address.
+    /// What was pasted is normalized first (.114): a link inside
+    /// shared text, a plain local path, surrounding quotes and
+    /// unencoded characters all used to read as an invalid link
+    /// even when they named a real IPA, while the same package
+    /// arriving by download installed by its contents.
     func install(fromAddress address: String) async {
-        if let url = URL(string: address), url.scheme?.lowercased() == "itms-services" {
-            await installFromPlist(urlStr: address)
-        } else {
-            await installFromUrl(urlStr: address)
+        let normalized = Self.normalizedInstallAddress(address) ?? address
+        if let url = URL(string: normalized) {
+            LCUtils.zcLog("[ZC] install paste scheme=\(url.scheme?.lowercased() ?? "-") host=\(url.host ?? "-") ext=\(url.pathExtension.lowercased()) normalized=\(normalized != address)")
         }
+        if let url = URL(string: normalized), url.scheme?.lowercased() == "itms-services" {
+            await installFromPlist(urlStr: normalized)
+        } else {
+            await installFromUrl(urlStr: normalized)
+        }
+    }
+
+    /// The install address a pasted string names, or nil when it
+    /// names none this can tell: the string itself when it's a
+    /// web, file or itms-services address, a file URL for a plain
+    /// absolute path, the first web link inside shared text, or
+    /// the string with the characters a URL can't hold encoded.
+    /// Percent escapes already in it are left as they are, so a
+    /// signed link keeps its signature.
+    private static func normalizedInstallAddress(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let first = text.first, let last = text.last, text.count > 1,
+              (first == "\"" && last == "\"") || (first == "'" && last == "'")
+                || (first == "<" && last == ">") {
+            text = String(text.dropFirst().dropLast())
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !text.isEmpty else {
+            return nil
+        }
+        if let url = URL(string: text),
+           ["http", "https", "file", "itms-services"].contains(url.scheme?.lowercased() ?? "") {
+            return text
+        }
+        if text.hasPrefix("/") {
+            return URL(fileURLWithPath: text).absoluteString
+        }
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            for match in detector.matches(in: text, range: range) {
+                if let url = match.url,
+                   ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                    return url.absoluteString
+                }
+            }
+        }
+        // A web address with characters URL(string:) refuses,
+        // such as an unencoded Chinese file name or a space.
+        if text.lowercased().hasPrefix("http://") || text.lowercased().hasPrefix("https://") {
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.insert(charactersIn: "%")
+            return text.addingPercentEncoding(withAllowedCharacters: allowed)
+        }
+        return nil
     }
 
     /// Installs an IPA the person picked in Files once no other install runs,
@@ -363,12 +423,22 @@ final class AppLaunchCoordinator {
         defer {
             endInstallTurn(generation)
         }
+        // The picker's copy is usually readable as it is, but a
+        // provider can hand over a security-scoped file instead
+        // (.114): without the scope held through the unpack,
+        // reading it failed and a real IPA reported as not one.
+        // Starting access on an unscoped copy just returns false.
+        let isAccessing = fileUrl.startAccessingSecurityScopedResource()
+        LCUtils.zcLog("[ZC] install picked file=\(fileUrl.lastPathComponent) ext=\(fileUrl.pathExtension.lowercased()) readable=\(FileManager.default.isReadableFile(atPath: fileUrl.path)) scoped=\(isAccessing)")
         do {
             try await installIpaFile(fileUrl)
         } catch is CancellationError {
             // Stopped from the installing icon; nothing to report.
         } catch {
             errorMessage = error.localizedDescription
+        }
+        if isAccessing {
+            fileUrl.stopAccessingSecurityScopedResource()
         }
         try? FileManager.default.removeItem(at: fileUrl)
     }
@@ -478,9 +548,11 @@ final class AppLaunchCoordinator {
         // same way (2.0.0.47).
         if case let .fromZeus(bundleIdentifier, replacesFolder, _, _) = policy {
             installingIdentityKnown = true
+            installingBundleIdentifier = bundleIdentifier
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: replacesFolder)
         } else if let expectedBundleIdentifier {
             installingIdentityKnown = true
+            installingBundleIdentifier = expectedBundleIdentifier
             installingTargetKey = installTargetKey(bundleIdentifier: expectedBundleIdentifier, replacesFolder: nil)
         }
 
@@ -538,6 +610,18 @@ final class AppLaunchCoordinator {
         } catch is CancellationError {
             // Stopped from the installing icon; the
             // download goes with it. Nothing to report.
+        } catch let error as AppInstallError where error == .notIpaPackage || error == .noAppBundle {
+            // The bytes themselves are the problem
+            // (.114): a page served instead of the
+            // package, or a ZIP with no app in it.
+            // Retaining it poisoned every retry —
+            // the reuse check happily reinstalled
+            // the same page for 24 hours. Drop the
+            // folder and the engine job (the defer
+            // above) so the next attempt downloads
+            // fresh.
+            LCUtils.zcLog("[ZC] install link package rejected, retained download dropped url=\(installUrl.absoluteString) error=\(error.localizedDescription)")
+            errorMessage = error.localizedDescription
         } catch {
             keepDownload = true
             Self.touchInstallFolder(downloadFolder)
@@ -616,6 +700,20 @@ final class AppLaunchCoordinator {
               bytes.int64Value == metadata.total else {
             return false
         }
+        // A retained file that isn't a ZIP is a page
+        // an earlier attempt was served instead of
+        // the package (.114): size and validators
+        // still match it, so without this check the
+        // reuse below reinstalled the page until
+        // the retention window ran out. Discard it
+        // and let this attempt download fresh.
+        guard Self.hasZipMagic(at: destination) else {
+            LCUtils.zcLog("[ZC] install download retained file is not a ZIP, discarding url=\(url.absoluteString) bytes=\(metadata.total) magic=\(Self.fileMagicHex(at: destination))")
+            ZCDownloadEngine.shared.discard(destination: destination)
+            try? FileManager.default.removeItem(at: destination)
+            try? FileManager.default.removeItem(at: installMetadataURL(in: folder))
+            return false
+        }
         guard let head = await headInfo(for: url) else {
             LCUtils.zcLog("[ZC] install download reuse unvalidated (HEAD failed) url=\(url.absoluteString)")
             return true
@@ -648,6 +746,32 @@ final class AppLaunchCoordinator {
         return (http.expectedContentLength,
                 http.value(forHTTPHeaderField: "ETag"),
                 http.value(forHTTPHeaderField: "Last-Modified"))
+    }
+
+    /// The first bytes of a file as hex, for the
+    /// install log: a served web page reads
+    /// 3c21… ("<!") or 3c68… ("<h") where an IPA
+    /// reads 504b0304 ("PK\003\004") (.114).
+    private nonisolated static func fileMagicHex(at url: URL) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return "unreadable" }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 8)) ?? nil
+        guard let head, !head.isEmpty else { return "empty" }
+        return head.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Whether a file starts with a ZIP signature —
+    /// a local file header, or the empty-archive /
+    /// spanned markers. An IPA is a ZIP; anything
+    /// else a link served is not installable (.114).
+    private nonisolated static func hasZipMagic(at url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 4)) ?? nil
+        guard let head, head.count == 4, head[0] == 0x50, head[1] == 0x4B else { return false }
+        return (head[2] == 0x03 && head[3] == 0x04)
+            || (head[2] == 0x05 && head[3] == 0x06)
+            || (head[2] == 0x07 && head[3] == 0x08)
     }
 
     /// Marks a retained download folder as just used,
@@ -761,24 +885,36 @@ final class AppLaunchCoordinator {
     @discardableResult
     func installLocalIpa(_ fileURL: URL, policy: AppInstallPolicy = .ask) async -> AppInstallOutcome {
         var installUrl = fileURL
-        let fileExtension = installUrl.pathExtension.lowercased()
-        if fileExtension != "ipa" && fileExtension != "tipa" {
-            errorMessage = "lc.appList.urlFileIsNotIpaError".loc
-            return .cancelled
-        }
-
         let fm = FileManager.default
-        var didStartAccessing = false
+        // No extension gate (.114): a link install judges the
+        // package by its contents in installIpaFile, and a local
+        // file renamed .zip, left extensionless by the app that
+        // shared it, or named by a provider's temporary name is
+        // the same IPA. The old gate turned those away with
+        // "please provide an IPA file" before anything read
+        // them, and it ran before the bookmark below could
+        // resolve the file's real name. Which files a link may
+        // name at all stays InstallLinkPolicy's call.
+        //
+        // Access first, readability after: a file outside the
+        // sandbox reads as unreadable until its security scope
+        // starts, so checking first and starting only then
+        // could also turn a shared IPA away. Starting access
+        // on a file that needs none just returns false.
+        var didStartAccessing = installUrl.startAccessingSecurityScopedResource()
+        var usedSharedBookmark = false
         if !fm.isReadableFile(atPath: installUrl.path),
            let shared = InstallLinkPolicy.sharedFileBookmark(for: installUrl) {
+            if didStartAccessing {
+                installUrl.stopAccessingSecurityScopedResource()
+                didStartAccessing = false
+            }
             installUrl = shared.url
             didStartAccessing = shared.url.startAccessingSecurityScopedResource()
+            usedSharedBookmark = true
         }
-
-        if !fm.isReadableFile(atPath: installUrl.path) && !didStartAccessing {
-            didStartAccessing = installUrl.startAccessingSecurityScopedResource()
-        }
-        if !fm.isReadableFile(atPath: installUrl.path) && !didStartAccessing {
+        LCUtils.zcLog("[ZC] install local file=\(installUrl.lastPathComponent) ext=\(installUrl.pathExtension.lowercased()) readable=\(fm.isReadableFile(atPath: installUrl.path)) scoped=\(didStartAccessing) sharedBookmark=\(usedSharedBookmark)")
+        guard fm.isReadableFile(atPath: installUrl.path) || didStartAccessing else {
             errorMessage = "lc.appList.ipaAccessError".loc
             return .cancelled
         }
@@ -795,13 +931,29 @@ final class AppLaunchCoordinator {
             errorMessage = error.localizedDescription
         }
 
-        do {
-            let inboxURL = URL.documentsDirectory.appendingPathComponent("Inbox")
-            if installUrl.deletingLastPathComponent().standardizedFileURL == inboxURL.standardizedFileURL {
+        // zContainer's own copies go once installed: an Inbox
+        // file iOS handed over, and the copy the share
+        // extension leaves in the app group when the shared
+        // item came as data with no file of its own (.114).
+        // A cleanup failure only logs; it must not replace
+        // the install's own result with a delete error.
+        let inboxURL = URL.documentsDirectory.appendingPathComponent("Inbox")
+        let shareInboxURL = LCSharedUtils.appGroupPath()?
+            .appending(path: "LiveContainer/ShareInbox", directoryHint: .isDirectory)
+        let folder = installUrl.deletingLastPathComponent().standardizedFileURL
+        let isOwnCopy = folder == inboxURL.standardizedFileURL
+            || (shareInboxURL.map {
+                folder.deletingLastPathComponent() == $0.standardizedFileURL
+            } ?? false)
+        if isOwnCopy {
+            do {
                 try fm.removeItem(at: installUrl)
+                if folder != inboxURL.standardizedFileURL {
+                    try? fm.removeItem(at: folder)
+                }
+            } catch {
+                LCUtils.zcLog("[ZC] install local cleanup failed file=\(installUrl.lastPathComponent) error=\(error.localizedDescription)")
             }
-        } catch {
-            errorMessage = error.localizedDescription
         }
         return outcome
     }
@@ -852,7 +1004,13 @@ final class AppLaunchCoordinator {
         defer { Task.detached(priority: .utility) { try? FileManager().removeItem(at: unpackFolder) } }
 
         let ipaBytes = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
-        LCUtils.zcLog("[ZC] install start file=\(url.lastPathComponent) sizeMB=\(String(format: "%.1f", Double(ipaBytes?.uint64Value ?? 0) / 1048576))")
+        // The magic names what actually landed
+        // (.114): 504b0304 is a ZIP, 3c21/3c68 a
+        // served web page. Logged before the peek
+        // so a "no app bundle" failure can be told
+        // apart from a page in ZCSS.log alone.
+        let isZipPackage = Self.hasZipMagic(at: url)
+        LCUtils.zcLog("[ZC] install start file=\(url.lastPathComponent) sizeMB=\(String(format: "%.1f", Double(ipaBytes?.uint64Value ?? 0) / 1048576)) magic=\(Self.fileMagicHex(at: url)) zip=\(isZipPackage)")
         // Name the app before unpacking (2.0.0.47): the
         // bundle ID is readable straight from the IPA, so
         // an update's progress sits on the installed
@@ -864,6 +1022,7 @@ final class AppLaunchCoordinator {
         // already named stands.
         let identity = await Self.peekInstallIdentity(url.path)
         if let peeked = identity.bundleIdentifier {
+            installingBundleIdentifier = peeked
             // Match the bundle ID against the installed
             // apps first (2.0.0.96): a hit rides the
             // original icon, and only a miss is a new
@@ -876,33 +1035,111 @@ final class AppLaunchCoordinator {
                     .contains { $0.appInfo.bundleIdentifier() == peeked }
             }
             LCUtils.zcLog("[ZC] install identity bundleId=\(peeked) installedCopy=\(installingHasInstalledCopy) target=\(installingTargetKey ?? "-")")
+        } else {
+            // No identity peeked (.114): the unpack
+            // below either finds the bundle (and
+            // the progress moves to the installed
+            // icon then) or the failure log names
+            // what the package held instead.
+            LCUtils.zcLog("[ZC] install identity peek missed file=\(url.lastPathComponent) zip=\(isZipPackage)")
         }
         installingIcon = identity.icon
         installingName = batchInstallTotal > 1 ? "\(identity.name)（\(batchInstallDone + 1)/\(batchInstallTotal)）" : identity.name
         let unpackStartedAt = Date()
         guard await Self.unpack(url.path, into: unpackFolder.path, progress: decompressProgress) == 0 else {
-            LCUtils.zcLog("[ZC] install failed: unpack \(url.lastPathComponent)")
-            throw "lc.appList.urlFileIsNotIpaError".loc
+            LCUtils.zcLog("[ZC] install failed: unpack \(url.lastPathComponent) zip=\(isZipPackage) magic=\(Self.fileMagicHex(at: url))")
+            // A non-ZIP that won't even unpack is
+            // the served-page case (.114), typed
+            // so a link install drops the retained
+            // download instead of reusing it.
+            if !isZipPackage {
+                throw AppInstallError.notIpaPackage
+            }
+            // A real ZIP that won't unpack (.114): damaged,
+            // refused entries, or no room. Saying "please
+            // provide an IPA file" here blamed the person
+            // holding a local IPA for the package's state.
+            throw AppInstallError.unpackFailed
         }
         LCUtils.zcLog("[ZC] install unpack done file=\(url.lastPathComponent) seconds=\(String(format: "%.1f", Date().timeIntervalSince(unpackStartedAt)))")
         if installCancelRequested {
             throw CancellationError()
         }
 
-        let payloadPath = unpackFolder.appending(path: "Payload", directoryHint: .isDirectory)
         // An entry can itself be a symbolic link, and one here would point the
         // move, patch and signing below at another app's files.
         let isSymbolicLink = { (url: URL) in
             (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType == .typeSymbolicLink
         }
-        let payloadContents = isSymbolicLink(payloadPath) ? [] : (try? fm.contentsOfDirectory(atPath: payloadPath.path)) ?? []
-        guard let appBundleName = payloadContents.first(where: { $0.hasSuffix(".app") }) else {
-            throw "lc.appList.bundleNotFondError".loc
+        // The app bundle's layouts (.114): the
+        // standard Payload/<App>.app, the same
+        // under one wrapping folder (some packers
+        // zip the folder holding Payload), and a
+        // bare <App>.app at the root. The .app
+        // suffix matches case-insensitively.
+        // Every folder walked is checked for a
+        // symbolic link first, as Payload was.
+        func appBundle(in folder: URL) -> URL? {
+            guard !isSymbolicLink(folder),
+                  let contents = try? fm.contentsOfDirectory(atPath: folder.path) else {
+                return nil
+            }
+            for name in contents.sorted() where name.lowercased().hasSuffix(".app") {
+                let candidate = folder.appending(path: name, directoryHint: .isDirectory)
+                if !isSymbolicLink(candidate) {
+                    return candidate
+                }
+            }
+            return nil
         }
-        let appFolderPath = payloadPath.appending(path: appBundleName, directoryHint: .isDirectory)
-        guard !isSymbolicLink(appFolderPath) else {
-            throw "lc.appList.bundleNotFondError".loc
+        func payloadAppBundle(in folder: URL) -> URL? {
+            guard !isSymbolicLink(folder),
+                  let contents = try? fm.contentsOfDirectory(atPath: folder.path) else {
+                return nil
+            }
+            // Payload itself, however the packer
+            // cased it.
+            for name in contents.sorted() where name.lowercased() == "payload" {
+                if let found = appBundle(in: folder.appending(path: name, directoryHint: .isDirectory)) {
+                    return found
+                }
+            }
+            return nil
         }
+        var appFolderPath = payloadAppBundle(in: unpackFolder) ?? appBundle(in: unpackFolder)
+        if appFolderPath == nil,
+           !isSymbolicLink(unpackFolder),
+           let topLevel = try? fm.contentsOfDirectory(atPath: unpackFolder.path) {
+            // One wrapping folder: <Wrap>/Payload/
+            // <App>.app or <Wrap>/<App>.app.
+            for name in topLevel.sorted() where !name.hasPrefix(".") {
+                let wrap = unpackFolder.appending(path: name, directoryHint: .isDirectory)
+                var isDirectory: ObjCBool = false
+                guard fm.fileExists(atPath: wrap.path, isDirectory: &isDirectory),
+                      isDirectory.boolValue, !isSymbolicLink(wrap) else {
+                    continue
+                }
+                if let found = payloadAppBundle(in: wrap) ?? appBundle(in: wrap) {
+                    appFolderPath = found
+                    break
+                }
+            }
+        }
+        guard let appFolderPath else {
+            // Name what the package held (.114):
+            // a served page unpacks to one stray
+            // file, a wrong ZIP to its own tree —
+            // either way the log now says which,
+            // and the error tells the person the
+            // page case apart from a real package
+            // with no app in it.
+            let topLevel = (try? fm.contentsOfDirectory(atPath: unpackFolder.path)) ?? []
+            let payloadContents = (try? fm.contentsOfDirectory(
+                atPath: unpackFolder.appending(path: "Payload", directoryHint: .isDirectory).path)) ?? []
+            LCUtils.zcLog("[ZC] install no app bundle file=\(url.lastPathComponent) zip=\(isZipPackage) magic=\(Self.fileMagicHex(at: url)) top=\(topLevel.prefix(12).joined(separator: ",")) payload=\(payloadContents.prefix(12).joined(separator: ","))")
+            throw isZipPackage ? AppInstallError.noAppBundle : AppInstallError.notIpaPackage
+        }
+        LCUtils.zcLog("[ZC] install app bundle found path=\(appFolderPath.path.replacingOccurrences(of: unpackFolder.path, with: "<unpack>"))")
         // zContainer writes an app's settings itself: the old app's for a
         // replace, its own defaults for a new app. Settings the IPA carries
         // would pick the app's data folders and bundle ID, so they go: an
@@ -929,6 +1166,7 @@ final class AppLaunchCoordinator {
             installingIcon = newAppInfo.iconIsDarkIcon(false) ?? newAppInfo.iconIsDarkIcon(true)
         }
         installingIdentityKnown = true
+        installingBundleIdentifier = bundleIdentifier
         if installingTargetKey == nil {
             installingTargetKey = installTargetKey(bundleIdentifier: bundleIdentifier, replacesFolder: nil)
         } else {

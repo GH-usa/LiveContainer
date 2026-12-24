@@ -2,9 +2,10 @@
 //  HomeSourceBoxIcon.swift
 //  LiveContainerSwiftUI
 //
-//  内置盒子（SourceBox）的桌面图标：盒子自己的图标真图，
+//  盒子（SourceBox）别名图标：盒子自己的图标真图，
 //  浅色与深色两版（2.0.0.100）。两版构建都在桌面上，
-//  可移动、不可移除，与设置同级。
+//  可移动、不可移除，与设置同级；2.0.0.114 起它
+//  背后是种子 IPA 装出的客体，角标读客体的更新数。
 //
 
 import SwiftUI
@@ -25,13 +26,6 @@ struct HomeSourceBoxArtwork: View {
     /// 两版真图各读一次，桌面上每个盒子图标共用。
     private static let light = bundledIcon("sourcebox-icon")
     private static let dark = bundledIcon("sourcebox-icon-dark")
-
-    /// The real artwork for the shortcut bar's entry
-    /// (2.0.0.102), light or dark as the desktop
-    /// shows it.
-    static func dockIcon(isDark: Bool) -> UIImage? {
-        isDark ? dark : light
-    }
 
     private static func bundledIcon(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png") else {
@@ -68,6 +62,15 @@ struct HomeSourceBoxIcon: View {
             HomeSourceBoxArtwork(size: metrics.iconSize, cornerRadius: metrics.iconCornerRadius)
                 .modifier(HomeIconPointerLift(cornerRadius: metrics.iconCornerRadius))
                 .modifier(zoomSource)
+                // The guest's own badge count (Zeus
+                // Badges channel, refreshed by the
+                // cold check reading the guest alone),
+                // over the corner as a guest icon
+                // wears it (2.0.0.114).
+                .overlay(alignment: .topTrailing) {
+                    HomeAppBadge(count: HomeBadgeCenter.shared.badge(
+                        for: BundledSourceBox.bundleID))
+                }
             if showsLabel {
                 HomeIconLabel(title: "SourceBox")
             }

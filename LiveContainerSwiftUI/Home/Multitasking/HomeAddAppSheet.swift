@@ -232,7 +232,7 @@ struct HomeAddAppSheet: View {
             model.present(.settings)
         case .sourcebox:
             dismiss()
-            model.present(.sourcebox)
+            model.openSourceBox()
         case .sidestore:
             dismiss()
             model.launchSideStore(from: .sidestore)

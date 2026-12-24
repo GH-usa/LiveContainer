@@ -44,13 +44,28 @@ struct HomeIconMenu: View {
                 Button("lc.appList.installFromUrl".loc, systemImage: "link.badge.plus", action: model.askForInstallURL)
                     .disabled(coordinator.isInstalling)
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
-            case .sidestore, .sourcebox:
-                // No custom menu (2.0.0.18): SideStore's and
-                // the box's icons long-press like any app's,
-                // with only Edit
-                // Home Screen. Installing goes through the
-                // edit menu, Settings' long-press, or
-                // Settings > Add App.
+            case .sourcebox:
+                // The box alias long-presses as the
+                // guest it stands for (2.0.0.114):
+                // the guest's own menu — containers,
+                // settings, Face ID, Remove App, whose
+                // uninstall the next tap reseeds from.
+                // A hidden guest's menu stays shut
+                // until the hidden apps are unlocked,
+                // and an uninstalled box has only Edit
+                // Home Screen, as SideStore does.
+                if let app,
+                   !app.appInfo.isHidden || model.sharedModel.isHiddenAppUnlocked {
+                    HomeAppMenu(app: app, showsEditHomeScreen: true, isRecent: isRecent)
+                } else {
+                    Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
+                }
+            case .sidestore:
+                // No custom menu (2.0.0.18): SideStore's
+                // icon long-presses like any app's, with
+                // only Edit Home Screen. Installing goes
+                // through the edit menu, Settings'
+                // long-press, or Settings > Add App.
                 Button("zc.home.editHomeScreen".loc, systemImage: .homeScreenSymbol, action: model.beginEditingAfterMenu)
             case .widget:
                 // Pure display (2.0.0.51): refreshing

@@ -22,10 +22,14 @@ enum HomeItem: Hashable, Identifiable, Sendable {
     /// SideStore framework, and the layout drops this item there.
     case sidestore
 
-    /// The built-in SourceBox （盒子）, in both builds
-    /// (2.0.0.100). Like Settings, it can be moved but
-    /// not removed, and the layout brings it back when
-    /// it goes missing.
+    /// SourceBox （盒子）, in both builds (2.0.0.100):
+    /// since 2.0.0.114 the alias for the box guest
+    /// seeded from the bundled IPA, never the guest's
+    /// own app item. Like Settings, it can be moved
+    /// but not removed, and the layout brings it back
+    /// when it goes missing; the guest behind it can
+    /// be hidden or uninstalled and reseeded without
+    /// the icon losing its place.
     case sourcebox
 
     /// A folder, by the id of its entry in the layout's `folders`.

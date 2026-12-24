@@ -617,9 +617,12 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// placed take the next free slot in the order given, and Settings and
     /// the box come back if they went missing. Icons listed twice keep their
     /// first place. Folders left with nothing in them go, as do any no icon
-    /// stands for.
+    /// stands for. The box guest's own app item never stands beside its
+    /// `.sourcebox` alias (2.0.0.114): a layout an older build saved with
+    /// both, or a guest installed beside the alias, reconciles to the
+    /// alias alone, in the alias's place.
     mutating func reconcile(withAppKeys keys: [String]) {
-        let shown = Set(keys)
+        let shown = Set(keys.filter { !BundledSourceBox.isGuestKey($0) })
         var placed = Set<HomeItem>()
         let savedFolders = folders
         var keptFolders: [String: HomeFolder] = [:]
@@ -726,7 +729,8 @@ struct HomeLayout: Codable, Equatable, Sendable {
                 append(.sourcebox)
             }
         }
-        for key in keys where placed.insert(.app(key)).inserted {
+        for key in keys where !BundledSourceBox.isGuestKey(key)
+            && placed.insert(.app(key)).inserted {
             append(.app(key))
         }
     }

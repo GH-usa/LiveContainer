@@ -64,7 +64,8 @@ struct HomePageIcons: View {
                         .frame(width: metrics.iconSize, height: metrics.iconSize)
                         .position(iconPosition(of: target.slot, in: shown))
                         .transition(.opacity)
-                } else if coordinator.installingIdentityKnown && !coordinator.installingHasInstalledCopy {
+                } else if coordinator.installingIdentityKnown && !coordinator.installingHasInstalledCopy
+                    && coordinator.installingBundleIdentifier != BundledSourceBox.bundleID {
                     // Only a genuinely new app gets the loading
                     // placeholder; an update whose target icon
                     // isn't on the pages (hidden, or in the dock
@@ -96,6 +97,21 @@ struct HomePageIcons: View {
     /// a new app, or its target isn't on the pages (hidden,
     /// or in the dock).
     private func installingTargetPlacement(in shown: HomeLayout) -> HomePlacement? {
+        // The box guest's install rides its alias
+        // icon (2.0.0.114), on the pages or in the
+        // folder holding the alias.
+        if coordinator.installingBundleIdentifier == BundledSourceBox.bundleID {
+            return model.gridPlacements.first { placement in
+                switch placement.item {
+                case .sourcebox:
+                    true
+                case .folder(let id):
+                    shown.folders[id]?.items.contains(.sourcebox) ?? false
+                default:
+                    false
+                }
+            }
+        }
         guard let key = coordinator.installingTargetKey else {
             return nil
         }
@@ -119,10 +135,7 @@ struct HomePageIcons: View {
     }
 
     private func app(for item: HomeItem) -> LCAppModel? {
-        guard case .app(let key) = item else {
-            return nil
-        }
-        return model.apps[key]
+        model.appModel(for: item)
     }
 
     /// The center of an icon with its name, at a slot on a page, in this

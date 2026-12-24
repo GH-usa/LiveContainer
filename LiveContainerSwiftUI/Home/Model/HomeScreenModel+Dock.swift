@@ -39,7 +39,10 @@ extension HomeScreenModel {
         case .settings, .sidestore, .sourcebox:
             break
         case .app(let key):
-            guard apps[key] != nil else {
+            // The box guest's recent is its alias,
+            // never its own app item beside it
+            // (2.0.0.114).
+            guard apps[key] != nil, !BundledSourceBox.isGuestKey(key) else {
                 return false
             }
         case .folder, .widget:
@@ -81,6 +84,16 @@ extension HomeScreenModel {
     func noteOpened(_ item: HomeItem) {
         guard showsDockRecents else {
             return
+        }
+        // A box open noted by its guest key (a
+        // menu action, a split pick) lands on the
+        // alias, so the recents never hold both
+        // (2.0.0.114).
+        let item: HomeItem = if case .app(let key) = item,
+                                BundledSourceBox.isGuestKey(key) {
+            .sourcebox
+        } else {
+            item
         }
         var recents = dockRecentsStore
         recents.noteOpened(item, isShowable: isShowableRecent)
@@ -139,8 +152,7 @@ extension HomeScreenModel {
             launchSideStore(from: item, startingAt: recentFrame(of: item))
         case .sourcebox:
             zoomsFromRecent = item
-            present(.sourcebox)
-            noteOpenedBehindScreen(item)
+            openSourceBox(from: item, startingAt: recentFrame(of: item))
         case .app(let key):
             guard let app = apps[key] else {
                 return

@@ -426,6 +426,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// iPadOS 26's window controls over the window's top-leading corner, and
 /// the strip along its top that drags it.
 @property(nonatomic) LCWindowControlsCapsule *capsule;
+/// Shows or hides the capsule for the window's
+/// current shape; defined with the floating
+/// controls below, called from the zoom morph's
+/// landing (2.0.0.114).
+- (void)updateWindowControlsVisibility;
 @property(nonatomic) UIView *topStrip;
 /// The outline over the app in dark mode.
 @property(nonatomic) LCWindowBorderView *borderView;
@@ -941,6 +946,17 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     self.view.layer.masksToBounds = YES;
     self.view.layer.cornerRadius = radius;
     self.view.layer.shadowOpacity = 0;
+    // The traffic lights ride inside the window
+    // only (2.0.0.114, Jonny's recording: dots
+    // alone on a black screen while the guest
+    // scene was still blank, and dots over the
+    // desktop as the window shrank). The capsule
+    // stays hidden for the whole morph — one less
+    // glass layer compositing over the masked
+    // window, too — and updateWindowControls-
+    // Visibility brings it back on landing.
+    self.capsule.hidden = YES;
+    self.capsule.alpha = 0;
     UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.27 dampingRatio:1.0];
     self.zcIOSZoomAnimator = animator;
     __weak typeof(self) weakSelf = self;
@@ -959,6 +975,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         weakSelf.zcIOSZoomAnimator = nil;
         [weakSelf zcStopIOSZoomAnimation];
         weakSelf.view.hidden = NO;
+        // Landed: the controls belong to the
+        // window again (2.0.0.114).
+        [weakSelf updateWindowControlsVisibility];
     }];
     [animator startAnimation];
     NSLog(@"[ZC] ios-zoom open container=%@ response=0.27 damping=1.0", self.dataUUID);
@@ -972,6 +991,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     NSInteger generation = self.zcAnimationGeneration;
     if (self.view.hidden) {
         [self zcStopIOSZoomAnimation];
+        // Already hidden still owes the desktop
+        // its scale back (2.0.0.114): every other
+        // leaving path posts this, and a missed
+        // one left the desktop resting scaled.
+        [self zcPostDesktopParallax:NO];
         if (completion) completion();
         return;
     }
@@ -980,6 +1004,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     CGAffineTransform to = [self zcIOSZoomAnchorTransform:&radius];
     self.view.layer.masksToBounds = YES;
     self.view.layer.shadowOpacity = 0;
+    // No traffic lights on the shrinking picture
+    // (2.0.0.114): they return with the window
+    // when it next lands.
+    self.capsule.hidden = YES;
+    self.capsule.alpha = 0;
     UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.30 dampingRatio:1.0];
     self.zcIOSZoomAnimator = animator;
     __weak typeof(self) weakSelf = self;
@@ -1103,10 +1132,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         self.dockFlyer = nil;
     }
     [self zcStopIOSZoomAnimation];
+    [self zcPostDesktopParallax:NO];
     self.view.hidden = NO;
     if (self.isStashed) {
         [self unstashAnimated:NO];
     }
+    [self updateWindowControlsVisibility];
 }
 
 - (void)restoreFromDockWithDuration:(NSTimeInterval)duration {
@@ -1125,6 +1156,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 - (void)minimizeWindowPiP {
     // No closing animation (2.0.0.50).
     self.view.hidden = YES;
+    self.capsule.hidden = YES;
+    self.capsule.alpha = 0;
+    [self zcPostDesktopParallax:NO];
 }
 
 - (void)unminimizeWindowPiP {

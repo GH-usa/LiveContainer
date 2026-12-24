@@ -117,12 +117,12 @@ final class HomeScreenModel {
 
     /// The screen open over the Home Screen as a
     /// single-task cover: an app's settings, or
-    /// Settings/SourceBox when the multitask window
-    /// layer refused them and the cover fallback
-    /// took over (2.0.0.105).
+    /// Settings when the multitask window layer
+    /// refused it and the cover fallback took over
+    /// (2.0.0.105).
     var presentedScreen: HomePresentedScreen?
 
-    /// Settings and SourceBox as multitask windows
+    /// Settings as a multitask window
     /// (2.0.0.105): the screens mounted in the root
     /// view tree as overlays, in open order. A
     /// mounted screen stays mounted while minimized
@@ -151,7 +151,7 @@ final class HomeScreenModel {
     /// while minimized (2.0.0.113).
     @ObservationIgnored var hostCardSnapshots: [String: UIImage] = [:]
 
-    /// Whether a host window (Settings/SourceBox) is
+    /// Whether a host window (Settings) is
     /// on stage as a multitask window.
     var hasFrontHostScreen: Bool { frontHostScreenID != nil }
     /// Whether a screen covers the Home Screen completely, from the moment it
@@ -270,12 +270,16 @@ final class HomeScreenModel {
             if container == "builtinSideStore" {
                 return self.iconFrame(of: .sidestore)
             }
-            // The host windows anchor to their desktop
-            // icons too (2.0.0.102).
+            // The host window anchors to its desktop
+            // icon too (2.0.0.102).
             if container == MultitaskDockManager.builtinSettingsUUID {
                 return self.iconFrame(of: .settings)
             }
-            if container == MultitaskDockManager.builtinSourceBoxUUID {
+            // The box guest anchors to its alias icon
+            // (2.0.0.114), hidden copy included: its
+            // own app item is never on the desktop.
+            if let box = BundledSourceBox.guest(in: self.sharedModel),
+               box.uiContainers.contains(where: { $0.folderName == container }) {
                 return self.iconFrame(of: .sourcebox)
             }
             guard let app = self.apps.values.first(where: { app in
@@ -491,6 +495,24 @@ final class HomeScreenModel {
         sharedModel.$apps
     }
 
+    /// The guest behind an icon, or nil for the
+    /// icons no guest stands behind. The box alias
+    /// resolves to the box guest, hidden or not
+    /// (2.0.0.114), so its long-press menu is the
+    /// guest's own; opening it still goes through
+    /// `openSourceBox`, which seeds it first when
+    /// it was uninstalled.
+    func appModel(for item: HomeItem) -> LCAppModel? {
+        switch item {
+        case .app(let key):
+            apps[key]
+        case .sourcebox:
+            BundledSourceBox.guest(in: sharedModel)
+        case .settings, .sidestore, .folder, .widget:
+            nil
+        }
+    }
+
     /// The layout on screen: the saved one, or while an icon is dragged, the
     /// one with the icon where it would drop.
     var displayedLayout: HomeLayout {
@@ -572,7 +594,9 @@ final class HomeScreenModel {
         // An update rides on its app's icon and needs no page
         // of its own (2.0.0.9); only a new app's placeholder
         // can extend the pages.
-        if coordinator.isInstalling, coordinator.installingIdentityKnown, !coordinator.installingHasInstalledCopy, let page = displayedLayout.nextFreeSlot.page {
+        if coordinator.isInstalling, coordinator.installingIdentityKnown, !coordinator.installingHasInstalledCopy,
+           coordinator.installingBundleIdentifier != BundledSourceBox.bundleID,
+           let page = displayedLayout.nextFreeSlot.page {
             count = max(count, page + 1)
         }
         return max(count, 1)

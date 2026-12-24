@@ -112,7 +112,7 @@ final class HostHomeButtonController {
 
     private func surfaceShowsButton(model: HomeScreenModel) -> Bool {
         // Jonny's settled rule (2.0.0.106): Settings /
-        // SideStore / SourceBox in a single window always
+        // SideStore in a single window always
         // show the button, multitask never does, both
         // independent of the switch. Everything else —
         // other apps, search, desktop, card switcher —
@@ -125,11 +125,11 @@ final class HostHomeButtonController {
             return toggle
         }
         // Multitask window on stage (guest or host
-        // Settings/SourceBox): never.
+        // Settings): never.
         if #available(iOS 16.0, *), MultitaskDockManager.shared.hasVisibleRunningWindows {
             return false
         }
-        // Single-window Settings/SourceBox cover: always.
+        // Single-window Settings cover: always.
         // (SideStore single-window draws its own in its
         // guest process, always; multitask SideStore
         // draws none.)

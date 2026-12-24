@@ -31,9 +31,19 @@ final class HomeBadgeCenter {
     func badge(forFolder folder: HomeFolder?) -> Int {
         guard let folder else { return 0 }
         return folder.items.reduce(0) { sum, item in
-            guard case .app(let key) = item,
-                  let bundleIdentifier = key.split(separator: ":").first else { return sum }
-            return sum + badge(for: String(bundleIdentifier))
+            switch item {
+            case .app(let key):
+                guard let bundleIdentifier = key.split(separator: ":").first else {
+                    return sum
+                }
+                return sum + badge(for: String(bundleIdentifier))
+            case .sourcebox:
+                // The alias wears the guest's count
+                // into the folder sum (2.0.0.114).
+                return sum + badge(for: BundledSourceBox.bundleID)
+            case .settings, .sidestore, .folder, .widget:
+                return sum
+            }
         }
     }
 

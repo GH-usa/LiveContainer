@@ -27,7 +27,11 @@ extension HomeLayout {
         var pageItems: [(name: String, tiebreak: String, item: HomeItem)] = []
         var seenKeys = Set<String>()
         for app in apps {
-            guard let key = app.homeKey, seenKeys.insert(key).inserted else {
+            // The box guest stands behind its dock
+            // alias, never as its own page icon too
+            // (2.0.0.114).
+            guard !BundledSourceBox.isGuest(app),
+                  let key = app.homeKey, seenKeys.insert(key).inserted else {
                 continue
             }
             pageItems.append((app.displayName, key, .app(key)))

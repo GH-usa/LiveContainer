@@ -6,8 +6,8 @@
 import SwiftUI
 
 /// The single-task cover over the Home Screen (2.0.0.105): an app's
-/// settings, and Settings/SourceBox when the multitask window layer
-/// refused them. It shows and closes directly — full-screen cover on
+/// settings, and Settings when the multitask window layer
+/// refused it. It shows and closes directly — full-screen cover on
 /// every iOS, presented and dismissed inside a transaction with
 /// animations disabled, no zoom transition, no sheet slide (Jonny,
 /// 2026-12-24: 所有打开/关闭动画都删了，直接显示/关闭).

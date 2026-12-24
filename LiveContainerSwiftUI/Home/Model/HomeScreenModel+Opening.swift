@@ -16,7 +16,17 @@ extension HomeScreenModel {
         // Tapping the icon an update is landing on stops the
         // install, as tapping the loading placeholder does
         // (2.0.0.9).
-        if case .app(let key) = item, coordinator.isInstalling, coordinator.installingTargetKey == key {
+        // The box alias carries its guest's install
+        // the same way (2.0.0.114): the seed, or an
+        // update landing on the guest, stops on a tap.
+        let isInstallTarget = coordinator.isInstalling && (
+            (item == .sourcebox
+                && coordinator.installingBundleIdentifier == BundledSourceBox.bundleID)
+            || { if case .app(let key) = item {
+                     return coordinator.installingTargetKey == key
+                 }
+                 return false }())
+        if isInstallTarget {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             coordinator.cancelInstall()
             return
@@ -36,8 +46,7 @@ extension HomeScreenModel {
             present(.settings)
             noteOpenedBehindScreen(item)
         case .sourcebox:
-            present(.sourcebox)
-            noteOpenedBehindScreen(item)
+            openSourceBox(from: item)
         case .sidestore:
             launchSideStore(from: item)
         case .app(let key):
@@ -81,7 +90,7 @@ extension HomeScreenModel {
         Task {
             await coordinator.openSideStore {
                 HomeLayoutStorage.saveReturnPage(returnPage)
-                DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
+                self.captureDesktopSnapshotAfterOpen(page: returnPage)
                 self.noteOpened(item)
             }
         }
@@ -114,7 +123,14 @@ extension HomeScreenModel {
     /// comes back to it.
     func launch(_ app: LCAppModel, from item: HomeItem? = nil, startingAt startFrame: CGRect? = nil, alreadyAuthenticated: Bool = false) {
         let returnPage = page ?? 0
-        let opened = app.homeKey.map(HomeItem.app)
+        // The box guest opens from its alias icon
+        // (2.0.0.114), however it was reached — the
+        // alias, search, the dock's recents — so the
+        // anchor and the recents name the alias,
+        // never a second app item for the guest.
+        let opened: HomeItem? = BundledSourceBox.isGuest(app)
+            ? .sourcebox
+            : app.homeKey.map(HomeItem.app)
         // A shortcut opens its app outside zContainer, which
         // animates the switch itself: no zoom, and the page
         // is saved now for the way back.
@@ -168,7 +184,7 @@ extension HomeScreenModel {
         Task {
             let didOpen = await coordinator.open(app, alreadyAuthenticated: alreadyAuthenticated) {
                 HomeLayoutStorage.saveReturnPage(returnPage)
-                DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
+                self.captureDesktopSnapshotAfterOpen(page: returnPage)
                 if let opened {
                     self.noteOpened(opened)
                 }
@@ -234,70 +250,59 @@ extension HomeScreenModel {
         return metrics.iconFrame(around: CGPoint(x: metrics.size.width / 2, y: metrics.size.height / 2))
     }
 
-    // MARK: Opening a guest from the built-in SourceBox
 
-    /// Opens a guest the built-in SourceBox asked for
-    /// (2.0.0.105): the box window minimizes into the
-    /// dock (or its cover comes down) and the guest
-    /// opens directly, no zoom, no waiting beat. Face
-    /// ID and the hidden relock stay the
-    /// coordinator's; cancelling lands on the desktop
-    /// with the box still in the dock.
-    func openGuestFromSourceBox(_ app: LCAppModel) async -> Bool {
-        dismissSourceBoxForGuestOpen()
-        HomeLayoutStorage.saveReturnPage(page ?? 0)
-        let returnPage = page ?? 0
-        let opened = await coordinator.open(app) {
-            HomeLayoutStorage.saveReturnPage(returnPage)
-            DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
+    /// The desktop still for the classic-swap covers,
+    /// taken after the open morph instead of inside
+    /// `willLaunch` (2.0.0.114): the capture is a
+    /// full-screen drawHierarchy render on the main
+    /// thread, and running it in the launch callback
+    /// put that render right at the first frame of
+    /// every open animation — a hitch before the
+    /// window even moved. Deferred past the morph,
+    /// a window-mode guest already covers the
+    /// desktop, so the capture's own coverage guard
+    /// stands it down and the still the idle desktop
+    /// last saved stands; a classic swap may quit
+    /// before the timer fires and likewise rides
+    /// that still, whose page the return-page save
+    /// beside it keeps exact.
+    private func captureDesktopSnapshotAfterOpen(page: Int) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            DesktopSnapshot.capture(page: page, wallpaperID: nil, force: true)
         }
-        LCUtils.zcLog("[ZC] SourceBox open guest \(app.bundleIdentifier) opened=\(opened)")
-        if opened {
-            if MultitaskDockManager.hasWindows {
-                MultitaskDockManager.shared.keepWindowsAboveHomeScreen()
-            }
-            if let folderName = app.uiSelectedContainer?.folderName,
-               MultitaskManager.isUsing(container: folderName) {
-                var brought = false
-                if #available(iOS 16.1, *) {
-                    brought = MultitaskWindowManager.openExistingAppWindow(dataUUID: folderName)
-                }
-                if !brought {
-                    brought = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: folderName)
-                }
-                LCUtils.zcLog("[ZC] SourceBox open guest window brought forward=\(brought)")
-            }
-            if !app.appInfo.isHidden, !app.appInfo.isLocked, let key = app.homeKey {
-                noteOpened(.app(key))
-            }
-        }
-        return opened
     }
 
-    /// Puts the built-in SourceBox away before a guest
-    /// opens from it (2.0.0.105): its multitask window
-    /// minimizes into the dock at once; the cover
-    /// fallback comes down at once. No sleep, no
-    /// shrink wait — the guest opens right after.
-    func dismissSourceBoxForGuestOpen() {
-        if frontHostScreenID == HomePresentedScreen.sourcebox.id {
-            LCUtils.zcLog("[ZC] SourceBox window minimizing for guest open")
-            MultitaskDockManager.shared.minimizeHostWindow(
-                MultitaskDockManager.builtinSourceBoxUUID)
-        } else if case .sourcebox = presentedScreen {
-            LCUtils.zcLog("[ZC] SourceBox cover dismissing for guest open")
-            dismissPresentedScreen()
+    // MARK: Opening SourceBox
+
+    /// Opens the box guest from its alias icon
+    /// (2.0.0.114): the seed installs first when
+    /// the guest was uninstalled, the host data
+    /// migrates before the first open, and then the
+    /// guest launches as any guest does — a hidden
+    /// or locked box asks Face ID in the
+    /// coordinator and relocks behind the open.
+    func openSourceBox(from item: HomeItem = .sourcebox,
+                       startingAt startFrame: CGRect? = nil,
+                       alreadyAuthenticated: Bool = false) {
+        Task { @MainActor in
+            guard let app = await BundledSourceBox.ensureSeeded(
+                coordinator: coordinator, reason: .iconTap) else {
+                return
+            }
+            launch(app, from: item, startingAt: startFrame,
+                   alreadyAuthenticated: alreadyAuthenticated)
         }
     }
 
     // MARK: Screens over the Home Screen
 
-    /// Opens Settings or SourceBox as a multitask
-    /// window (2.0.0.105, Jonny: 设置和 SourceBox
-    /// 多任务模式必须弄，单窗口不接受): the screen
-    /// mounts in the root view tree as an overlay —
-    /// same hosting controller as the desktop, its
-    /// own environment, no second hosting controller
+    /// Opens Settings as a multitask window
+    /// (2.0.0.105, Jonny: 设置多任务模式必须弄，
+    /// 单窗口不接受): the screen mounts in the
+    /// root view tree as an overlay — same hosting
+    /// controller as the desktop, its own
+    /// environment, no second hosting controller
     /// and no cross-controller containment, which is
     /// what crashed .102/.103 on open — and the dock
     /// manages its entry, switching, minimizing and
@@ -308,19 +313,14 @@ extension HomeScreenModel {
     /// An app's settings keep the cover, direct.
     func present(_ screen: HomePresentedScreen) {
         if let uuid = screen.hostWindowUUID {
-            let name = screen.id == HomePresentedScreen.settings.id
-                ? "lc.tabView.settings".loc : "SourceBox"
+            let name = "lc.tabView.settings".loc
             let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
-            if screen.id == HomePresentedScreen.settings.id {
-                HomeSystemSettingsIcon.shared.load()
-            }
-            let icon = screen.id == HomePresentedScreen.settings.id
-                ? (HomeSystemSettingsIcon.shared.image(isDark: isDark)
-                    ?? HomeSystemSettingsIcon.shared.image(isDark: !isDark))
-                : HomeSourceBoxArtwork.dockIcon(isDark: isDark)
+            HomeSystemSettingsIcon.shared.load()
+            let icon = HomeSystemSettingsIcon.shared.image(isDark: isDark)
+                ?? HomeSystemSettingsIcon.shared.image(isDark: !isDark)
             if MultitaskDockManager.shared.openHostWindow(uuid: uuid, name: name, icon: icon) {
                 LCUtils.zcLog("[ZC] host window present \(uuid) overlay")
-                if icon == nil, screen.id == HomePresentedScreen.settings.id {
+                if icon == nil {
                     // Settings' own icon wasn't ready at open
                     // (2.0.0.107): wait for IconServices, then
                     // put the real image in the dock entry.
@@ -380,8 +380,11 @@ extension HomeScreenModel {
     /// .102/.103 never did.
     func hostWindowAction(uuid: String, action: MultitaskDockManager.HostWindowAction,
                           instant: Bool = false) {
-        let screen: HomePresentedScreen = uuid == MultitaskDockManager.builtinSettingsUUID
-            ? .settings : .sourcebox
+        guard uuid == MultitaskDockManager.builtinSettingsUUID else {
+            LCUtils.zcLog("[ZC] host window action for unknown uuid \(uuid) ignored")
+            return
+        }
+        let screen = HomePresentedScreen.settings
         // The switcher card's still (2.0.0.113): taken
         // while the screen is still front, before it
         // leaves the stage; a close drops it.
@@ -463,8 +466,10 @@ extension HomeScreenModel {
     /// (2.0.0.113): fresh while front, the still taken
     /// as it minimized while it sits in the dock.
     func hostCardSnapshot(uuid: String) -> UIImage? {
-        let screen: HomePresentedScreen = uuid == MultitaskDockManager.builtinSettingsUUID
-            ? .settings : .sourcebox
+        guard uuid == MultitaskDockManager.builtinSettingsUUID else {
+            return nil
+        }
+        let screen = HomePresentedScreen.settings
         if frontHostScreenID == screen.id {
             captureHostCardSnapshot(uuid: uuid)
         }
@@ -562,6 +567,12 @@ extension HomeScreenModel {
     func openWithJIT(_ app: LCAppModel) {
         HomeLayoutStorage.saveReturnPage(page ?? 0)
         Task {
+            // The box migrates before its first open
+            // however it is opened (2.0.0.114).
+            if BundledSourceBox.isGuest(app) {
+                _ = await BundledSourceBox.ensureSeeded(
+                    coordinator: coordinator, reason: .iconTap)
+            }
             if await coordinator.open(app, forceJIT: true), let key = app.homeKey {
                 noteOpened(.app(key))
             }

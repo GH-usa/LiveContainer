@@ -63,10 +63,10 @@ struct AppRootView: View {
         // inside module management (2.0.0.9): show the last known
         // ones at once, then check in the background.
         .task {
-            // Settings and SourceBox run as multitask
-            // windows inside this tree (2.0.0.105):
-            // overlay screens in the same hosting
-            // controller, this environment as-is.
+            // Settings runs as a multitask window
+            // inside this tree (2.0.0.105): an overlay
+            // screen in the same hosting controller,
+            // this environment as-is.
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
             // The desktop organizer's channel (2.0.0.50):
             // the standalone organizer app asks through
@@ -99,10 +99,15 @@ struct AppRootView: View {
             // there first.
             ZCJITModule.seedIfAbsent()
             // Cold start lands on the desktop (2.0.0.49).
-            // SourceBox gets its update check at cold
-            // start too (2.0.0.48), a few seconds in so
-            // the launch settles first; its badge lands
-            // on the box icon through the live badge
+            // The box guest seeds from the bundled IPA
+            // on first launch (2.0.0.114), once
+            // onboarding is out of the way and the
+            // desktop has settled; a tap on its icon
+            // meanwhile waits on the same run. Its
+            // update check follows at cold start too
+            // (2.0.0.48), a few seconds in so the
+            // launch settles first; its badge lands on
+            // the box icon through the live badge
             // watch.
             // Staggered behind the opening (2.0.0.49):
             // the cold start used to fire the box's
@@ -111,6 +116,14 @@ struct AppRootView: View {
             // and the desktop stuttered under the pile.
             // Each check now waits its turn; the known
             // badges and prompts already showed.
+            Task { @MainActor in
+                while onboarding.isPresented {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                await BundledSourceBox.ensureSeeded(
+                    coordinator: home.coordinator, reason: .launch)
+            }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 12_000_000_000)
                 await SourceBoxColdCheck.runIfNeeded()

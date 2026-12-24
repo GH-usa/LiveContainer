@@ -11,8 +11,10 @@
 //
 //  How it downloads:
 //  - Starts immediately. The first request asks for the
-//    first chunk with a Range header, so bytes flow on
-//    the first response — there is no speed-test wait.
+//    first 256 KB of chunk 0 with a Range header (.114;
+//    the whole 4 MB chunk alone serialized the start),
+//    so bytes flow on the first response — there is no
+//    speed-test wait, and workers take the remainder.
 //    A 206 answer names the total (Content-Range) and
 //    the download continues chunked; a 200 answer means
 //    the server ignores ranges, and that same response
@@ -35,10 +37,12 @@
 //    unfinished chunk remainders hand off to a
 //    background URLSession (the SourceBox 1.0.33
 //    pattern) under a background-task assertion, so
-//    downloads keep full speed while suspended and
-//    can finish entirely in the background. On
-//    foreground return, foreground workers resume the
-//    chunks the background session is not carrying.
+//    downloads keep going while suspended and can
+//    finish entirely in the background; single-stream
+//    and still-probing jobs hand off one whole-file
+//    task instead of stopping (.114). On foreground
+//    return, foreground workers resume whatever the
+//    background session is not carrying.
 //
 //  Job state lives in Documents/Downloads/ZCEngine/
 //  <job-id>/ (job.json + chunk files) so a relaunch
@@ -83,6 +87,13 @@ public enum ZCDownloadError: Error, LocalizedError {
     }
 }
 
+/// Foreground work parks because a whole-file
+/// background task owns the job (.114); not a
+/// failure and not a user cancel, so the waiter
+/// stays and the background delegate or the
+/// foreground return resumes it.
+private struct BackgroundParkedError: Error {}
+
 public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
     public static let shared = ZCDownloadEngine()
 
@@ -92,6 +103,14 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
     static let sessionIdentifier = "com.livecontainer.download.engine"
 
     private static let chunkSize: Int64 = 4 * 1024 * 1024
+    /// The probe asks for this much of chunk 0, not
+    /// the whole 4 MB (.114): one connection used to
+    /// carry the entire first chunk alone before any
+    /// worker started, so a slow route sat at
+    /// single-connection speed for megabytes. The
+    /// probe bytes are real chunk bytes; workers
+    /// take chunk 0's remainder with the rest.
+    private static let probeBytes: Int64 = 256 * 1024
     private static let initialWorkers = 4
     private static let maxWorkers = 16
     private static let stallSeconds: TimeInterval = 15
@@ -165,8 +184,33 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         var onProgress: (@MainActor (ZCDownloadProgress) -> Void)?
         /// Chunk indices a background task is carrying.
         var backgroundChunks: Set<Int> = []
+        /// A whole-file background task owns this job
+        /// (.114): the server ignored ranges (single
+        /// stream) or the app backgrounded mid-probe,
+        /// so no ranged chunk can hand off. Foreground
+        /// workers park until it lands or fails.
+        var backgroundWholeFile = false
+        /// Background retries spent, per chunk and
+        /// for the whole-file task (.114): a route
+        /// that keeps failing in the background parks
+        /// for the foreground instead of waking the
+        /// process in a loop.
+        var backgroundChunkRetries: [Int: Int] = [:]
+        var backgroundWholeFileRetries = 0
+        /// Byte offset a whole-file background task
+        /// asked from (.114): a single-stream job
+        /// with bytes on disk asks for the remainder
+        /// (open-ended Range); a 206 appends, a 200
+        /// still adopts whole.
+        var backgroundWholeFileFrom: Int64 = 0
         /// Bytes each background task has reported, by task id.
         var backgroundTaskBytes: [Int: Int64] = [:]
+        /// Open chunk files, reused across appends
+        /// (.114): opening/seeking/truncating/closing
+        /// per data callback, under the job lock,
+        /// serialized every worker on file plumbing.
+        /// Guarded by `lock`, like the byte table.
+        var chunkHandles: [Int: FileHandle] = [:]
         var meter = Meter()
 
         init(record: JobRecord, directory: URL) {
@@ -222,6 +266,12 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             return cancelled
         }
 
+        var isBackgroundWholeFile: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return backgroundWholeFile
+        }
+
         var isComplete: Bool {
             lock.lock()
             defer { lock.unlock() }
@@ -239,6 +289,15 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
 
         mutating func report(bytes: Int64, total: Int64) -> ZCDownloadProgress? {
             let now = Date()
+            // Sample at most every 50 ms (.114):
+            // appends report per data callback, and a
+            // sample per callback made the two-second
+            // window thousands deep with an O(n)
+            // removeFirst on every report.
+            if let last = samples.last, now.timeIntervalSince(last.0) < 0.05,
+               now.timeIntervalSince(lastReport) < 0.25 {
+                return nil
+            }
             samples.append((now, bytes))
             while samples.count > 2, let first = samples.first, now.timeIntervalSince(first.0) > 2 {
                 samples.removeFirst()
@@ -269,15 +328,29 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         config.isDiscretionary = false
         config.sessionSendsLaunchEvents = true
+        // The standalone box's proven background
+        // values (.114): the engine's session had
+        // none of these, so the system scheduled
+        // its chunk tasks at default priority and
+        // connection limits.
+        config.httpMaximumConnectionsPerHost = 8
+        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForResource = 3600
+        config.shouldUseExtendedBackgroundIdleMode = true
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
-    private let foregroundSession: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpMaximumConnectionsPerHost = 32
-        config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 3600
-        return URLSession(configuration: config)
-    }()
+    /// Warm foreground session pool (.114). Every
+    /// chunk used to build a fresh URLSession and
+    /// invalidate it at the chunk's end: a new TCP
+    /// + TLS handshake and slow-start every 4 MB,
+    /// per worker. The standalone box keeps a pool
+    /// of sessions (one task each = one real TCP
+    /// connection, HTTP/2 cannot collapse them)
+    /// and reuses them warm across chunks and
+    /// jobs; the global core does the same now.
+    /// A stalled session is discarded so its
+    /// connection actually closes (DownCore rule).
+    private let pool = ForegroundPool()
 
     private var engineRoot: URL {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -296,7 +369,18 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.resumeForeground()
         }
+        // Belt and braces (.114): a scene that
+        // becomes active without a willEnterForeground
+        // (interruption dismissal, window return)
+        // still resumes parked foreground work.
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.resumeForeground()
+        }
+        center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.resumeForeground()
+        }
         reconcile()
+        reattachBackgroundTasks()
     }
 
     // MARK: Public API
@@ -338,6 +422,11 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             job.chunkBytes = [Int64](repeating: 0, count: job.chunkBytes.count)
             job.lock.unlock()
             persist(job)
+        }
+        await ensureReattached()
+        if Task.isCancelled {
+            cancel(job)
+            throw CancellationError()
         }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -390,6 +479,8 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         lock.unlock()
         _ = backgroundSession
         reconcile()
+        kickReattach()
+        LCUtils.zcLog("[ZC] download engine bg wake events for session")
         return true
     }
 
@@ -435,9 +526,12 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             let foreground = Array(job.foregroundTasks.values)
             job.foregroundTasks = [:]
             job.backgroundChunks = []
+            job.backgroundWholeFile = false
+            job.backgroundWholeFileFrom = 0
             job.backgroundTaskBytes = [:]
             job.lock.unlock()
             foreground.forEach { $0.cancel() }
+            closeChunkHandles(job)
             continuations.forEach { $0.resume(throwing: CancellationError()) }
             if backgroundSessionCreated {
                 backgroundSession.getAllTasks { tasks in
@@ -723,6 +817,13 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         var redownloadRounds = 0
         while true {
             do {
+                if job.isBackgroundWholeFile, !job.isComplete {
+                    // A whole-file background task owns
+                    // it (.114); its delegate or the
+                    // foreground return resumes us.
+                    LCUtils.zcLog("[ZC] download engine foreground parked, background whole-file owns url=\(job.record.url)")
+                    return
+                }
                 if job.total < 0 {
                     try await probeFirstChunk(job)
                 }
@@ -756,9 +857,28 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
                     if redownloadRounds > 3 { throw ZCDownloadError.chunkMissing(0) }
                     continue
                 }
-                // Workers drained with chunks still
-                // owned by the background session; its
-                // delegate finishes or resumes us.
+                job.lock.lock()
+                let backgroundOwned = !job.backgroundChunks.isEmpty || job.backgroundWholeFile
+                job.lock.unlock()
+                if backgroundOwned {
+                    // Workers drained with chunks still
+                    // owned by the background session;
+                    // its delegate finishes or resumes us.
+                    return
+                }
+                // Drained incomplete with nobody owning
+                // the gap (.114): the queue skipped a
+                // chunk the background session held,
+                // that task then failed after the
+                // foreground return, and the monotonic
+                // queue never revisited it — the waiter
+                // stranded. Loop with a fresh queue.
+                redownloadRounds += 1
+                if redownloadRounds > 3 { throw ZCDownloadError.stalledOut }
+                LCUtils.zcLog("[ZC] download engine workers drained incomplete, re-queueing url=\(job.record.url) bytes=\(job.downloadedBytes)/\(job.total)")
+                continue
+            } catch is BackgroundParkedError {
+                LCUtils.zcLog("[ZC] download engine foreground parked for background url=\(job.record.url)")
                 return
             } catch is CancellationError {
                 // cancel() already resumed the continuation.
@@ -792,9 +912,11 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             do {
                 ensureStorage(job)
                 (status, finalURL, total, firstChunk) = try await streamChunk(
-                    job: job, url: url, chunk: 0, from: 0, to: Self.chunkSize - 1, probing: true
+                    job: job, url: url, chunk: 0, from: 0, to: Self.probeBytes - 1, probing: true
                 )
                 break
+            } catch is BackgroundParkedError {
+                throw BackgroundParkedError()
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -837,6 +959,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             job.probeBytes = 0
             job.lock.unlock()
             persist(job)
+            LCUtils.zcLog("[ZC] download engine single-stream (range ignored) total=\(job.total) have=\(firstChunk) url=\(job.record.url)")
             if total >= 0, firstChunk < total {
                 // Body ended early; retry the remainder as
                 // a fresh single stream from the offset.
@@ -858,7 +981,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         }
         job.lock.unlock()
         persist(job)
-        LCUtils.zcLog("[ZC] download engine chunked total=\(total) chunks=\(count)")
+        LCUtils.zcLog("[ZC] download engine chunked total=\(total) chunks=\(count) probeBytes=\(firstChunk) workers=\(Self.initialWorkers)->\(Self.maxWorkers)")
     }
 
     /// Single-stream remainder for range-ignoring servers:
@@ -876,6 +999,8 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             let have = job.downloadedBytes
             do {
                 try await streamPlain(job: job, url: url, skip: have)
+            } catch is BackgroundParkedError {
+                throw BackgroundParkedError()
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -889,8 +1014,8 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
     private func runWorkers(_ job: Job) async throws {
         // Work-stealing queue: workers pull the next
         // incomplete chunk. Ramp: start at initialWorkers,
-        // add one every 1.5s up to maxWorkers while work
-        // remains and no stall just happened.
+        // double every 1.5s up to maxWorkers while work
+        // remains and no stall just happened (.114).
         let queue = ChunkQueue(job: job)
         try await withThrowingTaskGroup(of: Void.self) { group in
             var workers = 0
@@ -914,15 +1039,22 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             }
             for _ in 0..<Self.initialWorkers { spawn() }
             while workers < Self.maxWorkers {
-                if job.isCancelled { break }
+                if job.isCancelled || job.isBackgroundWholeFile { break }
                 try await Task.sleep(for: .seconds(1.5))
                 if await queue.isDrained { break }
                 if await queue.stalledRecently {
                     lastStall = Date()
                 }
                 if Date().timeIntervalSince(lastStall) > 3 {
-                    spawn()
-                    LCUtils.zcLog("[ZC] download engine ramp workers=\(workers)")
+                    // Double, don't creep (.114):
+                    // +1 per 1.5 s took ~18 s to
+                    // reach 16, most of a small
+                    // package's life at partial
+                    // speed. 4 -> 8 -> 16 in ~3 s,
+                    // still gated on no recent stall.
+                    let target = min(Self.maxWorkers, workers * 2)
+                    while workers < target { spawn() }
+                    LCUtils.zcLog("[ZC] download engine ramp workers=\(workers) bytes=\(job.downloadedBytes)/\(job.total)")
                 }
             }
             try await group.waitForAll()
@@ -952,6 +1084,8 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
                     from: range.start + have, to: range.end, probing: false
                 )
                 return
+            } catch is BackgroundParkedError {
+                throw BackgroundParkedError()
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -979,7 +1113,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         applyCachePolicy(&request, job: job)
 
         let state = StreamState()
-        let delegate = StreamDelegate(state: state, onResponse: { [weak self] status, total, finalURL in
+        let handler = StreamHandler(state: state, onResponse: { [weak self] status, total, finalURL in
             // The response head already names the
             // total (Content-Range / length): publish
             // it now so probe progress is a real
@@ -1000,9 +1134,10 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             // a partial chunk 0; the probe starts at 0.
             truncateChunk(job: job, chunk: 0, to: 0)
         }
-        let session = URLSession(configuration: foregroundSession.configuration, delegate: delegate, delegateQueue: nil)
+        let (slot, session) = pool.acquire()
         let task = session.dataTask(with: request)
         state.task = task
+        pool.register(task: task, handler: handler)
         job.lock.lock()
         job.foregroundTasks[chunk] = task
         job.lock.unlock()
@@ -1019,6 +1154,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
                 try? await Task.sleep(for: .seconds(2))
                 if state.secondsSinceByte > Self.stallSeconds {
                     LCUtils.zcLog("[ZC] download engine chunk \(chunk) stalled, cutting connection")
+                    state.markStalled()
                     task.cancel()
                     return
                 }
@@ -1026,7 +1162,10 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         }
         defer {
             watchdog.cancel()
-            session.finishTasksAndInvalidate()
+            // Warm session back to the pool; a stalled
+            // one is discarded so its TCP connection
+            // actually closes (.114).
+            pool.release(slot: slot, session: session, discard: state.isStalled)
         }
 
         task.resume()
@@ -1036,6 +1175,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             task.cancel()
         }
 
+        if job.isBackgroundWholeFile { throw BackgroundParkedError() }
         // cancel()/discard() cut this connection:
         // that is a cancellation, never a stall
         // retry (.113). The detached worker task
@@ -1076,7 +1216,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         applyCachePolicy(&request, job: job)
         let state = StreamState()
         var skipped: Int64 = 0
-        let delegate = StreamDelegate(state: state) { [weak self] data in
+        let handler = StreamHandler(state: state) { [weak self] data in
             guard let self else { return }
             var slice = data
             if skipped < skip {
@@ -1088,13 +1228,29 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
                 self.appendChunkData(job: job, chunk: 0, data: slice, state: state)
             }
         }
-        let session = URLSession(configuration: foregroundSession.configuration, delegate: delegate, delegateQueue: nil)
+        let (slot, session) = pool.acquire()
         let task = session.dataTask(with: request)
         state.task = task
+        pool.register(task: task, handler: handler)
+        // Registered like a chunk stream (.114) so
+        // the background handoff can cut it; before,
+        // a single-stream download was invisible to
+        // the handoff and simply stopped suspended.
+        job.lock.lock()
+        job.foregroundTasks[0] = task
+        job.lock.unlock()
+        defer {
+            job.lock.lock()
+            if job.foregroundTasks[0] === task {
+                job.foregroundTasks[0] = nil
+            }
+            job.lock.unlock()
+        }
         let watchdog = Task {
             while !state.isDone {
                 try? await Task.sleep(for: .seconds(2))
                 if state.secondsSinceByte > Self.stallSeconds {
+                    state.markStalled()
                     task.cancel()
                     return
                 }
@@ -1102,7 +1258,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         }
         defer {
             watchdog.cancel()
-            session.finishTasksAndInvalidate()
+            pool.release(slot: slot, session: session, discard: state.isStalled)
         }
         task.resume()
         try await withTaskCancellationHandler {
@@ -1110,6 +1266,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         } onCancel: {
             task.cancel()
         }
+        if job.isBackgroundWholeFile { throw BackgroundParkedError() }
         if job.isCancelled { throw CancellationError() }
         if let error = state.error {
             if (error as NSError).code == NSURLErrorCancelled {
@@ -1124,6 +1281,32 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         if (400...599).contains(state.status) {
             throw ZCDownloadError.http(state.status)
         }
+    }
+
+    /// The chunk's open file, created on first use.
+    /// Caller holds job.lock.
+    private func chunkHandle(job: Job, chunk: Int) throws -> FileHandle {
+        if let handle = job.chunkHandles[chunk] { return handle }
+        let fm = FileManager.default
+        try fm.createDirectory(at: job.directory, withIntermediateDirectories: true)
+        let file = job.chunkFile(chunk)
+        if !fm.fileExists(atPath: file.path) {
+            fm.createFile(atPath: file.path, contents: nil)
+        }
+        let handle = try FileHandle(forWritingTo: file)
+        job.chunkHandles[chunk] = handle
+        return handle
+    }
+
+    /// Closes every open chunk file (finish, cancel,
+    /// discard, whole-file adoption). Caller does
+    /// not hold job.lock.
+    private func closeChunkHandles(_ job: Job) {
+        job.lock.lock()
+        let handles = Array(job.chunkHandles.values)
+        job.chunkHandles = [:]
+        job.lock.unlock()
+        handles.forEach { try? $0.close() }
     }
 
     private func appendChunkData(job: Job, chunk: Int, data: Data, state: StreamState) {
@@ -1161,26 +1344,24 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
                 slice = slice.prefix(Int(remaining))
             }
         }
-        let file = job.chunkFile(chunk)
         let offset: Int64
         if chunk < job.chunkBytes.count {
             offset = job.chunkBytes[chunk]
         } else {
-            // Probe phase (no byte table yet): append
-            // at the file's current end.
-            offset = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int64 ?? 0
+            // Probe phase (no byte table yet): the
+            // probe byte count is the file end.
+            offset = job.probeBytes
         }
         do {
-            let fm = FileManager.default
-            try fm.createDirectory(at: job.directory, withIntermediateDirectories: true)
-            if !fm.fileExists(atPath: file.path) {
-                fm.createFile(atPath: file.path, contents: nil)
-            }
-            let handle = try FileHandle(forWritingTo: file)
-            defer { try? handle.close() }
+            // Reused handle (.114): seek+write only.
+            // No per-callback createDirectory /
+            // open / truncate / close under the lock;
+            // a stale tail past the byte table is
+            // trimmed by reconcile/merge, never
+            // merged as payload.
+            let handle = try chunkHandle(job: job, chunk: chunk)
             try handle.seek(toOffset: UInt64(offset))
             try handle.write(contentsOf: slice)
-            try handle.truncate(atOffset: UInt64(offset + Int64(slice.count)))
         } catch {
             job.lock.unlock()
             LCUtils.zcLog("[ZC] download engine chunk \(chunk) write failed: \(error.localizedDescription) url=\(job.record.url)")
@@ -1200,6 +1381,10 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
     }
 
     private func truncateChunk(job: Job, chunk: Int, to bytes: Int64) {
+        job.lock.lock()
+        let cached = job.chunkHandles.removeValue(forKey: chunk)
+        job.lock.unlock()
+        if let cached { try? cached.close() }
         ensureStorage(job)
         let file = job.chunkFile(chunk)
         if !FileManager.default.fileExists(atPath: file.path) {
@@ -1263,6 +1448,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         job.continuations = []
         job.lock.unlock()
 
+        closeChunkHandles(job)
         do {
             try merge(job)
             persist(job)
@@ -1317,11 +1503,25 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             guard size >= range.end - range.start + 1 else {
                 throw ZCDownloadError.chunkMissing(index)
             }
-            let data = try Data(contentsOf: file)
-            // Only the chunk's own bytes merge
-            // (2.0.0.53): a file longer than its
-            // range is a stale tail, never payload.
-            try out.write(contentsOf: data.prefix(Int(range.end - range.start + 1)))
+            // Streamed merge (.114): a single-stream
+            // job's one chunk is the whole package,
+            // and Data(contentsOf:) loaded it entire
+            // into memory at finish. Only the chunk's
+            // own bytes merge (2.0.0.53): a file
+            // longer than its range is a stale tail,
+            // never payload.
+            let input = try FileHandle(forReadingFrom: file)
+            var remaining = range.end - range.start + 1
+            while remaining > 0 {
+                let piece = try input.read(upToCount: Int(min(remaining, 1 << 20))) ?? Data()
+                if piece.isEmpty { break }
+                try out.write(contentsOf: piece)
+                remaining -= Int64(piece.count)
+            }
+            try? input.close()
+            guard remaining == 0 else {
+                throw ZCDownloadError.chunkMissing(index)
+            }
         }
         try out.close()
         if fm.fileExists(atPath: job.destination.path) {
@@ -1356,9 +1556,12 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         let foreground = Array(job.foregroundTasks.values)
         job.foregroundTasks = [:]
         job.backgroundChunks = []
+        job.backgroundWholeFile = false
+        job.backgroundWholeFileFrom = 0
         job.backgroundTaskBytes = [:]
         job.lock.unlock()
         foreground.forEach { $0.cancel() }
+        closeChunkHandles(job)
         persist(job)
         if backgroundSessionCreated {
             backgroundSession.getAllTasks { tasks in
@@ -1376,7 +1579,10 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
     /// Every backgrounding signal lands here (scene and
     /// app level; the second call is a no-op). Runs under
     /// a background-task assertion so suspension cannot
-    /// cut the handoff midway (SourceBox 1.0.33).
+    /// cut the handoff midway (SourceBox 1.0.33). The
+    /// assertion ends when the background tasks exist;
+    /// nsurlsessiond carries them from there, suspended
+    /// or terminated, and wakes the app on completion.
     private func handOffToBackground() {
         var assertion = UIBackgroundTaskIdentifier.invalid
         assertion = UIApplication.shared.beginBackgroundTask(withName: "zc-download-handoff") {
@@ -1394,39 +1600,80 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         lock.lock()
         let active = jobs.values.filter { !$0.finished && !$0.isCancelled }
         lock.unlock()
+        LCUtils.zcLog("[ZC] download engine bg signal activeJobs=\(active.count) state=\(UIApplication.shared.applicationState.rawValue)")
         for job in active {
-            job.lock.lock()
-            let hasContinuation = !job.continuations.isEmpty
-            job.lock.unlock()
-            // A range-ignoring job can't ride the
-            // background session's ranged tasks
-            // (2.0.0.53); it resumes as one stream
-            // when the app returns.
-            guard hasContinuation, job.total > 0, !job.singleStream else { continue }
-            persist(job)
-            var handed = 0
-            for index in 0..<job.chunkCount {
-                job.lock.lock()
-                let have = job.chunkBytes[index]
-                let range = job.chunkRange(index)
-                let already = job.backgroundChunks.contains(index)
-                job.lock.unlock()
-                guard have < range.end - range.start + 1, !already else { continue }
-                makeBackgroundTask(job: job, chunk: index, from: range.start + have, to: range.end)
-                handed += 1
-            }
-            if handed > 0 {
-                // Cut the foreground streams for the
-                // chunks just handed off, so a chunk is
-                // never written by two connections.
-                job.lock.lock()
-                let cut = job.foregroundTasks.filter { job.backgroundChunks.contains($0.key) }
-                for key in cut.keys { job.foregroundTasks[key] = nil }
-                job.lock.unlock()
-                cut.values.forEach { $0.cancel() }
-                LCUtils.zcLog("[ZC] download engine bg handoff chunks=\(handed) url=\(job.record.url)")
-            }
+            handOff(job: job, force: false, excluding: [])
         }
+    }
+
+    /// Hands one job to the background session.
+    /// Chunked jobs hand every unfinished chunk
+    /// remainder (the session queues them; a download
+    /// can finish entirely in the background).
+    /// Single-stream and still-probing jobs hand one
+    /// whole-file task (.114): before, both were
+    /// skipped outright — no background task, the
+    /// assertion ended, suspension froze the stream
+    /// and the download simply stopped in the
+    /// background, which is exactly what Jonny saw.
+    /// `force` is the background delegate re-handing a
+    /// job it already owned in a relaunched process
+    /// (no waiter this process); `excluding` parks
+    /// chunks that exhausted background retries.
+    @discardableResult
+    private func handOff(job: Job, force: Bool, excluding: Set<Int>) -> Bool {
+        job.lock.lock()
+        let hasContinuation = !job.continuations.isEmpty
+        let alreadyWhole = job.backgroundWholeFile
+        let single = job.singleStream
+        let probing = job.chunkBytes.isEmpty
+        job.lock.unlock()
+        guard force || hasContinuation else {
+            LCUtils.zcLog("[ZC] download engine bg handoff skipped no waiter url=\(job.record.url) bytes=\(job.downloadedBytes)/\(job.total)")
+            return false
+        }
+        guard !alreadyWhole else {
+            LCUtils.zcLog("[ZC] download engine bg handoff already whole-file url=\(job.record.url)")
+            return false
+        }
+        persist(job)
+        if single || probing {
+            makeWholeFileBackgroundTask(job: job, from: single ? job.downloadedBytes : 0)
+            job.lock.lock()
+            let cut = Array(job.foregroundTasks.values)
+            job.foregroundTasks = [:]
+            job.lock.unlock()
+            cut.forEach { $0.cancel() }
+            LCUtils.zcLog("[ZC] download engine bg handoff mode=whole-file reason=\(single ? "single-stream" : "probing") bytes=\(job.downloadedBytes)/\(job.total) url=\(job.record.url)")
+            return true
+        }
+        var handed = 0
+        for index in 0..<job.chunkCount {
+            if excluding.contains(index) { continue }
+            job.lock.lock()
+            let have = job.chunkBytes[index]
+            let range = job.chunkRange(index)
+            let already = job.backgroundChunks.contains(index)
+            job.lock.unlock()
+            guard have < range.end - range.start + 1, !already else { continue }
+            makeBackgroundTask(job: job, chunk: index, from: range.start + have, to: range.end)
+            handed += 1
+        }
+        if handed > 0 {
+            // Cut the foreground streams for the
+            // chunks just handed off, so a chunk is
+            // never written by two connections. The
+            // cut streams see their chunk in
+            // backgroundChunks and park; they do not
+            // retry behind the background session.
+            job.lock.lock()
+            let cut = job.foregroundTasks.filter { job.backgroundChunks.contains($0.key) }
+            for key in cut.keys { job.foregroundTasks[key] = nil }
+            job.lock.unlock()
+            cut.values.forEach { $0.cancel() }
+        }
+        LCUtils.zcLog("[ZC] download engine bg handoff mode=chunked handed=\(handed)/\(job.chunkCount) bytes=\(job.downloadedBytes)/\(job.total) url=\(job.record.url)")
+        return handed > 0
     }
 
     private func makeBackgroundTask(job: Job, chunk: Int, from: Int64, to: Int64) {
@@ -1444,21 +1691,187 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         task.resume()
     }
 
+    /// Whole-file background task for range-ignoring
+    /// or still-probing jobs (.114): a plain GET the
+    /// background session carries to completion; the
+    /// landed file becomes chunk 0 whole. Foreground
+    /// bytes stay on disk meanwhile, so a failed
+    /// background attempt resumes from them instead
+    /// of from zero.
+    private func makeWholeFileBackgroundTask(job: Job, from: Int64) {
+        guard let url = job.finalURL ?? URL(string: job.record.url) else { return }
+        var request = URLRequest(url: url)
+        if from > 0 {
+            request.setValue("bytes=\(from)-", forHTTPHeaderField: "Range")
+        }
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        applyCachePolicy(&request, job: job)
+        let task = backgroundSession.downloadTask(with: request)
+        task.taskDescription = "\(job.record.id)|0|whole"
+        job.lock.lock()
+        job.backgroundWholeFile = true
+        job.backgroundWholeFileFrom = from
+        job.backgroundChunks.insert(0)
+        job.backgroundTaskBytes[task.taskIdentifier] = 0
+        job.lock.unlock()
+        task.resume()
+    }
+
+    /// After a background chunk lands/fails: in the
+    /// background, re-hand what is missing to the
+    /// background session (never start foreground
+    /// streams in a suspended process — they froze
+    /// mid-chunk and burned stall retries); in the
+    /// foreground, resume foreground workers (.114).
+    private func continueOrResume(job: Job, excluding: Set<Int> = []) {
+        if UIApplication.shared.applicationState == .background {
+            handOff(job: job, force: true, excluding: excluding)
+        } else {
+            resumeForeground()
+        }
+    }
+
     /// Foreground return: chunks the background session
-    /// is not carrying go back to foreground workers.
+    /// is not carrying go back to foreground workers;
+    /// a whole-file background task keeps ownership
+    /// until it lands, unless it no longer exists.
     private func resumeForeground() {
+        guard UIApplication.shared.applicationState != .background else { return }
         lock.lock()
         let active = jobs.values.filter { !$0.finished && !$0.isCancelled }
         lock.unlock()
         for job in active {
             job.lock.lock()
             let waiting = !job.continuations.isEmpty
+            let whole = job.backgroundWholeFile
+            let bgChunks = job.backgroundChunks.count
             job.lock.unlock()
-            if waiting {
+            guard waiting else { continue }
+            LCUtils.zcLog("[ZC] download engine fg resume bytes=\(job.downloadedBytes)/\(job.total) bgChunks=\(bgChunks) wholeFile=\(whole) url=\(job.record.url)")
+            if whole {
+                verifyWholeFileOwnership(job: job)
+            } else {
                 startWorkers(job)
             }
         }
         reconcile()
+    }
+
+    /// A whole-file flag with no living background
+    /// task (task died with a previous process and
+    /// its events were already consumed) would park
+    /// the job forever; clear it and resume (.114).
+    private func verifyWholeFileOwnership(job: Job) {
+        guard backgroundSessionCreated else {
+            job.lock.lock()
+            job.backgroundWholeFile = false
+            job.backgroundChunks.remove(0)
+            job.lock.unlock()
+            startWorkers(job)
+            return
+        }
+        backgroundSession.getAllTasks { [weak self] tasks in
+            guard let self else { return }
+            let alive = tasks.contains {
+                $0.taskDescription == "\(job.record.id)|0|whole"
+                    && $0.state != .completed && $0.state != .canceling
+            }
+            if alive {
+                LCUtils.zcLog("[ZC] download engine fg resume: background whole-file still owns url=\(job.record.url)")
+                return
+            }
+            job.lock.lock()
+            job.backgroundWholeFile = false
+            job.backgroundChunks.remove(0)
+            let waiting = !job.continuations.isEmpty
+            job.lock.unlock()
+            LCUtils.zcLog("[ZC] download engine fg resume: whole-file task gone, foreground resumes bytes=\(job.downloadedBytes)/\(job.total) url=\(job.record.url)")
+            if waiting { self.startWorkers(job) }
+        }
+    }
+
+    // MARK: Background reattach
+
+    private var reattachDone = false
+    private var reattachInFlight = false
+    private var reattachWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Rebuilds background ownership from the
+    /// session's living tasks after a relaunch
+    /// (.114): without it, backgroundChunks started
+    /// empty and foreground workers re-downloaded
+    /// chunks the background session was already
+    /// carrying — two writers, one chunk file.
+    private func kickReattach() {
+        lock.lock()
+        if reattachDone || reattachInFlight {
+            lock.unlock()
+            return
+        }
+        reattachInFlight = true
+        lock.unlock()
+        backgroundSession.getAllTasks { [weak self] tasks in
+            guard let self else { return }
+            var attached = 0
+            for task in tasks {
+                guard let description = task.taskDescription else { continue }
+                let parts = description.split(separator: "|")
+                guard parts.count == 2 || parts.count == 3,
+                      let chunk = Int(parts[1]) else { continue }
+                self.lock.lock()
+                let job = self.jobs[String(parts[0])]
+                self.lock.unlock()
+                guard let job, !job.finished, !job.isCancelled else { continue }
+                job.lock.lock()
+                job.backgroundChunks.insert(chunk)
+                if parts.count == 3 { job.backgroundWholeFile = true }
+                job.backgroundTaskBytes[task.taskIdentifier] = task.countOfBytesReceived
+                job.lock.unlock()
+                attached += 1
+            }
+            if attached > 0 {
+                LCUtils.zcLog("[ZC] download engine bg reattach tasks=\(attached)")
+            }
+            self.lock.lock()
+            self.reattachDone = true
+            self.reattachInFlight = false
+            let waiters = self.reattachWaiters
+            self.reattachWaiters = []
+            self.lock.unlock()
+            waiters.forEach { $0.resume() }
+        }
+    }
+
+    /// First download of the process waits for the
+    /// reattach, so foreground workers never race a
+    /// background task for the same chunk (.114).
+    private func ensureReattached() async {
+        lock.lock()
+        if reattachDone {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+        kickReattach()
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if reattachDone {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                reattachWaiters.append(continuation)
+                lock.unlock()
+            }
+        }
+    }
+
+    private func reattachBackgroundTasks() {
+        lock.lock()
+        let hasIncomplete = jobs.values.contains { !$0.finished }
+        lock.unlock()
+        if hasIncomplete {
+            kickReattach()
+        }
     }
 
     // MARK: Stream plumbing
@@ -1473,6 +1886,7 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         private var _finalURL: URL?
         private var _error: Error?
         private var _writeError: Error?
+        private var _stalled = false
         private var continuation: CheckedContinuation<Void, Error>?
         var task: URLSessionDataTask?
 
@@ -1489,6 +1903,8 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             lock.unlock()
         }
         var isDone: Bool { lock.lock(); defer { lock.unlock() }; return _done }
+        var isStalled: Bool { lock.lock(); defer { lock.unlock() }; return _stalled }
+        func markStalled() { lock.lock(); _stalled = true; lock.unlock() }
         var secondsSinceByte: TimeInterval {
             lock.lock()
             defer { lock.unlock() }
@@ -1535,10 +1951,12 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
         }
     }
 
-    private final class StreamDelegate: NSObject, URLSessionDataDelegate {
-        private let state: StreamState
-        private let onResponse: ((Int, Int64, URL?) -> Void)?
-        private let onData: (Data) -> Void
+    /// One stream's callbacks, routed by the pool
+    /// delegate (.114).
+    private final class StreamHandler: @unchecked Sendable {
+        let state: StreamState
+        let onResponse: ((Int, Int64, URL?) -> Void)?
+        let onData: (Data) -> Void
 
         init(state: StreamState,
              onResponse: ((Int, Int64, URL?) -> Void)? = nil,
@@ -1547,8 +1965,91 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             self.onResponse = onResponse
             self.onData = onData
         }
+    }
+
+    /// Warm session pool (.114, the standalone
+    /// box's SessionPool shape): one data task per
+    /// session, so each worker owns a real TCP
+    /// connection HTTP/2 cannot multiplex away,
+    /// and sessions survive across chunks/jobs
+    /// instead of a fresh handshake every 4 MB.
+    /// The pool is the sessions' delegate and
+    /// routes callbacks to the stream's handler.
+    private final class ForegroundPool: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        /// 5 box jobs x 16 workers, plus host
+        /// downloads sharing the one core.
+        private static let maxSessions = 96
+        private let lock = NSLock()
+        private var sessions: [URLSession] = []
+        private var busy: [Bool] = []
+        private var dead: [Bool] = []
+        private var handlers: [ObjectIdentifier: StreamHandler] = [:]
+
+        private func makeSession() -> URLSession {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpMaximumConnectionsPerHost = 32
+            config.urlCache = nil
+            config.timeoutIntervalForRequest = 60
+            config.timeoutIntervalForResource = 3600
+            config.waitsForConnectivity = false
+            return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        }
+
+        /// Borrows a session; a nil slot is an
+        /// overflow transient, discarded on release.
+        func acquire() -> (slot: Int?, session: URLSession) {
+            lock.lock()
+            defer { lock.unlock() }
+            if let free = busy.indices.first(where: { !busy[$0] && !dead[$0] }) {
+                busy[free] = true
+                return (free, sessions[free])
+            }
+            if let slot = dead.firstIndex(of: true) {
+                sessions[slot] = makeSession()
+                dead[slot] = false
+                busy[slot] = true
+                return (slot, sessions[slot])
+            }
+            guard sessions.count < Self.maxSessions else {
+                return (nil, makeSession())
+            }
+            let session = makeSession()
+            sessions.append(session)
+            busy.append(true)
+            dead.append(false)
+            return (sessions.count - 1, session)
+        }
+
+        func register(task: URLSessionDataTask, handler: StreamHandler) {
+            lock.lock()
+            handlers[ObjectIdentifier(task)] = handler
+            lock.unlock()
+        }
+
+        func release(slot: Int?, session: URLSession, discard: Bool) {
+            lock.lock()
+            if let slot, sessions.indices.contains(slot), sessions[slot] === session {
+                busy[slot] = false
+                if discard { dead[slot] = true }
+                lock.unlock()
+                if discard { session.invalidateAndCancel() }
+            } else {
+                lock.unlock()
+                session.invalidateAndCancel()
+            }
+        }
+
+        private func handler(for task: URLSessionTask) -> StreamHandler? {
+            lock.lock()
+            defer { lock.unlock() }
+            return handlers[ObjectIdentifier(task)]
+        }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            guard let handler = handler(for: dataTask) else {
+                completionHandler(.cancel)
+                return
+            }
             let http = response as? HTTPURLResponse
             var total: Int64 = -1
             if let range = http?.value(forHTTPHeaderField: "Content-Range"),
@@ -1557,18 +2058,22 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
             } else if response.expectedContentLength > 0 {
                 total = response.expectedContentLength
             }
-            state.noteResponse(status: http?.statusCode ?? 0, total: total, finalURL: response.url)
-            onResponse?(http?.statusCode ?? 0, total, response.url)
+            handler.state.noteResponse(status: http?.statusCode ?? 0, total: total, finalURL: response.url)
+            handler.onResponse?(http?.statusCode ?? 0, total, response.url)
             completionHandler(.allow)
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            state.note(bytes: Int64(data.count))
-            onData(data)
+            guard let handler = handler(for: dataTask) else { return }
+            handler.state.note(bytes: Int64(data.count))
+            handler.onData(data)
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            state.finish(error: error)
+            lock.lock()
+            let handler = handlers.removeValue(forKey: ObjectIdentifier(task))
+            lock.unlock()
+            handler?.state.finish(error: error)
         }
     }
 
@@ -1616,78 +2121,224 @@ public final class ZCDownloadEngine: NSObject, @unchecked Sendable {
 
 extension ZCDownloadEngine: URLSessionDownloadDelegate {
     public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard let (job, chunk) = jobAndChunk(for: downloadTask), !job.isCancelled else { return }
+        guard let (job, _, whole) = jobAndChunk(for: downloadTask), !job.isCancelled else { return }
         job.lock.lock()
         let previous = job.backgroundTaskBytes[downloadTask.taskIdentifier] ?? 0
         job.backgroundTaskBytes[downloadTask.taskIdentifier] = totalBytesWritten
         job.lock.unlock()
         if totalBytesWritten > previous {
             // Background bytes count toward progress but
-            // land in the chunk file only on finish.
+            // land in the chunk file only on finish. A
+            // whole-file task's bytes are the file's own
+            // (.114), not an addition to foreground bytes.
+            let bytes: Int64
+            let total: Int64
+            if whole {
+                job.lock.lock()
+                let from = job.backgroundWholeFileFrom
+                job.lock.unlock()
+                bytes = from + totalBytesWritten
+                total = job.total > 0 ? job.total : from + max(totalBytesExpectedToWrite, 0)
+            } else {
+                job.lock.lock()
+                let inFlight = job.backgroundTaskBytes.values.reduce(0, +)
+                job.lock.unlock()
+                bytes = job.downloadedBytes + inFlight
+                total = job.total
+            }
             job.lock.lock()
-            let inFlight = job.backgroundTaskBytes.values.reduce(0, +)
-            job.lock.unlock()
-            let bytes = job.downloadedBytes + inFlight
-            job.lock.lock()
-            let progress = job.meter.report(bytes: bytes, total: job.total)
+            let progress = job.meter.report(bytes: bytes, total: total)
             let callback = job.onProgress
             job.lock.unlock()
             if let progress, let callback {
                 Task { @MainActor in callback(progress) }
             }
         }
-        _ = chunk
     }
 
     public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard let (job, chunk) = jobAndChunk(for: downloadTask), !job.isCancelled else { return }
+        guard let (job, chunk, whole) = jobAndChunk(for: downloadTask), !job.isCancelled else { return }
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        if whole {
+            finishWholeFile(job: job, status: status, location: location, taskID: downloadTask.taskIdentifier)
+            return
+        }
         job.lock.lock()
         job.backgroundChunks.remove(chunk)
         job.backgroundTaskBytes[downloadTask.taskIdentifier] = nil
-        let have = job.chunkBytes[chunk]
+        let have = chunk < job.chunkBytes.count ? job.chunkBytes[chunk] : 0
         let range = job.chunkRange(chunk)
         job.lock.unlock()
 
         guard status == 206 else {
-            // Range refused in the background: leave the
-            // chunk to foreground workers.
-            LCUtils.zcLog("[ZC] download engine bg chunk \(chunk) status=\(status), foreground will retry")
-            resumeForeground()
+            // Range refused in the background: re-hand
+            // in the background, foreground-retry on
+            // return (.114; before, resumeForeground
+            // started foreground streams while still
+            // suspended and they froze mid-chunk).
+            LCUtils.zcLog("[ZC] download engine bg chunk \(chunk) status=\(status)")
+            continueOrResume(job: job, excluding: backgroundRetryExclusion(job: job, chunk: chunk))
             return
         }
         // The downloaded file is the chunk remainder:
         // append it to the chunk file.
+        var landed = false
         if let data = try? Data(contentsOf: location) {
             let expected = (range.end - range.start + 1) - have
             if Int64(data.count) == expected {
                 appendChunkData(job: job, chunk: chunk, data: data, state: StreamState())
                 persist(job)
-                LCUtils.zcLog("[ZC] download engine bg chunk \(chunk) landed")
+                landed = true
+                LCUtils.zcLog("[ZC] download engine bg chunk \(chunk) landed bytes=\(job.downloadedBytes)/\(job.total)")
             } else {
-                LCUtils.zcLog("[ZC] download engine bg chunk \(chunk) size \(data.count) != \(expected), foreground will retry")
+                LCUtils.zcLog("[ZC] download engine bg chunk \(chunk) size \(data.count) != \(expected)")
             }
         }
         reconcileChunkBytesFromDisk(job)
         if job.isComplete {
             if !finishJob(job) {
-                resumeForeground()
+                continueOrResume(job: job)
             }
         } else {
+            continueOrResume(job: job, excluding: landed ? [] : backgroundRetryExclusion(job: job, chunk: chunk))
+        }
+    }
+
+    /// A whole-file background task landed (.114):
+    /// adopt the file as chunk 0 whole and finish.
+    /// A short or refused body keeps the foreground
+    /// bytes and retries (background, capped) or
+    /// resumes in the foreground.
+    private func finishWholeFile(job: Job, status: Int, location: URL, taskID: Int) {
+        let size = (try? FileManager.default.attributesOfItem(atPath: location.path))?[.size] as? Int64 ?? 0
+        job.lock.lock()
+        job.backgroundChunks.remove(0)
+        job.backgroundWholeFile = false
+        job.backgroundWholeFileFrom = 0
+        job.backgroundTaskBytes[taskID] = nil
+        let knownTotal = job.total
+        let from = job.backgroundWholeFileFrom
+        job.backgroundWholeFileFrom = 0
+        job.lock.unlock()
+        if status == 206, from > 0, knownTotal > from, size > 0 {
+            // The remainder landed (or part of it):
+            // append streamed, keep every byte, and
+            // finish or resume from the new offset.
+            let take = min(size, knownTotal - from)
+            closeChunkHandles(job)
+            ensureStorage(job)
+            do {
+                let input = try FileHandle(forReadingFrom: location)
+                let output = try FileHandle(forWritingTo: job.chunkFile(0))
+                try output.seek(toOffset: UInt64(from))
+                var remaining = take
+                while remaining > 0 {
+                    let piece = try input.read(upToCount: Int(min(remaining, 1 << 20))) ?? Data()
+                    if piece.isEmpty { break }
+                    try output.write(contentsOf: piece)
+                    remaining -= Int64(piece.count)
+                }
+                try? input.close()
+                try? output.close()
+                guard remaining == 0 else { throw ZCDownloadError.chunkMissing(0) }
+            } catch {
+                LCUtils.zcLog("[ZC] download engine bg whole-file remainder append failed: \(error.localizedDescription) url=\(job.record.url)")
+                retryWholeFileOrResume(job: job)
+                return
+            }
+            job.lock.lock()
+            job.singleStream = true
+            job.chunkBytes = [from + take]
+            job.probeBytes = 0
+            job.backgroundWholeFileRetries = 0
+            job.lock.unlock()
+            persist(job)
+            LCUtils.zcLog("[ZC] download engine bg whole-file remainder landed bytes=\(from + take)/\(knownTotal) url=\(job.record.url)")
+            if job.isComplete {
+                if !finishJob(job) { continueOrResume(job: job) }
+            } else {
+                retryWholeFileOrResume(job: job)
+            }
+            return
+        }
+        guard (200...299).contains(status), size > 0, knownTotal <= 0 || size >= knownTotal else {
+            LCUtils.zcLog("[ZC] download engine bg whole-file refused status=\(status) size=\(size) knownTotal=\(knownTotal) url=\(job.record.url)")
+            retryWholeFileOrResume(job: job)
+            return
+        }
+        closeChunkHandles(job)
+        ensureStorage(job)
+        let destination = job.chunkFile(0)
+        do {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: location, to: destination)
+        } catch {
+            LCUtils.zcLog("[ZC] download engine bg whole-file adopt failed: \(error.localizedDescription) url=\(job.record.url)")
+            retryWholeFileOrResume(job: job)
+            return
+        }
+        job.lock.lock()
+        job.singleStream = true
+        job.total = size
+        job.chunkBytes = [size]
+        job.probeBytes = 0
+        job.backgroundWholeFileRetries = 0
+        job.lock.unlock()
+        persist(job)
+        LCUtils.zcLog("[ZC] download engine bg whole-file landed bytes=\(size) url=\(job.record.url)")
+        if !finishJob(job) {
+            continueOrResume(job: job)
+        }
+    }
+
+    /// Whole-file background failure: two background
+    /// retries, then park for the foreground return
+    /// (bytes on disk are kept either way).
+    private func retryWholeFileOrResume(job: Job) {
+        job.lock.lock()
+        job.backgroundWholeFileRetries += 1
+        let retries = job.backgroundWholeFileRetries
+        job.lock.unlock()
+        if UIApplication.shared.applicationState == .background, retries <= 2 {
+            LCUtils.zcLog("[ZC] download engine bg whole-file retry \(retries) url=\(job.record.url)")
+            handOff(job: job, force: true, excluding: [])
+        } else {
+            LCUtils.zcLog("[ZC] download engine bg whole-file parked for foreground retries=\(retries) bytes=\(job.downloadedBytes)/\(job.total) url=\(job.record.url)")
             resumeForeground()
         }
     }
 
+    /// Counts a chunk's background failure; past
+    /// three, the chunk parks for the foreground
+    /// instead of waking the process in a loop.
+    private func backgroundRetryExclusion(job: Job, chunk: Int) -> Set<Int> {
+        job.lock.lock()
+        let retries = (job.backgroundChunkRetries[chunk] ?? 0) + 1
+        job.backgroundChunkRetries[chunk] = retries
+        job.lock.unlock()
+        if retries > 3 {
+            LCUtils.zcLog("[ZC] download engine bg chunk \(chunk) parked for foreground after \(retries) failures url=\(job.record.url)")
+            return [chunk]
+        }
+        return []
+    }
+
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let downloadTask = task as? URLSessionDownloadTask,
-              let (job, chunk) = jobAndChunk(for: downloadTask) else { return }
+              let (job, chunk, whole) = jobAndChunk(for: downloadTask) else { return }
         if let error {
+            if job.isCancelled { return }
             job.lock.lock()
             job.backgroundChunks.remove(chunk)
+            if whole { job.backgroundWholeFile = false }
             job.backgroundTaskBytes[task.taskIdentifier] = nil
             job.lock.unlock()
-            LCUtils.zcLog("[ZC] download engine bg chunk \(chunk) failed: \(error.localizedDescription)")
-            resumeForeground()
+            LCUtils.zcLog("[ZC] download engine bg \(whole ? "whole-file" : "chunk \(chunk)") failed: \(error.localizedDescription) bytes=\(job.downloadedBytes)/\(job.total) url=\(job.record.url)")
+            if whole {
+                retryWholeFileOrResume(job: job)
+            } else {
+                continueOrResume(job: job, excluding: backgroundRetryExclusion(job: job, chunk: chunk))
+            }
         }
     }
 
@@ -1696,18 +2347,19 @@ extension ZCDownloadEngine: URLSessionDownloadDelegate {
         let completion = backgroundCompletion
         backgroundCompletion = nil
         lock.unlock()
+        LCUtils.zcLog("[ZC] download engine bg events finished")
         DispatchQueue.main.async {
             completion?()
         }
     }
 
-    private func jobAndChunk(for task: URLSessionDownloadTask) -> (Job, Int)? {
+    private func jobAndChunk(for task: URLSessionDownloadTask) -> (Job, Int, Bool)? {
         guard let description = task.taskDescription else { return nil }
         let parts = description.split(separator: "|")
-        guard parts.count == 2, let chunk = Int(parts[1]) else { return nil }
+        guard parts.count == 2 || parts.count == 3, let chunk = Int(parts[1]) else { return nil }
         lock.lock()
         defer { lock.unlock() }
         guard let job = jobs[String(parts[0])] else { return nil }
-        return (job, chunk)
+        return (job, chunk, parts.count == 3)
     }
 }

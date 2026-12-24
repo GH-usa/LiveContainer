@@ -16,6 +16,14 @@ final class ShareExtensionViewModel: ObservableObject {
     @Published private(set) var confirmedInstallLink: URL?
     private var installLinkProbeTask: Task<Void, Never>?
     private var installLinkProbeURL: URL?
+    /// 分享文件头是 ZIP 签名（.114）：扩展名被分享方改掉或
+    /// 丢掉的 IPA 也显示安装入口，宿主按内容判定，和链接
+    /// 安装同一根。loadPayload 时读一次，不在渲染里反复开文件。
+    @Published private(set) var sharedFileIsZipPackage = false
+    /// loadPayload 会被 viewDidLoad 与 beginRequest 各调一次；
+    /// 已在读、或已读到文件/链接时不重跑，免得数据型 IPA
+    /// 复制两份；读到空或失败则允许后一次再试。
+    private var payloadLoadInFlight = false
 
     var allApps: [ShareApp] = []
     var preferDarkIcons = false
@@ -42,14 +50,30 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     func loadPayload(from context: NSExtensionContext?) {
-        if let context {
-            currentContext = context
+        guard let context else {
+            return
         }
+        currentContext = context
+        if payloadLoadInFlight {
+            return
+        }
+        switch payload.kind {
+        case .file, .url:
+            return
+        case .loading, .empty, .failed:
+            break
+        }
+        payloadLoadInFlight = true
         Task {
             do {
                 let loaded = try await SharePayload.load(from: context)
                 await MainActor.run {
                     self.payload.kind = loaded
+                    if case .file(let fileURL) = loaded {
+                        self.sharedFileIsZipPackage = Self.hasZipMagic(at: fileURL)
+                    } else {
+                        self.sharedFileIsZipPackage = false
+                    }
                 }
                 if let url = await MainActor.run(body: { self.payload.sharedURL }) {
                     // HEAD 探活独立异步跑，不等推荐应用的关联域名查询。
@@ -69,6 +93,7 @@ final class ShareExtensionViewModel: ObservableObject {
                     self.resetInstallLinkConfirmation()
                 }
             }
+            payloadLoadInFlight = false
         }
     }
 
@@ -422,7 +447,7 @@ final class ShareExtensionViewModel: ObservableObject {
     func shouldShowInstallAction() -> Bool {
         switch payload.kind {
         case .file(let fileURL):
-            return Self.isInstallableExtension(fileURL.pathExtension)
+            return Self.isInstallableExtension(fileURL.pathExtension) || sharedFileIsZipPackage
         case .url(let url):
             guard url.scheme?.lowercased() == "https" else {
                 return false
@@ -482,6 +507,28 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     // MARK: - 分享链接安装判定
+
+    /// 文件头是否为 ZIP 签名（.114），与宿主 installIpaFile
+    /// 的判定一致；安全范围只在这次读头期间持有。
+    private nonisolated static func hasZipMagic(at url: URL) -> Bool {
+        let isAccessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if isAccessing {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return false
+        }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 4)) ?? nil
+        guard let head, head.count == 4, head[0] == 0x50, head[1] == 0x4B else {
+            return false
+        }
+        return (head[2] == 0x03 && head[3] == 0x04)
+            || (head[2] == 0x05 && head[3] == 0x06)
+            || (head[2] == 0x07 && head[3] == 0x08)
+    }
 
     private nonisolated static func isInstallableExtension(_ ext: String) -> Bool {
         let ext = ext.lowercased()

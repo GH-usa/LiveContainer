@@ -1,5 +1,7 @@
 #import "unarchive.h"
 
+#include <strings.h>
+
 #include "archive.h"
 #include "archive_entry.h"
 
@@ -99,23 +101,91 @@ is_app_entry(struct archive_entry *entry)
   }
 }
 
-/* Whether `path` is exactly Payload/<App>.app/Info.plist:
- * three components, the second an app bundle. */
+/* Whether one path component is the Payload folder,
+ * however the packer cased it. */
 static BOOL
-is_payload_info_plist(const char *path)
+is_payload_component(const char *component, size_t length)
+{
+  return (length == 7 && strncasecmp(component, "Payload", 7) == 0);
+}
+
+/* Whether one path component names an app bundle:
+ * something ending in .app, any case. */
+static BOOL
+is_app_component(const char *component, size_t length)
+{
+  return (length >= 4 && strncasecmp(component + length - 4, ".app", 4) == 0);
+}
+
+/* Whether `path` is a file right inside an app bundle in
+ * one of the layouts an IPA uses (.114): the standard
+ * Payload/<App>.app/<file>, the same under one wrapping
+ * folder, or a bare <App>.app/<file> at the root, with
+ * any leading "./" the packer left on. When it is, where
+ * the app name and file name sit in it. The installer's
+ * bundle search accepts the same layouts, so the identity
+ * peek (which puts an update's progress on the installed
+ * icon) names the app in exactly the packages that
+ * install. */
+static BOOL
+bundle_file_parts(const char *path, const char **appName, size_t *appLength,
+                  const char **fileName)
 {
   if (path == NULL)
     return (NO);
-  const char *first = strchr(path, '/');
-  if (first == NULL || (size_t)(first - path) != 7 || strncmp(path, "Payload", 7) != 0)
+  while (path[0] == '.' && path[1] == '/')
+    path += 2;
+  while (path[0] == '/')
+    path += 1;
+  /* Split into at most four components. */
+  const char *component[4];
+  size_t length[4];
+  int count = 0;
+  const char *cursor = path;
+  for (;;) {
+    if (count == 4)
+      return (NO);
+    const char *slash = strchr(cursor, '/');
+    component[count] = cursor;
+    length[count] = slash ? (size_t)(slash - cursor) : strlen(cursor);
+    if (length[count] == 0)
+      return (NO);
+    count++;
+    if (slash == NULL)
+      break;
+    cursor = slash + 1;
+  }
+  int appIndex;
+  if (count == 2) {
+    appIndex = 0;
+  } else if (count == 3 && is_payload_component(component[0], length[0])) {
+    appIndex = 1;
+  } else if (count == 4 && is_payload_component(component[1], length[1])
+             && !(length[0] == 1 && component[0][0] == '.')
+             && !(length[0] == 2 && component[0][0] == '.' && component[0][1] == '.')) {
+    appIndex = 2;
+  } else {
     return (NO);
-  const char *second = strchr(first + 1, '/');
-  if (second == NULL)
+  }
+  if (!is_app_component(component[appIndex], length[appIndex]))
     return (NO);
-  size_t appLength = (size_t)(second - (first + 1));
-  if (appLength < 4 || strncmp(second - 4, ".app", 4) != 0)
+  *appName = component[appIndex];
+  *appLength = length[appIndex];
+  *fileName = component[count - 1];
+  return (YES);
+}
+
+/* Whether `path` is an app bundle's Info.plist in one
+ * of the layouts above. */
+static BOOL
+is_payload_info_plist(const char *path)
+{
+  const char *appName = NULL;
+  size_t appLength = 0;
+  const char *fileName = NULL;
+  if (!bundle_file_parts(path, &appName, &appLength, &fileName))
     return (NO);
-  return (strcmp(second + 1, "Info.plist") == 0);
+  return (strcmp(fileName, "Info.plist") == 0);
 }
 
 NSString* _Nullable ipaBundleIdentifier(NSString* ipaPath)
@@ -166,30 +236,14 @@ NSString* _Nullable ipaBundleIdentifier(NSString* ipaPath)
     return bundleIdentifier;
 }
 
-/* Whether `path` is Payload/<App>.app/<file> with exactly
- * three components, and when it is, where the app name and
- * file name sit in it. */
+/* Whether `path` is a file right inside an app bundle
+ * (see bundle_file_parts), and when it is, where the app
+ * name and file name sit in it. */
 static BOOL
 payload_bundle_file(const char *path, const char **appName, size_t *appLength,
                     const char **fileName)
 {
-    if (path == NULL)
-        return (NO);
-    const char *first = strchr(path, '/');
-    if (first == NULL || (size_t)(first - path) != 7 || strncmp(path, "Payload", 7) != 0)
-        return (NO);
-    const char *second = strchr(first + 1, '/');
-    if (second == NULL)
-        return (NO);
-    size_t length = (size_t)(second - (first + 1));
-    if (length < 4 || strncmp(second - 4, ".app", 4) != 0)
-        return (NO);
-    if (strchr(second + 1, '/') != NULL)
-        return (NO);
-    *appName = first + 1;
-    *appLength = length;
-    *fileName = second + 1;
-    return (YES);
+    return bundle_file_parts(path, appName, appLength, fileName);
 }
 
 NSString* _Nullable ipaPeekBundle(NSString* ipaPath, NSString* destinationPath)

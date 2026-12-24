@@ -74,9 +74,6 @@ struct HomeFolderZoom: View {
     }
 
     private func app(for item: HomeItem) -> LCAppModel? {
-        guard case .app(let key) = item else {
-            return nil
-        }
-        return model.apps[key]
+        model.appModel(for: item)
     }
 }
