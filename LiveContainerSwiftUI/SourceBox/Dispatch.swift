@@ -983,9 +983,9 @@ final class ContainerBridge {
             return .failed("无法打开 \(hostName)，请确认 \(hostName) 可正常打开后重试")
         }
         // The launch link opens the guest in this same
-        // process: the box cover comes down first, or
-        // the guest window lands under it (2.0.0.101).
-        await ZCSourceBoxHost.home?.dismissSourceBoxCover()
+        // process: the box window minimizes first, or
+        // the guest window lands under it (2.0.0.105).
+        ZCSourceBoxHost.home?.dismissSourceBoxForGuestOpen()
         let opened = await UIApplication.shared.open(url)
         let fallback = folder == nil ? " no-folder-fallback" : ""
         logOpen(app, result: (opened ? "sent scheme=\(scheme)" : "open-refused scheme=\(scheme)") + fallback)

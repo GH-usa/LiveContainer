@@ -101,8 +101,8 @@ struct HomeSpringboard: View {
                     .padding(.top, max(metrics.iconCenter(at: 0).y - updateBannerHeight, metrics.safeAreaTop + 8))
                     .frame(maxWidth: .infinity, alignment: .top)
             }
-            .opacity(model.isFolderShown || model.isEditing || model.launchZoom != nil ? 0 : 1 - model.searchPresence)
-            .allowsHitTesting(!model.isFolderShown && !model.isEditing && model.launchZoom == nil && model.searchPresence < 0.5)
+            .opacity(model.isFolderShown || model.isEditing ? 0 : 1 - model.searchPresence)
+            .allowsHitTesting(!model.isFolderShown && !model.isEditing && model.searchPresence < 0.5)
             .animation(.spring(response: 0.5, dampingFraction: 0.82), value: DesktopUpdateCenter.shared.shouldShowBanner)
 
             if model.isEditing {
@@ -116,15 +116,8 @@ struct HomeSpringboard: View {
 
             HomeLiftedIcon(metrics: metrics)
 
-            // The C launch zoom (2.0.0.57): rendered
-            // over everything while an app opens —
-            // the icon expands in place to the full
-            // screen, then the launch proceeds
-            // behind the cover.
-            if let zoom = model.launchZoom {
-                HomeLaunchZoomView(zoom: zoom, metrics: metrics)
-                    .id(zoom.id)
-            }
+            // No launch zoom (2.0.0.105): apps and
+            // SideStore open directly.
 
         }
         .frame(width: metrics.size.width, height: metrics.size.height)
@@ -184,13 +177,6 @@ struct HomeSpringboard: View {
                 if MainWindow.isMain(sceneDelegate.window?.windowScene) {
                     DesktopSnapshot.capture(page: model.page, wallpaperID: wallpaper.tendiesPackageID ?? WallpaperFile.snapshotFingerprint, force: true)
                 }
-            } else if scenePhase == .background {
-                // Only a real departure drops a launch zoom that
-                // hasn't handed over. Going inactive is transient
-                // (a banner, the switch's own resign-active), and
-                // dropping the cover then flashed the desktop
-                // mid-launch (2.0.0.8).
-                model.cancelLaunchZoom()
             }
         }
         .onChange(of: showsDockRecents) {

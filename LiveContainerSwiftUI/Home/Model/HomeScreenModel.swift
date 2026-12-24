@@ -121,32 +121,30 @@ final class HomeScreenModel {
     /// What the person typed into search.
     var searchText = ""
 
-    /// The screen open over the Home Screen, such as Settings.
-    /// The SideStore launch zoom in flight (2.0.0.50:
-    /// guest launches no longer zoom; SideStore keeps
-    /// its launch animation).
-    var launchZoom: HomeLaunchZoom?
-
-    @ObservationIgnored var launchZoomContinuation: CheckedContinuation<Void, Never>?
-    /// Whether the launch zoom has filled the screen and handed the
-    /// launch over: from then the zoom is the cover the process
-    /// switch happens behind, and nothing takes it down but the
-    /// switch itself or the watchdog (2.0.0.8: the scene resigning
-    /// active for the switch took the cover down first, flashing
-    /// the desktop and then SpringBoard).
-    @ObservationIgnored var launchZoomHandedOff = false
-
+    /// The screen open over the Home Screen as a
+    /// single-task cover: an app's settings, or
+    /// Settings/SourceBox when the multitask window
+    /// layer refused them and the cover fallback
+    /// took over (2.0.0.105).
     var presentedScreen: HomePresentedScreen?
 
-    /// Where the presented screen's icon sits on the
-    /// desktop, for the C open/close: Settings and the
-    /// box expand out of this frame and shrink back
-    /// into it (2.0.0.50, box 2.0.0.100).
-    var presentedTileIconFrame: CGRect?
-    /// Set when such a screen is asked to close: the
-    /// presented view shrinks into the icon, then calls
-    /// `finishPresentedTileShrink()`.
-    var presentedTileShrinkRequested = false
+    /// Settings and SourceBox as multitask windows
+    /// (2.0.0.105): the screens mounted in the root
+    /// view tree as overlays, in open order. A
+    /// mounted screen stays mounted while minimized
+    /// in the dock, navigation state and all, until
+    /// its dock entry closes it. `frontHostScreenID`
+    /// is the one on stage; the rest are minimized.
+    /// No second hosting controller is created for
+    /// them — the .102/.103 mounts crashed on open —
+    /// so they render with the desktop's own
+    /// environment, in the same tree.
+    var hostWindowScreens: [HomePresentedScreen] = []
+    var frontHostScreenID: String?
+
+    /// Whether a host window (Settings/SourceBox) is
+    /// on stage as a multitask window.
+    var hasFrontHostScreen: Bool { frontHostScreenID != nil }
     /// Whether a screen covers the Home Screen completely, from the moment it
     /// opens until it has closed. The status bar then follows that screen's
     /// appearance instead of the Home Screen's dark one.
@@ -298,6 +296,15 @@ final class HomeScreenModel {
             MainActor.assumeIsolated {
                 guard let self, self.isSearching else { return }
                 self.closeSearch()
+            }
+        }
+        // The dock's half of the host windows
+        // (2.0.0.105): show/minimize/close drive the
+        // overlay state here; the manager owns the
+        // dock entry and visibility.
+        MultitaskDockManager.shared.hostWindowHandler = { [weak self] uuid, action in
+            MainActor.assumeIsolated {
+                self?.hostWindowAction(uuid: uuid, action: action)
             }
         }
         // A finished install of a new app turns the

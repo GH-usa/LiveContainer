@@ -55,6 +55,7 @@ struct AppRootView: View {
         // one refresh per surface change, fanned out here so
         // the modifier chain stays type-checkable.
         .onChange(of: home.presentedScreen?.id) { refreshSurfaces() }
+        .onChange(of: home.frontHostScreenID) { refreshSurfaces() }
         .onChange(of: home.isSearching) { refreshSurfaces() }
         .onChange(of: home.isPickingSplitApp) { refreshSurfaces() }
         .onChange(of: onboarding.isPresented) { refreshSurfaces() }
@@ -63,13 +64,9 @@ struct AppRootView: View {
         // ones at once, then check in the background.
         .task {
             // Settings and SourceBox run as multitask
-            // windows built outside this tree
-            // (2.0.0.102); they rebuild this
-            // environment from the capture.
-            HostWindowEnvironment.capture(router: router, onboarding: onboarding,
-                                          wallpaper: wallpaper, homeAnimation: homeAnimation,
-                                          systemAppearance: systemAppearance,
-                                          sceneDelegate: sceneDelegate)
+            // windows inside this tree (2.0.0.105):
+            // overlay screens in the same hosting
+            // controller, this environment as-is.
             HostHomeButtonController.shared.start(model: home, onboarding: onboarding)
             // The desktop organizer's channel (2.0.0.50):
             // the standalone organizer app asks through

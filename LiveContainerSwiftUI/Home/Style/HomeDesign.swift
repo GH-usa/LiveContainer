@@ -519,6 +519,4 @@ enum HomeDesign {
     static let mergeHighlight = Animation.spring(duration: 0.3, bounce: 0.2)
     /// Edit mode, search and the page dots appearing or going away.
     static let modeChange = Animation.spring(duration: 0.3)
-    /// A tapped app zooming open before zContainer turns into it.
-    static let launchZoom = Animation.easeIn(duration: 0.26)
 }

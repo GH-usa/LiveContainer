@@ -68,50 +68,21 @@ extension HomeScreenModel {
         }
     }
 
-    /// 打开内置 SideStore：保留启动缩放动画（Jonny
-    /// 2.0.0.50 定版：客体动画全删，SS 启动动画留），
-    /// 进程切换进 SideStore。启动没发生时缩放卡收回，
-    /// 桌面回来。
+    /// 打开内置 SideStore：直接打开，无动画
+    /// （2.0.0.105，Jonny：所有打开/关闭动画都删了，
+    /// 直接显示/关闭）。窗口模式直接显示窗口，
+    /// 经典模式直接进程切换。
     func launchSideStore(from item: HomeItem, startingAt startFrame: CGRect? = nil) {
         guard ZCSideStoreSupport.isAvailable else {
             return
         }
-        let foundFrame = startFrame ?? iconFrame(of: item)
-        let frame = foundFrame ?? centeredIconFrame()
-        if foundFrame != nil {
-            recordLaunchIconFrame(frame, for: item, containers: ["builtinSideStore"])
-        } else {
-            // No desktop icon on the page showing: the
-            // dock is the anchor (2.0.0.96).
-            MultitaskDockManager.recordAnchorIsDock(true, forContainer: "builtinSideStore")
-        }
         let returnPage = page ?? 0
-        let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
         LCUtils.zcLog("[ZC] SideStore icon tapped t=\(Date.now.timeIntervalSince1970)")
         Task {
             await coordinator.openSideStore {
                 HomeLayoutStorage.saveReturnPage(returnPage)
-                // The desktop as it stands, before the zoom
-                // covers it: the swap's covers show this
-                // snapshot (2.0.0.10).
                 DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
                 self.noteOpened(item)
-                await self.playLaunchZoom(HomeLaunchZoom(item: item, app: sideStoreApp, iconFrame: frame))
-                LCUtils.zcLog("[ZC] SideStore launch zoom done t=\(Date.now.timeIntervalSince1970)")
-            }
-            // The zoom stays up after the await (2.0.0.10):
-            // clearing it here uncovered the bare desktop for
-            // the beat between the launch returning and the
-            // process dying. The zoom's own watchdog takes it
-            // down if the switch never happens. In window
-            // mode there is no process switch (2.0.0.84):
-            // the window is already over the cover, so the
-            // cover comes down now instead of lingering
-            // under the window until the watchdog.
-            let windowMode = LCUtils.appGroupUserDefault.object(forKey: "ZCSSWindowMode") as? Bool ?? true
-            if windowMode {
-                self.launchZoom = nil
-                self.launchZoomHandedOff = false
             }
         }
     }
@@ -161,11 +132,11 @@ extension HomeScreenModel {
         if app.appInfo.isJITNeeded || app.appInfo.is32bit {
             HomeLayoutStorage.saveReturnPage(returnPage)
         }
-        let zoomItem = opened ?? item
-        let foundFrame = startFrame ?? zoomItem.flatMap { iconFrame(of: $0) }
+        let anchorItem = opened ?? item
+        let foundFrame = startFrame ?? anchorItem.flatMap { iconFrame(of: $0) }
         let frame = foundFrame ?? centeredIconFrame()
-        if let zoomItem, foundFrame != nil {
-            recordLaunchIconFrame(frame, for: zoomItem,
+        if let anchorItem, foundFrame != nil {
+            recordLaunchIconFrame(frame, for: anchorItem,
                                   containers: app.uiContainers.map(\.folderName))
         } else if item != nil {
             // Tapped on the desktop — a page, the dock
@@ -191,6 +162,9 @@ extension HomeScreenModel {
                 MultitaskDockManager.recordAnchorIsDock(true, forContainer: container)
             }
         }
+        // Direct open, no launch zoom (2.0.0.105):
+        // the window shows as soon as it spawns, the
+        // process switches as soon as it can.
         Task {
             let didOpen = await coordinator.open(app, alreadyAuthenticated: alreadyAuthenticated) {
                 HomeLayoutStorage.saveReturnPage(returnPage)
@@ -198,23 +172,6 @@ extension HomeScreenModel {
                 if let opened {
                     self.noteOpened(opened)
                 }
-                // B icon zoom for guests too (2.0.0.85):
-                // the same expansion SideStore and
-                // Settings open with, played just before
-                // the window spawns or the process
-                // switches, whichever this launch is.
-                if let zoomItem {
-                    await self.playLaunchZoom(HomeLaunchZoom(item: zoomItem, app: app, iconFrame: frame))
-                }
-            }
-            // Still alive here means a window launch (the
-            // window is over the zoom cover) or a launch
-            // that didn't happen; either way the cover
-            // comes down instead of lingering under the
-            // window until its watchdog (2.0.0.85).
-            if self.launchZoom != nil {
-                self.launchZoom = nil
-                self.launchZoomHandedOff = false
             }
             if didOpen, let opened {
                 noteOpened(opened)
@@ -239,60 +196,6 @@ extension HomeScreenModel {
             MultitaskDockManager.recordIconFrame(target, forContainer: container)
         }
         LCUtils.zcLog("[ZC] launch icon frame recorded item=\(item) frame=\(target) containers=\(containers)")
-    }
-
-    /// Plays the launch zoom and returns when it has filled the screen. The
-    /// zoom view calls `launchZoomDidFinish()` at the end of its animation.
-    private func playLaunchZoom(_ zoom: HomeLaunchZoom) async {
-        launchZoomContinuation?.resume()
-        launchZoomContinuation = nil
-        launchZoomHandedOff = false
-        launchZoom = zoom
-        // The watchdog is armed before awaiting (2.0.0.6, LC bounded
-        // pattern): if the zoom animation's completion is lost
-        // (scene backgrounds mid-animation, view removed), the
-        // launch still proceeds and the zoom never covers the Home
-        // Screen forever. zContainer quits as the app opens; still
-        // being here after three seconds means the launch didn't
-        // happen, so the Home Screen comes back.
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
-            guard let self, self.launchZoom?.id == zoom.id else {
-                return
-            }
-            self.launchZoom = nil
-            self.launchZoomHandedOff = false
-            self.launchZoomContinuation?.resume()
-            self.launchZoomContinuation = nil
-        }
-        await withCheckedContinuation { continuation in
-            launchZoomContinuation = continuation
-        }
-    }
-
-    /// Drops a launch zoom whose scene left the foreground before
-    /// the zoom handed the launch over, so returning shows the
-    /// desktop, never a stuck zoom cover. The waiting launch is
-    /// released to finish or fail on its own. Once the zoom has
-    /// handed over it stays: the scene leaving the foreground is
-    /// the process switch itself, and taking the cover down then
-    /// flashes the desktop and SpringBoard behind it (2.0.0.8).
-    /// The watchdog still takes a handed-over zoom down if the
-    /// switch never happens.
-    func cancelLaunchZoom() {
-        guard launchZoom != nil, !launchZoomHandedOff else {
-            return
-        }
-        launchZoom = nil
-        launchZoomContinuation?.resume()
-        launchZoomContinuation = nil
-    }
-
-    /// Lets the launch go ahead once the zoom has filled the screen.
-    func launchZoomDidFinish() {
-        launchZoomHandedOff = true
-        launchZoomContinuation?.resume()
-        launchZoomContinuation = nil
     }
 
     /// An icon's frame on screen, when it shows on the page in view, in the
@@ -334,38 +237,21 @@ extension HomeScreenModel {
     // MARK: Opening a guest from the built-in SourceBox
 
     /// Opens a guest the built-in SourceBox asked for
-    /// (2.0.0.102, kept in 2.0.0.104): the box's cover
-    /// comes down and the guest opens with the desktop
-    /// B zoom, growing out of the SourceBox icon it was
-    /// tapped in — never sliding up from the bottom as
-    /// it did when the cover came down with no launch
-    /// zoom (Jonny, 2026-12-24). Face ID and the hidden
-    /// relock stay the coordinator's; cancelling lands
-    /// on the desktop. An already-running guest grows
-    /// back out of the same anchor through its window
-    /// restore.
+    /// (2.0.0.105): the box window minimizes into the
+    /// dock (or its cover comes down) and the guest
+    /// opens directly, no zoom, no waiting beat. Face
+    /// ID and the hidden relock stay the
+    /// coordinator's; cancelling lands on the desktop
+    /// with the box still in the dock.
     func openGuestFromSourceBox(_ app: LCAppModel) async -> Bool {
-        let anchor = iconFrame(of: .sourcebox)
-            .flatMap { $0.isNull || $0.isEmpty ? nil : $0 }
-            ?? centeredIconFrame()
-        for container in app.uiContainers.map(\.folderName) {
-            MultitaskDockManager.recordIconFrame(anchor, forContainer: container,
-                                                 recordedWins: true)
-        }
-        await dismissSourceBoxCover()
+        dismissSourceBoxForGuestOpen()
         HomeLayoutStorage.saveReturnPage(page ?? 0)
         let returnPage = page ?? 0
         let opened = await coordinator.open(app) {
             HomeLayoutStorage.saveReturnPage(returnPage)
             DesktopSnapshot.capture(page: returnPage, wallpaperID: nil, force: true)
-            await self.playLaunchZoom(HomeLaunchZoom(item: .sourcebox, app: app,
-                                                     iconFrame: anchor))
         }
-        if launchZoom != nil {
-            launchZoom = nil
-            launchZoomHandedOff = false
-        }
-        LCUtils.zcLog("[ZC] SourceBox open guest \(app.bundleIdentifier) opened=\(opened) anchor=\(anchor)")
+        LCUtils.zcLog("[ZC] SourceBox open guest \(app.bundleIdentifier) opened=\(opened)")
         if opened {
             if MultitaskDockManager.hasWindows {
                 MultitaskDockManager.shared.keepWindowsAboveHomeScreen()
@@ -389,97 +275,147 @@ extension HomeScreenModel {
     }
 
     /// Puts the built-in SourceBox away before a guest
-    /// opens from it: its cover comes down (the host
-    /// multitask window of 2.0.0.102/.103 crashed on
-    /// open and was reverted in 2.0.0.104), and waits
-    /// for the stage to be clear so the guest's zoom
-    /// and window show over the Home Screen.
-    func dismissSourceBoxCover() async {
-        guard case .sourcebox = presentedScreen else {
-            return
+    /// opens from it (2.0.0.105): its multitask window
+    /// minimizes into the dock at once; the cover
+    /// fallback comes down at once. No sleep, no
+    /// shrink wait — the guest opens right after.
+    func dismissSourceBoxForGuestOpen() {
+        if frontHostScreenID == HomePresentedScreen.sourcebox.id {
+            LCUtils.zcLog("[ZC] SourceBox window minimizing for guest open")
+            MultitaskDockManager.shared.minimizeHostWindow(
+                MultitaskDockManager.builtinSourceBoxUUID)
+        } else if case .sourcebox = presentedScreen {
+            LCUtils.zcLog("[ZC] SourceBox cover dismissing for guest open")
+            dismissPresentedScreen()
         }
-        LCUtils.zcLog("[ZC] SourceBox cover dismissing for guest open")
-        dismissPresentedScreen()
-        for _ in 0..<60 where presentedScreen != nil {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        if presentedScreen != nil {
-            finishPresentedTileShrink()
-        }
-        // The cover's own dismissal runs after the
-        // presented screen clears; give it its beat.
-        try? await Task.sleep(for: .milliseconds(300))
-        LCUtils.zcLog("[ZC] SourceBox cover down presented=\(presentedScreen?.id ?? "nil")")
     }
 
     // MARK: Screens over the Home Screen
 
-    /// Opens Settings or the box over the Home Screen
-    /// as a full-screen cover, the 2.0.0.101 way: the
-    /// multitask host window of 2.0.0.102/.103 crashed
-    /// on open (a view-only UIHostingController with no
-    /// parent in the window layer) and was reverted in
-    /// 2.0.0.104 — no host window is ever created, so
-    /// the dock-side host machinery stays unreachable.
-    /// From iOS 18 the cover zooms out of its icon, and
-    /// so it does on iPad on iOS 17. The cover opens
-    /// and closes the C way (2.0.0.50, box 2.0.0.100):
-    /// no cover animation, the tile expanding inside
-    /// it from the desktop icon.
+    /// Opens Settings or SourceBox as a multitask
+    /// window (2.0.0.105, Jonny: 设置和 SourceBox
+    /// 多任务模式必须弄，单窗口不接受): the screen
+    /// mounts in the root view tree as an overlay —
+    /// same hosting controller as the desktop, its
+    /// own environment, no second hosting controller
+    /// and no cross-controller containment, which is
+    /// what crashed .102/.103 on open — and the dock
+    /// manages its entry, switching, minimizing and
+    /// closing. It shows directly, no animation. If
+    /// the window layer refuses (native-window mode),
+    /// the full-screen cover fallback shows it
+    /// directly instead, also with no animation.
+    /// An app's settings keep the cover, direct.
     func present(_ screen: HomePresentedScreen) {
+        if let uuid = screen.hostWindowUUID {
+            let name = screen.id == HomePresentedScreen.settings.id
+                ? "lc.tabView.settings".loc : "SourceBox"
+            let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
+            let icon = screen.id == HomePresentedScreen.settings.id
+                ? HomeSystemSettingsIcon.shared.image(isDark: isDark)
+                : HomeSourceBoxArtwork.dockIcon(isDark: isDark)
+            if MultitaskDockManager.shared.openHostWindow(uuid: uuid, name: name, icon: icon) {
+                LCUtils.zcLog("[ZC] host window present \(uuid) overlay")
+                return
+            }
+            LCUtils.zcLog("[ZC] host window present \(uuid) fell back to cover")
+        }
+        presentCover(screen)
+    }
+
+    /// The single-task cover, shown and closed
+    /// directly with no animation (2.0.0.105): no
+    /// cover slide, no tile expansion, no zoom.
+    private func presentCover(_ screen: HomePresentedScreen) {
         if HomeScreenPresentation.coversHomeScreen {
             isCoveredByScreen = true
         }
-        if let item = screen.tileSourceItem {
-            presentedTileIconFrame = iconFrame(of: item) ?? centeredIconFrame()
-            presentedTileShrinkRequested = false
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                presentedScreen = screen
-            }
-        } else {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
             presentedScreen = screen
         }
+        HostHomeButtonController.shared.validateAndRestore()
     }
 
-    /// Closes the screen over the Home Screen:
-    /// Settings' root swipe and Home button, Add App
-    /// closing Settings, and going home all land here.
-    /// The cover shrinks back into its desktop icon
-    /// first (the C close, 2.0.0.50); an app's settings
-    /// keep their zoom.
-    func dismissPresentedScreen() {
-        if presentedScreen?.tileSourceItem != nil {
-            if !presentedTileShrinkRequested {
-                presentedTileShrinkRequested = true
+    /// The dock's half of the host windows
+    /// (2.0.0.105): show mounts (first time) and
+    /// fronts the overlay screen, minimize leaves it
+    /// mounted in the dock, close unmounts it. All
+    /// direct, no animation; every step logs to
+    /// ZCSS.log so a device run leaves the trail
+    /// .102/.103 never did.
+    func hostWindowAction(uuid: String, action: MultitaskDockManager.HostWindowAction) {
+        let screen: HomePresentedScreen = uuid == MultitaskDockManager.builtinSettingsUUID
+            ? .settings : .sourcebox
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            switch action {
+            case .show:
+                if !hostWindowScreens.contains(where: { $0.id == screen.id }) {
+                    hostWindowScreens.append(screen)
+                    LCUtils.zcLog("[ZC] host window mounted \(uuid) overlay screens=\(hostWindowScreens.map(\.id))")
+                }
+                frontHostScreenID = screen.id
+                isCoveredByScreen = true
+            case .minimize:
+                if frontHostScreenID == screen.id {
+                    frontHostScreenID = nil
+                }
+                isCoveredByScreen = frontHostScreenID != nil || presentedScreen != nil
+            case .close:
+                hostWindowScreens.removeAll { $0.id == screen.id }
+                if frontHostScreenID == screen.id {
+                    frontHostScreenID = nil
+                }
+                isCoveredByScreen = frontHostScreenID != nil || presentedScreen != nil
             }
-        } else {
-            presentedScreen = nil
         }
+        if action != .show {
+            // The keyboard belongs to the screen
+            // leaving the stage; it must not float
+            // over the desktop or the next window.
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        LCUtils.zcLog("[ZC] host window action \(uuid) \(action) front=\(frontHostScreenID ?? "nil") mounted=\(hostWindowScreens.map(\.id))")
+        HostHomeButtonController.shared.validateAndRestore()
     }
 
-    /// Takes the cover down once its shrink into the
-    /// icon has finished.
-    func finishPresentedTileShrink() {
-        presentedTileShrinkRequested = false
+    /// Closes what's in front (2.0.0.105): a host
+    /// window minimizes into the dock (Settings' root
+    /// swipe, Add App closing Settings, going home);
+    /// a cover comes down directly. No animation.
+    func dismissPresentedScreen() {
+        if let frontHostScreenID,
+           let screen = hostWindowScreens.first(where: { $0.id == frontHostScreenID }),
+           let uuid = screen.hostWindowUUID {
+            MultitaskDockManager.shared.minimizeHostWindow(uuid)
+            return
+        }
+        guard presentedScreen != nil else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             presentedScreen = nil
         }
+        presentedScreenDidClose()
     }
 
     /// Hands the status bar back to the Home Screen once the screen over it
     /// has closed.
     func presentedScreenDidClose() {
-        isCoveredByScreen = false
+        if frontHostScreenID == nil {
+            isCoveredByScreen = false
+        }
         zoomsFromRecent = nil
         // These screens cover the Home Screen full screen, which
         // takes it off the window until now.
         if #available(iOS 16.0, *), MultitaskDockManager.hasWindows {
             MultitaskDockManager.shared.keepWindowsAboveHomeScreen()
         }
+        HostHomeButtonController.shared.validateAndRestore()
     }
 
     /// Opens an app's settings, zooming out of its icon, or out of its place
@@ -494,7 +430,7 @@ extension HomeScreenModel {
     /// Closes an app's settings, as the app asks before it hides itself.
     func closeAppSettings() {
         if case .appSettings = presentedScreen {
-            presentedScreen = nil
+            dismissPresentedScreen()
         }
     }
 
@@ -726,69 +662,5 @@ extension HomeScreenModel {
             }
             await coordinator.openSideStore(urlStr: destination.absoluteString)
         }
-    }
-}
-
-/// The host environment a multitask host window's
-/// screen is built inside (2.0.0.102): the same
-/// objects the root view injects, captured there
-/// because a window in the shortcut bar is built
-/// outside the root view tree. Weak throughout —
-/// the app's state owns them.
-@MainActor
-enum HostWindowEnvironment {
-    static weak var router: HomeRouter?
-    static weak var onboarding: OnboardingModel?
-    static weak var wallpaper: WallpaperStore?
-    static weak var homeAnimation: HomeAnimationStore?
-    static weak var systemAppearance: SystemAppearance?
-    static weak var sceneDelegate: SceneDelegate?
-
-    static func capture(router: HomeRouter, onboarding: OnboardingModel,
-                        wallpaper: WallpaperStore, homeAnimation: HomeAnimationStore,
-                        systemAppearance: SystemAppearance, sceneDelegate: SceneDelegate) {
-        self.router = router
-        self.onboarding = onboarding
-        self.wallpaper = wallpaper
-        self.homeAnimation = homeAnimation
-        self.systemAppearance = systemAppearance
-        self.sceneDelegate = sceneDelegate
-    }
-}
-
-/// Settings or the built-in SourceBox inside its
-/// multitask window (2.0.0.102), with the root
-/// view's environment rebuilt around it: shared
-/// model, coordinator, router, desktop model,
-/// onboarding, wallpaper, animation, appearance and
-/// the scene delegate, plus the accent tint and icon
-/// appearance the cover inherited from the root.
-struct HostWindowScreen: View {
-    let screen: HomePresentedScreen
-    let model: HomeScreenModel
-
-    var body: some View {
-        Group {
-            switch screen {
-            case .settings:
-                SettingsView()
-            case .sourcebox:
-                ZCSourceBoxScreen()
-            case .appSettings(let app):
-                HomeAppSettingsScreen(app: app)
-            }
-        }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .environmentObject(model.sharedModel)
-        .environment(model.coordinator)
-        .environment(model)
-        .environment(HostWindowEnvironment.router)
-        .environment(HostWindowEnvironment.onboarding)
-        .environment(HostWindowEnvironment.wallpaper)
-        .environment(HostWindowEnvironment.homeAnimation)
-        .environment(HostWindowEnvironment.systemAppearance)
-        .environmentObject(HostWindowEnvironment.sceneDelegate ?? SceneDelegate())
-        .appIconAppearance()
-        .tint(AppAccent.color)
     }
 }

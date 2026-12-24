@@ -5,8 +5,9 @@
 
 import Foundation
 
-/// A screen that opens over the Home Screen the way an app opens: zooming out
-/// of the icon it belongs to.
+/// A screen that opens over the Home Screen directly, no animation
+/// (2.0.0.105): Settings and the box as multitask overlay windows,
+/// an app's settings as a cover.
 enum HomePresentedScreen: Identifiable {
     /// zContainer's Settings.
     case settings
@@ -19,7 +20,7 @@ enum HomePresentedScreen: Identifiable {
         sourceItem?.id ?? "appSettings"
     }
 
-    /// The icon the screen zooms out of: Settings, the box, or the app's icon.
+    /// The icon the screen belongs to: Settings, the box, or the app's icon.
     var sourceItem: HomeItem? {
         switch self {
         case .settings:
@@ -40,19 +41,6 @@ enum HomePresentedScreen: Identifiable {
             MultitaskDockManager.builtinSettingsUUID
         case .sourcebox:
             MultitaskDockManager.builtinSourceBoxUUID
-        case .appSettings:
-            nil
-        }
-    }
-
-    /// The icon the screen's tile expands out of and
-    /// shrinks back into, the C way (2.0.0.50): Settings
-    /// and the box. An app's settings zoom instead, so
-    /// they have none.
-    var tileSourceItem: HomeItem? {
-        switch self {
-        case .settings, .sourcebox:
-            sourceItem
         case .appSettings:
             nil
         }

@@ -16,6 +16,7 @@ struct HomeScreenView: View {
     @Environment(HomeRouter.self) private var router
     @Environment(AppLaunchCoordinator.self) private var coordinator
     @Environment(OnboardingModel.self) private var onboarding
+    @Environment(SystemAppearance.self) private var systemAppearance
     @Namespace private var zoomNamespace
 
     var body: some View {
@@ -70,6 +71,27 @@ struct HomeScreenView: View {
                     .transition(.opacity)
             }
 
+            // Settings and SourceBox as multitask windows
+            // (2.0.0.105): mounted here in the root view
+            // tree as overlays — same hosting controller
+            // as the desktop, no second controller and no
+            // cross-controller containment (the .102/.103
+            // crash). The front one shows directly, no
+            // animation; minimized ones stay mounted
+            // under it, invisible and untouchable, until
+            // the dock brings them forward or closes them.
+            // The desktop forces a dark color scheme; the
+            // screens keep zContainer's own appearance.
+            ForEach(model.hostWindowScreens) { screen in
+                let isFront = model.frontHostScreenID == screen.id
+                HomePresentedScreenView(screen: screen)
+                    .environment(\.colorScheme, systemAppearance.isDark ? .dark : .light)
+                    .opacity(isFront ? 1 : 0)
+                    .allowsHitTesting(isFront)
+                    .accessibilityHidden(!isFront)
+                    .zIndex(isFront ? 20 : 19)
+            }
+
             // On iPhone, while the split screen waits for its second app, the
             // apps to open there, in its second half, over black.
             if model.isPickingSplitApp {
@@ -98,6 +120,7 @@ struct HomeScreenView: View {
             // Screen; guest windows covering the desktop pause it
             // through the coverage monitor.
             HomeWallpaperImage(playsVideo: model.presentedScreen == nil
+                && !model.hasFrontHostScreen
                 && !model.isCoveredByScreen
                 && model.searchPresence <= 0.9
                 && !model.isFolderShown

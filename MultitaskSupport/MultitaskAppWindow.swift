@@ -261,7 +261,12 @@ struct MultitaskAppWindow: View {
                             DataManager.shared.model.pidCallback = nil
                         }
                     })
-                    .background(.black)
+                    // System background, not black
+                    // (2.0.0.105): before the guest's
+                    // first frame this ground is what
+                    // shows, and black read as a long
+                    // black-screen wait on open.
+                    .background(Color(uiColor: .systemBackground))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .ignoresSafeArea(.all, edges: .all)

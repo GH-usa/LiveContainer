@@ -794,93 +794,32 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     return CGRectMake(size.width / 2 - 32, size.height - 120, 64, 64);
 }
 
-/// Shrinks a picture of the window into its anchor
-/// icon, fading as it lands so it never ghosts over
-/// the icon (2.0.0.96). The completion runs only if
-/// no newer operation has taken over meanwhile.
-- (void)zcShrinkFlyer:(UIView *)flyer
-           generation:(NSInteger)generation
-           completion:(void (^)(void))completion {
-    CGRect target = [self zcIconFrame];
-    self.dockFlyer = flyer;
-    [self.view.superview addSubview:flyer];
-    double fadeStart = ZCWindowAnimationParams.shrinkFadeStart;
-    [UIView animateKeyframesWithDuration:ZCWindowAnimationParams.closeDuration
-                                   delay:0
-                                 options:UIViewKeyframeAnimationOptionCalculationModeLinear
-                              animations:^{
-        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
-            flyer.frame = target;
-            flyer.subviews.firstObject.clipsToBounds = YES;
-            flyer.subviews.firstObject.layer.cornerRadius = target.size.width * 0.2237;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:fadeStart
-                                relativeDuration:1 - fadeStart
-                                      animations:^{
-            flyer.alpha = 0;
-        }];
-    } completion:^(BOOL finished) {
-        if (generation != self.zcAnimationGeneration) {
-            return;
-        }
-        [flyer removeFromSuperview];
-        if (completion) {
-            completion();
-        }
-    }];
-}
-
 - (void)closeWindow {
     if (_isAppTerminationRequested) return;
     _isAppTerminationRequested = true;
-    // The B close (2.0.0.87, Jonny: 客体加关闭动画
-    // B): guests shrink back into their icon like
-    // SideStore, instead of vanishing directly as
-    // they did since 2.0.0.58. The window shrinks
-    // back into its entry anchor (2.0.0.96), fading
-    // as it lands; the guest ends once it has landed
-    // and its dock icon goes with it, not before.
-    NSInteger generation = ++self.zcAnimationGeneration;
-    UIView *flyer = [self pictureOfWindow];
-    if (!flyer) {
-        if ([_appSceneVC isAppRunning]) {
-            [_appSceneVC terminate];
-        } else {
-            [self appSceneVCAppDidExit:self.appSceneVC];
-        }
-        return;
+    // Direct close (2.0.0.105, Jonny: 所有打开/关闭
+    // 动画都删了，直接显示/关闭): no shrink picture
+    // into the icon; the window hides and the guest
+    // ends at once.
+    ++self.zcAnimationGeneration;
+    if (self.dockFlyer) {
+        [self.dockFlyer removeFromSuperview];
+        self.dockFlyer = nil;
     }
+    [self.view.layer removeAllAnimations];
+    self.view.transform = CGAffineTransformIdentity;
     self.view.hidden = YES;
-    [self zcShrinkFlyer:flyer generation:generation completion:^{
-        if ([self->_appSceneVC isAppRunning]) {
-            [self->_appSceneVC terminate];
-        } else {
-            [self appSceneVCAppDidExit:self.appSceneVC];
-        }
-    }];
+    if ([_appSceneVC isAppRunning]) {
+        [_appSceneVC terminate];
+    } else {
+        [self appSceneVCAppDidExit:self.appSceneVC];
+    }
 }
 
 - (void)minimizeWindow {
-    if (self.view.hidden) return;
-    // Minimizing goes into the dock (2.0.0.96, Jonny):
-    // the quick bar's home button shrinks the window
-    // into its dock icon, computed live, and the dock
-    // stays the anchor until the desktop opens the
-    // guest again.
-    [MultitaskDockManager recordAnchorIsDock:YES forContainer:self.dataUUID ?: @""];
-    NSInteger generation = ++self.zcAnimationGeneration;
-    // The B close (2.0.0.87): guests minimize with
-    // the same shrink into their icon as SideStore.
-    // A picture of the window shrinks into the dock
-    // icon, fading as it lands; the window itself
-    // goes into the dock at once, so its scene leaves
-    // the foreground without waiting for the picture.
-    UIView *flyer = [self pictureOfWindow];
-    [self.view.layer removeAllAnimations];
-    self.view.transform = CGAffineTransformIdentity;
-    [self hideInDock];
-    if (!flyer) return;
-    [self zcShrinkFlyer:flyer generation:generation completion:nil];
+    // Direct minimize (2.0.0.105): into the dock at
+    // once, no shrink picture after it.
+    [self minimizeWindowWithoutAnimation];
 }
 
 - (void)minimizeWindowWithoutAnimation {
@@ -900,39 +839,6 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
     [self hideInDock];
-}
-
-/// A picture of the window where it is, with its corners and shadow, to go
-/// into the dock in its place. Nil when there's nothing to picture.
-- (UIView *)pictureOfWindow {
-    if (CGRectIsEmpty(self.view.bounds)) return nil;
-    UIView *picture = [self.view snapshotViewAfterScreenUpdates:NO];
-    if (!picture) return nil;
-    // From where the window stands on screen, not its
-    // model frame (2.0.0.96): minimizing mid-restore
-    // reverses the animation from the frame and alpha
-    // it had reached, instead of jumping to full size.
-    CALayer *presentation = self.view.layer.presentationLayer;
-    CGRect startFrame = presentation ? presentation.frame : self.view.frame;
-    UIView *flyer = [[UIView alloc] initWithFrame:startFrame];
-    flyer.alpha = presentation ? presentation.opacity : self.view.alpha;
-    flyer.userInteractionEnabled = NO;
-    picture.frame = flyer.bounds;
-    // The picture scales with the flyer as it shrinks
-    // into the icon (2.0.0.91): without this the
-    // snapshot kept its full size inside the shrinking
-    // flyer and the close read as sliding to a corner.
-    picture.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    picture.contentMode = UIViewContentModeScaleToFill;
-    [flyer addSubview:picture];
-    // The picture stops at the window's edges, so its shadow goes around it.
-    CALayer *windowLayer = self.view.layer;
-    flyer.layer.shadowColor = windowLayer.shadowColor;
-    flyer.layer.shadowOpacity = windowLayer.shadowOpacity;
-    flyer.layer.shadowRadius = windowLayer.shadowRadius;
-    flyer.layer.shadowOffset = windowLayer.shadowOffset;
-    flyer.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:flyer.bounds cornerRadius:windowLayer.cornerRadius].CGPath;
-    return flyer;
 }
 
 /// Hides the window as it goes into the dock, and sends it behind the
@@ -984,57 +890,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)restoreFromDockWithDuration:(NSTimeInterval)duration {
-    // The guest scene returns to the foreground with its
-    // window (2.0.0.21 power audit; see hideInDock).
-    [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
-        settings.foreground = YES;
-    }];
-    NSInteger generation = ++self.zcAnimationGeneration;
-    // Interrupted mid-shrink (2.0.0.96): grow back
-    // from where the picture stands, reversing the
-    // minimize instead of restarting from the icon.
-    CGRect startFrame = [self zcIconFrame];
-    CGFloat startAlpha = ZCWindowAnimationParams.restoreStartAlpha;
-    UIView *flyer = self.dockFlyer;
-    if (flyer && flyer.superview) {
-        CALayer *presentation = flyer.layer.presentationLayer;
-        if (presentation && !CGRectIsEmpty(presentation.frame)) {
-            startFrame = presentation.frame;
-            startAlpha = MAX(presentation.opacity, startAlpha);
-        }
-        [flyer removeFromSuperview];
-    }
-    [self.view.layer removeAllAnimations];
-    self.view.transform = CGAffineTransformIdentity;
-    // Every guest grows back out of its anchor icon
-    // (2.0.0.91, Jonny: 所有 app 打开关闭动画,
-    // 哪来的回哪去; 2.0.0.96: the anchor follows the
-    // entry), SideStore included. The window grows
-    // to where it was, its content fading in over
-    // the second half.
-    CGRect targetFrame = self.view.frame;
-    CGFloat targetRadius = self.view.layer.cornerRadius;
-    self.view.frame = startFrame;
-    self.view.layer.cornerRadius = startFrame.size.width * 0.2237;
-    self.view.alpha = startAlpha;
-    self.view.hidden = NO;
-    [UIView animateKeyframesWithDuration:duration
-                                   delay:0
-                                 options:UIViewKeyframeAnimationOptionCalculationModeLinear
-                              animations:^{
-        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
-            self.view.frame = targetFrame;
-            self.view.layer.cornerRadius = targetRadius;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.3 relativeDuration:0.7 animations:^{
-            self.view.alpha = 1;
-        }];
-    } completion:^(BOOL finished) {
-        if (generation != self.zcAnimationGeneration) {
-            return;
-        }
-        self.view.alpha = 1;
-    }];
+    // Direct restore (2.0.0.105): the duration is
+    // ignored; the window shows where it was, at
+    // once, with no grow out of the anchor icon.
+    (void)duration;
+    [self restoreWithoutAnimation];
 }
 
 /// How much to shrink the window for it to fit in `rect`.
@@ -1131,28 +991,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         [LCWindowSnapManager.shared releaseWindow:self];
         [self stopListeningForAppTouches];
         
-        // Closing shrinks and fades the window away, as iPadOS does.
-        [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-            self.view.transform = CGAffineTransformMakeScale(0.85, 0.85);
-            self.view.alpha = 0;
-        } completion:^(BOOL b){
-            [self.view removeFromSuperview];
-            // Let the closed window go: nothing else lays it out or holds it
-            [self stopObservingWindowBar];
-            [self willMoveToParentViewController:nil];
-            [self removeFromParentViewController];
-        }];
-        // Fallback removal (2.0.0.69): if the fade is
-        // interrupted and its completion never lands,
-        // the corpse must not stay in the hierarchy.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (self.view.superview) {
-                [self.view removeFromSuperview];
-                [self stopObservingWindowBar];
-                [self willMoveToParentViewController:nil];
-                [self removeFromParentViewController];
-            }
-        });
+        // Direct removal (2.0.0.105): no shrink/fade
+        // on close; the window leaves at once.
+        [self.view.layer removeAllAnimations];
+        self.view.transform = CGAffineTransformIdentity;
+        [self.view removeFromSuperview];
+        [self stopObservingWindowBar];
+        [self willMoveToParentViewController:nil];
+        [self removeFromParentViewController];
         
         if(skipTerminationScreen) {
             [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];
@@ -1944,22 +1790,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     [self updateVerticalConstraints];
     [self applyWindowStyleMaximized:NO];
     self.resizeHandle.alpha = 0;
-    if (wasHidden) {
-        // Out of the dock, it fades in where it goes.
-        self.view.frame = frame;
-        [self.view layoutIfNeeded];
-        self.view.alpha = 0;
-        self.view.hidden = NO;
-        [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
-            self.view.alpha = 1;
-        } completion:nil];
-    } else {
-        self.view.alpha = 1;
-        [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
-            self.view.frame = frame;
-            [self.view layoutIfNeeded];
-        } completion:nil];
-    }
+    // Direct placement (2.0.0.105): no fade or
+    // spring into the split slot.
+    self.view.frame = frame;
+    [self.view layoutIfNeeded];
+    self.view.alpha = 1;
+    self.view.hidden = NO;
     __weak typeof(self) weakSelf = self;
     [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
         [weakSelf applyWindowedInsetsToSettings:settings];
