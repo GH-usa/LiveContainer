@@ -5,12 +5,16 @@
 
 import Foundation
 
-/// Where everything sits: the pages, each holding up to 24 icons in order on
+/// Where everything sits: the pages, each holding up to 24 icons on
 /// an iPhone and 30 on an iPad, the dock, holding up to 4 on an iPhone and
 /// on an iPad as many as iPadOS's holds, and the folders, whose icons sit on
-/// the pages or in the dock as an app's do. Like iOS, a page has no gaps;
-/// icons fill it from the top left, as HomePageGrid places them.
-/// HomeLayoutStorage saves it as JSON.
+/// the pages or in the dock as an app's do. Since 2.0.0.101 a page icon
+/// holds an explicit grid place (`places`, canonical portrait reading
+/// order, parallel to `pages`), so icons can sit on any place with gaps
+/// left empty, as on a real iOS Home Screen; a layout saved before that
+/// has no places and its order maps onto the packed places, losing no
+/// icon. Each page's items stay sorted by place, so an item's index is
+/// its reading-order position. HomeLayoutStorage saves it as JSON.
 struct HomeLayout: Codable, Equatable, Sendable {
     /// How many icons fit in the dock: 4 on an iPhone, as on iOS, and on an
     /// iPad as many as iPadOS's dock holds there, 20 on most, whose icons
@@ -22,6 +26,10 @@ struct HomeLayout: Codable, Equatable, Sendable {
 
     /// The pages, left to right. There is always at least one, even if empty.
     var pages: [[HomeItem]]
+    /// The grid place each page icon holds, parallel to
+    /// `pages` (2.0.0.101): canonical portrait places,
+    /// reading order from 0, gaps simply absent.
+    var places: [[Int]]
     /// The dock's icons, left to right.
     var dock: [HomeItem]
     /// The folders, by the id their icon carries.
@@ -29,14 +37,24 @@ struct HomeLayout: Codable, Equatable, Sendable {
 
     /// A layout with one empty page and Settings in the dock, which is where a
     /// first launch starts before the apps are added.
-    init(pages: [[HomeItem]] = [[]], dock: [HomeItem] = [.settings], folders: [String: HomeFolder] = [:]) {
+    init(pages: [[HomeItem]] = [[]], dock: [HomeItem] = [.settings], folders: [String: HomeFolder] = [:], places: [[Int]]? = nil) {
         self.pages = pages.isEmpty ? [[]] : pages
         self.dock = dock
         self.folders = folders
+        if let places, places.count == self.pages.count,
+           zip(places, self.pages).allSatisfy({ $0.count == $1.count }) {
+            self.places = places
+        } else {
+            self.places = self.pages.map { Self.packedPlaces(for: $0) }
+        }
+        for page in self.pages.indices {
+            sortPage(page)
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
         case pages
+        case places
         case dock
         case folders
     }
@@ -49,10 +67,41 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// all.
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        pages = try container.decode([[String]].self, forKey: .pages).map { $0.compactMap(HomeItem.init(id:)) }
+        let savedPages = try container.decode([[String]].self, forKey: .pages)
+        let savedPlaces = try container.decodeIfPresent([[Int]].self, forKey: .places)
+        pages = []
+        places = []
+        for (page, ids) in savedPages.enumerated() {
+            var items: [HomeItem] = []
+            var pagePlaces: [Int] = []
+            let aligned = savedPlaces.flatMap { $0.indices.contains(page) && $0[page].count == ids.count ? $0[page] : nil }
+            for (index, id) in ids.enumerated() {
+                guard let item = HomeItem(id: id) else {
+                    continue
+                }
+                items.append(item)
+                pagePlaces.append(aligned?[index] ?? -1)
+            }
+            // A page saved before free placement (or one
+            // whose places don't hold up) maps its order
+            // onto the packed places: no icon is lost and
+            // none moves from where it showed (2.0.0.101).
+            if aligned == nil || !Self.placesAreValid(pagePlaces, for: items) {
+                pagePlaces = Self.packedPlaces(for: items)
+            }
+            pages.append(items)
+            places.append(pagePlaces)
+        }
+        if pages.isEmpty {
+            pages = [[]]
+            places = [[]]
+        }
         dock = try container.decode([String].self, forKey: .dock).compactMap(HomeItem.init(id:))
         let savedFolders = try container.decodeIfPresent([String: SavedFolder].self, forKey: .folders) ?? [:]
         folders = savedFolders.mapValues { HomeFolder(name: $0.name, items: $0.items.compactMap(HomeItem.init(id:))) }
+        for page in pages.indices {
+            sortPage(page)
+        }
     }
 
     /// A folder as saved, its icons still the text they were saved as, so
@@ -107,18 +156,162 @@ struct HomeLayout: Codable, Equatable, Sendable {
         return nil
     }
 
-    /// The slot a new app takes: the first free one across the pages
-    /// in order, so an app installed after an uninstall fills the
-    /// gap the uninstall left instead of landing at the very end
-    /// (2.0.0.35). Pages fill in order, so the first page with room
-    /// holds the first empty slot, right after its last icon. Only
-    /// when every page is full does the app start a new page.
-    /// Icons already placed never move for this.
+    /// The slot a new app takes: the first free grid
+    /// place across the pages in order, so an app
+    /// installed after an uninstall fills the gap the
+    /// uninstall left instead of landing at the very
+    /// end (2.0.0.35, free places since 2.0.0.101).
+    /// Only when every page is full does the app start
+    /// a new page. Icons already placed never move.
     var nextFreeSlot: HomeSlot {
-        for (page, items) in pages.enumerated() where fits(items + [.app("")]) {
-            return .page(page, index: items.count)
+        for page in pages.indices {
+            if let place = firstFreePlace(onPage: page, span: (1, 1)) {
+                return .pagePlace(page, place: place)
+            }
         }
-        return .page(pages.count, index: 0)
+        return .pagePlace(pages.count, place: 0)
+    }
+
+    /// The canonical (portrait) grid a page's places
+    /// count in: an iPhone's 4 by 6, an iPad's 5 by 6.
+    static var canonicalColumns: Int { gridShapes[0].columns }
+    static var canonicalRows: Int { gridShapes[0].rows }
+    static var canonicalCapacity: Int { canonicalColumns * canonicalRows }
+
+    /// The packed places for a page's items in order:
+    /// each takes the first place its span fits, as a
+    /// page showed before free placement.
+    static func packedPlaces(for items: [HomeItem]) -> [Int] {
+        let grid = HomePageGrid(items: items, columns: canonicalColumns, rows: canonicalRows)
+        return grid.origins.enumerated().map { index, origin in
+            origin ?? min(index, canonicalCapacity - 1)
+        }
+    }
+
+    /// Whether explicit places hold up for a page's
+    /// items: in range, spans inside the canonical
+    /// grid, nothing overlapping.
+    static func placesAreValid(_ places: [Int], for items: [HomeItem]) -> Bool {
+        guard places.count == items.count else {
+            return false
+        }
+        var taken = Set<Int>()
+        for (item, place) in zip(items, places) {
+            let span = item.gridSpan
+            let column = place % canonicalColumns
+            let row = place / canonicalColumns
+            guard place >= 0, column + span.columns <= canonicalColumns,
+                  row + span.rows <= canonicalRows else {
+                return false
+            }
+            for r in row..<(row + span.rows) {
+                for c in column..<(column + span.columns) {
+                    guard taken.insert(r * canonicalColumns + c).inserted else {
+                        return false
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    /// The places a page's icons cover, spans included.
+    func coveredPlaces(onPage page: Int) -> Set<Int> {
+        guard pages.indices.contains(page), places.indices.contains(page) else {
+            return []
+        }
+        var covered = Set<Int>()
+        for (item, place) in zip(pages[page], places[page]) {
+            let span = item.gridSpan
+            let column = place % Self.canonicalColumns
+            let row = place / Self.canonicalColumns
+            for r in row..<(row + span.rows) {
+                for c in column..<(column + span.columns) {
+                    covered.insert(r * Self.canonicalColumns + c)
+                }
+            }
+        }
+        return covered
+    }
+
+    /// The first free place on a page where a span
+    /// fits whole, reading order, or nil when none.
+    func firstFreePlace(onPage page: Int, span: (columns: Int, rows: Int)) -> Int? {
+        guard span.columns <= Self.canonicalColumns, span.rows <= Self.canonicalRows else {
+            return nil
+        }
+        let covered = coveredPlaces(onPage: page)
+        for row in 0...(Self.canonicalRows - span.rows) where span.rows <= Self.canonicalRows {
+            for column in 0...(Self.canonicalColumns - span.columns) where span.columns <= Self.canonicalColumns {
+                var free = true
+                for r in row..<(row + span.rows) where free {
+                    for c in column..<(column + span.columns) where covered.contains(r * Self.canonicalColumns + c) {
+                        free = false
+                    }
+                }
+                if free {
+                    return row * Self.canonicalColumns + column
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The grid place an item holds on its page, or nil
+    /// when it isn't on one.
+    func place(of item: HomeItem) -> (page: Int, place: Int)? {
+        for (page, items) in pages.enumerated() {
+            if let index = items.firstIndex(of: item), places.indices.contains(page),
+               places[page].indices.contains(index) {
+                return (page, places[page][index])
+            }
+        }
+        return nil
+    }
+
+    /// Keeps a page's items sorted by place, so index
+    /// stays reading order. Repairs a page whose
+    /// places fell out of step by packing it.
+    mutating func sortPage(_ page: Int) {
+        guard pages.indices.contains(page) else {
+            return
+        }
+        if !places.indices.contains(page) || places[page].count != pages[page].count
+            || !Self.placesAreValid(places[page], for: pages[page]) {
+            while places.count <= page {
+                places.append([])
+            }
+            places[page] = Self.packedPlaces(for: pages[page])
+        }
+        let paired = zip(pages[page], places[page]).sorted { $0.1 < $1.1 }
+        pages[page] = paired.map(\.0)
+        places[page] = paired.map(\.1)
+    }
+
+    /// Packs a page's icons from the top left in their
+    /// current order, gaps closed. Only for pages an
+    /// overflow or an applied layout left unplaceable;
+    /// ordinary moves keep their gaps (2.0.0.101).
+    mutating func repackPage(_ page: Int) {
+        guard pages.indices.contains(page) else {
+            return
+        }
+        while places.count <= page {
+            places.append([])
+        }
+        places[page] = Self.packedPlaces(for: pages[page])
+        sortPage(page)
+    }
+
+    /// Makes room for a page index, pages and places
+    /// together.
+    mutating func ensurePage(_ page: Int) {
+        while pages.count <= page {
+            pages.append([])
+        }
+        while places.count <= page {
+            places.append([])
+        }
     }
 
     /// The grids a page has to fit, which iOS lays its icons out in: an
@@ -135,9 +328,29 @@ struct HomeLayout: Codable, Equatable, Sendable {
         }
     }
 
-    /// Adds an item where iOS puts a new app: `nextFreeSlot`.
+    /// Adds an item at the first free place its span
+    /// fits, across the pages in order; a new page
+    /// when none does. Placed icons never move.
     mutating func append(_ item: HomeItem) {
-        insert(item, at: nextFreeSlot)
+        for page in pages.indices {
+            if let place = firstFreePlace(onPage: page, span: item.gridSpan) {
+                insertAtPlace(item, page: page, place: place)
+                return
+            }
+        }
+        ensurePage(pages.count)
+        insertAtPlace(item, page: pages.count - 1, place: 0)
+    }
+
+    /// Puts an item on a page at an explicit place,
+    /// which must be free for its span; the page
+    /// stays sorted by place.
+    mutating func insertAtPlace(_ item: HomeItem, page: Int, place: Int) {
+        let page = max(page, 0)
+        ensurePage(page)
+        let index = places[page].firstIndex { $0 > place } ?? pages[page].count
+        pages[page].insert(item, at: index)
+        places[page].insert(place, at: index)
     }
 
     /// Takes an item out, wherever it is, a folder included. The page or
@@ -146,7 +359,12 @@ struct HomeLayout: Codable, Equatable, Sendable {
     mutating func remove(_ item: HomeItem) {
         dock.removeAll { $0 == item }
         for page in pages.indices {
-            pages[page].removeAll { $0 == item }
+            while let index = pages[page].firstIndex(of: item) {
+                pages[page].remove(at: index)
+                if places.indices.contains(page), places[page].indices.contains(index) {
+                    places[page].remove(at: index)
+                }
+            }
         }
         for id in Array(folders.keys) {
             folders[id]?.items.removeAll { $0 == item }
@@ -170,11 +388,25 @@ struct HomeLayout: Codable, Equatable, Sendable {
             dock.insert(item, at: min(max(index, 0), dock.count))
         case .page(let page, let index):
             let page = max(page, 0)
-            while pages.count <= page {
-                pages.append([])
+            ensurePage(page)
+            let index = min(max(index, 0), pages[page].count)
+            if index >= pages[page].count, let place = firstFreePlace(onPage: page, span: item.gridSpan) {
+                // Past the end means the first free place
+                // (2.0.0.101): gaps elsewhere stay.
+                insertAtPlace(item, page: page, place: place)
+            } else {
+                // An insertion among icons (a full page,
+                // a stack landing, an accessibility move):
+                // order decides and the page packs, as it
+                // did before free placement. Ordinary
+                // drops land on places and never come here.
+                pages[page].insert(item, at: index)
+                places[page].insert(0, at: index)
+                repackPage(page)
+                spill(from: page)
             }
-            pages[page].insert(item, at: min(max(index, 0), pages[page].count))
-            spill(from: page)
+        case .pagePlace(let page, let place):
+            return insertAtLandingPlace(item, page: page, place: place)
         case .folder(let id, let index):
             // Folders hold icons only: no folders, no widget (2.0.0.51).
             guard !item.isFolder, !item.isWidget else {
@@ -186,6 +418,80 @@ struct HomeLayout: Codable, Equatable, Sendable {
             }
             folders[id]?.items.insert(item, at: min(max(index, 0), count))
         }
+        return true
+    }
+
+    /// Lands an item on a page at a grid place
+    /// (2.0.0.101): a free place takes it as it is,
+    /// gaps elsewhere untouched. An occupied place
+    /// shifts the run of icons from there to the
+    /// nearest gap one place along, as iOS makes room,
+    /// so a packed page still reorders and a gapped
+    /// page keeps its other gaps. A widget, or a page
+    /// holding one, keeps the old insertion-and-pack,
+    /// spans being no chain to shift. A page full to
+    /// the end spills its last icon forward, as
+    /// before. Always lands somewhere; returns true.
+    @discardableResult
+    mutating func insertAtLandingPlace(_ item: HomeItem, page: Int, place: Int) -> Bool {
+        let page = max(page, 0)
+        ensurePage(page)
+        let span = item.gridSpan
+        let column = min(max(place % Self.canonicalColumns, 0), Self.canonicalColumns - span.columns)
+        let row = min(max(place / Self.canonicalColumns, 0), Self.canonicalRows - span.rows)
+        let place = row * Self.canonicalColumns + column
+        let covered = coveredPlaces(onPage: page)
+        var spanFree = true
+        for r in row..<(row + span.rows) {
+            for c in column..<(column + span.columns) where covered.contains(r * Self.canonicalColumns + c) {
+                spanFree = false
+            }
+        }
+        if spanFree {
+            insertAtPlace(item, page: page, place: place)
+            return true
+        }
+        if item.isWidget || pages[page].contains(where: \.isWidget) {
+            let index = places[page].firstIndex { $0 >= place } ?? pages[page].count
+            pages[page].insert(item, at: index)
+            places[page].insert(place, at: index)
+            repackPage(page)
+            spill(from: page)
+            return true
+        }
+        // Shift the occupied run to the nearest gap,
+        // forward first, then back.
+        var gap = place
+        while gap < Self.canonicalCapacity, covered.contains(gap) {
+            gap += 1
+        }
+        if gap < Self.canonicalCapacity {
+            for index in pages[page].indices where places[page][index] >= place && places[page][index] < gap {
+                places[page][index] += 1
+            }
+            insertAtPlace(item, page: page, place: place)
+            sortPage(page)
+            return true
+        }
+        gap = place
+        while gap >= 0, covered.contains(gap) {
+            gap -= 1
+        }
+        if gap >= 0 {
+            for index in pages[page].indices where places[page][index] > gap && places[page][index] <= place {
+                places[page][index] -= 1
+            }
+            insertAtPlace(item, page: page, place: place)
+            sortPage(page)
+            return true
+        }
+        // The page is full: insertion order decides and
+        // the last icon spills to the next page.
+        let index = places[page].firstIndex { $0 >= place } ?? pages[page].count
+        pages[page].insert(item, at: index)
+        places[page].insert(place, at: index)
+        repackPage(page)
+        spill(from: page)
         return true
     }
 
@@ -206,7 +512,7 @@ struct HomeLayout: Codable, Equatable, Sendable {
             updated.dock[index] = folder
         case .page(let page, let index)?:
             updated.pages[page][index] = folder
-        case .folder?, nil:
+        case .folder?, .pagePlace?, nil:
             return nil
         }
         updated.folders[id] = HomeFolder(name: name, items: [target, item])
@@ -230,7 +536,12 @@ struct HomeLayout: Codable, Equatable, Sendable {
         }
         dock.removeAll(where: isEmptyFolder)
         for page in pages.indices {
-            pages[page].removeAll(where: isEmptyFolder)
+            for index in pages[page].indices.reversed() where isEmptyFolder(pages[page][index]) {
+                pages[page].remove(at: index)
+                if places.indices.contains(page), places[page].indices.contains(index) {
+                    places[page].remove(at: index)
+                }
+            }
         }
     }
 
@@ -239,10 +550,16 @@ struct HomeLayout: Codable, Equatable, Sendable {
     /// the item is being dragged.
     func moving(_ item: HomeItem, to slot: HomeSlot) -> HomeLayout {
         var moved = self
+        let originPlace = place(of: item)
         moved.remove(item)
-        if !moved.insert(item, at: slot), let origin = self.slot(of: item) {
-            // The dock was full: leave the item where it was.
-            moved.insert(item, at: origin)
+        if !moved.insert(item, at: slot) {
+            // The dock was full: leave the item where it
+            // was, on its own place when it had one.
+            if let originPlace {
+                moved.insertAtPlace(item, page: originPlace.page, place: originPlace.place)
+            } else if let origin = self.slot(of: item) {
+                moved.insert(item, at: origin)
+            }
         }
         return moved
     }
@@ -259,15 +576,26 @@ struct HomeLayout: Codable, Equatable, Sendable {
         for extra in extras {
             moved.remove(extra)
         }
+        var lastItem = item
         moved = moved.moving(item, to: slot)
         guard var last = moved.slot(of: item) else {
             return moved
         }
         for extra in extras {
-            if moved.insert(extra, at: last.following) {
+            // On a page the stack lands place by place
+            // after the first (2.0.0.101), shifting to
+            // the nearest gap like any landing; in the
+            // dock or a folder it follows in order.
+            if let landed = moved.place(of: lastItem) {
+                moved.insertAtLandingPlace(extra, page: landed.page, place: landed.place + 1)
+                lastItem = extra
+                last = moved.slot(of: extra) ?? last
+            } else if moved.insert(extra, at: last.following) {
+                lastItem = extra
                 last = moved.slot(of: extra) ?? last.following
             } else {
                 moved.append(extra)
+                lastItem = extra
             }
         }
         return moved
@@ -275,9 +603,12 @@ struct HomeLayout: Codable, Equatable, Sendable {
 
     /// Removes the pages that have no icons left, keeping at least one page.
     mutating func removeEmptyPages() {
-        pages.removeAll { $0.isEmpty }
+        let kept = pages.indices.filter { !pages[$0].isEmpty }
+        pages = kept.map { pages[$0] }
+        places = kept.map { places.indices.contains($0) ? places[$0] : [] }
         if pages.isEmpty {
             pages = [[]]
+            places = [[]]
         }
     }
 
@@ -336,7 +667,20 @@ struct HomeLayout: Codable, Equatable, Sendable {
         }
         dock = dock.filter(keeps)
         for page in pages.indices {
-            pages[page] = pages[page].filter(keeps)
+            var keptItems: [HomeItem] = []
+            var keptPlaces: [Int] = []
+            for (index, item) in pages[page].enumerated() where keeps(item) {
+                keptItems.append(item)
+                keptPlaces.append(places.indices.contains(page) && places[page].indices.contains(index)
+                    ? places[page][index] : -1)
+            }
+            pages[page] = keptItems
+            while places.count <= page {
+                places.append([])
+            }
+            places[page] = Self.placesAreValid(keptPlaces, for: keptItems)
+                ? keptPlaces : Self.packedPlaces(for: keptItems)
+            sortPage(page)
         }
         folders = keptFolders
 
@@ -396,10 +740,19 @@ struct HomeLayout: Codable, Equatable, Sendable {
             // A page keeps its first item, which always fits on its own.
             while !fits(pages[page]), pages[page].count > 1 {
                 let overflow = pages[page].removeLast()
-                if page + 1 == pages.count {
-                    pages.append([])
+                if places.indices.contains(page), !places[page].isEmpty {
+                    places[page].removeLast()
                 }
+                ensurePage(page + 1)
                 pages[page + 1].insert(overflow, at: 0)
+                places[page + 1].insert(0, at: 0)
+            }
+            // An overflowed page packs again (2.0.0.101):
+            // it only happens to a layout another screen
+            // size or an applied layout overfilled.
+            repackPage(page)
+            if page + 1 < pages.count {
+                repackPage(page + 1)
             }
             page += 1
         }

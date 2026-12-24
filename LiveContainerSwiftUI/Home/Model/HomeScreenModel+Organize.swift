@@ -52,6 +52,7 @@ extension HomeScreenModel {
 
         var organized = layout
         organized.pages = [[]]
+        organized.places = [[]]
         for item in ordered {
             organized.append(item)
         }
@@ -222,7 +223,7 @@ extension HomeScreenModel {
             return refuse("SideStore 图标对不上")
         }
         guard sourceboxCount == 1 else {
-            return refuse("盒子图标对不上")
+            return refuse("SourceBox 图标对不上")
         }
         guard referencedFolders == Set(folders.keys) else {
             return refuse("文件夹对不上")
@@ -242,6 +243,9 @@ extension HomeScreenModel {
 
         var organized = layout
         organized.pages = pages.isEmpty ? [[]] : pages
+        // An applied layout names order, not places:
+        // it packs from the top left (2.0.0.101).
+        organized.places = organized.pages.map { HomeLayout.packedPlaces(for: $0) }
         organized.folders = folders
         // Pages that overflow spill their last icons
         // forward, as reconcile does for a layout
@@ -250,12 +254,20 @@ extension HomeScreenModel {
         while page < organized.pages.count {
             while !organized.fits(organized.pages[page]), organized.pages[page].count > 1 {
                 let overflow = organized.pages[page].removeLast()
+                if !organized.places[page].isEmpty {
+                    organized.places[page].removeLast()
+                }
                 if page + 1 == organized.pages.count {
                     organized.pages.append([])
+                    organized.places.append([])
                 }
                 organized.pages[page + 1].insert(overflow, at: 0)
+                organized.places[page + 1].insert(0, at: 0)
             }
             page += 1
+        }
+        for page in organized.pages.indices {
+            organized.repackPage(page)
         }
         organized.removeEmptyPages()
 

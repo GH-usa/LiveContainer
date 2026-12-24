@@ -319,7 +319,7 @@ extension HomeScreenModel {
                 return nil
             }
             return metrics.iconFrame(around: folderIconCenter(at: index, metrics: metrics))
-        case nil:
+        case .pagePlace?, nil:
             return nil
         }
     }
@@ -329,6 +329,74 @@ extension HomeScreenModel {
             return .zero
         }
         return metrics.iconFrame(around: CGPoint(x: metrics.size.width / 2, y: metrics.size.height / 2))
+    }
+
+    // MARK: Opening a guest from the built-in SourceBox
+
+    /// Opens a guest the built-in SourceBox asked for
+    /// (2.0.0.101): the box is a full-screen cover over
+    /// the Home Screen, and a guest window spawns in
+    /// the host view under that cover — opened from
+    /// the box it only reached the shortcut bar, its
+    /// interface hidden behind the box (Jonny,
+    /// 2026-12-24, hidden app). So the cover comes
+    /// down first, as search closes before it opens
+    /// an app, then the coordinator opens the guest
+    /// with its Face ID gate and relock exactly as a
+    /// desktop tap, and the window is brought above
+    /// the Home Screen. Cancelling Face ID lands on
+    /// the desktop, the box closed, as leaving search
+    /// does.
+    func openGuestFromSourceBox(_ app: LCAppModel) async -> Bool {
+        await dismissSourceBoxCover()
+        for container in app.uiContainers.map(\.folderName) {
+            MultitaskDockManager.recordAnchorIsDock(true, forContainer: container)
+        }
+        HomeLayoutStorage.saveReturnPage(page ?? 0)
+        let opened = await coordinator.open(app)
+        LCUtils.zcLog("[ZC] SourceBox open guest \(app.bundleIdentifier) opened=\(opened)")
+        if opened {
+            if #available(iOS 16.0, *), MultitaskDockManager.hasWindows {
+                MultitaskDockManager.shared.keepWindowsAboveHomeScreen()
+            }
+            if #available(iOS 16.0, *),
+               let folderName = app.uiSelectedContainer?.folderName,
+               MultitaskManager.isUsing(container: folderName) {
+                var brought = false
+                if #available(iOS 16.1, *) {
+                    brought = MultitaskWindowManager.openExistingAppWindow(dataUUID: folderName)
+                }
+                if !brought {
+                    brought = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: folderName)
+                }
+                LCUtils.zcLog("[ZC] SourceBox open guest window brought forward=\(brought)")
+            }
+            if !app.appInfo.isHidden, !app.appInfo.isLocked, let key = app.homeKey {
+                noteOpened(.app(key))
+            }
+        }
+        return opened
+    }
+
+    /// Takes the SourceBox cover down and waits for it
+    /// to be gone, so what opens next shows over the
+    /// Home Screen instead of under the box.
+    func dismissSourceBoxCover() async {
+        guard case .sourcebox = presentedScreen else {
+            return
+        }
+        LCUtils.zcLog("[ZC] SourceBox cover dismissing for guest open")
+        dismissPresentedScreen()
+        for _ in 0..<60 where presentedScreen != nil {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        if presentedScreen != nil {
+            finishPresentedTileShrink()
+        }
+        // The cover's own dismissal runs after the
+        // presented screen clears; give it its beat.
+        try? await Task.sleep(for: .milliseconds(300))
+        LCUtils.zcLog("[ZC] SourceBox cover down presented=\(presentedScreen?.id ?? "nil")")
     }
 
     // MARK: Screens over the Home Screen

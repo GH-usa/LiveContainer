@@ -26,7 +26,7 @@ extension HomeScreenModel {
         let order = switch slot {
         case .dock:
             layout.dock
-        case .page:
+        case .page, .pagePlace:
             layout.pages.flatMap { $0 }
         case .folder(let id, _):
             layout.folders[id]?.items ?? []
@@ -60,7 +60,7 @@ extension HomeScreenModel {
         case .sidestore:
             "SideStore"
         case .sourcebox:
-            "盒子"
+            "SourceBox"
         case .app(let key):
             apps[key]?.displayName ?? ""
         case .folder(let id):
@@ -76,6 +76,19 @@ extension HomeScreenModel {
         guard canMoveForAccessibility, let neighbor = accessibilityNeighbor(of: item, by: offset) else {
             return
         }
+        // On the pages the two trade grid places
+        // (2.0.0.101), so gaps elsewhere stay gaps
+        // instead of the page packing around the move.
+        if !item.isWidget, !neighbor.isWidget,
+           let mine = layout.place(of: item), let theirs = layout.place(of: neighbor) {
+            var moved = layout
+            moved.remove(item)
+            moved.remove(neighbor)
+            moved.insertAtPlace(item, page: theirs.page, place: theirs.place)
+            moved.insertAtPlace(neighbor, page: mine.page, place: mine.place)
+            commitAccessibilityLayout(moved, of: item)
+            return
+        }
         var others = layout
         others.remove(item)
         guard let neighborSlot = others.slot(of: neighbor) else {
@@ -86,6 +99,8 @@ extension HomeScreenModel {
         let target: HomeSlot = switch neighborSlot {
         case .page(let page, let index):
             .page(page, index: index + step)
+        case .pagePlace(let page, let place):
+            .pagePlace(page, place: place + step)
         case .dock(let index):
             .dock(index + step)
         case .folder(let id, let index):
@@ -117,7 +132,11 @@ extension HomeScreenModel {
     /// Saves an icon's new place without the pages left empty, and turns to
     /// the page it moved to, so VoiceOver can find it there.
     private func commitAccessibilityMove(of item: HomeItem, to target: HomeSlot) {
-        var moved = layout.moving(item, to: target)
+        commitAccessibilityLayout(layout.moving(item, to: target), of: item)
+    }
+
+    private func commitAccessibilityLayout(_ movedLayout: HomeLayout, of item: HomeItem) {
+        var moved = movedLayout
         moved.removeEmptyPages()
         guard moved != layout else {
             return

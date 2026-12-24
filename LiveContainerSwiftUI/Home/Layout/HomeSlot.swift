@@ -12,6 +12,13 @@ enum HomeSlot: Hashable, Sendable {
     /// The position `index` on the page `page`.
     case page(Int, index: Int)
 
+    /// The grid place `place` on the page `page`, in
+    /// canonical (portrait) reading order (2.0.0.101):
+    /// where a dragged icon lands when it is dropped on
+    /// a free place, gaps and all. A slot an icon sits
+    /// in is still `.page`; this names a landing place.
+    case pagePlace(Int, place: Int)
+
     /// The position `index` in the dock.
     case dock(Int)
 
@@ -20,9 +27,10 @@ enum HomeSlot: Hashable, Sendable {
 
     /// The page this slot is on, or nil for the dock.
     var page: Int? {
-        if case .page(let page, _) = self {
+        switch self {
+        case .page(let page, _), .pagePlace(let page, _):
             page
-        } else {
+        case .dock, .folder:
             nil
         }
     }
@@ -51,6 +59,8 @@ enum HomeSlot: Hashable, Sendable {
         switch self {
         case .page(let page, let index):
             .page(page, index: index + 1)
+        case .pagePlace(let page, let place):
+            .pagePlace(page, place: place + 1)
         case .dock(let index):
             .dock(index + 1)
         case .folder(let id, let index):

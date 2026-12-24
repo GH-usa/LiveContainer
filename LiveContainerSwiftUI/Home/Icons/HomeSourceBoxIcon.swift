@@ -62,7 +62,7 @@ struct HomeSourceBoxIcon: View {
                 .modifier(HomeIconPointerLift(cornerRadius: metrics.iconCornerRadius))
                 .modifier(zoomSource)
             if showsLabel {
-                HomeIconLabel(title: "盒子")
+                HomeIconLabel(title: "SourceBox")
             }
         }
     }

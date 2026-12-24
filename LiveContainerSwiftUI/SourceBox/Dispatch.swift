@@ -842,7 +842,7 @@ final class ContainerBridge {
 
     /// Message shown while a hand-off waits for the box to
     /// return to the foreground.
-    static let deferredMessage = "已下载，回到盒子后继续安装"
+    static let deferredMessage = "已下载，回到 SourceBox 后继续安装"
 
     /// Whether a Zeus request directory is still waiting
     /// for the host (written but the open never landed).
@@ -928,7 +928,18 @@ final class ContainerBridge {
                     || $0.bundleIdentifier == app.bundleIdentifier
             }
             if let target {
-                let opened = await coordinator.open(target)
+                // Through the desktop model when it is
+                // captured (2.0.0.101): the box's cover
+                // comes down first, or the guest window
+                // spawns under it and only its shortcut
+                // bar entry shows. Face ID and relock
+                // stay the coordinator's, unchanged.
+                let opened: Bool
+                if let home = ZCSourceBoxHost.home {
+                    opened = await home.openGuestFromSourceBox(target)
+                } else {
+                    opened = await coordinator.open(target)
+                }
                 logOpen(app, result: "direct coordinator opened=\(opened)")
                 return .sent
             }
@@ -971,6 +982,10 @@ final class ContainerBridge {
             logOpen(app, result: "cannot-open scheme=\(scheme)")
             return .failed("无法打开 \(hostName)，请确认 \(hostName) 可正常打开后重试")
         }
+        // The launch link opens the guest in this same
+        // process: the box cover comes down first, or
+        // the guest window lands under it (2.0.0.101).
+        await ZCSourceBoxHost.home?.dismissSourceBoxCover()
         let opened = await UIApplication.shared.open(url)
         let fallback = folder == nil ? " no-folder-fallback" : ""
         logOpen(app, result: (opened ? "sent scheme=\(scheme)" : "open-refused scheme=\(scheme)") + fallback)
@@ -1078,7 +1093,7 @@ final class ContainerBridge {
                    !message.contains("无法读取") {
                     return .failed(message)
                 }
-                return .failed("当前 zContainer 版本不支持盒子卸载，请更新 zContainer 后重试")
+                return .failed("当前 zContainer 版本不支持 SourceBox 卸载，请更新 zContainer 后重试")
             }
         }
         return .sentToHost

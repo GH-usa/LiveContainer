@@ -62,6 +62,48 @@ struct HomePageGrid: Equatable, Sendable {
         self.occupants = occupants
     }
 
+    /// The grid for a page whose icons hold explicit
+    /// places (2.0.0.101 free placement): `places` are
+    /// canonical portrait places, parallel to `items`.
+    /// A grid turned sideways (landscape) transposes
+    /// each place, so gaps survive the turn; a widget
+    /// keeps its span as drawn, and one whose span
+    /// would run off the turned grid gets no origin
+    /// (the caller falls back to packing then).
+    init(items: [HomeItem], places: [Int], canonicalColumns: Int, columns: Int, rows: Int) {
+        self.columns = columns
+        self.rows = rows
+        let count = columns * rows
+        var occupants: [Int?] = Array(repeating: nil, count: count)
+        var origins: [Int?] = []
+        for (index, item) in items.enumerated() {
+            let span = item.gridSpan
+            var placed: Int?
+            if index < places.count {
+                let canonical = places[index]
+                let column = canonicalColumns > 0 ? canonical % canonicalColumns : 0
+                let row = canonicalColumns > 0 ? canonical / canonicalColumns : 0
+                let displayColumn = columns == canonicalColumns ? column : row
+                let displayRow = columns == canonicalColumns ? row : column
+                if displayColumn + span.columns <= columns, displayRow + span.rows <= rows {
+                    placed = displayRow * columns + displayColumn
+                }
+            }
+            if let placed {
+                let row = placed / columns
+                let column = placed % columns
+                for r in row..<(row + span.rows) {
+                    for c in column..<(column + span.columns) {
+                        occupants[r * columns + c] = index
+                    }
+                }
+            }
+            origins.append(placed)
+        }
+        self.origins = origins
+        self.occupants = occupants
+    }
+
     /// Whether every icon fits.
     var fitsAll: Bool {
         origins.allSatisfy { $0 != nil }

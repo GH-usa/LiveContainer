@@ -6,10 +6,59 @@
 import CoreGraphics
 
 extension HomeLayout {
-    /// Where a page's icons sit on a screen.
+    /// Where a page's icons sit on a screen: at their
+    /// explicit places (2.0.0.101), gaps empty. A page
+    /// whose places don't hold up, or a widget whose
+    /// span runs off a turned grid, packs as before.
     func grid(forPage page: Int, on metrics: HomeMetrics) -> HomePageGrid {
         let items = page >= 0 && page < pages.count ? pages[page] : []
+        if places.indices.contains(page), Self.placesAreValid(places[page], for: items) {
+            let placed = HomePageGrid(items: items, places: places[page],
+                                      canonicalColumns: Self.canonicalColumns,
+                                      columns: metrics.columns, rows: metrics.rows)
+            if placed.fitsAll {
+                return placed
+            }
+        }
         return HomePageGrid(items: items, columns: metrics.columns, rows: metrics.rows)
+    }
+
+    /// A canonical place as this screen's grid counts
+    /// it: itself in portrait, transposed turned
+    /// sideways, so a gap stays a gap either way up.
+    func displayPlace(_ canonical: Int, on metrics: HomeMetrics) -> Int {
+        let column = canonical % Self.canonicalColumns
+        let row = canonical / Self.canonicalColumns
+        if metrics.columns == Self.canonicalColumns {
+            return min(max(canonical, 0), metrics.iconsPerPage - 1)
+        }
+        return min(max(row, 0), metrics.columns - 1)
+            + min(max(column, 0), metrics.rows - 1) * metrics.columns
+    }
+
+    /// A display place as the canonical grid counts
+    /// it, the inverse of `displayPlace`.
+    func canonicalPlace(_ display: Int, on metrics: HomeMetrics) -> Int {
+        if metrics.columns == Self.canonicalColumns {
+            return min(max(display, 0), Self.canonicalCapacity - 1)
+        }
+        let column = display % metrics.columns
+        let row = display / metrics.columns
+        return min(max(row, 0), Self.canonicalColumns - 1)
+            + min(max(column, 0), Self.canonicalRows - 1) * Self.canonicalColumns
+    }
+
+    /// The center on screen of a canonical place on a
+    /// page, span of its occupant included.
+    func center(ofPage page: Int, place: Int, on metrics: HomeMetrics) -> CGPoint {
+        let origin = metrics.iconCenter(at: displayPlace(place, on: metrics))
+        guard let index = grid(forPage: page, on: metrics).item(covering: displayPlace(place, on: metrics)),
+              pages.indices.contains(page), pages[page].indices.contains(index) else {
+            return origin
+        }
+        // The occupant may start before this place (a
+        // widget); its center is its own origin's.
+        return center(ofPage: page, index: index, on: metrics)
     }
 
     /// The place on its page of the icon at `index`. One past the page's
@@ -19,6 +68,9 @@ extension HomeLayout {
         let grid = grid(forPage: page, on: metrics)
         if index >= 0, index < grid.origins.count, let origin = grid.origins[index] {
             return origin
+        }
+        if let free = firstFreePlace(onPage: page, span: (1, 1)) {
+            return displayPlace(free, on: metrics)
         }
         return min(max(index, 0), metrics.iconsPerPage - 1)
     }

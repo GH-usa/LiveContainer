@@ -128,10 +128,15 @@ struct HomePageIcons: View {
     /// The center of an icon with its name, at a slot on a page, in this
     /// layer's coordinates: at its place in the page's grid.
     private func position(of slot: HomeSlot, in shown: HomeLayout) -> CGPoint {
-        guard case .page(let page, let index) = slot else {
+        switch slot {
+        case .page(let page, let index):
+            let cell = metrics.cellCenter(at: shown.place(ofPage: page, index: index, on: metrics))
+            return CGPoint(x: Double(page) * metrics.size.width + cell.x, y: cell.y)
+        case .pagePlace(let page, let place):
+            let cell = metrics.cellCenter(at: shown.displayPlace(place, on: metrics))
+            return CGPoint(x: Double(page) * metrics.size.width + cell.x, y: cell.y)
+        case .dock, .folder:
             return .zero
         }
-        let cell = metrics.cellCenter(at: shown.place(ofPage: page, index: index, on: metrics))
-        return CGPoint(x: Double(page) * metrics.size.width + cell.x, y: cell.y)
     }
 }

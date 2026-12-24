@@ -46,7 +46,7 @@ enum ZCSourceBoxIdentity {
     static let build = "87"
     static var versionLine: String { "SourceBox_\(version) (\(build))" }
     /// Shown wherever a self-update would have run.
-    static let builtInMessage = "盒子已内置在 zContainer 里，随 zContainer 一起更新，不再单独安装"
+    static let builtInMessage = "SourceBox 已内置在 zContainer 里，随 zContainer 一起更新，不再单独安装"
 }
 
 extension Notification.Name {
@@ -64,10 +64,27 @@ extension Notification.Name {
 @MainActor
 enum ZCSourceBoxHost {
     private(set) static weak var coordinator: AppLaunchCoordinator?
+    /// The desktop model, so opening a guest from the
+    /// box can take the box's cover down first and
+    /// bring the guest window forward (2.0.0.101).
+    private(set) static weak var home: HomeScreenModel?
+    /// The host router, so a zcontainer:// link that
+    /// reaches the box (share queue, pending link)
+    /// goes straight to the host instead of the
+    /// box's download-link parser (2.0.0.101).
+    private(set) static weak var router: HomeRouter?
 
-    static func capture(_ coordinator: AppLaunchCoordinator?) {
+    static func capture(_ coordinator: AppLaunchCoordinator?,
+                        home: HomeScreenModel? = nil,
+                        router: HomeRouter? = nil) {
         if let coordinator {
             self.coordinator = coordinator
+        }
+        if let home {
+            self.home = home
+        }
+        if let router {
+            self.router = router
         }
     }
 }
@@ -148,6 +165,20 @@ final class ZCSourceBoxState {
     /// the tab to surface, if any.
     @discardableResult
     func handleOpenURL(_ url: URL) -> SourceBoxTab? {
+        // The host's own links are not the box's
+        // (2.0.0.101): zcontainer://livecontainer-launch
+        // and zcontainer://zeus-request reach every
+        // onOpenURL in the scene, the box's included,
+        // and the download-link parser refused them
+        // with a paste-an-IPA alert over the very open
+        // or install they carried. The root router
+        // handles them; the box only takes its own
+        // links and download links.
+        if let scheme = url.scheme?.lowercased(),
+           !url.isFileURL,
+           !["sourcebox", "http", "https", "altstore", "sidestore", "itms-services"].contains(scheme) {
+            return nil
+        }
         if url.isFileURL {
             if downloads.enqueueLocalFiles([url]) > 0 {
                 return .downloads
@@ -191,6 +222,17 @@ final class ZCSourceBoxState {
     /// from SourceBoxApp.)
     @MainActor
     static func handleSharedLink(_ raw: String, store: SourceStore, downloads: DownloadEngine) -> SourceBoxTab? {
+        // A host link arriving as shared text goes
+        // straight to the host router, never through
+        // the paste-link parser (2.0.0.101). A link
+        // the person pastes into the download sheet
+        // still gets the parser's refusal there.
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix("zcontainer://"),
+           let url = URL(string: trimmed) {
+            ZCSourceBoxHost.router?.dispatchURL(url)
+            return nil
+        }
         switch LinkDownloadParser.parse(raw) {
         case .success(let link):
             Task { @MainActor in
@@ -228,6 +270,8 @@ final class ZCSourceBoxState {
 /// host scene's phase.
 struct ZCSourceBoxScreen: View {
     @Environment(AppLaunchCoordinator.self) private var coordinator: AppLaunchCoordinator?
+    @Environment(HomeScreenModel.self) private var home: HomeScreenModel?
+    @Environment(HomeRouter.self) private var router: HomeRouter?
     @Environment(\.scenePhase) private var scenePhase
     @State private var ready = false
     @State private var pendingTab: SourceBoxTab?
@@ -255,7 +299,7 @@ struct ZCSourceBoxScreen: View {
                     Color(uiColor: .systemGroupedBackground)
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("正在打开盒子…")
+                        Text("正在打开 SourceBox…")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -264,7 +308,7 @@ struct ZCSourceBoxScreen: View {
         }
         .task { await prepare() }
         .onAppear {
-            ZCSourceBoxHost.capture(coordinator)
+            ZCSourceBoxHost.capture(coordinator, home: home, router: router)
             if ready { foreground() }
         }
         .onDisappear {
@@ -327,7 +371,7 @@ struct ZCSourceBoxScreen: View {
     /// files. Later opens only retry a pending guest
     /// uninstall.
     private func prepare() async {
-        ZCSourceBoxHost.capture(coordinator)
+        ZCSourceBoxHost.capture(coordinator, home: home, router: router)
         if ZCSourceBoxState.created == nil {
             await ZCSourceBoxMigration.runIfNeeded(coordinator: coordinator)
             _ = ZCSourceBoxState.shared

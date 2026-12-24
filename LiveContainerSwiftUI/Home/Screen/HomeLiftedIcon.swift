@@ -76,7 +76,7 @@ struct HomeLiftedIcon: View {
     /// size around wherever it lands or started.
     private func widgetFrame(of drag: HomeDrag) -> CGRect {
         let shown = drag.preview
-        if case .page(let page, let index) = drag.target {
+        if drag.target.page != nil, case .page(let page, let index)? = shown.slot(of: drag.item) {
             return shown.widgetFrame(ofPage: page, index: index, on: metrics)
         }
         if case .page(let page, let index) = drag.origin {

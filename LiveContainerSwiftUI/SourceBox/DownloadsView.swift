@@ -933,7 +933,7 @@ final class DispatchCoordinator {
             // proof of success — even if the Result file never landed.
             if job.selfUpdate, SelfUpdate.isCurrent(version: job.version, build: job.build) {
                 runningRetries[job.id] = nil
-                downloads.updateDispatch(job.id, state: .succeeded, message: "盒子已更新到 \(job.version)")
+                downloads.updateDispatch(job.id, state: .succeeded, message: "SourceBox 已更新到 \(job.version)")
                 store.recordDispatch(
                     bundleID: SelfUpdate.bundleID,
                     version: job.version,
@@ -1023,7 +1023,7 @@ final class DispatchCoordinator {
             }
             for job in downloads.jobs where job.dispatchState == .waitingResult {
                 if job.selfUpdate, SelfUpdate.isCurrent(version: job.version, build: job.build) {
-                    downloads.updateDispatch(job.id, state: .succeeded, message: "盒子已更新到 \(job.version)")
+                    downloads.updateDispatch(job.id, state: .succeeded, message: "SourceBox 已更新到 \(job.version)")
                 } else {
                     let hostName = job.zeusRequestID != nil ? "zContainer" : ContainerBridge.shared.hostDisplayName
                     downloads.updateDispatch(job.id, state: .failed, message: job.selfUpdate ? "等待 \(hostName) 完成自更新超时，可点「交给宿主更新」重试" : "等待 \(hostName) 完成安装超时，可点发送安装重试")

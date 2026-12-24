@@ -422,9 +422,15 @@ extension HomeScreenModel {
     }
 
     /// Where an icon held at `center` drops: in the dock when it's over it and
-    /// the dock has room, or else on the page showing, beside the icon it's
-    /// nearest to, as `slot(beside:)` says. A page has no gaps, so past its
-    /// last icon means its end.
+    /// the dock has room, or else on the page showing at a grid
+    /// place (2.0.0.101 free placement): a free place under the
+    /// finger takes it as it is, gaps untouched; held at an
+    /// icon's edge it lands on that icon's place or the one
+    /// after, the run to the nearest gap shifting along; held
+    /// over an icon's middle without merging (the velocity
+    /// gate, or let go before the hover) it snaps to the
+    /// nearest free place. The widget keeps beside-the-icon
+    /// insertion, spans being no chain to shift.
     private func dropSlot(at center: CGPoint, metrics: HomeMetrics) -> HomeSlot {
         guard let drag else {
             return .page(page ?? 0, index: 0)
@@ -447,12 +453,66 @@ extension HomeScreenModel {
         }
         let page = page ?? 0
         let othersOnPage = page < others.pages.count ? others.pages[page] : []
-        guard let spot = pageIcon(near: center, in: drag.preview, metrics: metrics) else {
-            return .page(page, index: othersOnPage.count)
+        if drag.item.isWidget {
+            guard let spot = pageIcon(near: center, in: drag.preview, metrics: metrics) else {
+                return .page(page, index: othersOnPage.count)
+            }
+            return slot(beside: spot, isBefore: center.x < spot.center.x, among: othersOnPage, at: center, metrics: metrics) {
+                .page(page, index: $0)
+            }
         }
-        return slot(beside: spot, isBefore: center.x < spot.center.x, among: othersOnPage, at: center, metrics: metrics) {
-            .page(page, index: $0)
+        // The layout the landing is judged against: the
+        // dragged stack left out, so its own places are
+        // free to land back on.
+        var landing = layout
+        landing.remove(drag.item)
+        for extra in drag.extras {
+            landing.remove(extra)
         }
+        let fingerPlace = landing.canonicalPlace(metrics.gridIndex(nearest: center), on: metrics)
+        guard let spot = pageIcon(near: center, in: drag.preview, metrics: metrics),
+              spot.item != drag.item, !drag.extras.contains(spot.item) else {
+            // A free place under the finger, or the stack's
+            // own preview place: land right there.
+            return .pagePlace(page, place: fingerPlace)
+        }
+        guard let spotPlace = drag.preview.place(of: spot.item)?.place else {
+            return .pagePlace(page, place: fingerPlace)
+        }
+        if isOverIcon(spot, center, metrics: metrics) {
+            // Over the middle: merging is scheduleMerge's
+            // business (velocity gate and all); a drop
+            // here snaps to the nearest free place.
+            let before = HomeSlot.pagePlace(page, place: spotPlace)
+            let after = HomeSlot.pagePlace(page, place: spotPlace + 1)
+            if drag.target == before || drag.target == after {
+                return drag.target
+            }
+            return .pagePlace(page, place: nearestFreePlace(onPage: page, near: fingerPlace, in: landing) ?? fingerPlace)
+        }
+        // At the icon's edge: before it lands on its
+        // place, after it on the next, the run to the
+        // nearest gap shifting along in the preview.
+        let landingPlace = center.x < spot.center.x ? spotPlace : spotPlace + 1
+        guard landingPlace < HomeLayout.canonicalCapacity else {
+            return .pagePlace(page, place: nearestFreePlace(onPage: page, near: fingerPlace, in: landing) ?? fingerPlace)
+        }
+        return .pagePlace(page, place: landingPlace)
+    }
+
+    /// The free canonical place on a page nearest to
+    /// `place`, by grid distance, reading order breaking
+    /// ties; nil when the page is full.
+    private func nearestFreePlace(onPage page: Int, near place: Int, in layout: HomeLayout) -> Int? {
+        let covered = layout.coveredPlaces(onPage: page)
+        let columns = HomeLayout.canonicalColumns
+        return (0..<HomeLayout.canonicalCapacity)
+            .filter { !covered.contains($0) }
+            .min { first, second in
+                let firstDistance = abs(first % columns - place % columns) + abs(first / columns - place / columns)
+                let secondDistance = abs(second % columns - place % columns) + abs(second / columns - place / columns)
+                return firstDistance != secondDistance ? firstDistance < secondDistance : first < second
+            }
     }
 
     /// Where the dragged icon goes when held near another, which `others`
@@ -546,6 +606,8 @@ extension HomeScreenModel {
         switch slot {
         case .page(_, let index):
             layout.center(ofPage: page ?? 0, index: index, on: metrics)
+        case .pagePlace(let targetPage, let place):
+            layout.center(ofPage: targetPage, place: place, on: metrics)
         case .dock(let index):
             metrics.dockIconCenter(at: index, in: dockContents(of: layout))
         case .folder(_, let index):
@@ -774,7 +836,12 @@ extension HomeScreenModel {
         others.remove(drag.item)
         let count = next < others.pages.count ? others.pages[next].count : 0
         let place = metrics.gridIndex(nearest: liftedIconCenter)
-        let target = HomeSlot.page(next, index: others.grid(forPage: next, on: metrics).item(covering: place) ?? count)
+        // The icon lands on the place under the finger
+        // on the new page (2.0.0.101); the widget keeps
+        // beside-the-icon insertion.
+        let target: HomeSlot = drag.item.isWidget
+            ? .page(next, index: others.grid(forPage: next, on: metrics).item(covering: place) ?? count)
+            : .pagePlace(next, place: others.canonicalPlace(place, on: metrics))
         reflowTask?.cancel()
         pendingTarget = target
         cancelMerge()

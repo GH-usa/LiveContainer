@@ -684,7 +684,7 @@ enum SourceParseError: Error {
         case .webpage:
             return "该地址返回的是网页，不是源数据。请填写 AltSource 的 JSON 地址（通常以 .json 结尾）"
         case .aptRepo:
-            return "这是 Cydia/Sileo 源格式，盒子只支持 AltStore/SideStore 的 JSON 源"
+            return "这是 Cydia/Sileo 源格式，SourceBox 只支持 AltStore/SideStore 的 JSON 源"
         case .notAltSource:
             return "该地址不是 AltSource 源格式"
         case .noApps:

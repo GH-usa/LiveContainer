@@ -480,7 +480,12 @@ final class HomeScreenModel {
             }
         }
         if let drag, drag.origin.page != nil {
-            let slot = drag.target.page != nil ? drag.target : drag.origin
+            // The dragged icon's view stays at the slot
+            // the preview puts it in (a landing place
+            // resolves to its index there, 2.0.0.101).
+            let slot = drag.target.page != nil
+                ? (shown.slot(of: drag.item) ?? drag.origin)
+                : drag.origin
             placements.append(HomePlacement(item: drag.item, slot: slot, isLifted: true))
         }
         return placements
