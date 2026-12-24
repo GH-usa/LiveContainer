@@ -136,7 +136,7 @@ final class HomeScreenModel {
     var hostWindowScreens: [HomePresentedScreen] = []
     var frontHostScreenID: String?
     /// Counts host-window closes per screen so a delayed
-    /// unmount (Material close, 2.0.0.111) never removes a
+    /// unmount (iOS zoom close, 2.0.0.112) never removes a
     /// screen that was reopened in the meantime.
     var hostCloseGeneration: [String: Int] = [:]
 

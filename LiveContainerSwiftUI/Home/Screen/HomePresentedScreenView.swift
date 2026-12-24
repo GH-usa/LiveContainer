@@ -10,19 +10,23 @@ import SwiftUI
 /// multitask windows — this same view mounted as an overlay in the
 /// root view tree (2.0.0.105) — and this view is also what the
 /// single-task cover fallback and an app's settings show. Settings
-/// and SourceBox open/close with the Material container transform
-/// every app uses (2.0.0.111): morph from the entry icon in 300ms,
-/// back in 250ms, standard easing cubic-bezier(0.4, 0, 0.2, 1),
-/// content fading in from about 33%. Preloaded built-ins play the
-/// whole animation — the .107 trial could not be felt because
-/// they showed instantly. An app's settings stay direct.
+/// and SourceBox open/close with the iOS native-feel zoom
+/// morph every app uses (2.0.0.112, Jonny: .111 Material
+/// was too fast, no texture): spring response 0.30/
+/// damping 1.0 out of the entry icon, back at
+/// 0.336/1.0 (SpringBoard reverse-engineered / zoom
+/// fit, not device-measured), content crossfading
+/// 15-45% open. Preloaded built-ins
+/// play the whole animation — the .107 trial could not be
+/// felt because they showed instantly. An app's settings
+/// stay direct.
 struct HomePresentedScreenView: View {
     /// Which screen to show.
     let screen: HomePresentedScreen
     /// Whether this overlay is the one on stage (multitask mount).
     var isFront = true
-    /// Animate in/out with the Material container transform
-    /// (2.0.0.111). Off for an app's settings cover.
+    /// Animate in/out with the iOS zoom morph
+    /// (2.0.0.112). Off for an app's settings cover.
     var animated = false
     /// Morph progress: 0 = over the entry icon, 1 = full screen.
     @State private var progress: Double = 0
@@ -32,10 +36,10 @@ struct HomePresentedScreenView: View {
     @State private var anchor: CGRect = .zero
 
     private var openAnimation: Animation {
-        .timingCurve(0.4, 0, 0.2, 1, duration: 0.30)
+        .spring(response: 0.30, dampingFraction: 1.0)
     }
     private var closeAnimation: Animation {
-        .timingCurve(0.4, 0, 0.2, 1, duration: 0.25)
+        .spring(response: 0.336, dampingFraction: 1.0)
     }
 
     private func captureAnchor() {
@@ -97,7 +101,7 @@ struct HomePresentedScreenView: View {
                 // Next runloop so the morph's first frame
                 // (over the icon, content faded out) is on
                 // screen before it runs — a preloaded
-                // built-in must still play the whole 300ms.
+                // built-in must still play the whole spring.
                 DispatchQueue.main.async {
                     withAnimation(openAnimation) { progress = 1 }
                 }
@@ -118,19 +122,20 @@ struct HomePresentedScreenView: View {
     /// exactly over the entry icon (non-uniform scale, clipped
     /// to the icon's corner radius so it morphs instead of
     /// stretching as a picture) and ends identity. Content
-    /// fades in from about 33%.
+    /// crossfades over 15-45% of the morph; uniform
+    /// scale + clip crop, never non-uniform stretch.
     private func morph(in frame: CGRect)
         -> (scale: CGSize, offset: CGSize, radius: CGFloat, opacity: Double) {
         let size = frame.size
         let p = animated ? progress : 1
-        let opacity = p <= 0.33 ? 0 : min(1, (p - 0.33) / 0.67)
+        let opacity = min(1, max(0, (p - 0.15) / 0.30))
         guard !anchor.isEmpty, size.width > 1, size.height > 1 else {
             let s = 0.92 + 0.08 * p
             return (CGSize(width: s, height: s), .zero,
                     CGFloat(28 * (1 - p)), animated ? opacity : 1)
         }
         let sx = anchor.width / size.width + (1 - anchor.width / size.width) * p
-        let sy = anchor.height / size.height + (1 - anchor.height / size.height) * p
+        let sy = sx
         let dx = (anchor.midX - frame.midX) * (1 - p)
         let dy = (anchor.midY - frame.midY) * (1 - p)
         let radius = min(96, anchor.width * 0.22 / max(anchor.width / size.width, 0.01))

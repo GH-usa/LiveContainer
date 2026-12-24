@@ -481,9 +481,9 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// last operation, and an animation can be interrupted
 /// and reversed from where it stands.
 @property(nonatomic) NSInteger zcAnimationGeneration;
-/// The running Material container transform (2.0.0.111), kept so a
+/// The running iOS zoom morph (2.0.0.112), kept so a
 /// rapid reversal stops it instead of stacking a second one.
-@property(nonatomic, strong) UIViewPropertyAnimator *zcMaterialAnimator;
+@property(nonatomic, strong) UIViewPropertyAnimator *zcIOSZoomAnimator;
 @end
 
 @implementation DecoratedAppSceneViewController
@@ -797,25 +797,66 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     return CGRectMake(size.width / 2 - 32, size.height - 120, 64, 64);
 }
 
-/// Material container transform (2.0.0.111, Jonny chose it from
-/// the demos: fastest looking). Every app — guest, SideStore —
-/// opens in 300ms and closes/minimizes in 250ms with the
-/// standard easing cubic-bezier(0.4, 0, 0.2, 1). The container
-/// morphs from the entry icon's frame to the window (mask and
-/// corner radius morph with it, so a square icon does not
-/// stretch into a tall window as a picture), the old content
-/// fades out and the new content fades in from about 33%.
-/// Host-side transform/opacity/mask only; nothing is injected
-/// into the guest. No usable anchor falls back to a center
-/// scale-and-fade — never a black screen, never a cover mask.
-- (void)zcStopMaterialAnimation {
-    if (self.zcMaterialAnimator) {
-        [self.zcMaterialAnimator stopAnimation:YES];
-        self.zcMaterialAnimator = nil;
+/// iOS native-feel snapshot morph (2.0.0.112, Jonny:
+/// .111 Material was too fast, no texture; he wants
+/// the highest fidelity to native iOS). Every app —
+/// guest, SideStore — opens with spring response
+/// 0.30/damping 1.0 (critical, no bounce; SpringBoard
+/// reverse-engineered card 0.24/1.0, zoom fit 0.28-0.34)
+/// and closes/minimizes with 0.336/1.0. Uniform scale
+/// + crop, never non-uniform stretch; corner radius
+/// springs independently in unscaled space; content
+/// crossfades 15-45% open, last fifth close; desktop
+/// parallaxes slightly underneath. Host-side
+/// transform/opacity/mask only; nothing is injected
+/// into the guest. No usable anchor falls back to a
+/// center scale-and-fade — never a black screen,
+/// never a cover mask.
+/// Independent corner-radius spring (2.0.0.112):
+/// CASpringAnimation in unscaled space; retargeting
+/// reads the presentation value so an interruption
+/// continues from where the radius actually is.
+- (void)zcSpringCornerRadiusTo:(CGFloat)target
+                      response:(NSTimeInterval)response
+                       damping:(CGFloat)damping {
+    CALayer *presentation = self.view.layer.presentationLayer;
+    CGFloat from = presentation ? presentation.cornerRadius
+                                : self.view.layer.cornerRadius;
+    [self.view.layer removeAnimationForKey:@"zcCornerRadius"];
+    CASpringAnimation *spring =
+        [CASpringAnimation animationWithKeyPath:@"cornerRadius"];
+    spring.fromValue = @(from);
+    spring.toValue = @(target);
+    spring.mass = 1;
+    spring.stiffness = pow(2 * M_PI / response, 2);
+    spring.damping = 4 * M_PI * damping / response;
+    spring.duration = spring.settlingDuration;
+    spring.fillMode = kCAFillModeBoth;
+    spring.removedOnCompletion = NO;
+    self.view.layer.cornerRadius = target;
+    [self.view.layer addAnimation:spring forKey:@"zcCornerRadius"];
+}
+
+- (void)zcStopIOSZoomAnimation {
+    // Interruption continues from presentation values
+    // (2.0.0.112), never snaps to identity mid-flight.
+    CALayer *presentation = self.view.layer.presentationLayer;
+    BOOL wasAnimating = self.zcIOSZoomAnimator != nil;
+    if (wasAnimating && presentation) {
+        self.view.transform =
+            CATransform3DGetAffineTransform(presentation.transform);
+        self.view.alpha = presentation.opacity;
+        self.view.layer.cornerRadius = presentation.cornerRadius;
+    }
+    if (self.zcIOSZoomAnimator) {
+        [self.zcIOSZoomAnimator stopAnimation:YES];
+        self.zcIOSZoomAnimator = nil;
     }
     [self.view.layer removeAllAnimations];
-    self.view.transform = CGAffineTransformIdentity;
-    self.view.alpha = 1;
+    if (!wasAnimating) {
+        self.view.transform = CGAffineTransformIdentity;
+        self.view.alpha = 1;
+    }
     self.view.layer.masksToBounds = NO;
     [self applyWindowStyleMaximized:_isMaximized];
 }
@@ -823,7 +864,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// The transform that puts the window exactly over its anchor
 /// icon, plus the corner radius that reads as the icon's at
 /// that scale. Identity when no anchor is usable.
-- (CGAffineTransform)zcMaterialAnchorTransform:(CGFloat *)outRadius {
+- (CGAffineTransform)zcIOSZoomAnchorTransform:(CGFloat *)outRadius {
     CGRect anchor = [self zcIconFrame];
     CGSize size = self.view.bounds.size;
     if (CGRectIsEmpty(anchor) || size.width < 1 || size.height < 1 ||
@@ -831,8 +872,11 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         if (outRadius) *outRadius = 28;
         return CGAffineTransformMakeScale(0.92, 0.92);
     }
+    // Uniform scale + crop (2.0.0.112 native route):
+    // never non-uniform stretch; masksToBounds crops
+    // the tall window into the square icon shape.
     CGFloat sx = MAX(anchor.size.width, 1) / size.width;
-    CGFloat sy = MAX(anchor.size.height, 1) / size.height;
+    CGFloat sy = sx;
     CGPoint center = self.view.center;
     CGFloat dx = CGRectGetMidX(anchor) - center.x;
     CGFloat dy = CGRectGetMidY(anchor) - center.y;
@@ -843,22 +887,37 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
                                    CGAffineTransformMakeTranslation(dx, dy));
 }
 
-- (UIViewPropertyAnimator *)zcMaterialAnimatorWithDuration:(NSTimeInterval)duration {
-    UICubicTimingParameters *timing = [[UICubicTimingParameters alloc]
-        initWithControlPoint1:CGPointMake(0.4, 0)
-                controlPoint2:CGPointMake(0.2, 1)];
-    return [[UIViewPropertyAnimator alloc] initWithDuration:duration
+/// iOS spring timing (2.0.0.112 native route):
+/// open 0.30/1.0, close 0.336/1.0 — SpringBoard
+/// reverse-engineered / iOS 18 zoom fit parameters,
+/// not device-measured; Jonny A/Bs on device.
+- (UIViewPropertyAnimator *)zcIOSZoomAnimatorWithResponse:(NSTimeInterval)response
+                                            dampingRatio:(CGFloat)dampingRatio {
+    UISpringTimingParameters *timing = [[UISpringTimingParameters alloc]
+        initWithDampingRatio:dampingRatio
+             initialVelocity:CGVectorMake(0, 0)];
+    return [[UIViewPropertyAnimator alloc] initWithDuration:response
                                              timingParameters:timing];
 }
 
-/// Opens/restores with the Material container transform. A
-/// preloaded window still plays the whole 300ms (2.0.0.111:
-/// the .107 trial could not be felt on built-ins because they
-/// showed instantly).
-- (void)zcMaterialOpen {
+/// Desktop parallax (2.0.0.112): the Home Screen
+/// layer shrinks to 0.94 on a slow spring under the
+/// opening window, as SpringBoard does.
+- (void)zcPostDesktopParallax:(BOOL)active {
+    [NSNotificationCenter.defaultCenter
+        postNotificationName:@"ZCDesktopParallax"
+                      object:nil
+                    userInfo:@{@"active": @(active)}];
+}
+
+/// Opens/restores with the iOS zoom morph. A preloaded
+/// window still plays the whole spring (the .107 trial
+/// could not be felt on built-ins because they showed
+/// instantly).
+- (void)zcIOSZoomOpen {
     ++self.zcAnimationGeneration;
     NSInteger generation = self.zcAnimationGeneration;
-    [self zcStopMaterialAnimation];
+    [self zcStopIOSZoomAnimation];
     [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
         settings.foreground = YES;
     }];
@@ -866,68 +925,86 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         [self unstashAnimated:NO];
     }
     CGFloat radius = 28;
-    CGAffineTransform from = [self zcMaterialAnchorTransform:&radius];
+    CGAffineTransform from = [self zcIOSZoomAnchorTransform:&radius];
     self.view.hidden = NO;
     self.view.transform = from;
     self.view.alpha = 0;
     self.view.layer.masksToBounds = YES;
     self.view.layer.cornerRadius = radius;
     self.view.layer.shadowOpacity = 0;
-    UIViewPropertyAnimator *animator = [self zcMaterialAnimatorWithDuration:0.30];
-    self.zcMaterialAnimator = animator;
+    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.30 dampingRatio:1.0];
+    self.zcIOSZoomAnimator = animator;
     __weak typeof(self) weakSelf = self;
     [animator addAnimations:^{
         weakSelf.view.transform = CGAffineTransformIdentity;
-        weakSelf.view.layer.cornerRadius =
-            weakSelf.isMaximized ? LCMaximizedWindowCornerRadius
-                                 : LCWindowCornerRadius;
     }];
-    // New content fades in from about 33% of the morph.
-    [animator addAnimations:^{
-        weakSelf.view.alpha = 1;
-    } delayFactor:0.33];
+    // Corner radius springs independently in unscaled
+    // space with timed retarget (native route), to the
+    // window's real radius — no copied constants.
+    [self zcSpringCornerRadiusTo:(self.isMaximized
+        ? LCMaximizedWindowCornerRadius : LCWindowCornerRadius)
+                        response:0.30 damping:1.0];
+    // Content crossfades in over 15-45% of the morph
+    // (2.0.0.112 native route, iOS 18 zoom fit):
+    // icon/snapshot leads briefly, content joins early.
+    [UIView animateWithDuration:0.30 * 0.30
+                          delay:0.30 * 0.15
+                        options:UIViewAnimationOptionCurveEaseOut |
+                                UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ weakSelf.view.alpha = 1; }
+                     completion:nil];
+    [self zcPostDesktopParallax:YES];
     [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
         if (generation != weakSelf.zcAnimationGeneration) return;
-        weakSelf.zcMaterialAnimator = nil;
-        [weakSelf zcStopMaterialAnimation];
+        weakSelf.zcIOSZoomAnimator = nil;
+        [weakSelf zcStopIOSZoomAnimation];
         weakSelf.view.hidden = NO;
     }];
     [animator startAnimation];
-    NSLog(@"[ZC] material open container=%@ duration=0.30", self.dataUUID);
+    NSLog(@"[ZC] ios-zoom open container=%@ response=0.30 damping=1.0", self.dataUUID);
 }
 
-/// Closes/minimizes with the Material container transform
-/// (250ms), then runs `completion` (hide into the dock, or
+/// Closes/minimizes with the iOS zoom morph
+/// (response 0.336), then runs `completion` (hide into the dock, or
 /// terminate). Already hidden: completion runs at once.
-- (void)zcMaterialCloseWithCompletion:(void (^)(void))completion {
+- (void)zcIOSZoomCloseWithCompletion:(void (^)(void))completion {
     ++self.zcAnimationGeneration;
     NSInteger generation = self.zcAnimationGeneration;
     if (self.view.hidden) {
-        [self zcStopMaterialAnimation];
+        [self zcStopIOSZoomAnimation];
         if (completion) completion();
         return;
     }
-    [self zcStopMaterialAnimation];
+    [self zcStopIOSZoomAnimation];
     CGFloat radius = 28;
-    CGAffineTransform to = [self zcMaterialAnchorTransform:&radius];
+    CGAffineTransform to = [self zcIOSZoomAnchorTransform:&radius];
     self.view.layer.masksToBounds = YES;
     self.view.layer.shadowOpacity = 0;
-    UIViewPropertyAnimator *animator = [self zcMaterialAnimatorWithDuration:0.25];
-    self.zcMaterialAnimator = animator;
+    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.336 dampingRatio:1.0];
+    self.zcIOSZoomAnimator = animator;
     __weak typeof(self) weakSelf = self;
     [animator addAnimations:^{
         weakSelf.view.transform = to;
-        weakSelf.view.layer.cornerRadius = radius;
-        weakSelf.view.alpha = 0;
     }];
+    [self zcSpringCornerRadiusTo:radius
+                        response:0.336 damping:1.0];
+    // Content fades back to the icon over the last
+    // fifth of the shrink (2.0.0.112 native route).
+    [UIView animateWithDuration:0.336 * 0.20
+                          delay:0.336 * 0.80
+                        options:UIViewAnimationOptionCurveEaseIn |
+                                UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ weakSelf.view.alpha = 0; }
+                     completion:nil];
+    [self zcPostDesktopParallax:NO];
     [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
         if (generation != weakSelf.zcAnimationGeneration) return;
-        weakSelf.zcMaterialAnimator = nil;
-        [weakSelf zcStopMaterialAnimation];
+        weakSelf.zcIOSZoomAnimator = nil;
+        [weakSelf zcStopIOSZoomAnimation];
         if (completion) completion();
     }];
     [animator startAnimation];
-    NSLog(@"[ZC] material close container=%@ duration=0.25", self.dataUUID);
+    NSLog(@"[ZC] ios-zoom close container=%@ response=0.336 damping=1.0", self.dataUUID);
 }
 
 - (void)closeWindow {
@@ -938,7 +1015,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         self.dockFlyer = nil;
     }
     __weak typeof(self) weakSelf = self;
-    [self zcMaterialCloseWithCompletion:^{
+    [self zcIOSZoomCloseWithCompletion:^{
         weakSelf.view.hidden = YES;
         if ([weakSelf.appSceneVC isAppRunning]) {
             [weakSelf.appSceneVC terminate];
@@ -956,7 +1033,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         self.dockFlyer = nil;
     }
     __weak typeof(self) weakSelf = self;
-    [self zcMaterialCloseWithCompletion:^{
+    [self zcIOSZoomCloseWithCompletion:^{
         [weakSelf hideInDock];
     }];
 }
@@ -970,14 +1047,14 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // shrink stacked on it read as a second animation
     // out of the quick bar's corner. Internal one-stage
     // switches keep this direct path; a user minimize
-    // plays the Material transform above.
+    // plays the iOS zoom morph above.
     [MultitaskDockManager recordAnchorIsDock:YES forContainer:self.dataUUID ?: @""];
     ++self.zcAnimationGeneration;
     if (self.dockFlyer) {
         [self.dockFlyer removeFromSuperview];
         self.dockFlyer = nil;
     }
-    [self zcStopMaterialAnimation];
+    [self zcStopIOSZoomAnimation];
     [self hideInDock];
 }
 
@@ -1005,7 +1082,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)restoreFromDock {
-    [self zcMaterialOpen];
+    [self zcIOSZoomOpen];
 }
 
 - (void)restoreWithoutAnimation {
@@ -1023,7 +1100,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         [self.dockFlyer removeFromSuperview];
         self.dockFlyer = nil;
     }
-    [self zcStopMaterialAnimation];
+    [self zcStopIOSZoomAnimation];
     self.view.hidden = NO;
     if (self.isStashed) {
         [self unstashAnimated:NO];
@@ -1031,10 +1108,10 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 }
 
 - (void)restoreFromDockWithDuration:(NSTimeInterval)duration {
-    // Material open is a fixed 300ms (2.0.0.111); the
+    // iOS zoom open is a fixed spring (2.0.0.112); the
     // caller's duration no longer tunes it.
     (void)duration;
-    [self zcMaterialOpen];
+    [self zcIOSZoomOpen];
 }
 
 /// How much to shrink the window for it to fit in `rect`.

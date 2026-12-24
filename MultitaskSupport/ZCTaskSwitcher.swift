@@ -165,20 +165,19 @@ final class ZCTaskSwitcherController: NSObject {
     /// whole, the moment the scroll ends.
     private var scrollStillsActive = false
 
-    /// The springs, as the study measured them: large surfaces heavily
-    /// damped, the rebound a little looser so it can overshoot.
+    /// The springs (2.0.0.112 native route, Jonny's
+    /// recording frame-measured ~0.3s transitions):
+    /// critically damped, no bounce, one family with
+    /// the open/close zoom — cards arrive/expand on
+    /// the open spring (0.30, 1.0) and leave on the
+    /// close spring (0.336, 1.0).
     private enum Spring {
-        // One family with the shared open/close zoom (2.0.0.47):
-        // cards arrive and expand on the open spring (0.42, 0.86)
-        // and leave on the close spring (0.40, 0.88), so a card
-        // opening into its app feels like the app opening from
-        // its icon, and dismissing feels like closing back.
-        static let entrance = (duration: 0.42, damping: 0.86)
-        static let expand = (duration: 0.42, damping: 0.86)
-        static let dismiss = (duration: 0.40, damping: 0.88)
-        static let close = (duration: 0.40, damping: 0.88)
-        static let reflow = (duration: 0.35, damping: 0.88)
-        static let rebound = (duration: 0.40, damping: 0.88)
+        static let entrance = (duration: 0.30, damping: 1.0)
+        static let expand = (duration: 0.30, damping: 1.0)
+        static let dismiss = (duration: 0.336, damping: 1.0)
+        static let close = (duration: 0.336, damping: 1.0)
+        static let reflow = (duration: 0.30, damping: 1.0)
+        static let rebound = (duration: 0.336, damping: 1.0)
     }
 
     // MARK: - Presenting
@@ -295,17 +294,17 @@ final class ZCTaskSwitcherController: NSObject {
             let restingShadowTransform = placement.shadowView?.transform ?? .identity
             arrivals.append((placement, restingCenter, restingTransform,
                              restingShadowCenter, restingShadowTransform))
-            // Down and to the right of the card's place, by a share of
-            // the card's own size, and 15% larger around that offset
-            // center: enough travel to read as arriving, not flying.
-            let offset = CGPoint(x: placement.previewRect.width * 0.08,
-                                 y: placement.previewRect.height * 0.05)
+            // From the right, stacked (2.0.0.112, Jonny's
+            // recording): the deck slides in from the
+            // right edge into its overlap, no scale pop.
+            let offset = CGPoint(x: placement.previewRect.width * 0.55,
+                                 y: 0)
             placement.view.center = CGPoint(x: restingCenter.x + offset.x,
-                                            y: restingCenter.y + offset.y)
-            placement.view.transform = restingTransform.scaledBy(x: 1.15, y: 1.15)
+                                            y: restingCenter.y)
+            placement.view.transform = restingTransform
             placement.shadowView?.center = CGPoint(x: restingShadowCenter.x + offset.x,
-                                                   y: restingShadowCenter.y + offset.y)
-            placement.shadowView?.transform = restingShadowTransform.scaledBy(x: 1.15, y: 1.15)
+                                                   y: restingShadowCenter.y)
+            placement.shadowView?.transform = restingShadowTransform
         }
         titleContainer?.alpha = reduceMotion ? 1 : 0
         scrollView?.isScrollEnabled = false
@@ -1182,13 +1181,19 @@ final class ZCTaskSwitcherController: NSObject {
         }
         isTransitioning = true
         scrollView?.isScrollEnabled = false
+        // Tap empty -> home (2.0.0.112, Jonny's
+        // recording): the whole deck slides out to
+        // the left together while the backdrop blur
+        // lifts and the desktop recovers, as iOS does.
+        let slide = (dockManager?.windowHostingView.bounds.width ?? 430) * 0.95
         let animator = UIViewPropertyAnimator(duration: Spring.dismiss.duration,
                                               dampingRatio: Spring.dismiss.damping) { [self] in
             backdrop?.effect = nil
             titleContainer?.alpha = 0
+            titleContainer?.center.x -= slide
             for placement in placements {
-                placement.view.alpha = 0
-                placement.view.transform = placement.view.transform.scaledBy(x: 0.86, y: 0.86)
+                placement.view.center.x -= slide
+                placement.shadowView?.center.x -= slide
                 placement.shadowView?.alpha = 0
             }
         }

@@ -18,6 +18,13 @@ struct HomeScreenView: View {
     @Environment(OnboardingModel.self) private var onboarding
     @Environment(SystemAppearance.self) private var systemAppearance
     @Namespace private var zoomNamespace
+    /// Desktop parallax under an opening guest window
+    /// (2.0.0.112): the window layer posts this as an
+    /// app grows out of / shrinks back into its icon.
+    @State private var guestParallax = false
+    private var parallaxActive: Bool {
+        guestParallax || model.hasFrontHostScreen
+    }
 
     var body: some View {
         let presence = model.searchPresence
@@ -47,6 +54,13 @@ struct HomeScreenView: View {
                 .ignoresSafeArea()
             }
             .coordinateSpace(.named(Self.safeAreaSpace))
+            // iOS parallax (2.0.0.112 native route):
+            // desktop layer (icons+labels) shrinks to
+            // 0.94 on a slow 0.7/0.88 spring while an
+            // app opens over it, as SpringBoard does.
+            .scaleEffect(parallaxActive ? 0.94 : 1)
+            .animation(.spring(response: 0.7, dampingFraction: 0.88),
+                       value: parallaxActive)
             // Search's keyboard leaves the Home Screen where it is.
             .ignoresSafeArea(.keyboard)
             // Search covers the Home Screen for touches and for VoiceOver alike.
@@ -148,6 +162,10 @@ struct HomeScreenView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .multitaskDockSplitApp)) { _ in
             model.beginSplitScreenFromDock()
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: Notification.Name("ZCDesktopParallax"))) { note in
+            guestParallax = (note.userInfo?["active"] as? Bool) ?? false
         }
         .onChange(of: coordinator.appSettingsCloseRequests) {
             model.closeAppSettings()
