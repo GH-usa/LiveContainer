@@ -24,6 +24,7 @@ jobs:
             -sdk iphoneos -arch arm64 \
             -configuration Release \
             -archivePath /tmp/LC.xcarchive \
+            CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES=YES \
             2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           if [ $status -ne 0 ]; then
