@@ -218,8 +218,8 @@ final class DesktopUpdateCenter {
 
     private func checkZCUpdate() async {
         let source = ZCSideStoreSupport.isAvailable
-            ? "https://github.com/Jonny-Zhou/zContainer/releases/download/latest/zc-ss.json"
-            : "https://github.com/Jonny-Zhou/zContainer/releases/download/latest/zc.json"
+            ? "https://raw.githubusercontent.com/Jonny-Zhou/Source/release/zc-ss.json"
+            : "https://raw.githubusercontent.com/Jonny-Zhou/Source/release/zc.json"
         guard let url = URL(string: source),
               let data = try? await ZCDownloadEngine.shared.data(from: url, bypassCache: true),
               let probe = try? JSONDecoder().decode(ZCSourceProbe.self, from: data),
