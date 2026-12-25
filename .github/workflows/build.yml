@@ -13,7 +13,7 @@ on:
 jobs:
   build:
     name: Build using xcodebuild command
-    runs-on: macos-latest
+    runs-on: macos-26
     env:
       scheme: LiveContainer
       archive_path: archive
@@ -69,6 +69,13 @@ jobs:
           echo "----- tail -----"
           tail -60 /tmp/xcodebuild.log || true
           exit $status
+      - name: Upload xcodebuild log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: /tmp/xcodebuild.log
+          if-no-files-found: ignore
       - name: Tar Build Artifact
         run: tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
       - name: Upload a Build Artifact
