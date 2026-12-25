@@ -279,6 +279,7 @@ struct KeepScreenAwakeSettingsView: View {
 
     @State private var masterOn = KeepScreenAwake.masterEnabled
     @State private var sideStoreOn = KeepScreenAwake.sideStoreEnabled
+    @State private var showHiddenApps = false
 
     var body: some View {
         List {
@@ -324,7 +325,43 @@ struct KeepScreenAwakeSettingsView: View {
                 } footer: {
                     Text("zc.keepAwake.listFooter".loc)
                 }
+                // Hidden apps never list directly
+                // (2.0.0.115, Jonny, as Settings >
+                // Apps): the entry at the bottom
+                // asks Face ID, then a page of its
+                // own shows them.
+                if !keepAwakeHiddenApps.isEmpty {
+                    Section {
+                        Button {
+                            Task {
+                                showHiddenApps = (try? await LCUtils.authenticateUser()) ?? false
+                            }
+                        } label: {
+                            SettingsDisclosureLabel(title: "lc.appList.hiddenApps".loc)
+                        }
+                    }
+                }
             }
+        }
+        .navigationDestination(isPresented: $showHiddenApps) {
+            List {
+                ForEach(keepAwakeHiddenApps, id: \.appInfo.relativeBundlePath) { app in
+                    Toggle(isOn: Binding(
+                        get: { app.uiKeepScreenAwake },
+                        set: { app.uiKeepScreenAwake = $0 }
+                    )) {
+                        HStack(spacing: 12) {
+                            Image(uiImage: app.appInfo.homeScreenIconIsDarkIcon(false))
+                                .resizable()
+                                .frame(width: 29, height: 29)
+                                .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                            Text(app.appInfo.displayName())
+                        }
+                    }
+                }
+            }
+            .navigationTitle("lc.appList.hiddenApps".loc)
+            .navigationBarTitleDisplayMode(.inline)
         }
         .navigationTitle("zc.keepAwake.title".loc)
         .navigationBarTitleDisplayMode(.inline)
@@ -346,15 +383,21 @@ struct KeepScreenAwakeSettingsView: View {
     /// installed app but shortcuts, which open
     /// outside zContainer.
     private var keepAwakeApps: [LCAppModel] {
-        (sharedModel.apps + sharedModel.hiddenApps)
+        sharedModel.apps
             .filter { app in
                 !app.uiIsShortcutApp
             }
             .sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
     }
+
+    private var keepAwakeHiddenApps: [LCAppModel] {
+        sharedModel.hiddenApps
+            .filter { !$0.uiIsShortcutApp }
+            .sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
+    }
 }
 
-/// Settings > General > 屏幕锁定 (2.0.0.114): the
+/// Settings > General > 屏幕旋转锁定 (2.0.0.114): the
 /// master switch and, under it, one switch per app,
 /// mirroring the 屏幕常亮 page. The master and
 /// SideStore flags and the picked bundle identifiers
@@ -371,6 +414,7 @@ struct ScreenOrientationLockSettingsView: View {
     @State private var masterOn = ScreenOrientationLock.masterEnabled
     @State private var sideStoreOn = ScreenOrientationLock.sideStoreEnabled
     @State private var lockedBundleIDs = ScreenOrientationLock.lockedBundleIDs
+    @State private var showHiddenApps = false
 
     var body: some View {
         List {
@@ -424,7 +468,46 @@ struct ScreenOrientationLockSettingsView: View {
                 } footer: {
                     Text("zc.screenLock.listFooter".loc)
                 }
+                if !screenLockHiddenApps.isEmpty {
+                    Section {
+                        Button {
+                            Task {
+                                showHiddenApps = (try? await LCUtils.authenticateUser()) ?? false
+                            }
+                        } label: {
+                            SettingsDisclosureLabel(title: "lc.appList.hiddenApps".loc)
+                        }
+                    }
+                }
             }
+        }
+        .navigationDestination(isPresented: $showHiddenApps) {
+            List {
+                ForEach(screenLockHiddenApps, id: \.appInfo.relativeBundlePath) { app in
+                    Toggle(isOn: Binding(
+                        get: { lockedBundleIDs.contains(app.appInfo.bundleIdentifier() ?? "") },
+                        set: { newValue in
+                            guard let bundleID = app.appInfo.bundleIdentifier() else { return }
+                            if newValue {
+                                lockedBundleIDs.insert(bundleID)
+                            } else {
+                                lockedBundleIDs.remove(bundleID)
+                            }
+                            ScreenOrientationLock.lockedBundleIDs = lockedBundleIDs
+                        }
+                    )) {
+                        HStack(spacing: 12) {
+                            Image(uiImage: app.appInfo.homeScreenIconIsDarkIcon(false))
+                                .resizable()
+                                .frame(width: 29, height: 29)
+                                .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                            Text(app.appInfo.displayName())
+                        }
+                    }
+                }
+            }
+            .navigationTitle("lc.appList.hiddenApps".loc)
+            .navigationBarTitleDisplayMode(.inline)
         }
         .navigationTitle("zc.screenLock.title".loc)
         .navigationBarTitleDisplayMode(.inline)
@@ -446,7 +529,16 @@ struct ScreenOrientationLockSettingsView: View {
     /// identifier to persist the pick by. Two copies
     /// of one bundle identifier share a pick.
     private var screenLockApps: [LCAppModel] {
-        (sharedModel.apps + sharedModel.hiddenApps)
+        sharedModel.apps
+            .filter { app in
+                !app.uiIsShortcutApp
+                    && !(app.appInfo.bundleIdentifier() ?? "").isEmpty
+            }
+            .sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
+    }
+
+    private var screenLockHiddenApps: [LCAppModel] {
+        sharedModel.hiddenApps
             .filter { app in
                 !app.uiIsShortcutApp
                     && !(app.appInfo.bundleIdentifier() ?? "").isEmpty

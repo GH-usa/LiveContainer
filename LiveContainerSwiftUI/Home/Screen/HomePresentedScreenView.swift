@@ -49,10 +49,10 @@ struct HomePresentedScreenView: View {
     @State private var anchor: CGRect = .zero
 
     private var openAnimation: Animation {
-        .spring(response: 0.27, dampingFraction: 1.0)
+        .spring(response: 0.42, dampingFraction: 0.86)
     }
     private var closeAnimation: Animation {
-        .spring(response: 0.30, dampingFraction: 1.0)
+        .spring(response: 0.48, dampingFraction: 0.88)
     }
 
     private func captureAnchor() {
@@ -129,7 +129,7 @@ struct HomePresentedScreenView: View {
                 // built-in must still play the whole spring.
                 DispatchQueue.main.async {
                     withAnimation(openAnimation) { progress = 1 }
-                    settleMorph(to: 1, after: .milliseconds(450))
+                    settleMorph(to: 1, after: .milliseconds(700))
                 }
             }
         }
@@ -140,7 +140,7 @@ struct HomePresentedScreenView: View {
                 progress = front ? 1 : 0
             }
             settleMorph(to: front ? 1 : 0,
-                        after: .milliseconds(front ? 450 : 500))
+                        after: .milliseconds(front ? 700 : 800))
         }
         }
         // The whole screen, not the safe area
@@ -187,18 +187,28 @@ struct HomePresentedScreenView: View {
         -> (scale: CGSize, offset: CGSize, radius: CGFloat, opacity: Double) {
         let size = frame.size
         let p = animated ? progress : 1
-        let opacity = p > 0.02 ? 1.0 : 0.0
+        // Icon crossfade (2.0.0.115): first 12%
+        // in, last stretch out, opaque between —
+        // native timing, no black flash, no hard
+        // landing hide.
+        let opacity = p <= 0 ? 0.0 : min(1.0, p / 0.12)
         guard !anchor.isEmpty, size.width > 1, size.height > 1 else {
             let s = 0.92 + 0.08 * p
             return (CGSize(width: s, height: s), .zero,
                     CGFloat(28 * (1 - p)), animated ? opacity : 1)
         }
-        let sx = anchor.width / size.width + (1 - anchor.width / size.width) * p
+        // Icon pre-expands 1.6x before morphing
+        // (2.0.0.115, native frame study).
+        let startScale = anchor.width * 1.6 / size.width
+        let sx = startScale + (1 - startScale) * p
         let sy = sx
         let dx = (anchor.midX - frame.midX) * (1 - p)
         let dy = (anchor.midY - frame.midY) * (1 - p)
-        let radius = min(96, anchor.width * 0.22 / max(anchor.width / size.width, 0.01))
-            * CGFloat(1 - p)
+        // Radius morphs with width: clamp(0.26 x
+        // current window width, 13, 55) screen
+        // points in unscaled space (2.0.0.115).
+        let screenRadius = min(55, max(13, 0.26 * size.width * sx))
+        let radius = screenRadius / max(sx, 0.01) * CGFloat(1 - p)
         return (CGSize(width: sx, height: sy),
                 CGSize(width: dx, height: dy), radius, opacity)
     }

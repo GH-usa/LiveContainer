@@ -443,6 +443,10 @@ extension HomeScreenModel {
                 }
             }
         }
+        // 屏幕锁定 re-decides on every front
+        // change (2.0.0.115): Settings leaving
+        // must re-lock the desktop at once.
+        KeepScreenAwake.refresh()
         if instant {
             // Clear once the change has landed, so the
             // next ordinary open morphs as usual.

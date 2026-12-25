@@ -206,8 +206,25 @@ enum ScreenOrientationLock {
                       windowScene.activationState != .background else {
                     continue
                 }
-                windowScene.keyWindow?.rootViewController?
-                    .setNeedsUpdateOfSupportedInterfaceOrientations()
+                // Every controller in the window, not
+                // just the root (2.0.0.115, Jonny:
+                // lock on, desktop still rotated):
+                // SwiftUI's hosting controller and
+                // anything it presents each answer
+                // the mask, and UIKit intersects
+                // them — one stale answer kept the
+                // desktop turning.
+                for window in windowScene.windows {
+                    var stack = [window.rootViewController].compactMap { $0 }
+                    while let vc = stack.popLast() {
+                        vc.setNeedsUpdateOfSupportedInterfaceOrientations()
+                        stack.append(contentsOf: vc.children)
+                        if let presented = vc.presentedViewController {
+                            stack.append(presented)
+                        }
+                    }
+                }
+                LCUtils.zcLog("[ZC] screen lock mask=\(mask.rawValue) master=\(masterEnabled)")
                 if mask == .portrait,
                    windowScene.interfaceOrientation != .portrait {
                     windowScene.requestGeometryUpdate(

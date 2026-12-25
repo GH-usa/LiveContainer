@@ -71,9 +71,30 @@ struct HomeScreenView: View {
             // instead of the desktop trailing behind
             // on its old 0.45 spring. Built-in
             // overlays never engage it (above).
-            .scaleEffect(guestParallax ? 0.985 : 1)
-            .animation(.spring(response: guestParallax ? 0.27 : 0.30,
-                               dampingFraction: 1.0),
+            // Native desktop (2.0.0.115 frame
+            // study): the desktop pushes IN —
+            // scale 1.07 + blur 24 — not the old
+            // 0.985 shrink, which read backwards.
+            // Opening rides the window spring
+            // 0.42/0.86; closing settles on its
+            // own slower 0.55/0.95 tail after the
+            // icon lands, as native does.
+            .scaleEffect(guestParallax ? 1.07 : 1)
+            // No realtime blur (2.0.0.115, Jonny:
+            // fluency first, no dropped frames):
+            // blurring the whole springboard tree
+            // every frame is an offscreen pass the
+            // morph cannot afford at 120Hz. A dim
+            // overlay gives the push-in depth for
+            // one cheap composite instead.
+            .overlay {
+                Color.black
+                    .opacity(guestParallax ? 0.25 : 0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+            .animation(.spring(response: guestParallax ? 0.42 : 0.55,
+                               dampingFraction: guestParallax ? 0.86 : 0.95),
                        value: guestParallax)
             // Search's keyboard leaves the Home Screen where it is.
             .ignoresSafeArea(.keyboard)

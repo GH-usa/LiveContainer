@@ -489,7 +489,38 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// The running iOS zoom morph (2.0.0.112), kept so a
 /// rapid reversal stops it instead of stacking a second one.
 @property(nonatomic, strong) UIViewPropertyAnimator *zcIOSZoomAnimator;
+/// Cold-start snapshot overlay (2.0.0.115): the
+/// guest's last picture, shown through the open
+/// morph until the live scene crossfades in.
+@property(nonatomic, strong) UIView *zcSnapshotOverlay;
 @end
+
+/// Guest snapshots for cold-start opens
+/// (2.0.0.115, Jonny approved): taken as a
+/// window closes/minimizes, played back as the
+/// expanding picture on the next open so a cold
+/// guest never expands as a black window.
+/// Memory only, never on disk — a hidden app's
+/// picture leaves no file behind — and bounded
+/// to the eight most recent, oldest dropped.
+static NSMutableDictionary<NSString *, UIView *> *ZCGuestSnapshots;
+static NSMutableArray<NSString *> *ZCGuestSnapshotOrder;
+static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
+    if (!key.length || !image) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        ZCGuestSnapshots = [NSMutableDictionary dictionary];
+        ZCGuestSnapshotOrder = [NSMutableArray array];
+    });
+    [ZCGuestSnapshotOrder removeObject:key];
+    [ZCGuestSnapshotOrder addObject:key];
+    ZCGuestSnapshots[key] = image;
+    while (ZCGuestSnapshotOrder.count > 8) {
+        NSString *oldest = ZCGuestSnapshotOrder.firstObject;
+        [ZCGuestSnapshotOrder removeObjectAtIndex:0];
+        [ZCGuestSnapshots removeObjectForKey:oldest];
+    }
+}
 
 @implementation DecoratedAppSceneViewController
 - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC {
@@ -888,13 +919,23 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // Uniform scale + crop (2.0.0.112 native route):
     // never non-uniform stretch; masksToBounds crops
     // the tall window into the square icon shape.
-    CGFloat sx = MAX(anchor.size.width, 1) / size.width;
+    // Icon pre-expand (2.0.0.115, native frame
+    // study): the icon first swells ~1.6x in
+    // place, then morphs into the window. The
+    // anchor transform starts at that swollen
+    // size, not the resting icon size.
+    CGFloat sx = MAX(anchor.size.width, 1) * 1.6 / size.width;
     CGFloat sy = sx;
     CGPoint center = self.view.center;
     CGFloat dx = CGRectGetMidX(anchor) - center.x;
     CGFloat dy = CGRectGetMidY(anchor) - center.y;
     if (outRadius) {
-        *outRadius = MIN(96, (anchor.size.width * 0.22) / MAX(sx, 0.01));
+        // Radius morphs with width (2.0.0.115):
+        // clamp(0.26 x window width, 13, 55) in
+        // screen points, converted to unscaled
+        // space for the layer.
+        CGFloat screenRadius = MIN(55, MAX(13, anchor.size.width * 1.6 * 0.26));
+        *outRadius = screenRadius / MAX(sx, 0.01);
     }
     return CGAffineTransformConcat(CGAffineTransformMakeScale(sx, sy),
                                    CGAffineTransformMakeTranslation(dx, dy));
@@ -942,7 +983,43 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     self.view.transform = from;
     // Opaque from the first frame (2.0.0.113): no
     // alpha crossfade over the source icon.
-    self.view.alpha = 1;
+    // Icon crossfade (2.0.0.115, Jonny: opening
+    // was just a black flash, no animation
+    // felt): the guest scene is still blank
+    // (black) on the first frames, and an opaque
+    // window expanding from icon size read as a
+    // black blink. Native crossfades icon ->
+    // content in ~50ms. Start transparent over
+    // the desktop icon and fade in over the
+    // first 12% of the morph; content is opaque
+    // from then on, never a long ghost.
+    UIView *snapshot = self.dataUUID ? ZCGuestSnapshots[self.dataUUID] : nil;
+    self.view.alpha = snapshot ? 1 : 0;
+    if (snapshot) {
+        // Expand the last picture, crossfade to
+        // the live scene once it has had the
+        // morph's fast body to render its first
+        // frame (2.0.0.115). A stale snapshot
+        // crossfades, never flashes.
+        UIView *overlay = snapshot;
+        overlay.alpha = 1;
+        overlay.frame = self.view.bounds;
+        overlay.autoresizingMask =
+            UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        overlay.clipsToBounds = YES;
+        [self.view addSubview:overlay];
+        self.zcSnapshotOverlay = overlay;
+        __weak typeof(self) weakOverlaySelf = self;
+        [UIView animateWithDuration:0.12 delay:0.29
+                            options:UIViewAnimationOptionBeginFromCurrentState
+                         animations:^{ overlay.alpha = 0; }
+                         completion:^(BOOL finished) {
+            [overlay removeFromSuperview];
+            if (weakOverlaySelf.zcSnapshotOverlay == overlay) {
+                weakOverlaySelf.zcSnapshotOverlay = nil;
+            }
+        }];
+    }
     self.view.layer.masksToBounds = YES;
     self.view.layer.cornerRadius = radius;
     self.view.layer.shadowOpacity = 0;
@@ -957,19 +1034,34 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // Visibility brings it back on landing.
     self.capsule.hidden = YES;
     self.capsule.alpha = 0;
-    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.27 dampingRatio:1.0];
+    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.42 dampingRatio:0.86];
     self.zcIOSZoomAnimator = animator;
     __weak typeof(self) weakSelf = self;
     [animator addAnimations:^{
         weakSelf.view.transform = CGAffineTransformIdentity;
     }];
+    // Cold start (2.0.0.115, Jonny: built-ins
+    // resident feel fine, guest cold start is
+    // the black flash): hold the icon morph
+    // through the spring's fast body (~0.17s)
+    // while the guest renders its first frame,
+    // then crossfade content in. Warm opens
+    // crossfade the same way, imperceptibly
+    // later than native's 50ms, and never show
+    // a black window expanding.
+    [UIView animateWithDuration:0.12 delay:0.17
+                        options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ weakSelf.view.alpha = 1; }
+                     completion:nil];
     // Corner radius springs independently in unscaled
     // space with timed retarget (native route), to the
     // window's real radius — no copied constants.
     [self zcSpringCornerRadiusTo:(self.isMaximized
         ? LCMaximizedWindowCornerRadius : LCWindowCornerRadius)
-                        response:0.27 damping:1.0];
+                        response:0.42 damping:0.86];
     [self zcPostDesktopParallax:YES];
+    [NSNotificationCenter.defaultCenter
+        postNotificationName:@"ZCKeepScreenAwakeRefresh" object:nil];
     [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
         if (generation != weakSelf.zcAnimationGeneration) return;
         weakSelf.zcIOSZoomAnimator = nil;
@@ -980,7 +1072,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         [weakSelf updateWindowControlsVisibility];
     }];
     [animator startAnimation];
-    NSLog(@"[ZC] ios-zoom open container=%@ response=0.27 damping=1.0", self.dataUUID);
+    NSLog(@"[ZC] ios-zoom open container=%@ response=0.42 damping=0.86", self.dataUUID);
 }
 
 /// Closes/minimizes with the iOS zoom morph
@@ -1000,6 +1092,17 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         return;
     }
     [self zcStopIOSZoomAnimation];
+    // Snapshot for the next cold open (2.0.0.115):
+    // the live picture now, before the morph.
+    // afterScreenUpdates:NO — no render pass, no
+    // hitch on the close.
+    if (self.view.bounds.size.width > 1) {
+        // snapshotView, not renderInContext: the
+        // guest scene is a remote layer and
+        // renderInContext captures it blank.
+        UIView *shot = [self.view snapshotViewAfterScreenUpdates:NO];
+        ZCStoreGuestSnapshot(self.dataUUID, shot);
+    }
     CGFloat radius = 28;
     CGAffineTransform to = [self zcIOSZoomAnchorTransform:&radius];
     self.view.layer.masksToBounds = YES;
@@ -1009,14 +1112,27 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
     // when it next lands.
     self.capsule.hidden = YES;
     self.capsule.alpha = 0;
-    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.30 dampingRatio:1.0];
+    UIViewPropertyAnimator *animator = [self zcIOSZoomAnimatorWithResponse:0.48 dampingRatio:0.88];
     self.zcIOSZoomAnimator = animator;
     __weak typeof(self) weakSelf = self;
     [animator addAnimations:^{
         weakSelf.view.transform = to;
     }];
+    // Landing crossfade (2.0.0.115, Jonny: the
+    // last stretch into the icon felt wrong):
+    // native crossfades content -> icon once
+    // the window is under ~0.35 screen width,
+    // roughly the last quarter, and the icon
+    // lands with a slight overshoot from the
+    // underdamped spring. Fade out over the
+    // final 25% so the desktop icon takes over
+    // instead of a hard hide on top of it.
+    [UIView animateWithDuration:0.12 delay:0.30
+                        options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ weakSelf.view.alpha = 0; }
+                     completion:nil];
     [self zcSpringCornerRadiusTo:radius
-                        response:0.30 damping:1.0];
+                        response:0.48 damping:0.88];
     // Opaque until completion hides it on the icon
     // (2.0.0.113): the .112 last-fifth fade left a
     // semi-transparent window over its own icon.
@@ -1029,7 +1145,7 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
         if (completion) completion();
     }];
     [animator startAnimation];
-    NSLog(@"[ZC] ios-zoom close container=%@ response=0.30 damping=1.0", self.dataUUID);
+    NSLog(@"[ZC] ios-zoom close container=%@ response=0.48 damping=0.88", self.dataUUID);
 }
 
 - (void)closeWindow {
