@@ -34,7 +34,6 @@ struct AppRootView: View {
             if onboarding.isPresented {
                 OnboardingView(startsAtConnect: onboarding.startsAtConnect)
                     .transition(.opacity)
-                    .zIndex(1)
             }
 
         }

@@ -214,7 +214,12 @@ struct HomeScreenView: View {
             // the dock brings them forward or closes them.
             // The desktop forces a dark color scheme; the
             // screens keep zContainer's own appearance.
-            ForEach(model.hostWindowScreens) { screen in
+            // Front screen last so it renders above the minimized ones.
+            // (An explicit `.zIndex` would reference SwiftUI.ZIndexTraitKey,
+            // which iOS 17 does not export — the framework then fails to load.)
+            ForEach(model.hostWindowScreens.sorted {
+                ($0.id == model.frontHostScreenID ? 1 : 0) < ($1.id == model.frontHostScreenID ? 1 : 0)
+            }) { screen in
                 let isFront = model.frontHostScreenID == screen.id
                 // A switcher-driven show/minimize/close
                 // lands instantly (2.0.0.113): the card
@@ -225,7 +230,6 @@ struct HomeScreenView: View {
                     .environment(\.colorScheme, systemAppearance.isDark ? .dark : .light)
                     .allowsHitTesting(isFront)
                     .accessibilityHidden(!isFront)
-                    .zIndex(isFront ? 20 : 19)
             }
 
             // On iPhone, while the split screen waits for its second app, the

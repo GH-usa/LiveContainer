@@ -40,7 +40,10 @@ struct HomeLiftedIcon: View {
                 .accessibilityHidden(true)
             } else {
             ZStack(alignment: .topLeading) {
-                ForEach(drag.items, id: \.self) { item in
+                // Deepest copies first, so the top icon is drawn last. Explicit
+                // `.zIndex` would pull in SwiftUI's ZIndexTraitKey, which iOS 17
+                // does not export (the framework then fails to dlopen).
+                ForEach(drag.items.sorted { depth(of: $0, in: drag) > depth(of: $1, in: drag) }, id: \.self) { item in
                     let depth = depth(of: item, in: drag)
                     let center = iconCenter(of: item, depth: depth, in: drag)
                     HomeLiftedIconCopy(
@@ -55,12 +58,10 @@ struct HomeLiftedIcon: View {
                     // The copy is laid out like an icon with its name, so its
                     // center sits below the icon's, as a page's icons do.
                     .position(x: center.x, y: center.y - metrics.iconSize / 2 + metrics.cellHeight / 2)
-                    .zIndex(Double(drag.items.count - depth))
                 }
                 if drag.items.count > 1, !model.isDropping {
                     HomeStackBadge(count: drag.items.count)
                         .position(badgeCenter)
-                        .zIndex(Double(drag.items.count + 1))
                         .transition(.scale.combined(with: .opacity))
                 }
             }
