@@ -32,12 +32,20 @@ struct HomeScreenView: View {
     /// it stutter. The desktop now sits still
     /// under it; the morph alone moves.
     @State private var guestParallax = false
+    /// Settings closing settles the desktop
+    /// (2.0.0.119, Jonny: 设置关闭动画桌面也
+    /// 不缩放): opening still never scales it
+    /// (.118), but the close morph now starts
+    /// from a pushed-in desktop and settles to
+    /// rest on the close spring, as a guest's
+    /// close does. Set instantly while Settings
+    /// still covers the screen, so the push-in
+    /// itself is never seen — only the settle
+    /// as the screen shrinks away.
+    @State private var settingsCloseParallax = false
 
-    /// Settings never scales the desktop
-    /// (2.0.0.118, Jonny: 设置打开时桌面有缩放，
-    /// 移除): guest windows only, as .114 had it.
     private var desktopParallax: Bool {
-        guestParallax
+        guestParallax || settingsCloseParallax
     }
 
     var body: some View {
@@ -128,21 +136,39 @@ struct HomeScreenView: View {
             // hair past every edge so the push-in
             // never shows a seam at the border.
             .padding(-2)
+            .ignoresSafeArea()
           }
-          .ignoresSafeArea()
+          // Never ignoresSafeArea on the container
+          // itself (2.0.0.119, Jonny: Dock 没恢复，
+          // 返回桌面 Dock 抖动): it zeroed the
+          // bottom inset the springboard metrics
+          // read, so the dock judged itself flush
+          // (home-button style, full-width square)
+          // and flipped shapes as the inset came
+          // and went under morphs. Wallpaper,
+          // particles and dim each ignore the safe
+          // area on their own; the springboard
+          // keeps the real insets, dock inset
+          // rounded as it always was.
           .scaleEffect(desktopParallax ? 1.07 : 1)
           .overlay {
             Color.black.opacity(desktopParallax ? 0.25 : 0)
                 .ignoresSafeArea().allowsHitTesting(false)
           }
-          // Closing settles on the close morph's own
-          // spring (2.0.0.118, Jonny: 落点偏上): the
-          // old 0.55/0.95 tail left the desktop still
-          // pushed in when the window landed on the
-          // unscaled icon, so the square sat above
-          // the icon it was shrinking into.
-          .animation(.spring(response: desktopParallax ? 0.42 : 0.48,
-                             dampingFraction: desktopParallax ? 0.86 : 0.88),
+          // Closing settles ahead of the morph
+          // (2.0.0.119, Jonny: 落点依旧偏上): the
+          // anchor frame is the unscaled icon, but
+          // the pushed-in desktop renders that icon
+          // 7% farther from center; settling on the
+          // morph's own 0.48 spring (.118) left the
+          // icon still travelling when the square
+          // faded onto where it would end up, so
+          // the landing read above the icon. The
+          // desktop now settles first (0.34/0.95)
+          // and the icon is at rest under the
+          // square for the last stretch.
+          .animation(.spring(response: desktopParallax ? 0.42 : 0.34,
+                             dampingFraction: desktopParallax ? 0.86 : 0.95),
                      value: desktopParallax)
 
             // Search's dimming covers the whole screen and only fades, so
@@ -228,6 +254,21 @@ struct HomeScreenView: View {
         }
         .onChange(of: coordinator.appSettingsCloseRequests) {
             model.closeAppSettings()
+        }
+        .onChange(of: model.hasFrontHostScreen) { wasFront, isFront in
+            // Settings leaving the front (2.0.0.119):
+            // push the desktop in instantly — still
+            // covered full-screen — then let it
+            // settle on the close spring below as
+            // the morph shrinks. Switcher-driven
+            // instant changes skip it: their card
+            // already animated.
+            guard wasFront, !isFront,
+                  model.instantHostScreenIDs.isEmpty else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { settingsCloseParallax = true }
+            DispatchQueue.main.async { settingsCloseParallax = false }
         }
     }
 

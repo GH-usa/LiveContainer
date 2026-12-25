@@ -1481,11 +1481,18 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     // Alpha is set before scheduling — the
     // .115 code set alpha = 1 after scheduling
     // the fade, fighting its own animation.
-    [UIView animateWithDuration:0.16 delay:0.26
+    // The handover waits for the landing
+    // (2.0.0.119, Jonny: 落点依旧偏上): fading
+    // at 0.40 caught the spring still travelling,
+    // so the square vanished above the icon it
+    // had not reached yet. Icon in at 0.32, the
+    // square itself only fades at 0.46, on the
+    // icon, as native hands over.
+    [UIView animateWithDuration:0.16 delay:0.32
                         options:UIViewAnimationOptionBeginFromCurrentState
                      animations:^{ overlay.alpha = 1; }
                      completion:nil];
-    [UIView animateWithDuration:0.12 delay:0.40
+    [UIView animateWithDuration:0.10 delay:0.46
                         options:UIViewAnimationOptionBeginFromCurrentState
                      animations:^{ weakSelf.view.alpha = 0; }
                      completion:nil];
