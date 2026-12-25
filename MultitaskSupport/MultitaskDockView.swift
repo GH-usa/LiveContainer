@@ -1159,7 +1159,13 @@ class AppInfoProvider {
                 if app.isHostWindow {
                     return visibleHostWindowUUID == app.appUUID
                 }
+                // A window mid-close is faded out
+                // before it is hidden (2.0.0.117):
+                // counting it as front kept the
+                // desktop following the system
+                // after the app had gone home.
                 return app.view != nil && !app.view!.isHidden
+                    && app.view!.alpha > 0.1
             }
             .max { (lastUsedAt[$0.appUUID] ?? 0) < (lastUsedAt[$1.appUUID] ?? 0) }
     }

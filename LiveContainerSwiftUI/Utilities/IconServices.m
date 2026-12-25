@@ -237,6 +237,10 @@ NSMutableSet<ISBundleIcon*>* iconsNeedToGenerateOriginalIcon;
 @end
 
 BOOL saveCGImage(CGImageRef image, NSURL *url) {
+    // Installing guests can have no icon yet
+    // (2.0.0.117 crash): never hand nil to
+    // ImageIO or a dictionary downstream.
+    if(!image || !url) return NO;
     // 1. Define the file type (PNG is lossless)
     // For older systems, use kUTTypePNG
     CFStringRef type = (__bridge CFStringRef)(UTTypePNG.identifier);
@@ -264,6 +268,7 @@ BOOL saveCGImage(CGImageRef image, NSURL *url) {
 }
 
 CGImageRef loadCGImageFromURL(NSURL *url) {
+    if(!url) return NULL;
     // 1. Create an image source from the URL
     // Passing NULL for options; you can pass a dictionary to hint at the file type
     CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);

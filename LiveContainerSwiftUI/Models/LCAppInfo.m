@@ -250,7 +250,9 @@ static bool LCVerifyBundleSignatures(NSString* appPath, NSString** failedPathOut
     // generate and save icon cache to disk
     if(!uiIcon) {
         uiIcon = [UIImage generateIconForBundleURL:[NSURL fileURLWithPath:_bundlePath] style:isDarkIcon hasBorder:YES];
-        saveCGImage([uiIcon CGImage], cachedIconUrl);
+        if(uiIcon.CGImage) {
+            saveCGImage([uiIcon CGImage], cachedIconUrl);
+        }
     }
     
     // cache icon to memory
@@ -428,13 +430,13 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
     
     NSDictionary *payload = @{
         @"FullScreen": @YES,
-        @"Icon": UIImagePNGRepresentation(icon),
+        @"Icon": UIImagePNGRepresentation(icon) ?: [NSData data],
         @"IgnoreManifestScope": @YES,
         @"IsRemovable": @YES,
-        @"Label": self.displayName,
+        @"Label": self.displayName ?: @"",
         @"PayloadDescription": [NSString stringWithFormat:@"Web Clip for launching %@ (%@) in zContainer", self.displayName, self.bundlePath.lastPathComponent],
-        @"PayloadDisplayName": self.displayName,
-        @"PayloadIdentifier": self.bundleIdentifier,
+        @"PayloadDisplayName": self.displayName ?: @"",
+        @"PayloadIdentifier": self.bundleIdentifier ?: @"",
         @"PayloadType": @"com.apple.webClip.managed",
         @"PayloadUUID": NSUUID.UUID.UUIDString,
         @"PayloadVersion": @(1),
@@ -448,8 +450,8 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
         },
         @"PayloadContent": @[payload],
         @"PayloadDescription": payload[@"PayloadDescription"],
-        @"PayloadDisplayName": self.displayName,
-        @"PayloadIdentifier": self.bundleIdentifier,
+        @"PayloadDisplayName": self.displayName ?: @"",
+        @"PayloadIdentifier": self.bundleIdentifier ?: @"",
         @"PayloadOrganization": @"zContainer",
         @"PayloadRemovalDisallowed": @(NO),
         @"PayloadType": @"Configuration",
@@ -719,7 +721,7 @@ static UIImage* LCDrawHomeScreenIcon(NSString* bundlePath, BOOL isDarkIcon) {
         return 0;
     }
     NSError *error = nil;
-    NSNumber *mode = LCGetDefaultClassicMode([NSURL fileURLWithPath:self.bundlePath]);
+    NSNumber *mode = LCGetDefaultClassicMode([NSURL fileURLWithPath:self.bundlePath]) ?: @0;
 
     _info[@"LCClassicModeCache"] = @{
         @"defaultClassicMode": mode,

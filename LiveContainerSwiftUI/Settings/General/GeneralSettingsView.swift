@@ -397,7 +397,7 @@ struct KeepScreenAwakeSettingsView: View {
     }
 }
 
-/// Settings > General > 屏幕旋转锁定 (2.0.0.114): the
+/// Settings > General > 屏幕方向锁定 (2.0.0.114): the
 /// master switch and, under it, one switch per app,
 /// mirroring the 屏幕常亮 page. The master and
 /// SideStore flags and the picked bundle identifiers

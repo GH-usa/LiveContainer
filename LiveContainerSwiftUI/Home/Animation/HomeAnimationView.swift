@@ -28,6 +28,13 @@ struct HomeAnimationOverlay: View {
     var body: some View {
         if animation.isEnabled {
             HomeAnimationView(effect: animation.effect, isActive: isActive)
+                // Full-screen birth area
+                // (2.0.0.117): without an explicit
+                // frame the representable can size
+                // to less than the screen inside a
+                // group, and the snow fell in a
+                // column instead of across it.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -82,6 +89,20 @@ final class HomeAnimationUIView: UIView {
         NotificationCenter.default.addObserver(
             self, selector: #selector(powerStateChanged),
             name: .NSProcessInfoPowerStateDidChange, object: nil)
+        // Returning to the desktop must resume
+        // the snow by itself (2.0.0.117, Jonny:
+        // 回桌面要滑动才继续): the host window
+        // does not always become key again after
+        // a guest closes, so the key-window gate
+        // below stayed shut until a scroll
+        // re-ran layout. The parallax and host
+        // visibility notes are the return signal.
+        for name in ["ZCDesktopParallax",
+                     "ZCHostWindowVisibilityNotification"] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(desktopReturned),
+                name: Notification.Name(name), object: nil)
+        }
     }
 
     @available(*, unavailable)
@@ -133,8 +154,22 @@ final class HomeAnimationUIView: UIView {
         updateActivity()
     }
 
+    @objc private func desktopReturned() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.windowIsKey = self.window?.isKeyWindow ?? false
+            self.updateActivity()
+        }
+    }
+
     private func updateActivity() {
-        HomeAnimationLayers.setActive(layers, isActive && windowIsKey && window != nil)
+        // SwiftUI's isActive already says the
+        // desktop is the screen showing (scene
+        // active, no guest/host cover); the key
+        // window is only a tie-breaker, never a
+        // gate that can strand the animation
+        // paused on a visible desktop.
+        HomeAnimationLayers.setActive(layers, isActive && window != nil)
     }
 
     @objc private func windowBecameKey(_ notification: Notification) {

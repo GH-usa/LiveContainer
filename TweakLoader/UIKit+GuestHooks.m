@@ -74,11 +74,18 @@ static void UIKitGuestHooksInit() {
             }
         }
     }
+    // The orientation mask hook installs for
+    // every guest, LiveProcess included, and
+    // reads the switch live (2.0.0.117): it
+    // used to skip LiveProcess windows and
+    // read the pick once at launch, so a
+    // picked window guest — or a pick changed
+    // while the guest ran — never locked.
+    swizzle(UIViewController.class, @selector(__supportedInterfaceOrientations), @selector(hook___supportedInterfaceOrientations));
     if(LCOrientationLock != UIInterfaceOrientationUnknown) {
         if(!NSUserDefaults.isLiveProcess) {
 //            swizzle(UIApplication.class, @selector(_handleDelegateCallbacksWithOptions:isSuspended:restoreState:), @selector(hook__handleDelegateCallbacksWithOptions:isSuspended:restoreState:));
             swizzle(FBSSceneParameters.class, @selector(initWithXPCDictionary:), @selector(hook_initWithXPCDictionary:));
-            swizzle(UIViewController.class, @selector(__supportedInterfaceOrientations), @selector(hook___supportedInterfaceOrientations));
             swizzle(UIViewController.class, @selector(shouldAutorotateToInterfaceOrientation:), @selector(hook_shouldAutorotateToInterfaceOrientation:));
             swizzle(UIWindow.class, @selector(setAutorotates:forceUpdateInterfaceOrientation:), @selector(hook_setAutorotates:forceUpdateInterfaceOrientation:));
         }
@@ -869,12 +876,28 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 @implementation UIViewController(LiveContainerHook)
 
 - (UIInterfaceOrientationMask)hook___supportedInterfaceOrientations {
-    if(LCOrientationLock == UIInterfaceOrientationLandscapeRight) {
-        return UIInterfaceOrientationMaskLandscape;
-    } else {
+    // Live read (2.0.0.117): 屏幕方向锁定 master
+    // + pick, from the app group Settings
+    // writes, decided on every ask — not the
+    // launch-time snapshot. Portrait is
+    // LCOrientationLock value 2's direction.
+    NSUserDefaults *sharedDefaults = NSUserDefaults.lcSharedDefaults;
+    BOOL picked = [sharedDefaults boolForKey:@"ZCScreenOrientationLock"]
+        && (NSUserDefaults.isSideStore
+            ? [sharedDefaults boolForKey:@"ZCScreenOrientationLock.sideStore"]
+            : [[sharedDefaults stringArrayForKey:@"ZCScreenOrientationLock.apps"]
+                containsObject:NSUserDefaults.lcGuestAppId ?: @""]);
+    if(picked) {
         return UIInterfaceOrientationMaskPortrait;
     }
-
+    if(LCOrientationLock == UIInterfaceOrientationLandscapeRight) {
+        return UIInterfaceOrientationMaskLandscape;
+    }
+    if(LCOrientationLock == UIInterfaceOrientationPortrait) {
+        return UIInterfaceOrientationMaskPortrait;
+    }
+    // No lock speaks: the original answer.
+    return [self hook___supportedInterfaceOrientations];
 }
 
 - (BOOL)hook_shouldAutorotateToInterfaceOrientation:(NSInteger)orientation {

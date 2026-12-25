@@ -33,14 +33,30 @@ struct HomeScreenView: View {
     /// under it; the morph alone moves.
     @State private var guestParallax = false
 
+    /// The desktop pushes in under Settings too
+    /// (2.0.0.117, Jonny: 设置退出时桌面不缩放):
+    /// the overlay morph played over a still
+    /// desktop while every guest got the native
+    /// push-in. Same scale/dim/spring either way.
+    private var desktopParallax: Bool {
+        guestParallax || model.hasFrontHostScreen
+    }
+
     var body: some View {
         let presence = model.searchPresence
 
         ZStack {
-            // The particle animation: over the wallpaper, under the
-            // icons, paused while anything covers the desktop.
+          // The whole desktop — wallpaper, particles,
+          // icons — scales as one container about
+          // its center (2.0.0.117, Jonny: 关闭桌面
+          // 缩放仍然是左右): the springboard layer
+          // alone is only safe-area tall, so scaling
+          // it cropped left/right while top/bottom
+          // showed unscaled wallpaper. Full-screen
+          // container, four edges together.
+          Group {
             if !onboarding.coversHomeScreen {
-                HomeAnimationOverlay(guestOnStage: guestParallax)
+                HomeAnimationOverlay(guestOnStage: desktopParallax)
             }
 
             // The Home Screen is laid out from the screen's top left corner,
@@ -79,7 +95,6 @@ struct HomeScreenView: View {
             // 0.42/0.86; closing settles on its
             // own slower 0.55/0.95 tail after the
             // icon lands, as native does.
-            .scaleEffect(guestParallax ? 1.07 : 1)
             // No realtime blur (2.0.0.115, Jonny:
             // fluency first, no dropped frames):
             // blurring the whole springboard tree
@@ -87,20 +102,35 @@ struct HomeScreenView: View {
             // morph cannot afford at 120Hz. A dim
             // overlay gives the push-in depth for
             // one cheap composite instead.
-            .overlay {
-                Color.black
-                    .opacity(guestParallax ? 0.25 : 0)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
-            .animation(.spring(response: guestParallax ? 0.42 : 0.55,
-                               dampingFraction: guestParallax ? 0.86 : 0.95),
-                       value: guestParallax)
             // Search's keyboard leaves the Home Screen where it is.
             .ignoresSafeArea(.keyboard)
             // Search covers the Home Screen for touches and for VoiceOver alike.
             .allowsHitTesting(!model.isSearching)
             .accessibilityHidden(model.isSearching)
+
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background {
+            HomeWallpaperImage(playsVideo: model.presentedScreen == nil
+                && !model.hasFrontHostScreen
+                && !model.isCoveredByScreen
+                && model.searchPresence <= 0.9
+                && !model.isFolderShown
+                && !onboarding.coversHomeScreen)
+            // Wallpaper overscan (2.0.0.117): a
+            // hair past every edge so the push-in
+            // never shows a seam at the border.
+            .padding(-2)
+          }
+          .ignoresSafeArea()
+          .scaleEffect(desktopParallax ? 1.07 : 1)
+          .overlay {
+            Color.black.opacity(desktopParallax ? 0.25 : 0)
+                .ignoresSafeArea().allowsHitTesting(false)
+          }
+          .animation(.spring(response: desktopParallax ? 0.42 : 0.55,
+                             dampingFraction: desktopParallax ? 0.86 : 0.95),
+                     value: desktopParallax)
 
             // Search's dimming covers the whole screen and only fades, so
             // it has no edge as search slides in. iPad has none.
@@ -164,30 +194,6 @@ struct HomeScreenView: View {
             }
         }
         .animation(HomeDesign.modeChange, value: model.isPickingSplitApp)
-        .background {
-            // A video wallpaper pauses while a screen (Settings, an
-            // app's settings) covers the Home Screen, while search
-            // is in (its blurred backdrop and dimming leave the
-            // video nothing to show), while a folder is open over
-            // its material, and while onboarding covers the Home
-            // Screen; guest windows covering the desktop pause it
-            // through the coverage monitor.
-            HomeWallpaperImage(playsVideo: model.presentedScreen == nil
-                && !model.hasFrontHostScreen
-                && !model.isCoveredByScreen
-                && model.searchPresence <= 0.9
-                && !model.isFolderShown
-                && !onboarding.coversHomeScreen)
-        }
-        // The Home Screen is drawn for a dark wallpaper, whatever the
-        // appearance setting. Screens opened over it keep the setting.
-        .environment(\.colorScheme, .dark)
-        // Edit mode's buttons take the status bar's place, and an open folder
-        // blurs it away with the rest of the Home Screen, as on iOS.
-        .homeStatusBarHidden(model.isEditing || model.isFolderShown)
-        // A screen over the Home Screen, onboarding, or a sheet from edit
-        // mode's Edit menu, keeps the setting, as iOS's sheets are light or
-        // dark as iOS is.
         .background {
             HomeWindowAppearance(isDark: !(model.isCoveredByScreen || model.isCustomizing || onboarding.coversHomeScreen))
         }

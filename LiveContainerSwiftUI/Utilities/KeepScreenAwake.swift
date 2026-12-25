@@ -160,10 +160,17 @@ enum ScreenOrientationLock {
             return locksPortrait(container: dataUUID) ? .portrait : .all
         }
         if let front = MultitaskDockManager.shared.frontVisibleDockApp() {
-            // Settings is not listed and follows the
-            // system while it is in front.
+            // Settings is part of the desktop side
+            // (2.0.0.117, Jonny: lock on, still
+            // rotated): it used to follow the
+            // system while in front, so turning
+            // the switch on inside Settings — the
+            // very place it is turned on — never
+            // locked anything the user could see.
+            // Only an unpicked guest in front
+            // hands rotation back to the system.
             if front.isHostWindow {
-                return .all
+                return .portrait
             }
             if front.appUUID == "builtinSideStore" {
                 return sideStoreEnabled ? .portrait : .all

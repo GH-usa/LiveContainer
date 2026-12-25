@@ -1429,6 +1429,56 @@ final class ZCTaskSwitcherController: NSObject {
                 userInfo: ["active": false])
         }
         let slide = (dockManager?.windowHostingView.bounds.width ?? 430) * 0.95
+        // Go-home morphs the centered card into
+        // its quick-bar circle (2.0.0.117,
+        // Jonny's recording: 页面回到快捷栏
+        // 圆形图标依旧为方形): the deck used
+        // to slide out as tall rectangles. The
+        // centered card's visible rect crops
+        // square on the same spring while its
+        // corner radius grows to a circle and
+        // it lands on the dock icon; the rest
+        // of the deck slides away as before.
+        var morphPlacement: ZCSwitcherPlacement?
+        var morphIconFrame = CGRect.null
+        if goHome, let dockManager {
+            let page = Int(currentPageFloat.rounded())
+            morphPlacement = placements.min {
+                abs($0.index - page) < abs($1.index - page)
+            }
+            if let candidate = morphPlacement {
+                morphIconFrame = dockManager.iconFrame(
+                    forAppUUID: candidate.appUUID,
+                    in: dockManager.windowHostingView)
+                if morphIconFrame.isNull || morphIconFrame.isEmpty {
+                    morphPlacement = nil
+                } else {
+                    let view = candidate.view
+                    let mask = CALayer()
+                    mask.backgroundColor = UIColor.black.cgColor
+                    mask.cornerCurve = .continuous
+                    mask.bounds = CGRect(x: 0, y: 0,
+                                         width: view.bounds.width,
+                                         height: view.bounds.height)
+                    mask.position = CGPoint(x: view.bounds.width / 2,
+                                            y: view.bounds.height / 2)
+                    view.layer.mask = mask
+                    view.clipsToBounds = true
+                    let spring = CASpringAnimation(keyPath: "bounds.size.height")
+                    spring.fromValue = view.bounds.height
+                    spring.toValue = view.bounds.width
+                    spring.mass = 1
+                    spring.stiffness = pow(2 * Double.pi / Spring.dismiss.duration, 2)
+                    spring.damping = 4 * Double.pi * Double(Spring.dismiss.damping)
+                        / Spring.dismiss.duration
+                    spring.duration = spring.settlingDuration
+                    spring.fillMode = .both
+                    spring.isRemovedOnCompletion = false
+                    mask.bounds.size.height = view.bounds.width
+                    mask.add(spring, forKey: "zcGoHomeSquare")
+                }
+            }
+        }
         let animator = UIViewPropertyAnimator(duration: Spring.dismiss.duration,
                                               dampingRatio: Spring.dismiss.damping) { [self] in
             backdrop?.effect = nil
@@ -1436,10 +1486,23 @@ final class ZCTaskSwitcherController: NSObject {
             titleContainer?.alpha = 0
             titleContainer?.center.x -= slide
             for placement in placements {
-                placement.view.center.x -= slide
-                placement.shadowView?.center.x -= slide
-                placement.shadowView?.alpha = 0
-                placement.backingView?.center.x -= slide
+                if placement === morphPlacement {
+                    let view = placement.view
+                    let scale = morphIconFrame.width / max(view.bounds.width, 1)
+                    view.center = CGPoint(x: morphIconFrame.midX,
+                                          y: morphIconFrame.midY)
+                    view.transform = CGAffineTransform(scaleX: scale, y: scale)
+                    view.layer.cornerRadius = view.bounds.width / 2
+                    placement.shadowView?.center = view.center
+                    placement.shadowView?.alpha = 0
+                    placement.backingView?.center = view.center
+                    placement.backingView?.alpha = 0
+                } else {
+                    placement.view.center.x -= slide
+                    placement.shadowView?.center.x -= slide
+                    placement.shadowView?.alpha = 0
+                    placement.backingView?.center.x -= slide
+                }
             }
         }
         animator.addCompletion { [weak self] _ in
@@ -1475,6 +1538,7 @@ final class ZCTaskSwitcherController: NSObject {
         placement.reboundAnimator = nil
         let view = placement.view
         view.layer.removeAllAnimations()
+        view.layer.mask = nil
         view.transform = placement.savedTransform
         view.center = placement.savedCenter
         view.alpha = placement.savedAlpha

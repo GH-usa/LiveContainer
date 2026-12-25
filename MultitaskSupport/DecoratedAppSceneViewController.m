@@ -1075,11 +1075,19 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
 - (UIView *)zcIconPlaceholderOverlayIconFromScale:(CGFloat)iconFromScale
                                         toScale:(CGFloat)iconToScale
                                        response:(NSTimeInterval)response
-                                        damping:(CGFloat)damping {
+                                        damping:(CGFloat)damping
+                                    clearGround:(BOOL)clearGround {
     UIView *overlay = [[UIView alloc] initWithFrame:self.view.bounds];
     overlay.autoresizingMask =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    overlay.backgroundColor = UIColor.systemBackgroundColor;
+    // Closing ground is clear (2.0.0.117,
+    // Jonny: 退出闪黑或白): the system ground
+    // fading in over the whole window was the
+    // flash — white in light, black in dark.
+    // Only the icon crossfades; every layer
+    // under it keeps the app's own picture.
+    overlay.backgroundColor = clearGround
+        ? UIColor.clearColor : UIColor.systemBackgroundColor;
     overlay.userInteractionEnabled = NO;
     UIImage *icon = [MultitaskDockManager
         iconImageForContainer:self.dataUUID ?: @""
@@ -1160,7 +1168,7 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
 /// The transform that puts the window exactly over its anchor
 /// icon, plus the corner radius that reads as the icon's at
 /// that scale. Identity when no anchor is usable.
-- (CGAffineTransform)zcIOSZoomAnchorTransform:(CGFloat *)outRadius {
+- (CGAffineTransform)zcIOSZoomAnchorTransform:(CGFloat *)outRadius expand:(CGFloat)expand {
     CGRect anchor = [self zcIconFrame];
     CGSize size = self.view.bounds.size;
     if (CGRectIsEmpty(anchor) || size.width < 1 || size.height < 1 ||
@@ -1176,17 +1184,25 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     // place, then morphs into the window. The
     // anchor transform starts at that swollen
     // size, not the resting icon size.
-    CGFloat sx = MAX(anchor.size.width, 1) * 1.6 / size.width;
+    // Landing is the icon graphic exactly
+    // (2.0.0.117, Jonny: 落点偏上没对齐):
+    // opening starts at the 1.6x pre-expand,
+    // closing ends at 1.0x on the icon frame
+    // itself — graphic only, no name row —
+    // pixel-rounded so the square sits on
+    // the icon, not half a point off it.
+    CGFloat sx = MAX(anchor.size.width, 1) * expand / size.width;
     CGFloat sy = sx;
     CGPoint center = self.view.center;
-    CGFloat dx = CGRectGetMidX(anchor) - center.x;
-    CGFloat dy = CGRectGetMidY(anchor) - center.y;
+    CGFloat scale = self.view.window.screen.scale ?: 3;
+    CGFloat dx = round((CGRectGetMidX(anchor) - center.x) * scale) / scale;
+    CGFloat dy = round((CGRectGetMidY(anchor) - center.y) * scale) / scale;
     if (outRadius) {
         // Radius morphs with width (2.0.0.115):
         // clamp(0.26 x window width, 13, 55) in
         // screen points, converted to unscaled
         // space for the layer.
-        CGFloat screenRadius = MIN(55, MAX(13, anchor.size.width * 1.6 * 0.26));
+        CGFloat screenRadius = MIN(55, MAX(13, anchor.size.width * expand * 0.26));
         *outRadius = screenRadius / MAX(sx, 0.01);
     }
     return CGAffineTransformConcat(CGAffineTransformMakeScale(sx, sy),
@@ -1245,7 +1261,7 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
         [self unstashAnimated:NO];
     }
     CGFloat radius = 28;
-    CGAffineTransform from = [self zcIOSZoomAnchorTransform:&radius];
+    CGAffineTransform from = [self zcIOSZoomAnchorTransform:&radius expand:1.6];
     CGFloat fromScale = hypot(from.a, from.c);
     self.view.hidden = NO;
     self.view.transform = from;
@@ -1256,7 +1272,7 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     if (snapshot) {
         // Expand the last picture (2.0.0.115).
         overlay = snapshot;
-        overlay.frame = self.view.bounds;
+        overlay.frame = CGRectInset(self.view.bounds, -2, -2);
         overlay.autoresizingMask =
             UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         overlay.clipsToBounds = YES;
@@ -1264,11 +1280,11 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
         // No snapshot: the icon expands instead
         // of a black screen (2.0.0.116).
         CGFloat iconStart = fromScale > 0.01
-            ? MIN(4.0, MAX(1.0, 0.72 / fromScale)) : 1.0;
+            ? MIN(5.0, MAX(1.0, 0.60 / fromScale)) : 1.0;
         overlay = [self zcIconPlaceholderOverlayIconFromScale:iconStart
                                                       toScale:1.0
                                                      response:0.42
-                                                      damping:0.86];
+                                                      damping:0.86 clearGround:NO];
     }
     if (overlay) {
         overlay.alpha = 1;
@@ -1396,7 +1412,7 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
         ZCStoreGuestSnapshot(self.dataUUID, shot);
     }
     CGFloat radius = 28;
-    CGAffineTransform to = [self zcIOSZoomAnchorTransform:&radius];
+    CGAffineTransform to = [self zcIOSZoomAnchorTransform:&radius expand:1.0];
     CGFloat toScale = hypot(to.a, to.c);
     self.view.layer.masksToBounds = YES;
     self.view.layer.shadowOpacity = 0;
@@ -1415,11 +1431,11 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     // grows relative to the window, ending at
     // icon proportion in the landing square.
     CGFloat iconEnd = toScale > 0.01
-        ? MIN(4.0, MAX(1.0, 0.72 / toScale)) : 1.0;
+        ? MIN(5.0, MAX(1.0, 0.60 / toScale)) : 1.0;
     UIView *overlay = [self zcIconPlaceholderOverlayIconFromScale:1.0
                                                           toScale:iconEnd
                                                          response:0.48
-                                                          damping:0.88];
+                                                          damping:0.88 clearGround:YES];
     overlay.alpha = 0;
     [self.view addSubview:overlay];
     self.zcSnapshotOverlay = overlay;
@@ -1457,6 +1473,11 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
         if (generation != weakSelf.zcAnimationGeneration) return;
         weakSelf.zcIOSZoomAnimator = nil;
         [weakSelf zcStopIOSZoomAnimation];
+        // Stop restores alpha 1 (2.0.0.117):
+        // re-zero in the same runloop, before
+        // any frame can show the full window
+        // flashing black/white over the desktop.
+        weakSelf.view.alpha = 0;
         if (completion) completion();
     }];
     [animator startAnimation];

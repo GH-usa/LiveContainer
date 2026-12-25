@@ -241,13 +241,17 @@ struct HomePresentedScreenView: View {
                     animated ? opacity : (isFront ? 1 : 0),
                     size.height)
         }
-        // Icon pre-expands 1.6x before morphing
-        // (2.0.0.115, native frame study).
-        let startScale = anchor.width * 1.6 / size.width
+        // Landing is the icon graphic exactly
+        // (2.0.0.117): 1.6x pre-expand left the
+        // square bigger than and offset from
+        // the icon it faded onto.
+        let startScale = anchor.width / size.width
         let sx = startScale + (1 - startScale) * p
         let sy = sx
-        let dx = (anchor.midX - frame.midX) * (1 - p)
-        let dy = (anchor.midY - frame.midY) * (1 - p)
+        // Pixel-rounded landing (2.0.0.117).
+        let px = 1.0 / 3.0
+        let dx = ((anchor.midX - frame.midX) * (1 - p) / px).rounded() * px
+        let dy = ((anchor.midY - frame.midY) * (1 - p) / px).rounded() * px
         // Radius morphs with width: clamp(0.26 x
         // current window width, 13, 55) screen
         // points in unscaled space (2.0.0.115).

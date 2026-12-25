@@ -162,9 +162,9 @@ extension HomeAnimationEffect {
             ]
         case .snowfall:
             [
-                .init(positionX: 195, positionY: 870, width: 430, height: 70, additive: false, cells: [
-                    .init(sprite: "snow_a", red: 0.96, green: 0.99, blue: 1, alpha: 0.94, birthRate: 6.5, lifetime: 10.5, velocity: 38, velocityRange: 14, emissionLongitude: -1.42, emissionRange: 0.38, scale: 0.36, scaleRange: 0.16, scaleSpeed: -0.01, alphaRange: 0.20, alphaSpeed: -0.04, spin: 0.45, spinRange: 0.70, xAcceleration: 6, yAcceleration: -6, redRange: 0.04, greenRange: 0.04, blueRange: 0.04, greenSpeed: 0, blueSpeed: 0),
-                    .init(sprite: "snow_b", red: 0.92, green: 0.97, blue: 1, alpha: 0.90, birthRate: 7.5, lifetime: 11.5, velocity: 26, velocityRange: 10, emissionLongitude: -1.48, emissionRange: 0.45, scale: 0.24, scaleRange: 0.10, scaleSpeed: -0.01, alphaRange: 0.22, alphaSpeed: -0.04, spin: 0.30, spinRange: 0.50, xAcceleration: 4, yAcceleration: -4, redRange: 0.04, greenRange: 0.04, blueRange: 0.04, greenSpeed: 0, blueSpeed: 0),
+                .init(positionX: 195, positionY: 870, width: 560, height: 70, additive: false, cells: [
+                    .init(sprite: "snow_a", red: 0.96, green: 0.99, blue: 1, alpha: 0.94, birthRate: 6.5, lifetime: 10.5, velocity: 38, velocityRange: 14, emissionLongitude: -1.42, emissionRange: 0.38, scale: 0.36, scaleRange: 0.16, scaleSpeed: -0.01, alphaRange: 0.20, alphaSpeed: -0.04, spin: 0.45, spinRange: 0.70, xAcceleration: 3, yAcceleration: -6, redRange: 0.04, greenRange: 0.04, blueRange: 0.04, greenSpeed: 0, blueSpeed: 0),
+                    .init(sprite: "snow_b", red: 0.92, green: 0.97, blue: 1, alpha: 0.90, birthRate: 7.5, lifetime: 11.5, velocity: 26, velocityRange: 10, emissionLongitude: -1.48, emissionRange: 0.45, scale: 0.24, scaleRange: 0.10, scaleSpeed: -0.01, alphaRange: 0.22, alphaSpeed: -0.04, spin: 0.30, spinRange: 0.50, xAcceleration: 2, yAcceleration: -4, redRange: 0.04, greenRange: 0.04, blueRange: 0.04, greenSpeed: 0, blueSpeed: 0),
                 ]),
             ]
         case .starlight:
@@ -194,9 +194,9 @@ extension HomeAnimationEffect {
             // opposite ways, birth capped for
             // power, no spin — dots, not flakes.
             [
-                .init(positionX: 195, positionY: 870, width: 430, height: 70, additive: false, cells: [
-                    .init(sprite: "muse_dot", red: 1, green: 1, blue: 1, alpha: 0.95, birthRate: 5.0, lifetime: 11.0, velocity: 34, velocityRange: 12, emissionLongitude: -1.50, emissionRange: 0.30, scale: 0.30, scaleRange: 0.14, scaleSpeed: 0, alphaRange: 0.25, alphaSpeed: -0.03, spin: 0, spinRange: 0, xAcceleration: 7, yAcceleration: -5, redRange: 0, greenRange: 0, blueRange: 0, greenSpeed: 0, blueSpeed: 0),
-                    .init(sprite: "muse_dot", red: 0.94, green: 0.97, blue: 1, alpha: 0.85, birthRate: 5.0, lifetime: 12.0, velocity: 24, velocityRange: 9, emissionLongitude: -1.62, emissionRange: 0.30, scale: 0.20, scaleRange: 0.09, scaleSpeed: 0, alphaRange: 0.25, alphaSpeed: -0.03, spin: 0, spinRange: 0, xAcceleration: -7, yAcceleration: -4, redRange: 0, greenRange: 0, blueRange: 0, greenSpeed: 0, blueSpeed: 0),
+                .init(positionX: 195, positionY: 870, width: 560, height: 70, additive: false, cells: [
+                    .init(sprite: "muse_dot", red: 1, green: 1, blue: 1, alpha: 0.95, birthRate: 5.0, lifetime: 11.0, velocity: 34, velocityRange: 12, emissionLongitude: -1.50, emissionRange: 0.30, scale: 0.30, scaleRange: 0.14, scaleSpeed: 0, alphaRange: 0.25, alphaSpeed: -0.03, spin: 0, spinRange: 0, xAcceleration: 3, yAcceleration: -5, redRange: 0, greenRange: 0, blueRange: 0, greenSpeed: 0, blueSpeed: 0),
+                    .init(sprite: "muse_dot", red: 0.94, green: 0.97, blue: 1, alpha: 0.85, birthRate: 5.0, lifetime: 12.0, velocity: 24, velocityRange: 9, emissionLongitude: -1.62, emissionRange: 0.30, scale: 0.20, scaleRange: 0.09, scaleSpeed: 0, alphaRange: 0.25, alphaSpeed: -0.03, spin: 0, spinRange: 0, xAcceleration: -3, yAcceleration: -4, redRange: 0, greenRange: 0, blueRange: 0, greenSpeed: 0, blueSpeed: 0),
                 ]),
             ]
         }

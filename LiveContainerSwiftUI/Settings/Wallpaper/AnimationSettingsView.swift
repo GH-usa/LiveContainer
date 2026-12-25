@@ -92,9 +92,15 @@ private struct AnimationCategorySection: View {
     let category: String
     var body: some View {
         @Bindable var animation = animation
+        // The category name is the section header,
+        // not a clear-background row (2.0.0.117,
+        // Jonny): as a row it split the grouped
+        // background, so the panel's top corners
+        // came out square. As a header the panel
+        // is one rounded rect again, and the
+        // plain rows below keep the height the
+        // LazyVGrid mis-measured in .115.
         Section {
-            Text(category).font(.headline).listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 12, leading: 4, bottom: 2, trailing: 4))
             ForEach(rows, id: \.self) { row in
                 HStack(spacing: 10) {
                     ForEach(rowEffects(row)) { effect in
@@ -109,6 +115,10 @@ private struct AnimationCategorySection: View {
                 .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
                 .listRowSeparator(.hidden)
             }
+        } header: {
+            Text(category).font(.headline)
+                .foregroundStyle(.primary)
+                .textCase(nil)
         }
     }
     private var effects: [HomeAnimationEffect] {

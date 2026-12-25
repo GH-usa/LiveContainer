@@ -13651,19 +13651,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rotation Lock"
+            "value": "Orientation Lock"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "屏幕旋转锁定"
+            "value": "屏幕方向锁定"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "螢幕旋轉鎖定"
+            "value": "螢幕方向鎖定"
           }
         }
       }
