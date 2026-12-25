@@ -3,6 +3,12 @@ on:
   push:
     branches: [ zcfix ]
   workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+concurrency:
+  group: zcfix-build
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: macos-26
