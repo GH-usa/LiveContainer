@@ -59,6 +59,7 @@ jobs:
           file_to_build: ${{ steps.file_to_build.outputs.file_to_build }}
         run: |
           set -o pipefail
+          set +e
           xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -sdk iphoneos -arch arm64 -configuration Release > /tmp/xcodebuild.log 2>&1
           status=$?
           echo "xcodebuild exit code: $status"
