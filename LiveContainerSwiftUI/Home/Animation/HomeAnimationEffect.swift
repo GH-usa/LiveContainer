@@ -18,6 +18,19 @@ enum HomeAnimationEffect: String, CaseIterable, Identifiable {
     case starlight
     case embers
     case fireflies
+    /// Muse's own snowfall (2.0.0.115): round
+    /// dots drifting and swaying, as on the
+    /// Altare panel — not Camlo's shaped flakes.
+    /// Its own raw value, so the two 雪花 picks
+    /// persist apart.
+    case museSnowfall
+
+    /// Settings grouping (2.0.0.115, Jonny):
+    /// the eight Camlo effects under "Camlo",
+    /// Muse's own under "Muse".
+    var category: String {
+        self == .museSnowfall ? "Muse" : "Camlo"
+    }
 
     var id: String { rawValue }
 
@@ -32,6 +45,7 @@ enum HomeAnimationEffect: String, CaseIterable, Identifiable {
         case .starlight: "zc.animation.starlight"
         case .embers: "zc.animation.ember"
         case .fireflies: "zc.animation.firefly"
+        case .museSnowfall: "zc.animation.snow"
         }
     }
 
@@ -48,6 +62,7 @@ enum HomeAnimationEffect: String, CaseIterable, Identifiable {
         case .starlight: "sparkles"
         case .embers: "flame.fill"
         case .fireflies: "light.beacon.max.fill"
+        case .museSnowfall: "circle.fill"
         }
     }
 
@@ -62,6 +77,7 @@ enum HomeAnimationEffect: String, CaseIterable, Identifiable {
         case .starlight: Color(red: 0.76, green: 0.88, blue: 1.0)
         case .embers: Color(red: 1.0, green: 0.48, blue: 0.22)
         case .fireflies: Color(red: 0.82, green: 0.96, blue: 0.44)
+        case .museSnowfall: Color(red: 0.92, green: 0.96, blue: 1.0)
         }
     }
 }
@@ -170,6 +186,17 @@ extension HomeAnimationEffect {
                 .init(positionX: 195, positionY: 360, width: 380, height: 680, additive: true, cells: [
                     .init(sprite: "firefly_wisp", red: 0.92, green: 1, blue: 0.56, alpha: 0.94, birthRate: 5.5, lifetime: 6.8, velocity: 18, velocityRange: 8, emissionLongitude: 1.25, emissionRange: 1.20, scale: 0.38, scaleRange: 0.16, scaleSpeed: -0.01, alphaRange: 0.30, alphaSpeed: -0.12, spin: 0.25, spinRange: 0.50, xAcceleration: 0, yAcceleration: 4, redRange: 0.04, greenRange: 0.04, blueRange: 0.04, greenSpeed: 0, blueSpeed: 0),
                     .init(sprite: "firefly_hex", red: 1, green: 0.90, blue: 0.52, alpha: 0.65, birthRate: 2.4, lifetime: 8.0, velocity: 10, velocityRange: 5, emissionLongitude: 1.57, emissionRange: 2.40, scale: 0.58, scaleRange: 0.24, scaleSpeed: -0.01, alphaRange: 0.25, alphaSpeed: -0.08, spin: 0.10, spinRange: 0.20, xAcceleration: 0, yAcceleration: 2, redRange: 0.04, greenRange: 0.04, blueRange: 0.04, greenSpeed: 0, blueSpeed: 0),
+                ]),
+            ]
+        case .museSnowfall:
+            // Round dots falling with a sway
+            // (2.0.0.115): two cells leaning
+            // opposite ways, birth capped for
+            // power, no spin — dots, not flakes.
+            [
+                .init(positionX: 195, positionY: 870, width: 430, height: 70, additive: false, cells: [
+                    .init(sprite: "muse_dot", red: 1, green: 1, blue: 1, alpha: 0.95, birthRate: 5.0, lifetime: 11.0, velocity: 34, velocityRange: 12, emissionLongitude: -1.50, emissionRange: 0.30, scale: 0.30, scaleRange: 0.14, scaleSpeed: 0, alphaRange: 0.25, alphaSpeed: -0.03, spin: 0, spinRange: 0, xAcceleration: 7, yAcceleration: -5, redRange: 0, greenRange: 0, blueRange: 0, greenSpeed: 0, blueSpeed: 0),
+                    .init(sprite: "muse_dot", red: 0.94, green: 0.97, blue: 1, alpha: 0.85, birthRate: 5.0, lifetime: 12.0, velocity: 24, velocityRange: 9, emissionLongitude: -1.62, emissionRange: 0.30, scale: 0.20, scaleRange: 0.09, scaleSpeed: 0, alphaRange: 0.25, alphaSpeed: -0.03, spin: 0, spinRange: 0, xAcceleration: -7, yAcceleration: -4, redRange: 0, greenRange: 0, blueRange: 0, greenSpeed: 0, blueSpeed: 0),
                 ]),
             ]
         }

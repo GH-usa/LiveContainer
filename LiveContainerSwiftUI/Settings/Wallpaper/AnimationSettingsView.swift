@@ -29,45 +29,47 @@ struct AnimationSettingsView: View {
                 Text("zc.settings.animation.footer".loc)
             }
 
-            Section {
-                // Two columns, so all eight effects are on screen at once
-                // and picking one never needs a scroll.
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
-                                    GridItem(.flexible(), spacing: 10)],
-                          spacing: 10) {
-                    ForEach(HomeAnimationEffect.allCases) { effect in
-                        Button {
-                            animation.effect = effect
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: effect.symbol)
-                                    .foregroundStyle(effect.accent)
-                                Text(effect.title)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                Spacer(minLength: 0)
-                                if effect == animation.effect {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(.tint)
-                                        .accessibilityHidden(true)
+            // Categorized (2.0.0.115, Jonny): the
+            // eight Camlo effects, then Muse's own.
+            ForEach(["Camlo", "Muse"], id: \.self) { category in
+                Section(category) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
+                                        GridItem(.flexible(), spacing: 10)],
+                              spacing: 10) {
+                        ForEach(HomeAnimationEffect.allCases.filter { $0.category == category }) { effect in
+                            Button {
+                                animation.effect = effect
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: effect.symbol)
+                                        .foregroundStyle(effect.accent)
+                                    Text(effect.title)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                    Spacer(minLength: 0)
+                                    if effect == animation.effect {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(.tint)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
+                                .padding(.horizontal, 12)
+                                .frame(height: 48)
+                                .background {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(effect == animation.effect
+                                              ? Color.accentColor.opacity(0.14)
+                                              : Color.secondary.opacity(0.08))
+                                }
+                                .contentShape(.rect)
                             }
-                            .padding(.horizontal, 12)
-                            .frame(height: 48)
-                            .background {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(effect == animation.effect
-                                          ? Color.accentColor.opacity(0.14)
-                                          : Color.secondary.opacity(0.08))
-                            }
-                            .contentShape(.rect)
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(effect == animation.effect ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(effect == animation.effect ? .isSelected : [])
                     }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                 }
-                .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
             }
         }
         .navigationTitle("zc.settings.animation".loc)

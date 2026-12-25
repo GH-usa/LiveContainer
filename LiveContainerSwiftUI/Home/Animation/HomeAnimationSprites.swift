@@ -38,6 +38,7 @@ enum HomeAnimationSprites {
         case "ember_shard": draw = drawEmberShard; size = CGSize(width: 96, height: 96)
         case "firefly_wisp": draw = drawFireflyWisp; size = CGSize(width: 128, height: 128)
         case "firefly_hex": draw = drawFireflyHex; size = CGSize(width: 128, height: 128)
+        case "muse_dot": draw = drawMuseDot; size = CGSize(width: 64, height: 64)
         default: return nil
         }
         let format = UIGraphicsImageRendererFormat()
@@ -534,6 +535,17 @@ enum HomeAnimationSprites {
         cg.restoreGState()
         let glow = gradient([1, 1, 0.88, 0.98, 0.86, 1, 0.48, 0.52, 0.64, 0.94, 0.32, 0], [0, 0.32, 1])
         cg.drawRadialGradient(glow, startCenter: head, startRadius: 0, endCenter: head, endRadius: 24, options: [])
+    }
+
+    /// Muse's snowfall dot (2.0.0.115): a soft
+    /// round dot, bright core fading out — no
+    /// flake shape.
+    private static func drawMuseDot(_ cg: CGContext, size: CGSize) {
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let g = gradient([1, 1, 1, 1, 1, 1, 1, 0.55, 1, 1, 1, 0], [0, 0.45, 1])
+        cg.drawRadialGradient(g, startCenter: center, startRadius: 0,
+                              endCenter: center, endRadius: size.width / 2,
+                              options: [])
     }
 
     private static func drawFireflyHex(_ cg: CGContext, size: CGSize) {
