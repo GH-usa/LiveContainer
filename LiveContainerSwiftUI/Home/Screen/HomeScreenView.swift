@@ -33,13 +33,11 @@ struct HomeScreenView: View {
     /// under it; the morph alone moves.
     @State private var guestParallax = false
 
-    /// The desktop pushes in under Settings too
-    /// (2.0.0.117, Jonny: 设置退出时桌面不缩放):
-    /// the overlay morph played over a still
-    /// desktop while every guest got the native
-    /// push-in. Same scale/dim/spring either way.
+    /// Settings never scales the desktop
+    /// (2.0.0.118, Jonny: 设置打开时桌面有缩放，
+    /// 移除): guest windows only, as .114 had it.
     private var desktopParallax: Bool {
-        guestParallax || model.hasFrontHostScreen
+        guestParallax
     }
 
     var body: some View {
@@ -54,7 +52,16 @@ struct HomeScreenView: View {
           // it cropped left/right while top/bottom
           // showed unscaled wallpaper. Full-screen
           // container, four edges together.
-          Group {
+          // ZStack, never Group (2.0.0.118): Group
+          // distributes every modifier below to each
+          // child — the wallpaper background landed
+          // on the springboard child and covered the
+          // animation, ignoresSafeArea zeroed the
+          // bottom inset so the dock went flush
+          // full-width, and the scale ran per child
+          // instead of on the whole desktop, which
+          // read as left/right only.
+          ZStack {
             if !onboarding.coversHomeScreen {
                 HomeAnimationOverlay(guestOnStage: desktopParallax)
             }
@@ -128,8 +135,14 @@ struct HomeScreenView: View {
             Color.black.opacity(desktopParallax ? 0.25 : 0)
                 .ignoresSafeArea().allowsHitTesting(false)
           }
-          .animation(.spring(response: desktopParallax ? 0.42 : 0.55,
-                             dampingFraction: desktopParallax ? 0.86 : 0.95),
+          // Closing settles on the close morph's own
+          // spring (2.0.0.118, Jonny: 落点偏上): the
+          // old 0.55/0.95 tail left the desktop still
+          // pushed in when the window landed on the
+          // unscaled icon, so the square sat above
+          // the icon it was shrinking into.
+          .animation(.spring(response: desktopParallax ? 0.42 : 0.48,
+                             dampingFraction: desktopParallax ? 0.86 : 0.88),
                      value: desktopParallax)
 
             // Search's dimming covers the whole screen and only fades, so

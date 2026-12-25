@@ -1076,7 +1076,8 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
                                         toScale:(CGFloat)iconToScale
                                        response:(NSTimeInterval)response
                                         damping:(CGFloat)damping
-                                    clearGround:(BOOL)clearGround {
+                                    clearGround:(BOOL)clearGround
+                                       circular:(BOOL)circular {
     UIView *overlay = [[UIView alloc] initWithFrame:self.view.bounds];
     overlay.autoresizingMask =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -1104,7 +1105,11 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
             UIViewAutoresizingFlexibleRightMargin |
             UIViewAutoresizingFlexibleTopMargin |
             UIViewAutoresizingFlexibleBottomMargin;
-        iconView.layer.cornerRadius = iconSize * 0.225;
+        // Into the quick bar the icon lands as
+        // the bar's round icon, not the desktop's
+        // square one (2.0.0.118, Jonny).
+        iconView.layer.cornerRadius = circular
+            ? iconSize / 2 : iconSize * 0.225;
         iconView.layer.cornerCurve = kCACornerCurveContinuous;
         iconView.clipsToBounds = YES;
         [overlay addSubview:iconView];
@@ -1262,6 +1267,14 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     }
     CGFloat radius = 28;
     CGAffineTransform from = [self zcIOSZoomAnchorTransform:&radius expand:1.6];
+    BOOL dockAnchor = [MultitaskDockManager
+        anchorIsDockForContainer:self.dataUUID ?: @""];
+    if (dockAnchor) {
+        // Out of the quick bar's round icon
+        // (2.0.0.118): mask/window radius is the
+        // half width, a true circle at the icon.
+        radius = self.view.bounds.size.width / 2;
+    }
     CGFloat fromScale = hypot(from.a, from.c);
     self.view.hidden = NO;
     self.view.transform = from;
@@ -1284,7 +1297,8 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
         overlay = [self zcIconPlaceholderOverlayIconFromScale:iconStart
                                                       toScale:1.0
                                                      response:0.42
-                                                      damping:0.86 clearGround:NO];
+                                                      damping:0.86 clearGround:NO
+                                                     circular:dockAnchor];
     }
     if (overlay) {
         overlay.alpha = 1;
@@ -1413,6 +1427,14 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     }
     CGFloat radius = 28;
     CGAffineTransform to = [self zcIOSZoomAnchorTransform:&radius expand:1.0];
+    BOOL dockAnchor = [MultitaskDockManager
+        anchorIsDockForContainer:self.dataUUID ?: @""];
+    if (dockAnchor) {
+        // Into the quick bar it becomes a circle
+        // (2.0.0.118, Jonny: 缩放到快捷栏应为
+        // 圆形，别延续桌面的方形).
+        radius = self.view.bounds.size.width / 2;
+    }
     CGFloat toScale = hypot(to.a, to.c);
     self.view.layer.masksToBounds = YES;
     self.view.layer.shadowOpacity = 0;
@@ -1435,7 +1457,8 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     UIView *overlay = [self zcIconPlaceholderOverlayIconFromScale:1.0
                                                           toScale:iconEnd
                                                          response:0.48
-                                                          damping:0.88 clearGround:YES];
+                                                          damping:0.88 clearGround:YES
+                                                          circular:dockAnchor];
     overlay.alpha = 0;
     [self.view addSubview:overlay];
     self.zcSnapshotOverlay = overlay;

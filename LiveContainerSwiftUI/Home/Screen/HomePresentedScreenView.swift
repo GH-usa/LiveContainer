@@ -47,6 +47,9 @@ struct HomePresentedScreenView: View {
     /// when the screen comes to the front; empty falls back to
     /// a center scale-and-fade.
     @State private var anchor: CGRect = .zero
+    /// Landing in the quick bar: a circle, not
+    /// the desktop icon's square (2.0.0.118).
+    @State private var anchorIsDock = false
 
     private var openAnimation: Animation {
         .spring(response: 0.42, dampingFraction: 0.86)
@@ -64,13 +67,15 @@ struct HomePresentedScreenView: View {
         // the desktop icon, so Settings grew out
         // of — and shrank back to — an icon
         // underneath the bar it was tapped in.
-        if MultitaskDockManager.anchorIsDock(forContainer: uuid) {
+        anchorIsDock = MultitaskDockManager.anchorIsDock(forContainer: uuid)
+        if anchorIsDock {
             let dock = MultitaskDockManager.shared
                 .dockIconFrame(forContainer: uuid)
             if !dock.isEmpty {
                 anchor = dock
                 return
             }
+            anchorIsDock = false
         }
         let live = MultitaskDockManager.liveIconFrame(forContainer: uuid)
         if !live.isEmpty {
@@ -256,7 +261,11 @@ struct HomePresentedScreenView: View {
         // current window width, 13, 55) screen
         // points in unscaled space (2.0.0.115).
         let screenRadius = min(55, max(13, 0.26 * size.width * sx))
-        let radius = screenRadius / max(sx, 0.01) * CGFloat(1 - p)
+        // Quick-bar landing is a true circle:
+        // half the unscaled width at p = 0.
+        let radius = anchorIsDock
+            ? size.width / 2 * CGFloat(1 - p)
+            : screenRadius / max(sx, 0.01) * CGFloat(1 - p)
         // Visible height in unscaled space
         // (2.0.0.116): square at the icon
         // (width, since the scale is uniform),

@@ -112,7 +112,15 @@ private struct AnimationCategorySection: View {
                         Color.clear.frame(maxWidth: .infinity).frame(height: 48)
                     }
                 }
-                .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
+                // Breathing room inside the panel
+                // (2.0.0.118, Jonny: 背景框太紧凑，
+                // 上下没留白贴边): first and last
+                // rows carry the panel's padding.
+                .listRowInsets(EdgeInsets(
+                    top: row == rows.first ? 12 : 5,
+                    leading: 12,
+                    bottom: row == rows.last ? 12 : 5,
+                    trailing: 12))
                 .listRowSeparator(.hidden)
             }
         } header: {
