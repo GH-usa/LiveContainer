@@ -382,6 +382,40 @@ class AppInfoProvider {
         return iconFrameProvider?(container) ?? .zero
     }
 
+    /// The guest's real icon image, cached only
+    /// (2.0.0.116): the window layer's cold-open
+    /// placeholder expands this instead of a black
+    /// guest surface when no snapshot exists yet.
+    /// Never draws on the caller's thread — a miss
+    /// warms the cache for next time and the
+    /// placeholder falls back to its ground colour.
+    @objc public static func iconImage(forContainer container: String,
+                                       appName: String) -> UIImage? {
+        guard let appInfo = AppInfoProvider.shared.findAppInfo(
+            appName: appName, dataUUID: container) else {
+            return nil
+        }
+        let isDark = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
+        if let icon = appInfo.cachedHomeScreenIconIsDarkIcon(isDark)
+            ?? appInfo.cachedHomeScreenIconIsDarkIcon(!isDark) {
+            return icon
+        }
+        appInfo.drawHomeScreenIconIsDarkIcon(isDark) {}
+        return nil
+    }
+
+    /// A window's quick-bar icon frame in window
+    /// coordinates (2.0.0.116), or `.zero` when the
+    /// bar isn't showing it. The host overlay's
+    /// morph anchors here when Settings was
+    /// switched to from the quick bar, instead of
+    /// flying out of its desktop icon underneath.
+    @objc public func dockIconFrame(forContainer container: String) -> CGRect {
+        guard let window = keyWindow else { return .zero }
+        let frame = iconFrame(forAppUUID: container, in: window)
+        return frame.isNull ? .zero : frame
+    }
+
     // MARK: - Host windows (Settings, 2.0.0.105)
 
     /// The host window's dock identity. Settings runs
@@ -489,6 +523,11 @@ class AppInfoProvider {
             LCUtils.zcLog("[ZC] host window open refused \(uuid) dockEnabled=\(isDockEnabled()) handler=\(hostWindowHandler != nil), cover fallback")
             return false
         }
+        // Opened from the desktop (2.0.0.116): the
+        // desktop icon is the morph's source, even
+        // when the last minimize left the quick bar
+        // as the anchor.
+        Self.recordAnchorIsDock(false, forContainer: uuid)
         if hasHostWindow(uuid) {
             if let icon, let entry = apps.first(where: { $0.appUUID == uuid }),
                entry.hostIcon == nil {
@@ -548,6 +587,13 @@ class AppInfoProvider {
     /// under the sliding cards.
     public func minimizeHostWindow(_ uuid: String, instant: Bool = false) {
         guard visibleHostWindowUUID == uuid else { return }
+        // Into the quick bar (2.0.0.116): the shrink
+        // lands on its quick-bar icon — where it
+        // will be restored from — not on the
+        // desktop icon underneath the bar. A later
+        // desktop tap re-anchors to the desktop in
+        // openHostWindow.
+        Self.recordAnchorIsDock(true, forContainer: uuid)
         visibleHostWindowUUID = nil
         hostWindowHandler?(uuid, .minimize, instant)
         noteHostWindowVisibility(uuid: uuid, visible: false)
@@ -1350,6 +1396,16 @@ class AppInfoProvider {
             guard hasHostWindow(uuid), hostWindowHandler != nil else {
                 LCUtils.zcLog("[ZC] host window bring refused \(uuid) entry=\(hasHostWindow(uuid))")
                 return false
+            }
+            // Tapped in the quick bar (2.0.0.116):
+            // the morph flies out of the quick-bar
+            // icon it was tapped in, as a guest's
+            // does — it used to ignore the tap's
+            // source and grow out of the desktop
+            // icon below. Brought forward any other
+            // way, the last anchor stands.
+            if center != nil {
+                Self.recordAnchorIsDock(true, forContainer: uuid)
             }
             lastUsedAt[uuid] = Date().timeIntervalSince1970
             scheduleAutoTuck()

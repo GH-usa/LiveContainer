@@ -31,8 +31,12 @@ enum ZCSwitcherMetrics {
     /// width: less than a card, so cards overlap as iOS's do.
     static let strideShare: CGFloat = 0.80
     /// How far right of center the focused card sits, as a share of the
-    /// card width, so the stack of earlier cards has room on the left.
-    static let centerOffsetShare: CGFloat = 0.10
+    /// card width. Zero since 2.0.0.116 (Jonny): entering the deck
+    /// from the foreground, the current app shrinks into a card
+    /// centered on the screen, and the deck rests there — the stack
+    /// of earlier cards peeks from behind its left edge and the next
+    /// card from the right, as iOS's deck stands.
+    static let centerOffsetShare: CGFloat = 0
     /// Where the cards' center sits down the card area.
     static let centerYShare: CGFloat = 0.53
     /// The focused card's center is kept this many half-heights above the
@@ -161,22 +165,23 @@ struct ZCSwitcherLayout {
         return (rect, scale, index + 2)
     }
 
-    /// Where a card's title sits and how strongly it shows: the icon and
-    /// name together at the card's top left, lifted a little clear of
-    /// its top edge, following the card's drag. One card, one icon,
-    /// one name, one alpha (2.0.0.114, Jonny's recording): the .113
-    /// rule showed a title whenever the whole name fit before the
-    /// next card, so at rest the stacked neighbour's title stood at
-    /// full alpha beside the focused one, and mid-scroll two or
-    /// three titles crowded the top, icons clipped at the edge.
-    /// Now the alpha is the card's distance from the focus alone:
-    /// full at the focus, handing over to the next card as the deck
-    /// scrolls (the pair are a stride apart while both show, so
-    /// they never overlap), and zero a card away, so no title is
-    /// left standing outside the focus. The name is never clipped
-    /// by the next card either — with only the focused title up,
-    /// a long name may run over the backdrop above the next card
-    /// instead of fading out and reading as lost. `rel` is the
+    /// Where a card's title sits and how strongly it shows: the icon
+    /// and name together as one group centered over the card, lifted
+    /// a little clear of its top edge, following the card's drag —
+    /// as iOS's deck titles its cards (2.0.0.116, Jonny's recording:
+    /// the .114 rule faded every title but the focused one out, so
+    /// only one icon and name stood in the middle while the deck
+    /// slid, and the neighbours went unnamed). Now the focused card
+    /// and the card stacked behind it both carry their titles at
+    /// full alpha at rest, and mid-scroll the outgoing and incoming
+    /// titles are both up, so at least two show whenever the deck
+    /// has two cards to name; a title fades only as its card sinks
+    /// deeper than one place into the stack, or travels past the
+    /// screen's right edge. A stacked card's title also drifts a
+    /// little left of its card's center as it sinks, in step with
+    /// `rel`, so it clears the focused title instead of crowding
+    /// under it — the drift is continuous, so the title never jumps
+    /// as the deck crosses the focus. `rel` is the
     /// card's index minus the deck's page position. `nameWidth` is
     /// the name's width at the title's font, measured by the caller.
     func titleFrame(cardRect: CGRect, scale: CGFloat, rel: CGFloat,
@@ -184,13 +189,26 @@ struct ZCSwitcherLayout {
         -> (iconFrame: CGRect, nameFrame: CGRect, alpha: CGFloat) {
         let iconSize = ZCSwitcherMetrics.titleIconSize
         let gap: CGFloat = 7
-        let iconX = cardRect.minX + 4
+        // A long name truncates (the label ellipsizes inside
+        // its clip) rather than pushing its group into the
+        // neighbouring title: capped, two full groups side
+        // by side in the stack still clear each other.
+        let shownNameWidth = min(nameWidth, cardRect.width * 0.30)
+        let groupWidth = iconSize + gap + shownNameWidth
+        let stackDrift = rel < 0 ? rel * 0.20 * cardRect.width : 0
+        var iconX = cardRect.midX + stackDrift - groupWidth / 2
+        // A title on its way into the stack stays whole on
+        // screen; one travelling off the right edge is left
+        // to leave with its card, never clamped back in.
+        if rel < 0.5 {
+            iconX = max(iconX, 6)
+        }
         let nameX = iconX + iconSize + gap
-        // Full near the focus, gone two thirds of a page
-        // away: at rest only the focused card's title
-        // shows, and the handover crosses below half alpha
-        // with the two titles a stride apart.
-        let alpha = clamp((0.68 - abs(rel)) / 0.46)
+        // Full within one place of the focus, gone a place
+        // and a half away: at rest the focused title and
+        // the stacked neighbour's both show, and the pair
+        // handing over mid-scroll never dip.
+        let alpha = clamp((1.55 - abs(rel)) / 0.55)
         let barTop = cardRect.minY + dragOffsetY
             - ZCSwitcherMetrics.titleBarHeight - ZCSwitcherMetrics.titleLift
         let iconFrame = CGRect(x: iconX,
@@ -199,7 +217,7 @@ struct ZCSwitcherLayout {
                                height: iconSize)
         let nameFrame = CGRect(x: nameX,
                                y: barTop + (ZCSwitcherMetrics.titleBarHeight - 24) / 2,
-                               width: nameWidth,
+                               width: shownNameWidth,
                                height: 24)
         return (iconFrame, nameFrame, alpha)
     }

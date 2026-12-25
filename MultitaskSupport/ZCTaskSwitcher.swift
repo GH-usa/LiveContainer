@@ -298,17 +298,23 @@ final class ZCTaskSwitcherController: NSObject {
         startPage = initialPage
         observeAppLifecycle()
 
-        // The window in front shrinks from where it stands into its card.
-        // The rest arrive the way iOS's cards do from the Home Screen
-        // (2.0.0.91): a little larger than their card and offset down and
-        // to the right, settling up and left into place as they fade in,
-        // a step later the further they are from the opening page. From
-        // the desktop there is no front window — every card was
-        // minimized — so this arrival is the whole entrance there,
-        // instead of the bare fade it was. The resting center and
-        // transform layoutDeck just placed are captured first and are
-        // exactly what the animation returns each card to, so the deck
-        // at rest is unchanged.
+        // The two entrances are different scenes (2.0.0.116,
+        // Jonny's recordings). From the foreground, the window
+        // in front shrinks from where it stands into its card,
+        // centered on the screen, and the cards behind it
+        // unfold from under it — they start a step toward the
+        // front card's center, a shade smaller, and settle out
+        // into the stack as it shrinks, the way iOS reveals
+        // the deck behind the shrinking app. From the desktop
+        // there is no front window — every card was minimized —
+        // so the whole column floats up into place instead:
+        // each card starts a little below its place, a shade
+        // smaller, and rises as the backdrop blurs, a step
+        // later the further it is from the opening page. The
+        // resting center and transform layoutDeck just placed
+        // are captured first and are exactly what the animation
+        // returns each card to, so the deck at rest is
+        // unchanged either way.
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let front = placements.last { !$0.savedHidden }
         if let front, !reduceMotion {
@@ -336,24 +342,30 @@ final class ZCTaskSwitcherController: NSObject {
                              restingShadowCenter, restingShadowTransform,
                              placement.titleIconView?.frame ?? .zero,
                              placement.titleClipView?.frame ?? .zero))
-            // From the right, stacked (2.0.0.112, Jonny's
-            // recording): the deck slides in from the
-            // right edge into its overlap, no scale pop.
-            let offset = CGPoint(x: placement.previewRect.width * 0.55,
-                                 y: 0)
+            // Where the card starts from, by scene: tucked
+            // toward the front card when there is one,
+            // below its place when the column floats up
+            // from the desktop. A shade smaller either
+            // way, so the settle reads as the card coming
+            // forward, never a scale pop.
+            let offset = front != nil
+                ? CGPoint(x: placement.previewRect.width * 0.16, y: 0)
+                : CGPoint(x: 0, y: placement.previewRect.height * 0.10)
             placement.view.center = CGPoint(x: restingCenter.x + offset.x,
-                                            y: restingCenter.y)
-            placement.view.transform = restingTransform
+                                            y: restingCenter.y + offset.y)
+            placement.view.transform = restingTransform.scaledBy(x: 0.96, y: 0.96)
             placement.shadowView?.center = CGPoint(x: restingShadowCenter.x + offset.x,
-                                                   y: restingShadowCenter.y)
-            placement.shadowView?.transform = restingShadowTransform
+                                                   y: restingShadowCenter.y + offset.y)
+            placement.shadowView?.transform = restingShadowTransform.scaledBy(x: 0.96, y: 0.96)
             placement.backingView?.center = placement.shadowView?.center ?? restingCenter
-            placement.backingView?.transform = restingShadowTransform
+            placement.backingView?.transform = restingShadowTransform.scaledBy(x: 0.96, y: 0.96)
             // The title rides with its card (2.0.0.114):
             // left at its resting place it hung detached
-            // over the deck while the card slid in under it.
+            // over the deck while the card moved in under it.
             placement.titleIconView?.frame.origin.x += offset.x
+            placement.titleIconView?.frame.origin.y += offset.y
             placement.titleClipView?.frame.origin.x += offset.x
+            placement.titleClipView?.frame.origin.y += offset.y
         }
         titleContainer?.alpha = reduceMotion ? 1 : 0
         scrollView?.isScrollEnabled = false
@@ -368,27 +380,37 @@ final class ZCTaskSwitcherController: NSObject {
             }
             titleContainer?.alpha = 1
         }
-        entrance.addCompletion { [weak self] position in
-            guard let self else { return }
+        // The entrance is finished only when every part of it
+        // has landed — the backdrop/front spring and each
+        // delayed arrival. The resting layoutDeck below writes
+        // the same values the arrivals are heading to, but run
+        // while a far card is still travelling it snaps that
+        // card the last of the way (2.0.0.116), so it waits
+        // for the last arrival instead of the first spring.
+        var entrancePartsLeft = arrivals.count + 1
+        let entrancePartDone: () -> Void = { [weak self] in
+            guard let self, isOpen else { return }
+            entrancePartsLeft -= 1
+            guard entrancePartsLeft == 0 else { return }
             // Place the deck once more at rest, so the cards stand where
             // the layout says even if a window's own machinery moved
             // during the entrance.
             layoutDeck(pageFloat: currentPageFloat, animated: false)
             scrollView?.isScrollEnabled = true
             isTransitioning = false
-            ZCSwitcherLog.write("entrance done position=\(position.rawValue) frontFrame=\(placements.last?.view.frame ?? .zero) frontTransform=\(placements.last?.view.transform ?? .identity)")
+            ZCSwitcherLog.write("entrance done frontFrame=\(placements.last?.view.frame ?? .zero) frontTransform=\(placements.last?.view.transform ?? .identity)")
             for placement in placements {
                 let sceneFrame = placement.decoratedVC?.appSceneVC.view?.frame ?? .zero
                 ZCSwitcherLog.write("card[\(placement.index)] \(placement.appName) alpha=\(placement.view.alpha) hidden=\(placement.view.isHidden) sceneFrame=\(sceneFrame) bounds=\(placement.view.bounds) preview=\(placement.previewRect)")
             }
         }
+        entrance.addCompletion { _ in
+            entrancePartDone()
+        }
         entrance.startAnimation()
         // The non-front cards settle into the places captured above, on
         // the entrance spring's own timing so the whole deck — backdrop
-        // blur, front card, titles, arrivals — moves as one. The
-        // completion's layoutDeck writes these same resting values, so
-        // a far card still travelling when it runs is corrected to
-        // exactly where it was already heading, never snapped.
+        // blur, front card, titles, arrivals — moves as one.
         for arrival in arrivals {
             let placement = arrival.placement
             let delay = min(0.015 * CGFloat(abs(placement.index - initialPage)), 0.06)
@@ -405,6 +427,8 @@ final class ZCTaskSwitcherController: NSObject {
                 placement.backingView?.transform = arrival.shadowTransform
                 placement.titleIconView?.frame = arrival.iconFrame
                 placement.titleClipView?.frame = arrival.clipFrame
+            } completion: { _ in
+                entrancePartDone()
             }
         }
 
@@ -473,9 +497,16 @@ final class ZCTaskSwitcherController: NSObject {
         view.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                     .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         view.layer.shadowOpacity = 0
-        sceneView?.layer.masksToBounds = true
-        sceneView?.layer.cornerCurve = .continuous
-        sceneView?.layer.maskedCorners = view.layer.maskedCorners
+        // One mask only (2.0.0.116): the window's own clip
+        // above rounds the whole card, scene included. The
+        // scene used to carry the same rounded mask inside
+        // it, and the two antialiased arcs together left a
+        // dark fringe on the corner while the deck slid —
+        // the scene's edge blending against the dark backing
+        // behind it. Unmasked, the scene fills the window
+        // square and the window's single arc cuts it clean.
+        sceneView?.layer.masksToBounds = false
+        sceneView?.layer.cornerRadius = 0
 
         // The window's decorations — its controls capsule, resize handle,
         // border, drag strip, stash tab, window bar — rest while the
@@ -719,11 +750,13 @@ final class ZCTaskSwitcherController: NSObject {
             label.text = placement.appName
             label.font = .systemFont(ofSize: 15, weight: .semibold)
             label.textColor = .white
-            // Never an ellipsis (2.0.0.113): the title
-            // shows whole or not at all (titleFrame),
-            // and the label gets headroom past the
-            // measured width so rounding can't clip it.
-            label.lineBreakMode = .byClipping
+            // A name too long for its title group
+            // ellipsizes inside the clip (2.0.0.116,
+            // titleFrame caps the shown width) instead
+            // of running into the neighbouring title;
+            // the label gets headroom past the measured
+            // width so rounding can't clip a fitting name.
+            label.lineBreakMode = .byTruncatingTail
             label.numberOfLines = 1
             placement.titleNameWidth = (placement.appName as NSString)
                 .size(withAttributes: [.font: label.font as Any]).width
@@ -833,6 +866,14 @@ final class ZCTaskSwitcherController: NSObject {
                 let scaled = frame.rect.insetBy(dx: -frame.rect.width * (frame.scale - 1) / 2,
                                                 dy: -frame.rect.height * (frame.scale - 1) / 2)
                 still.frame = scaled.offsetBy(dx: 0, dy: placement.dragOffsetY)
+                // The clip radius follows the card's scale
+                // through the scroll (2.0.0.116), so its arc
+                // stays on the snapshot's baked corner and
+                // no dark band opens between them mid-slide.
+                let radius = ZCSwitcherMetrics.previewCornerShare * scaled.width
+                if abs(still.layer.cornerRadius - radius) > 0.01 {
+                    still.layer.cornerRadius = radius
+                }
                 if still.alpha != 1 {
                     still.alpha = 1
                 }
@@ -865,6 +906,15 @@ final class ZCTaskSwitcherController: NSObject {
         placement.titleIconView?.alpha = title.alpha
         placement.titleClipView?.frame = title.nameFrame
         placement.titleClipView?.alpha = title.alpha
+        // The label takes the shown width so a capped name
+        // ellipsizes; written only when it changes, which
+        // a scroll never makes it do — the card's width is
+        // fixed for the presentation.
+        if let label = placement.titleLabel,
+           abs(label.frame.width - (title.nameFrame.width + 2)) > 0.01 {
+            label.frame = CGRect(x: 0, y: 0,
+                                 width: title.nameFrame.width + 2, height: 24)
+        }
     }
 
     /// Keeps the cards stacked as the deck wants them — each card over
@@ -918,6 +968,11 @@ final class ZCTaskSwitcherController: NSObject {
                 ZCSwitcherLog.write("repair \(placement.appName): window was hidden")
             }
             assertSceneFills(placement)
+            // The card's one mask (2.0.0.116): held here,
+            // since the scene no longer masks itself.
+            if !view.clipsToBounds {
+                view.clipsToBounds = true
+            }
         }
         // Solid on every placement, scrolling included
         // (2.0.0.114): only a card on its way out may fade,
@@ -936,9 +991,6 @@ final class ZCTaskSwitcherController: NSObject {
         if view.layer.cornerRadius != radius {
             view.layer.cornerRadius = radius
         }
-        if let sceneLayer = placement.decoratedVC?.appSceneVC.view?.layer, sceneLayer.cornerRadius != radius {
-            sceneLayer.cornerRadius = radius
-        }
         if let shadow = placement.shadowView {
             // The shadow keeps the card's scale-1 size and follows by
             // center and transform alone: resizing its frame every
@@ -948,10 +1000,19 @@ final class ZCTaskSwitcherController: NSObject {
             if abs(frame.rect.width - placement.shadowPathWidth) > 2 || shadow.bounds.isEmpty {
                 placement.shadowPathWidth = frame.rect.width
                 shadow.transform = .identity
-                shadow.bounds = CGRect(origin: .zero, size: frame.rect.size)
+                // A hair inside the card's silhouette
+                // (2.0.0.116): at exactly the card's size
+                // the shadow's dark rim peeked past the
+                // rounded corner's antialiased edge while
+                // the deck slid, reading as a black border
+                // on the mask. Inset, the blur still falls
+                // where it did and the rim stays under the card.
+                shadow.bounds = CGRect(origin: .zero,
+                                       size: CGSize(width: frame.rect.width - 2,
+                                                    height: frame.rect.height - 2))
                 shadow.layer.shadowPath = UIBezierPath(
                     roundedRect: shadow.bounds,
-                    cornerRadius: ZCSwitcherMetrics.previewCornerShare * frame.rect.width).cgPath
+                    cornerRadius: ZCSwitcherMetrics.previewCornerShare * shadow.bounds.width).cgPath
             }
             shadow.center = CGPoint(x: frame.rect.midX, y: frame.rect.midY + placement.dragOffsetY)
             shadow.transform = CGAffineTransform(scaleX: frame.scale, y: frame.scale)
@@ -960,11 +1021,21 @@ final class ZCTaskSwitcherController: NSObject {
             }
         }
         if let backing = placement.backingView {
-            if backing.bounds.size != frame.rect.size {
+            // A hair inside the card, like the shadow
+            // (2.0.0.116): the backing is a solid dark fill
+            // in dark mode, and at exactly the card's size
+            // its edge showed past the corner mask's
+            // antialiasing as a black line while sliding.
+            // Inset by a point a side it still backs every
+            // transparent part of the scene and never
+            // reaches the card's edge.
+            let backingSize = CGSize(width: frame.rect.width - 2,
+                                     height: frame.rect.height - 2)
+            if backing.bounds.size != backingSize {
                 backing.transform = .identity
-                backing.bounds = CGRect(origin: .zero, size: frame.rect.size)
+                backing.bounds = CGRect(origin: .zero, size: backingSize)
                 backing.layer.cornerRadius =
-                    ZCSwitcherMetrics.previewCornerShare * frame.rect.width
+                    ZCSwitcherMetrics.previewCornerShare * backingSize.width
             }
             backing.center = CGPoint(x: frame.rect.midX,
                                      y: frame.rect.midY + placement.dragOffsetY)
@@ -992,8 +1063,12 @@ final class ZCTaskSwitcherController: NSObject {
             }
             child = parent
         }
-        if !sceneView.layer.masksToBounds {
-            sceneView.layer.masksToBounds = true
+        // The scene stays unmasked while borrowed
+        // (2.0.0.116): the window's clip is the card's
+        // one rounded mask.
+        if sceneView.layer.masksToBounds {
+            sceneView.layer.masksToBounds = false
+            sceneView.layer.cornerRadius = 0
         }
     }
 
@@ -1021,7 +1096,7 @@ final class ZCTaskSwitcherController: NSObject {
             // A host card has no scene inside it to drift.
             return !placement.isHostWindow
         }
-        if !sceneView.layer.masksToBounds {
+        if sceneView.layer.masksToBounds {
             return true
         }
         var child: UIView = sceneView
@@ -1216,7 +1291,6 @@ final class ZCTaskSwitcherController: NSObject {
             placement.view.center = placement.savedCenter
             placement.view.transform = placement.savedTransform
             placement.view.layer.cornerRadius = placement.savedCornerRadius
-            placement.decoratedVC?.appSceneVC.view?.layer.cornerRadius = placement.savedSceneCornerRadius
             placement.shadowView?.alpha = 0
             placement.backingView?.alpha = 0
         }
@@ -1718,6 +1792,7 @@ final class ZCTaskSwitcherController: NSObject {
                 let scaled = frame.rect.insetBy(dx: -frame.rect.width * (frame.scale - 1) / 2,
                                                 dy: -frame.rect.height * (frame.scale - 1) / 2)
                 still.frame = scaled.offsetBy(dx: 0, dy: placement.dragOffsetY)
+                still.layer.cornerRadius = ZCSwitcherMetrics.previewCornerShare * scaled.width
             }
         }
         startPage = Int(savedPageFloat.rounded())
@@ -1781,14 +1856,24 @@ final class ZCTaskSwitcherController: NSObject {
             let scaled = frame.rect.insetBy(dx: -frame.rect.width * (frame.scale - 1) / 2,
                                             dy: -frame.rect.height * (frame.scale - 1) / 2)
             still.frame = scaled.offsetBy(dx: 0, dy: placement.dragOffsetY)
-            still.layer.cornerRadius = layout.cornerRadius
+            // The clip's radius is the card's on-screen radius
+            // at this card's own scale (2.0.0.116): the layout's
+            // unscaled cornerRadius was wider than the corner
+            // baked into the snapshot of a scaled-down stacked
+            // card, and the band between the two arcs showed
+            // the still's solid background — a black edge
+            // travelling with the card as the deck slid, in
+            // dark mode. Matched arcs leave no band, and the
+            // still itself stays clear so its corners show
+            // what a live card's corners show: the backing
+            // and backdrop behind it, never a fill of its own.
+            still.layer.cornerRadius = ZCSwitcherMetrics.previewCornerShare * scaled.width
             still.layer.cornerCurve = .continuous
+            still.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
+                                         .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
             still.clipsToBounds = true
-            // The still is the card while the deck scrolls:
-            // solid, so the card behind can't show through
-            // wherever the snapshot captured nothing.
-            still.backgroundColor = .systemBackground
-            still.isOpaque = true
+            still.backgroundColor = .clear
+            still.isOpaque = false
             still.alpha = 1
             still.isUserInteractionEnabled = false
             hostView.insertSubview(still, aboveSubview: placement.view)

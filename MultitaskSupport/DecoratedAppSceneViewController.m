@@ -431,6 +431,12 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// controls below, called from the zoom morph's
 /// landing (2.0.0.114).
 - (void)updateWindowControlsVisibility;
+/// The zoom morph, defined below; the cold-open
+/// path in init schedules it (2.0.0.116).
+- (void)zcIOSZoomOpen;
+/// Keeps the morph mask's resting shape on the
+/// window's current bounds (2.0.0.116).
+- (void)zcSyncMorphMaskModel;
 @property(nonatomic) UIView *topStrip;
 /// The outline over the app in dark mode.
 @property(nonatomic) LCWindowBorderView *borderView;
@@ -492,7 +498,29 @@ static NSNotificationName const LCWindowTouchedNotification = @"LCWindowTouchedN
 /// Cold-start snapshot overlay (2.0.0.115): the
 /// guest's last picture, shown through the open
 /// morph until the live scene crossfades in.
+/// Since 2.0.0.116 also the no-snapshot icon
+/// placeholder (system ground + the app's real
+/// icon, counter-scaled so the icon itself
+/// expands out of the desktop icon) and the
+/// close morph's icon crossfade target.
 @property(nonatomic, strong) UIView *zcSnapshotOverlay;
+/// Which overlay a dismissal timer belongs to
+/// (2.0.0.116): a newer morph's overlay stands
+/// the older timer down.
+@property(nonatomic) NSInteger zcOverlayGeneration;
+/// The morph's aspect mask (2.0.0.116): a plain
+/// rounded rect whose height springs between
+/// square-at-the-icon and the full window on
+/// the same spring as the transform, so the
+/// visible frame's four edges converge on the
+/// icon together. Uniform scale alone landed
+/// a tall rectangle on the square icon — only
+/// the left/right edges read as shrinking.
+@property(nonatomic, strong) CALayer *zcMorphMaskLayer;
+/// Whether the mask's resting shape is the
+/// square (closing) rather than the full
+/// window (opening), for layout sync.
+@property(nonatomic) BOOL zcMorphMaskSquare;
 @end
 
 /// Guest snapshots for cold-start opens
@@ -568,6 +596,30 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     // The window controls are the floating capsule alone; the title
     // bar carries no dots of its own (a second mini set flashed at
     // the corner while windows opened).
+
+    // A cold window opens with the same full
+    // morph Settings plays (2.0.0.116, Jonny:
+    // SideStore/the box just flashed black, no
+    // animation): it used to be added visible
+    // full-screen with the guest's blank scene
+    // showing, and only restores ever morphed.
+    // Hide before the first frame can render,
+    // then morph on the next runloop, once the
+    // caller has placed the window (center,
+    // split claims) — the desktop icon stays
+    // on screen until the morph's first frame
+    // covers it, so there is no black blink
+    // and no gap either.
+    self.view.hidden = YES;
+    self.view.alpha = 0;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!weakSelf || weakSelf.isAppTerminationRequested) return;
+        // Already raised or minimized by another
+        // path in between: that path owns it.
+        if (weakSelf.zcIOSZoomAnimator) return;
+        if (!weakSelf.view.hidden) return;
+        [weakSelf zcIOSZoomOpen];
+    });
 
     return self;
 }
@@ -715,6 +767,12 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self placeWindowControls];
+    // The guest activating can re-frame the
+    // window mid-morph (2.0.0.116): the mask's
+    // resting shape follows the new bounds, so
+    // the landing is never clipped to the
+    // frame the morph started from.
+    [self zcSyncMorphMaskModel];
 }
 
 
@@ -901,8 +959,202 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
         self.view.transform = CGAffineTransformIdentity;
         self.view.alpha = 1;
     }
+    // The aspect mask and any morph overlay go
+    // with the morph (2.0.0.116): a reversal
+    // re-creates both for its own direction, and
+    // nothing may stay clipped or covered at
+    // rest. The overlay generation bump stands
+    // any pending dismissal timer down.
+    if (self.zcMorphMaskLayer) {
+        [self.zcMorphMaskLayer removeAllAnimations];
+        self.view.layer.mask = nil;
+        self.zcMorphMaskLayer = nil;
+    }
+    ++self.zcOverlayGeneration;
+    [self.zcSnapshotOverlay removeFromSuperview];
+    self.zcSnapshotOverlay = nil;
     self.view.layer.masksToBounds = NO;
     [self applyWindowStyleMaximized:_isMaximized];
+}
+
+/// One spring for every morph channel
+/// (2.0.0.116): transform (the animator),
+/// corner radius, mask height and the
+/// placeholder icon's counter-scale all run
+/// the same response/damping, so they stay in
+/// step frame for frame instead of drifting
+/// on separate timings.
+- (CASpringAnimation *)zcMorphSpringForKeyPath:(NSString *)keyPath
+                                          from:(id)from
+                                            to:(id)to
+                                      response:(NSTimeInterval)response
+                                       damping:(CGFloat)damping {
+    CASpringAnimation *spring =
+        [CASpringAnimation animationWithKeyPath:keyPath];
+    spring.fromValue = from;
+    spring.toValue = to;
+    spring.mass = 1;
+    spring.stiffness = pow(2 * M_PI / response, 2);
+    spring.damping = 4 * M_PI * damping / response;
+    spring.duration = spring.settlingDuration;
+    spring.fillMode = kCAFillModeBoth;
+    spring.removedOnCompletion = NO;
+    return spring;
+}
+
+/// The mask's resting shape on the current
+/// bounds (2.0.0.116): full window opening,
+/// centered square closing.
+- (void)zcSyncMorphMaskModel {
+    CALayer *mask = self.zcMorphMaskLayer;
+    if (!mask) return;
+    CGSize size = self.view.bounds.size;
+    CGFloat height = self.zcMorphMaskSquare ? size.width : size.height;
+    mask.bounds = CGRectMake(0, 0, size.width, height);
+    mask.position = CGPointMake(size.width / 2, size.height / 2);
+}
+
+/// Springs the visible rect's height between
+/// square-at-the-icon and the full window
+/// (2.0.0.116), centered, on the morph's own
+/// spring: the frame interpolates into the
+/// icon's square as one rect — top and bottom
+/// edges travel with the left and right —
+/// instead of a tall rectangle shrinking onto
+/// a square icon and fading out over it.
+/// Content is never stretched; the mask only
+/// crops, and the crop is the middle slice
+/// where the placeholder icon sits.
+- (void)zcSpringMorphMaskToSquare:(BOOL)square
+                           radius:(CGFloat)radius
+                         response:(NSTimeInterval)response
+                          damping:(CGFloat)damping {
+    CGSize size = self.view.bounds.size;
+    if (size.width < 1 || size.height < 1) return;
+    CGFloat fromHeight = square ? size.height : size.width;
+    CGFloat toHeight = square ? size.width : size.height;
+    CALayer *mask = [CALayer layer];
+    mask.backgroundColor = UIColor.blackColor.CGColor;
+    mask.cornerCurve = kCACornerCurveContinuous;
+    mask.cornerRadius = radius;
+    self.zcMorphMaskLayer = mask;
+    self.zcMorphMaskSquare = square;
+    [self zcSyncMorphMaskModel];
+    self.view.layer.mask = mask;
+    [mask addAnimation:[self zcMorphSpringForKeyPath:@"bounds.size.height"
+                                                 from:@(fromHeight)
+                                                   to:@(toHeight)
+                                             response:response
+                                              damping:damping]
+                forKey:@"zcMorphMaskHeight"];
+    // The mask's own radius rides the same
+    // spring as the window layer's, from the
+    // icon's radius to the window's (or back).
+    CGFloat windowRadius = self.isMaximized
+        ? LCMaximizedWindowCornerRadius : LCWindowCornerRadius;
+    [mask addAnimation:[self zcMorphSpringForKeyPath:@"cornerRadius"
+                                                 from:@(square ? windowRadius : radius)
+                                                   to:@(square ? radius : windowRadius)
+                                             response:response
+                                              damping:damping]
+                forKey:@"zcMorphMaskRadius"];
+}
+
+/// The no-snapshot placeholder (2.0.0.116,
+/// Jonny: 无快照图标放大代替黑屏): the system
+/// ground with the app's real icon centered,
+/// as a launch screen reads. The icon starts
+/// counter-scaled so that at the morph's
+/// first frame it fills the square the way
+/// the desktop icon does, then springs to its
+/// resting size as the window grows — the
+/// icon itself expands, linearly into the
+/// window, never a black surface expanding.
+/// Nil icon (cache miss) still gives the
+/// ground and the app's name, never black.
+- (UIView *)zcIconPlaceholderOverlayIconFromScale:(CGFloat)iconFromScale
+                                        toScale:(CGFloat)iconToScale
+                                       response:(NSTimeInterval)response
+                                        damping:(CGFloat)damping {
+    UIView *overlay = [[UIView alloc] initWithFrame:self.view.bounds];
+    overlay.autoresizingMask =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    overlay.backgroundColor = UIColor.systemBackgroundColor;
+    overlay.userInteractionEnabled = NO;
+    UIImage *icon = [MultitaskDockManager
+        iconImageForContainer:self.dataUUID ?: @""
+                      appName:self.title ?: @""];
+    if (icon) {
+        CGFloat iconSize = 96;
+        UIImageView *iconView = [[UIImageView alloc] initWithImage:icon];
+        iconView.frame = CGRectMake(
+            (self.view.bounds.size.width - iconSize) / 2,
+            (self.view.bounds.size.height - iconSize) / 2,
+            iconSize, iconSize);
+        iconView.autoresizingMask =
+            UIViewAutoresizingFlexibleLeftMargin |
+            UIViewAutoresizingFlexibleRightMargin |
+            UIViewAutoresizingFlexibleTopMargin |
+            UIViewAutoresizingFlexibleBottomMargin;
+        iconView.layer.cornerRadius = iconSize * 0.225;
+        iconView.layer.cornerCurve = kCACornerCurveContinuous;
+        iconView.clipsToBounds = YES;
+        [overlay addSubview:iconView];
+        // The icon counter-scales against the
+        // window (2.0.0.116): opening, it starts
+        // large relative to the small square —
+        // at icon proportion in it — and
+        // settles to 1 (96pt) as the window
+        // lands; closing, the reverse, ending
+        // at icon proportion in the landing
+        // square. Same spring either way.
+        if (fabs(iconFromScale - iconToScale) > 0.01) {
+            iconView.transform =
+                CGAffineTransformMakeScale(iconToScale, iconToScale);
+            [iconView.layer addAnimation:
+                [self zcMorphSpringForKeyPath:@"transform.scale"
+                                         from:@(iconFromScale)
+                                           to:@(iconToScale)
+                                     response:response
+                                      damping:damping]
+                                  forKey:@"zcPlaceholderIconScale"];
+        }
+    } else if (self.title.length) {
+        UILabel *label = [[UILabel alloc] initWithFrame:overlay.bounds];
+        label.autoresizingMask =
+            UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        label.text = self.title;
+        label.textAlignment = NSTextAlignmentCenter;
+        label.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
+        label.textColor = UIColor.secondaryLabelColor;
+        [overlay addSubview:label];
+    }
+    return overlay;
+}
+
+/// Crossfades the morph overlay out to the
+/// live scene (2.0.0.116), once. A stale
+/// generation — a newer morph owns the
+/// overlay now — stands down.
+- (void)zcDismissMorphOverlayAfter:(NSTimeInterval)delay
+                        generation:(NSInteger)generation {
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                 (int64_t)(delay * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (!weakSelf || weakSelf.zcOverlayGeneration != generation) return;
+        UIView *overlay = weakSelf.zcSnapshotOverlay;
+        if (!overlay) return;
+        [UIView animateWithDuration:0.14 delay:0
+                            options:UIViewAnimationOptionBeginFromCurrentState
+                         animations:^{ overlay.alpha = 0; }
+                         completion:^(BOOL finished) {
+            [overlay removeFromSuperview];
+            if (weakSelf.zcSnapshotOverlay == overlay) {
+                weakSelf.zcSnapshotOverlay = nil;
+            }
+        }];
+    });
 }
 
 /// The transform that puts the window exactly over its anchor
@@ -963,10 +1215,25 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
                     userInfo:@{@"active": @(active)}];
 }
 
-/// Opens/restores with the iOS zoom morph. A preloaded
-/// window still plays the whole spring (the .107 trial
-/// could not be felt on built-ins because they showed
-/// instantly).
+/// Opens/restores with the iOS zoom morph — the
+/// same complete animation Settings plays
+/// (2.0.0.116, Jonny: SideStore/the box must
+/// open like Settings, not flash black). Cold
+/// windows take this path from init now, not
+/// only restores. Opaque from the first frame
+/// at the icon, expanding as one rect: the
+/// .115 alpha hold (transparent for 0.17s,
+/// then fade) hid the spring's fast body, so
+/// the window simply appeared full-screen —
+/// no morph was ever felt, and a cold guest's
+/// blank scene showed black behind the fade.
+/// What expands is never the blank scene: the
+/// last snapshot when there is one, else the
+/// icon placeholder, else the live scene of a
+/// warm window. The overlay crossfades out
+/// only once the guest has connected (cold)
+/// or the morph has landed (warm), with a
+/// failsafe so it can never cover a live app.
 - (void)zcIOSZoomOpen {
     ++self.zcAnimationGeneration;
     NSInteger generation = self.zcAnimationGeneration;
@@ -979,50 +1246,62 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     }
     CGFloat radius = 28;
     CGAffineTransform from = [self zcIOSZoomAnchorTransform:&radius];
+    CGFloat fromScale = hypot(from.a, from.c);
     self.view.hidden = NO;
     self.view.transform = from;
-    // Opaque from the first frame (2.0.0.113): no
-    // alpha crossfade over the source icon.
-    // Icon crossfade (2.0.0.115, Jonny: opening
-    // was just a black flash, no animation
-    // felt): the guest scene is still blank
-    // (black) on the first frames, and an opaque
-    // window expanding from icon size read as a
-    // black blink. Native crossfades icon ->
-    // content in ~50ms. Start transparent over
-    // the desktop icon and fade in over the
-    // first 12% of the morph; content is opaque
-    // from then on, never a long ghost.
+    self.view.alpha = 1;
+    BOOL cold = self.pid <= 0;
     UIView *snapshot = self.dataUUID ? ZCGuestSnapshots[self.dataUUID] : nil;
-    self.view.alpha = snapshot ? 1 : 0;
+    UIView *overlay = nil;
     if (snapshot) {
-        // Expand the last picture, crossfade to
-        // the live scene once it has had the
-        // morph's fast body to render its first
-        // frame (2.0.0.115). A stale snapshot
-        // crossfades, never flashes.
-        UIView *overlay = snapshot;
-        overlay.alpha = 1;
+        // Expand the last picture (2.0.0.115).
+        overlay = snapshot;
         overlay.frame = self.view.bounds;
         overlay.autoresizingMask =
             UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         overlay.clipsToBounds = YES;
+    } else if (cold) {
+        // No snapshot: the icon expands instead
+        // of a black screen (2.0.0.116).
+        CGFloat iconStart = fromScale > 0.01
+            ? MIN(4.0, MAX(1.0, 0.72 / fromScale)) : 1.0;
+        overlay = [self zcIconPlaceholderOverlayIconFromScale:iconStart
+                                                      toScale:1.0
+                                                     response:0.42
+                                                      damping:0.86];
+    }
+    if (overlay) {
+        overlay.alpha = 1;
         [self.view addSubview:overlay];
         self.zcSnapshotOverlay = overlay;
-        __weak typeof(self) weakOverlaySelf = self;
-        [UIView animateWithDuration:0.12 delay:0.29
-                            options:UIViewAnimationOptionBeginFromCurrentState
-                         animations:^{ overlay.alpha = 0; }
-                         completion:^(BOOL finished) {
-            [overlay removeFromSuperview];
-            if (weakOverlaySelf.zcSnapshotOverlay == overlay) {
-                weakOverlaySelf.zcSnapshotOverlay = nil;
-            }
-        }];
+        NSInteger overlayGeneration = ++self.zcOverlayGeneration;
+        if (cold) {
+            // Held until the guest connects —
+            // didInitialize dismisses it — with
+            // a failsafe if that never comes
+            // (error path, dead guest): the
+            // placeholder must not sit over
+            // the terminated screen or an alert.
+            [self zcDismissMorphOverlayAfter:1.6
+                                  generation:overlayGeneration];
+        } else {
+            // Warm: the live scene is under the
+            // snapshot already; crossfade as
+            // the morph lands.
+            [self zcDismissMorphOverlayAfter:0.34
+                                  generation:overlayGeneration];
+        }
     }
     self.view.layer.masksToBounds = YES;
     self.view.layer.cornerRadius = radius;
     self.view.layer.shadowOpacity = 0;
+    // Square at the icon, full window at rest,
+    // on the morph's spring (2.0.0.116): all
+    // four edges travel together.
+    [self zcSpringMorphMaskToSquare:NO
+                             radius:radius
+                           response:0.42
+                            damping:0.86];
     // The traffic lights ride inside the window
     // only (2.0.0.114, Jonny's recording: dots
     // alone on a black screen while the guest
@@ -1040,19 +1319,6 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     [animator addAnimations:^{
         weakSelf.view.transform = CGAffineTransformIdentity;
     }];
-    // Cold start (2.0.0.115, Jonny: built-ins
-    // resident feel fine, guest cold start is
-    // the black flash): hold the icon morph
-    // through the spring's fast body (~0.17s)
-    // while the guest renders its first frame,
-    // then crossfade content in. Warm opens
-    // crossfade the same way, imperceptibly
-    // later than native's 50ms, and never show
-    // a black window expanding.
-    [UIView animateWithDuration:0.12 delay:0.17
-                        options:UIViewAnimationOptionBeginFromCurrentState
-                     animations:^{ weakSelf.view.alpha = 1; }
-                     completion:nil];
     // Corner radius springs independently in unscaled
     // space with timed retarget (native route), to the
     // window's real radius — no copied constants.
@@ -1065,19 +1331,44 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
         if (generation != weakSelf.zcAnimationGeneration) return;
         weakSelf.zcIOSZoomAnimator = nil;
+        // Landing removes the mask but not a
+        // cold placeholder still waiting for
+        // its guest (2.0.0.116): stop would
+        // take the overlay with it and flash
+        // the blank scene the placeholder was
+        // covering. Detach it across the stop.
+        UIView *held = weakSelf.zcSnapshotOverlay;
+        NSInteger heldGeneration = weakSelf.zcOverlayGeneration;
+        weakSelf.zcSnapshotOverlay = nil;
         [weakSelf zcStopIOSZoomAnimation];
+        weakSelf.zcSnapshotOverlay = held;
+        // The stop bumped the generation; the
+        // held overlay's dismissal timer is
+        // still the live one.
+        weakSelf.zcOverlayGeneration = heldGeneration;
         weakSelf.view.hidden = NO;
+        weakSelf.view.alpha = 1;
         // Landed: the controls belong to the
         // window again (2.0.0.114).
         [weakSelf updateWindowControlsVisibility];
     }];
     [animator startAnimation];
-    NSLog(@"[ZC] ios-zoom open container=%@ response=0.42 damping=0.86", self.dataUUID);
+    NSLog(@"[ZC] ios-zoom open container=%@ response=0.42 damping=0.86 cold=%d overlay=%d", self.dataUUID, cold, overlay != nil);
 }
 
-/// Closes/minimizes with the iOS zoom morph
-/// (response 0.30), then runs `completion` (hide into the dock, or
+/// Closes/minimizes with the iOS zoom morph,
+/// then runs `completion` (hide into the dock, or
 /// terminate). Already hidden: completion runs at once.
+/// The visible rect interpolates into the
+/// source icon's square (2.0.0.116, Jonny:
+/// 最小化回来源线性衔接成图标）: mask height,
+/// transform and corner radius share one
+/// spring, and the icon placeholder crossfades
+/// in over the last stretch, so the landing
+/// square already reads as the icon before
+/// the hide hands over to the real one —
+/// never a tall rectangle shrinking onto a
+/// square and vanishing.
 - (void)zcIOSZoomCloseWithCompletion:(void (^)(void))completion {
     ++self.zcAnimationGeneration;
     NSInteger generation = self.zcAnimationGeneration;
@@ -1092,6 +1383,7 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
         return;
     }
     [self zcStopIOSZoomAnimation];
+    self.view.alpha = 1;
     // Snapshot for the next cold open (2.0.0.115):
     // the live picture now, before the morph.
     // afterScreenUpdates:NO — no render pass, no
@@ -1105,8 +1397,33 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     }
     CGFloat radius = 28;
     CGAffineTransform to = [self zcIOSZoomAnchorTransform:&radius];
+    CGFloat toScale = hypot(to.a, to.c);
     self.view.layer.masksToBounds = YES;
     self.view.layer.shadowOpacity = 0;
+    // Full window to square at the icon, on
+    // the morph's spring (2.0.0.116).
+    [self zcSpringMorphMaskToSquare:YES
+                             radius:radius
+                           response:0.48
+                            damping:0.88];
+    // The icon the content becomes (2.0.0.116):
+    // faded in over the last stretch while the
+    // rect is already near-square, so content
+    // and icon hand over inside the same
+    // shrinking rect. Counter-scaled in
+    // reverse: it starts at resting size and
+    // grows relative to the window, ending at
+    // icon proportion in the landing square.
+    CGFloat iconEnd = toScale > 0.01
+        ? MIN(4.0, MAX(1.0, 0.72 / toScale)) : 1.0;
+    UIView *overlay = [self zcIconPlaceholderOverlayIconFromScale:1.0
+                                                          toScale:iconEnd
+                                                         response:0.48
+                                                          damping:0.88];
+    overlay.alpha = 0;
+    [self.view addSubview:overlay];
+    self.zcSnapshotOverlay = overlay;
+    ++self.zcOverlayGeneration;
     // No traffic lights on the shrinking picture
     // (2.0.0.114): they return with the window
     // when it next lands.
@@ -1118,25 +1435,23 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     [animator addAnimations:^{
         weakSelf.view.transform = to;
     }];
-    // Landing crossfade (2.0.0.115, Jonny: the
-    // last stretch into the icon felt wrong):
-    // native crossfades content -> icon once
-    // the window is under ~0.35 screen width,
-    // roughly the last quarter, and the icon
-    // lands with a slight overshoot from the
-    // underdamped spring. Fade out over the
-    // final 25% so the desktop icon takes over
-    // instead of a hard hide on top of it.
-    [UIView animateWithDuration:0.12 delay:0.30
+    // Landing handover (2.0.0.116): the icon
+    // crossfades in as the rect nears the
+    // icon, then the whole square fades the
+    // last step onto the real icon under it.
+    // Alpha is set before scheduling — the
+    // .115 code set alpha = 1 after scheduling
+    // the fade, fighting its own animation.
+    [UIView animateWithDuration:0.16 delay:0.26
+                        options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ overlay.alpha = 1; }
+                     completion:nil];
+    [UIView animateWithDuration:0.12 delay:0.40
                         options:UIViewAnimationOptionBeginFromCurrentState
                      animations:^{ weakSelf.view.alpha = 0; }
                      completion:nil];
     [self zcSpringCornerRadiusTo:radius
                         response:0.48 damping:0.88];
-    // Opaque until completion hides it on the icon
-    // (2.0.0.113): the .112 last-fifth fade left a
-    // semi-transparent window over its own icon.
-    self.view.alpha = 1;
     [self zcPostDesktopParallax:NO];
     [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
         if (generation != weakSelf.zcAnimationGeneration) return;
@@ -1249,6 +1564,12 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     }
     [self zcStopIOSZoomAnimation];
     [self zcPostDesktopParallax:NO];
+    // The card landed it at rest (2.0.0.116):
+    // no morph residue — a close interrupted
+    // mid-fade must not restore half-shrunk
+    // and half-transparent.
+    self.view.transform = CGAffineTransformIdentity;
+    self.view.alpha = 1;
     self.view.hidden = NO;
     if (self.isStashed) {
         [self unstashAnimated:NO];
@@ -1395,6 +1716,24 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
 
 - (void)appSceneVC:(AppSceneViewController*)vc didInitializeWithError:(NSError *)error {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (error) {
+            // The cold-open placeholder must not
+            // cover the error path (2.0.0.116).
+            ++self.zcOverlayGeneration;
+            [self.zcSnapshotOverlay removeFromSuperview];
+            self.zcSnapshotOverlay = nil;
+        } else if (self.zcSnapshotOverlay) {
+            // The guest connected (2.0.0.116):
+            // give its first frame a beat, then
+            // crossfade the snapshot/icon
+            // placeholder out to the live scene.
+            // This, not a fixed timer, is what
+            // ends the cold-open cover — a slow
+            // guest keeps its icon instead of
+            // flashing black at 0.41s.
+            [self zcDismissMorphOverlayAfter:0.18
+                                  generation:self.zcOverlayGeneration];
+        }
         if(error) {
             [vc appTerminationCleanUp];
             // The launch waiting on this window ends with the error, rather

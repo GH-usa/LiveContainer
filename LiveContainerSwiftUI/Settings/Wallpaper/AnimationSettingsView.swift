@@ -31,46 +31,13 @@ struct AnimationSettingsView: View {
 
             // Categorized (2.0.0.115, Jonny): the
             // eight Camlo effects, then Muse's own.
-            ForEach(["Camlo", "Muse"], id: \.self) { category in
-                Section(category) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
-                                        GridItem(.flexible(), spacing: 10)],
-                              spacing: 10) {
-                        ForEach(HomeAnimationEffect.allCases.filter { $0.category == category }) { effect in
-                            Button {
-                                animation.effect = effect
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: effect.symbol)
-                                        .foregroundStyle(effect.accent)
-                                    Text(effect.title)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.8)
-                                    Spacer(minLength: 0)
-                                    if effect == animation.effect {
-                                        Image(systemName: "checkmark")
-                                            .foregroundStyle(.tint)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                                .padding(.horizontal, 12)
-                                .frame(height: 48)
-                                .background {
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(effect == animation.effect
-                                              ? Color.accentColor.opacity(0.14)
-                                              : Color.secondary.opacity(0.08))
-                                }
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(effect == animation.effect ? .isSelected : [])
-                        }
-                    }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                }
-            }
+            // 2.0.0.116: the header is a visible row
+            // of its own and the grid is plain rows —
+            // a LazyVGrid in a List row mis-measured
+            // its height on device and the Muse
+            // section never showed.
+            AnimationCategorySection(category: "Camlo")
+            AnimationCategorySection(category: "Muse")
         }
         .navigationTitle("zc.settings.animation".loc)
         .navigationBarTitleDisplayMode(.inline)
@@ -118,4 +85,63 @@ private struct AnimationPreview: View {
 
     private static let height = 300.0
     private static let cornerFraction = SharedModel.isPhone ? 0.058 : 0.025
+}
+
+private struct AnimationCategorySection: View {
+    @Environment(HomeAnimationStore.self) private var animation
+    let category: String
+    var body: some View {
+        @Bindable var animation = animation
+        Section {
+            Text(category).font(.headline).listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 12, leading: 4, bottom: 2, trailing: 4))
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: 10) {
+                    ForEach(rowEffects(row)) { effect in
+                        EffectButton(effect: effect, selected: effect == animation.effect) {
+                            animation.effect = effect
+                        }
+                    }
+                    if effects.count - row == 1 {
+                        Color.clear.frame(maxWidth: .infinity).frame(height: 48)
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
+                .listRowSeparator(.hidden)
+            }
+        }
+    }
+    private var effects: [HomeAnimationEffect] {
+        HomeAnimationEffect.allCases.filter { $0.category == category }
+    }
+    private var rows: [Int] { Array(stride(from: 0, to: effects.count, by: 2)) }
+    private func rowEffects(_ row: Int) -> [HomeAnimationEffect] {
+        Array(effects[row..<min(row + 2, effects.count)])
+    }
+}
+
+private struct EffectButton: View {
+    let effect: HomeAnimationEffect
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: effect.symbol).foregroundStyle(effect.accent)
+                Text(effect.title).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 12).frame(height: 48)
+            .background {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(selected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.08))
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }

@@ -57,6 +57,21 @@ struct HomePresentedScreenView: View {
 
     private func captureAnchor() {
         guard let uuid = screen.hostWindowUUID else { return }
+        // Switched to from the quick bar, or
+        // minimized into it (2.0.0.116): the
+        // quick-bar icon is the morph's source and
+        // landing place. It used to always take
+        // the desktop icon, so Settings grew out
+        // of — and shrank back to — an icon
+        // underneath the bar it was tapped in.
+        if MultitaskDockManager.anchorIsDock(forContainer: uuid) {
+            let dock = MultitaskDockManager.shared
+                .dockIconFrame(forContainer: uuid)
+            if !dock.isEmpty {
+                anchor = dock
+                return
+            }
+        }
         let live = MultitaskDockManager.liveIconFrame(forContainer: uuid)
         if !live.isEmpty {
             anchor = live
@@ -114,8 +129,20 @@ struct HomePresentedScreenView: View {
         // A screen presented over the Home Screen doesn't keep the tint given
         // the window's root, so it's given again: Zeus's pink, switches too.
         .tint(AppAccent.color)
-        .clipShape(RoundedRectangle(cornerRadius: morph.radius,
-                                    style: .continuous))
+        // The visible rect morphs its aspect too
+        // (2.0.0.116): clipped to a height that
+        // interpolates square-at-the-icon to
+        // full-screen, centered, so all four
+        // edges converge on the icon together.
+        // Uniform scale alone landed a tall
+        // rectangle on the square icon and only
+        // the left/right edges read as shrinking.
+        .mask(alignment: .center) {
+            RoundedRectangle(cornerRadius: morph.radius,
+                             style: .continuous)
+                .frame(width: geo.size.width,
+                       height: morph.clipHeight)
+        }
         .scaleEffect(x: morph.scale.width, y: morph.scale.height)
         .offset(morph.offset)
         .opacity(morph.opacity)
@@ -135,7 +162,13 @@ struct HomePresentedScreenView: View {
         }
         .onChange(of: isFront) { _, front in
             guard animated else { progress = front ? 1 : 0; return }
-            if front { captureAnchor() }
+            // Re-capture on the way out too
+            // (2.0.0.116): minimizing re-anchors
+            // to the quick bar before this runs,
+            // so the shrink lands where the
+            // window actually went, not where it
+            // was opened from.
+            captureAnchor()
             withAnimation(front ? openAnimation : closeAnimation) {
                 progress = front ? 1 : 0
             }
@@ -184,9 +217,18 @@ struct HomePresentedScreenView: View {
     /// so the entry icon shows in its place. Uniform
     /// scale + clip crop, never non-uniform stretch.
     private func morph(in frame: CGRect)
-        -> (scale: CGSize, offset: CGSize, radius: CGFloat, opacity: Double) {
+        -> (scale: CGSize, offset: CGSize, radius: CGFloat,
+            opacity: Double, clipHeight: CGFloat) {
         let size = frame.size
-        let p = animated ? progress : 1
+        // Instant (switcher-driven) changes land
+        // where they were sent (2.0.0.116): this
+        // used to force p = 1 whenever the morph
+        // was off, so an instant minimize left
+        // Settings full-screen over the desktop
+        // until the instant flag cleared ~200ms
+        // later — the settings flash on the
+        // card deck's way home.
+        let p = animated ? progress : (isFront ? 1 : 0)
         // Icon crossfade (2.0.0.115): first 12%
         // in, last stretch out, opaque between —
         // native timing, no black flash, no hard
@@ -195,7 +237,9 @@ struct HomePresentedScreenView: View {
         guard !anchor.isEmpty, size.width > 1, size.height > 1 else {
             let s = 0.92 + 0.08 * p
             return (CGSize(width: s, height: s), .zero,
-                    CGFloat(28 * (1 - p)), animated ? opacity : 1)
+                    CGFloat(28 * (1 - p)),
+                    animated ? opacity : (isFront ? 1 : 0),
+                    size.height)
         }
         // Icon pre-expands 1.6x before morphing
         // (2.0.0.115, native frame study).
@@ -209,8 +253,19 @@ struct HomePresentedScreenView: View {
         // points in unscaled space (2.0.0.115).
         let screenRadius = min(55, max(13, 0.26 * size.width * sx))
         let radius = screenRadius / max(sx, 0.01) * CGFloat(1 - p)
+        // Visible height in unscaled space
+        // (2.0.0.116): square at the icon
+        // (width, since the scale is uniform),
+        // full height at rest, interpolated on
+        // the same spring progress as the scale
+        // so the frame's four edges move as one
+        // rect into the icon — linear衔接， no
+        // tall rectangle landing on a square.
+        let clipHeight = size.width
+            + (size.height - size.width) * CGFloat(p)
         return (CGSize(width: sx, height: sy),
-                CGSize(width: dx, height: dy), radius, opacity)
+                CGSize(width: dx, height: dy), radius, opacity,
+                clipHeight)
     }
 
     private func sizeChanged(_ newSize: CGSize) {
