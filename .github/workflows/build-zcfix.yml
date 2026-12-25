@@ -1,0 +1,42 @@
+name: build-zcfix
+on:
+  push:
+    branches: [ zcfix ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Build archive
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          xcodebuild archive \
+            -project LiveContainer.xcodeproj \
+            -scheme LiveContainer \
+            -sdk iphoneos -arch arm64 \
+            -configuration Release \
+            -archivePath /tmp/LC.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          if [ $status -ne 0 ]; then
+            echo "===== first errors ====="
+            grep -nE "error:|fatal error:|The following build commands failed" build.log | head -20
+            first=$(grep -m1 -E "error:|fatal error:" build.log | cut -c1-400)
+            echo "::error::${first:-xcodebuild failed with $status}"
+          fi
+          exit $status
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
