@@ -64,6 +64,8 @@ jobs:
           echo "xcodebuild exit code: $status"
           echo "----- error lines -----"
           grep -nE "error:|fatal error|The following build commands failed" /tmp/xcodebuild.log | head -60 || true
+          first_error=$(grep -m1 -E "error:|fatal error" /tmp/xcodebuild.log || true)
+          if [ -n "$first_error" ]; then echo "::error::${first_error}"; fi
           echo "----- tail -----"
           tail -60 /tmp/xcodebuild.log || true
           exit $status
