@@ -202,22 +202,46 @@ struct HomeAddAppSheet: View {
     /// modes offer guests only, as before.
     private var sortedEntries: [Entry] {
         var entries = model.multitaskAddCandidates.map(Entry.app)
-        if showsHiddenApps {
-            entries += model.hiddenMultitaskAddCandidates.map(Entry.app)
-        }
         if model.multitaskAddMode == .plain {
-            entries += [.settings, .sourcebox]
-            if ZCSideStoreSupport.isAvailable {
+            // Built-ins already running stay out, same
+            // as guests (2.0.0.117, Jonny): Settings
+            // mounted or presented, SourceBox's guest
+            // container in use, SideStore's container
+            // in use.
+            let dock = MultitaskDockManager.hasWindows ? MultitaskDockManager.shared : nil
+            let settingsRunning = model.hostWindowScreens.contains { $0.id == HomeItem.settings.id }
+                || model.presentedScreen?.id == HomeItem.settings.id
+                || (dock?.hasWindow(container: MultitaskDockManager.builtinSettingsUUID) ?? false)
+            if !settingsRunning {
+                entries.append(.settings)
+            }
+            let sourceBoxRunning = model.apps.values.contains { app in
+                guard app.bundleIdentifier == "com.jonny.sourcebox",
+                      let folderName = app.uiSelectedContainer?.folderName else { return false }
+                return MultitaskManager.isUsing(container: folderName)
+                    || (dock?.hasWindow(container: folderName) ?? false)
+            }
+            if !sourceBoxRunning {
+                entries.append(.sourcebox)
+            }
+            if ZCSideStoreSupport.isAvailable,
+               !MultitaskManager.isUsing(container: "builtinSideStore"),
+               !(dock?.hasWindow(container: "builtinSideStore") ?? false) {
                 entries.append(.sidestore)
             }
         }
-        return entries.sorted { first, second in
+        let visible = entries.sorted { first, second in
             let order = first.name.localizedStandardCompare(second.name)
             if order != .orderedSame {
                 return order == .orderedAscending
             }
             return first.tiebreak.localizedStandardCompare(second.tiebreak) == .orderedAscending
         }
+        // Revealed hidden apps queue after the visible
+        // ones in their own order, never mixed into the
+        // name sort or pinned to the top (2.0.0.117, Jonny).
+        guard showsHiddenApps else { return visible }
+        return visible + model.hiddenMultitaskAddCandidates.map(Entry.app)
     }
 
     /// What picking an entry does, as each did before
