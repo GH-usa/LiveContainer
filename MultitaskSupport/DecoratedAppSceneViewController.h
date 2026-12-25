@@ -36,6 +36,12 @@ API_AVAILABLE(ios(16.0))
 - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC;
 /// Closes the window, ending its app, as its red dot does.
 - (void)closeWindow;
+/// Closes with no morph or snapshot (2.0.0.120):
+/// close-all's background windows leave at once
+/// under the front window's morph instead of
+/// every window morphing/snapshotting together,
+/// which flashed black over the desktop.
+- (void)closeWindowInstant;
 /// Toggles between full screen and a floating window, as its green
 /// button does. The dock's split-screen long press un-maximizes a
 /// window before snapping it into a half on iPad.

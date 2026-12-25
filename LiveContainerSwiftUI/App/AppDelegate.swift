@@ -119,6 +119,13 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
+        // Cold start must land on the desktop
+        // (2.0.0.120, Jonny: 冷启动偶现设置残留
+        // 界面): if the app is killed while
+        // Settings/a guest covers the screen, iOS
+        // would replay that snapshot on next
+        // launch. Ignore it; launch screen shows.
+        UIApplication.shared.ignoreSnapshotOnNextApplicationLaunch()
     }
 
 }

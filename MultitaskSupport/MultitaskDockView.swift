@@ -1688,8 +1688,26 @@ class AppInfoProvider {
             for app in self.apps where app.isHostWindow {
                 self.closeHostWindow(app.appUUID)
             }
-            self.apps.forEach { app in
-                (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
+            // Only the front window morphs home
+            // (2.0.0.120, Jonny: 退出所有应用闪黑):
+            // every window morphing, snapshotting
+            // and fading together left a black
+            // frame over the desktop. Background
+            // windows leave instantly underneath.
+            let guestApps = self.apps.filter { !$0.isHostWindow }
+            let front = guestApps.max { a, b in
+                let av = a.view, bv = b.view
+                guard let av, let bv, av.superview === bv.superview,
+                      let sibs = av.superview?.subviews else { return false }
+                return (sibs.firstIndex(of: av) ?? 0) < (sibs.firstIndex(of: bv) ?? 0)
+            }
+            for app in guestApps {
+                guard let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController else { continue }
+                if app.appUUID == front?.appUUID, app.view?.isHidden == false {
+                    vc.closeWindow()
+                } else {
+                    vc.closeWindowInstant()
+                }
             }
             // Tell a classic guest waiting on this that the windows
             // are closed and it may relaunch to the desktop.

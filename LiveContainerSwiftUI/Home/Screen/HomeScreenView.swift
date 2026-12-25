@@ -150,9 +150,17 @@ struct HomeScreenView: View {
           // area on their own; the springboard
           // keeps the real insets, dock inset
           // rounded as it always was.
-          .scaleEffect(desktopParallax ? 1.07 : 1)
+          // 1.04, not 1.07 (2.0.0.120, Jonny: 缩放
+          // 还是左右、落点没对准): at 1.07 the icon
+          // sat ~7% of its center-distance away from
+          // the morph's unscaled anchor, and the
+          // settle read as side strips moving while
+          // the window covered top/bottom. 1.04
+          // halves the landing offset and still
+          // moves all four edges.
+          .scaleEffect(desktopParallax ? 1.04 : 1)
           .overlay {
-            Color.black.opacity(desktopParallax ? 0.25 : 0)
+            Color.black.opacity(desktopParallax ? 0.18 : 0)
                 .ignoresSafeArea().allowsHitTesting(false)
           }
           // Closing settles ahead of the morph
@@ -167,8 +175,14 @@ struct HomeScreenView: View {
           // desktop now settles first (0.34/0.95)
           // and the icon is at rest under the
           // square for the last stretch.
-          .animation(.spring(response: desktopParallax ? 0.42 : 0.34,
-                             dampingFraction: desktopParallax ? 0.86 : 0.95),
+          // Settle on the morph's own spring
+          // (2.0.0.120): desktop and window land
+          // together, icon and square converging
+          // at the same moment instead of the
+          // desktop arriving early (.119 0.34)
+          // while the square still travelled.
+          .animation(.spring(response: desktopParallax ? 0.42 : 0.48,
+                             dampingFraction: desktopParallax ? 0.86 : 0.88),
                      value: desktopParallax)
 
             // Search's dimming covers the whole screen and only fades, so

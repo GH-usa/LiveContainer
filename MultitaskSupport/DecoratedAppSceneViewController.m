@@ -1488,11 +1488,11 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
     // had not reached yet. Icon in at 0.32, the
     // square itself only fades at 0.46, on the
     // icon, as native hands over.
-    [UIView animateWithDuration:0.16 delay:0.32
+    [UIView animateWithDuration:0.16 delay:0.30
                         options:UIViewAnimationOptionBeginFromCurrentState
                      animations:^{ overlay.alpha = 1; }
                      completion:nil];
-    [UIView animateWithDuration:0.10 delay:0.46
+    [UIView animateWithDuration:0.12 delay:0.44
                         options:UIViewAnimationOptionBeginFromCurrentState
                      animations:^{ weakSelf.view.alpha = 0; }
                      completion:nil];
@@ -1530,6 +1530,23 @@ static void ZCStoreGuestSnapshot(NSString *key, UIView *image) {
             [weakSelf appSceneVCAppDidExit:weakSelf.appSceneVC];
         }
     }];
+}
+
+- (void)closeWindowInstant {
+    if (_isAppTerminationRequested) return;
+    _isAppTerminationRequested = true;
+    if (self.dockFlyer) {
+        [self.dockFlyer removeFromSuperview];
+        self.dockFlyer = nil;
+    }
+    ++self.zcAnimationGeneration;
+    [self zcStopIOSZoomAnimation];
+    self.view.hidden = YES;
+    if ([self.appSceneVC isAppRunning]) {
+        [self.appSceneVC terminate];
+    } else {
+        [self appSceneVCAppDidExit:self.appSceneVC];
+    }
 }
 
 - (void)minimizeWindow {
